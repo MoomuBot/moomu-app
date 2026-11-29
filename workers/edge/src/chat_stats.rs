@@ -56,17 +56,8 @@ CREATE TABLE IF NOT EXISTS chat_se (
 
 /// Chat bots that StreamElements counted as chatters. Left off the lists.
 const BOTS: &[&str] = &[
-    "streamelements",
-    "nightbot",
-    "fossabot",
-    "moobot",
-    "sylva_bot",
-    "wizebot",
-    "streamlabs",
-    "soundalerts",
-    "sery_bot",
-    "botrixoficial",
-    "kofistreambot",
+    "streamelements", "nightbot", "fossabot", "moobot", "sylva_bot", "wizebot",
+    "streamlabs", "soundalerts", "sery_bot", "botrixoficial", "kofistreambot",
 ];
 
 /// How often a channel tells the directory its total, for the top list.
@@ -89,6 +80,7 @@ struct MetaRow {
     live_ms: f64,
     live_started: Option<f64>,
 }
+
 
 fn emote_url(provider: &str, id: &str) -> String {
     match provider {
@@ -235,9 +227,7 @@ impl ChannelDo {
         }
         for w in &words {
             if let Some(tag) = w.strip_prefix('#') {
-                let tag: String = tag
-                    .trim_end_matches(|c: char| !c.is_alphanumeric())
-                    .to_lowercase();
+                let tag: String = tag.trim_end_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
                 if !tag.is_empty() && tag.len() <= 50 {
                     self.sql.exec(
                         "INSERT INTO chat_hashtags (name, uses) VALUES (?, 1)
@@ -289,22 +279,13 @@ impl ChannelDo {
     /// StreamElements' all time stats become the starting point. What Sylva
     /// counted before is dropped, because StreamElements counted the same
     /// chat over that time.
-    pub(crate) async fn import_chat_stats(
-        &self,
-        se: &sylva_core::import::SeChatStats,
-    ) -> Result<()> {
+    pub(crate) async fn import_chat_stats(&self, se: &sylva_core::import::SeChatStats) -> Result<()> {
         let now = Date::now().as_millis() as f64;
         self.sql.exec(
             "INSERT OR REPLACE INTO chat_se (id, at, body) VALUES (1, ?, ?)",
             vec![now.into(), serde_json::to_string(se)?.into()],
         )?;
-        for t in [
-            "chat_users",
-            "chat_emotes",
-            "chat_commands",
-            "chat_hashtags",
-            "chat_meta",
-        ] {
+        for t in ["chat_users", "chat_emotes", "chat_commands", "chat_hashtags", "chat_meta"] {
             self.sql.exec(&format!("DELETE FROM {t}"), None)?;
         }
         let live = self.uptime_ms()?.is_some().then_some(now);
@@ -326,10 +307,7 @@ impl ChannelDo {
         };
         let total = self.chat_meta()?.map_or(0.0, |m| m.total)
             + self.se_snapshot()?.map_or(0, |s| s.total) as f64;
-        let dir = self
-            .env
-            .durable_object("DIRECTORY")?
-            .get_by_name("directory")?;
+        let dir = self.env.durable_object("DIRECTORY")?.get_by_name("directory")?;
         crate::auth::post(
             &dir,
             "/chat/report",
@@ -371,15 +349,10 @@ impl ChannelDo {
         }
         for r in self
             .sql
-            .exec(
-                "SELECT login, name, messages FROM chat_users ORDER BY messages DESC LIMIT 500",
-                None,
-            )?
+            .exec("SELECT login, name, messages FROM chat_users ORDER BY messages DESC LIMIT 500", None)?
             .to_array::<UserRow>()?
         {
-            let e = chatters
-                .entry(r.login.to_lowercase())
-                .or_insert((r.name.clone(), 0.0));
+            let e = chatters.entry(r.login.to_lowercase()).or_insert((r.name.clone(), 0.0));
             e.0 = r.name;
             e.1 += r.messages;
         }
@@ -417,10 +390,7 @@ impl ChannelDo {
         };
 
         let merged = |table: &str, from_se: &[(String, i64)]| -> Result<Vec<Value>> {
-            let mut m: HashMap<String, f64> = from_se
-                .iter()
-                .map(|(n, a)| (n.clone(), *a as f64))
-                .collect();
+            let mut m: HashMap<String, f64> = from_se.iter().map(|(n, a)| (n.clone(), *a as f64)).collect();
             for r in self
                 .sql
                 .exec(&format!("SELECT name, uses FROM {table}"), None)?

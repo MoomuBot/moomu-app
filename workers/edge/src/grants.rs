@@ -237,10 +237,9 @@ impl ChannelDo {
                     if let Ok(g) = again.json::<Grant>().await {
                         if g.refresh_token != grant.refresh_token && g.expires_at > now + 60_000 {
                             if let Some(token) = open(&seal_key, &g.access_token) {
-                                self.tokens.borrow_mut().insert(
-                                    cache.to_string(),
-                                    (token.clone(), g.expires_at - 60_000),
-                                );
+                                self.tokens
+                                    .borrow_mut()
+                                    .insert(cache.to_string(), (token.clone(), g.expires_at - 60_000));
                                 return Ok(Token::Ok(token));
                             }
                         }

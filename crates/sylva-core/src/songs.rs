@@ -89,19 +89,13 @@ impl Default for SongSettings {
 impl SongSettings {
     pub fn validated(self) -> Result<SongSettings, Invalid> {
         if self.max_queue == 0 || self.max_queue > MAX_QUEUE {
-            return Err(Invalid(format!(
-                "The queue can hold 1 to {MAX_QUEUE} songs"
-            )));
+            return Err(Invalid(format!("The queue can hold 1 to {MAX_QUEUE} songs")));
         }
         if self.max_per_user == 0 || self.max_per_user > MAX_PER_USER {
-            return Err(Invalid(format!(
-                "Each viewer can have 1 to {MAX_PER_USER} songs waiting"
-            )));
+            return Err(Invalid(format!("Each viewer can have 1 to {MAX_PER_USER} songs waiting")));
         }
         if self.max_duration_s < 30 || self.max_duration_s > MAX_DURATION_S {
-            return Err(Invalid(
-                "The longest song can be 30 seconds to 1 hour".into(),
-            ));
+            return Err(Invalid("The longest song can be 30 seconds to 1 hour".into()));
         }
         Ok(self)
     }
@@ -340,9 +334,7 @@ pub fn parse_player(v: &Value) -> Result<Found, String> {
     let id = d["videoId"].as_str().unwrap_or("");
     if !is_id(id) {
         return Err(match status {
-            "LOGIN_REQUIRED" => {
-                "YouTube says that video needs a sign in, so it can't be played.".into()
-            }
+            "LOGIN_REQUIRED" => "YouTube says that video needs a sign in, so it can't be played.".into(),
             _ => "That video could not be found.".into(),
         });
     }
@@ -362,8 +354,7 @@ pub fn parse_player(v: &Value) -> Result<Found, String> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(0),
         live: d["isLive"].as_bool().unwrap_or(false)
-            || (d["isLiveContent"].as_bool() == Some(true)
-                && d["lengthSeconds"].as_str() == Some("0")),
+            || (d["isLiveContent"].as_bool() == Some(true) && d["lengthSeconds"].as_str() == Some("0")),
     })
 }
 
@@ -446,12 +437,7 @@ pub fn parse_spotify_track(v: &Value) -> Option<Found> {
     let id = v["id"].as_str().filter(|s| is_track(s))?;
     let author = v["artists"]
         .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x["name"].as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
+        .map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join(", "))
         .unwrap_or_default();
     Some(Found {
         track: id.into(),
@@ -476,10 +462,7 @@ pub fn search_words(title: &str) -> String {
             _ => {}
         }
     }
-    let words: Vec<&str> = out
-        .split_whitespace()
-        .filter(|w| *w != "-" && !w.eq_ignore_ascii_case("ft.") && !w.eq_ignore_ascii_case("feat."))
-        .collect();
+    let words: Vec<&str> = out.split_whitespace().filter(|w| *w != "-" && !w.eq_ignore_ascii_case("ft.") && !w.eq_ignore_ascii_case("feat.")).collect();
     if words.is_empty() {
         title.trim().to_string()
     } else {
@@ -554,41 +537,20 @@ mod tests {
     }
 
     fn found(id: &str, secs: u32) -> Found {
-        Found {
-            track: String::new(),
-            video_id: id.into(),
-            title: "T".into(),
-            author: "A".into(),
-            duration_s: secs,
-            live: false,
-        }
+        Found { track: String::new(), video_id: id.into(), title: "T".into(), author: "A".into(), duration_s: secs, live: false }
     }
 
     #[test]
     fn refuses_by_the_rules() {
-        let s = SongSettings {
-            max_per_user: 2,
-            max_queue: 3,
-            ..Default::default()
-        };
+        let s = SongSettings { max_per_user: 2, max_queue: 3, ..Default::default() };
         let q = vec![song(1, "a"), song(2, "a")];
         assert!(refusal(&s, &q, None, &found("x", 200), "b", false).is_none());
-        assert!(refusal(&s, &q, None, &found("x", 200), "a", false)
-            .unwrap()
-            .contains("2 songs"));
+        assert!(refusal(&s, &q, None, &found("x", 200), "a", false).unwrap().contains("2 songs"));
         assert!(refusal(&s, &q, None, &found("x", 200), "a", true).is_none());
-        assert!(refusal(&s, &q, None, &found("x", 9999), "b", false)
-            .unwrap()
-            .contains("longer"));
-        assert!(
-            refusal(&s, &q, None, &found("vid00000001", 200), "b", false)
-                .unwrap()
-                .contains("already")
-        );
+        assert!(refusal(&s, &q, None, &found("x", 9999), "b", false).unwrap().contains("longer"));
+        assert!(refusal(&s, &q, None, &found("vid00000001", 200), "b", false).unwrap().contains("already"));
         let full = vec![song(1, "a"), song(2, "b"), song(3, "c")];
-        assert!(refusal(&s, &full, None, &found("x", 200), "d", false)
-            .unwrap()
-            .contains("full"));
+        assert!(refusal(&s, &full, None, &found("x", 200), "d", false).unwrap().contains("full"));
     }
 
     #[test]
@@ -608,10 +570,7 @@ mod tests {
             "videoDetails": { "videoId": "dQw4w9WgXcQ", "title": "Never Gonna Give You Up", "author": "Rick Astley", "lengthSeconds": "213", "isLiveContent": false }
         });
         let f = parse_player(&p).unwrap();
-        assert_eq!(
-            (f.duration_s, f.live, f.author.as_str()),
-            (213, false, "Rick Astley")
-        );
+        assert_eq!((f.duration_s, f.live, f.author.as_str()), (213, false, "Rick Astley"));
         assert!(parse_player(&json!({ "playabilityStatus": { "status": "ERROR" } })).is_err());
 
         let s = json!({ "contents": { "a": [
@@ -621,21 +580,14 @@ mod tests {
             { "videoRenderer": { "videoId": "zzzzzzzzzzz", "title": { "runs": [{ "text": "Other" }] } } }
         ] } });
         let f = parse_search(&s).unwrap();
-        assert_eq!(
-            (f.video_id.as_str(), f.duration_s, f.title.as_str()),
-            ("dQw4w9WgXcQ", 213, "Never Gonna")
-        );
+        assert_eq!((f.video_id.as_str(), f.duration_s, f.title.as_str()), ("dQw4w9WgXcQ", 213, "Never Gonna"));
     }
 
     #[test]
     fn control_frames_are_tagged() {
-        let c: SongControl =
-            serde_json::from_str(r#"{"action":"seek","positionMs":5000}"#).unwrap();
+        let c: SongControl = serde_json::from_str(r#"{"action":"seek","positionMs":5000}"#).unwrap();
         assert_eq!(c, SongControl::Seek { position_ms: 5000 });
-        assert_eq!(
-            serde_json::to_string(&SongControl::Pause).unwrap(),
-            r#"{"action":"pause"}"#
-        );
+        assert_eq!(serde_json::to_string(&SongControl::Pause).unwrap(), r#"{"action":"pause"}"#);
     }
 
     #[test]
@@ -649,24 +601,15 @@ mod tests {
         ] {
             assert_eq!(spotify_track(link), id, "{link}");
         }
-        assert_eq!(
-            spotify_track("https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC"),
-            None
-        );
+        assert_eq!(spotify_track("https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC"), None);
         let f = parse_spotify_track(&json!({
             "id": "4uLU6hMCjMI75M1A2tKUQC", "name": "Never Gonna Give You Up",
             "duration_ms": 213573, "artists": [{ "name": "Rick Astley" }]
         }))
         .unwrap();
         assert_eq!((f.duration_s, f.author.as_str()), (213, "Rick Astley"));
-        assert_eq!(
-            search_words("Rick Astley - Never Gonna Give You Up (Official Video) [4K]"),
-            "Rick Astley Never Gonna Give You Up"
-        );
+        assert_eq!(search_words("Rick Astley - Never Gonna Give You Up (Official Video) [4K]"), "Rick Astley Never Gonna Give You Up");
         // RFC 7636 appendix B.
-        assert_eq!(
-            pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-        );
+        assert_eq!(pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
     }
 }

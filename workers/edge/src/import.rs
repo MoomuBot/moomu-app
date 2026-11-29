@@ -262,10 +262,7 @@ impl ChannelDo {
                 .or_else(|| me["username"].as_str().map(String::from))
                 .unwrap_or_default();
             let (status, v) = self
-                .se_get(
-                    &token,
-                    &format!("/chatstats/{}/stats", sylva_core::auth::encode(&login)),
-                )
+                .se_get(&token, &format!("/chatstats/{}/stats", sylva_core::auth::encode(&login)))
                 .await?;
             if status != 200 || login.is_empty() {
                 return Ok(Err(format!(
