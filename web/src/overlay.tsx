@@ -55,8 +55,7 @@ const RESOLUTIONS = [
 ] as const;
 const resOf = (o: Overlay) => o.resolution || 1080;
 const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
-/** The resolution every overlay shares, or 0 when they differ. */
-const sharedRes = (list: Overlay[]) => (list.every((o) => resOf(o) === resOf(list[0])) ? resOf(list[0]) : 0);
+const resName = (h: number) => (h === 2160 ? '4K' : `${h}p`);
 
 export function OverlayPage() {
   const ch = useChannel();
@@ -133,11 +132,7 @@ function Overlays() {
   };
   const add = (code: CustomCode, name: string) => {
     if (!list) return;
-    const res = sharedRes(list);
-    const o: Overlay = {
-      id: newId(), name, code: { ...code, values: { ...code.values } }, sounds: [],
-      ...(res && res !== 1080 ? { resolution: res } : {}),
-    };
+    const o: Overlay = { id: newId(), name, code: { ...code, values: { ...code.values } }, sounds: [] };
     update([...list, o], true);
     setAdding(false);
     setOpen(o.id);
@@ -174,12 +169,6 @@ function Overlays() {
   }
 
   const connected = ch.alerts?.overlaysConnected ?? 0;
-  const res = list ? sharedRes(list) : 1080;
-  const setRes = (h: number) => {
-    if (!list) return;
-    update(list.map((o) => ({ ...o, resolution: h === 1080 ? undefined : h })), true);
-    toast(`Overlays set to ${h === 2160 ? '4K' : h + 'p'}. In OBS, set each Browser Source to ${sizeText(h)}.`);
-  };
   return (
     <div className="page">
       <PageHead
@@ -220,6 +209,7 @@ function Overlays() {
                 <p className="t2">
                   {o.builtin === 'alerts' ? 'Every alert, styled in Alert style' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : codeOf(o).alerts ? 'Your own code, plays alerts' : 'Your own code'}
                   {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
+                  {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
                 </p>
               </div>
               <div className="overlay-actions">
@@ -233,21 +223,10 @@ function Overlays() {
       )}
       <section className="sect overlay-steps" aria-labelledby="obs-steps">
         <div className="sect-head"><div><h2 id="obs-steps">Adding an overlay to OBS</h2></div></div>
-        <div className="grp">
-          <div className="gr">
-            <div className="gr-main">
-              <div className="t1">Resolution</div>
-              <div className="t2">Match your OBS canvas. Higher ones look sharper on stream.</div>
-            </div>
-            <div className="gr-ctl">
-              <Seg label="Resolution" options={RESOLUTIONS} value={res} onChange={setRes} disabled={!list} />
-            </div>
-          </div>
-        </div>
         <ol className="grp steps">
           <li className="gr"><span className="mono faint">1</span><span className="t1">Copy the overlay link</span></li>
           <li className="gr"><span className="mono faint">2</span><span className="t1">In OBS, add a Browser source and paste the link</span></li>
-          <li className="gr"><span className="mono faint">3</span><span className="t1">{res ? `Set it to ${sizeText(res)}` : 'Set it to the size its overlay is made for'}, then drag and resize it where you want it</span></li>
+          <li className="gr"><span className="mono faint">3</span><span className="t1">Set it to its overlay's size, 1920 by 1080 unless you picked another resolution, then drag and resize it where you want it</span></li>
         </ol>
         <p className="sect-foot">Links work without signing in, so keep them private. If one leaks, use New links at the top of this page.</p>
       </section>
@@ -383,6 +362,13 @@ function OverlayEditor({ o, link, save, onBack, onCopy, onChange, onDelete }: {
           <Card id="ov-name" title="Name">
             <div className="card-body">
               <input className="input" aria-label="Name" value={o.name} maxLength={60} onChange={(e) => onChange({ ...o, name: e.target.value })} />
+            </div>
+          </Card>
+
+          <Card id="ov-res" title="Resolution" desc="Match your OBS canvas. Higher ones look sharper on stream.">
+            <div className="card-body">
+              <Seg label="Resolution" full options={RESOLUTIONS} value={resOf(o)}
+                onChange={(h) => onChange({ ...o, resolution: h === 1080 ? undefined : h })} />
             </div>
           </Card>
 
