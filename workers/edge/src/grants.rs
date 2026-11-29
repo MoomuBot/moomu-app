@@ -230,6 +230,22 @@ impl ChannelDo {
             return Ok(Token::No(expired));
         };
         let Some(fresh) = twitch_api::refresh(&self.env, &refresh).await? else {
+            // Twitch refused. A request running at the same time may have just
+            // swapped in a new pair, so look again before calling it revoked.
+            if let Ok(mut again) = crate::auth::post(account, "/grant", &key).await {
+                if again.status_code() == 200 {
+                    if let Ok(g) = again.json::<Grant>().await {
+                        if g.refresh_token != grant.refresh_token && g.expires_at > now + 60_000 {
+                            if let Some(token) = open(&seal_key, &g.access_token) {
+                                self.tokens
+                                    .borrow_mut()
+                                    .insert(cache.to_string(), (token.clone(), g.expires_at - 60_000));
+                                return Ok(Token::Ok(token));
+                            }
+                        }
+                    }
+                }
+            }
             return Ok(Token::No(expired));
         };
         let expires_at = now + fresh.expires_in * 1000;
