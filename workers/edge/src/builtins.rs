@@ -699,11 +699,11 @@ impl ChannelDo {
         Ok(match self.user_token("commands").await? {
             Token::Ok(t) => Ok(t),
             Token::No(Permission::Expired) => Err(
-                "Twitch no longer accepts Sylva's permission. The streamer can allow it again on the Bot page."
+                "Twitch no longer accepts Sylva's permission. The streamer can allow it again on the Commands page at sylva-edge.haruxe.workers.dev/app/commands."
                     .into(),
             ),
             Token::No(_) => Err(
-                "The streamer has not allowed this yet. They can on Sylva's Bot page.".into(),
+                "The streamer has not allowed this yet. They can on Sylva's Commands page.".into(),
             ),
         })
     }
@@ -930,7 +930,7 @@ impl ChannelDo {
                             c.reply
                         )
                     }
-                    None if named(n) => format!("!{n} is built in. Change it on Sylva's Bot page."),
+                    None if named(n) => format!("!{n} is built in. Change it on Sylva's Commands page."),
                     None => format!("There is no !{n}."),
                 });
             }
@@ -951,7 +951,7 @@ impl ChannelDo {
                     }
                     (None, _) => {
                         if named(n) {
-                            return Ok(format!("!{n} is built in. Change it on Sylva's Bot page."));
+                            return Ok(format!("!{n} is built in. Change it on Sylva's Commands page."));
                         }
                         next.commands.push(sylva_core::bot::Command {
                             name: n.clone(),
@@ -974,7 +974,7 @@ impl ChannelDo {
                 }
                 None if named(n) => {
                     return Ok(format!(
-                        "!{n} is built in. Turn it off on Sylva's Bot page."
+                        "!{n} is built in. Turn it off on Sylva's Commands page."
                     ))
                 }
                 None => return Ok(format!("There is no !{n}.")),
@@ -990,7 +990,7 @@ impl ChannelDo {
                 }
                 None if named(n) => {
                     return Ok(format!(
-                        "!{n} is built in. Turn it on or off on Sylva's Bot page."
+                        "!{n} is built in. Turn it on or off on Sylva's Commands page."
                     ))
                 }
                 None => return Ok(format!("There is no !{n}.")),
@@ -1024,7 +1024,7 @@ impl ChannelDo {
                 .map(|c| format!("!{}", c.name))
                 .collect();
             return Ok(if list.is_empty() {
-                "No counters yet. Add one on Sylva's Bot page.".into()
+                "No counters yet. Add one on Sylva's Commands page.".into()
             } else {
                 format!("Counters: {}", list.join(", "))
             });

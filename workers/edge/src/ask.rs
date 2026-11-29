@@ -83,7 +83,7 @@ impl ChannelDo {
             // Viewers in a channel without a key see nothing; the test chat
             // tells the streamer what is missing.
             return Ok(if ask.dry {
-                "Add an AI API key under Ask on the Bot page to turn on !ask.".into()
+                "Add an AI API key under Ask on the Commands page to turn on !ask.".into()
             } else {
                 String::new()
             });
