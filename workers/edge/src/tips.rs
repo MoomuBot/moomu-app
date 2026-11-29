@@ -1354,7 +1354,10 @@ impl ChannelDo {
         let made = match crate::polly::speak(&self.env, text).await {
             Ok(a) => Some(a).filter(|a| !a.is_empty()),
             Err(e) => {
-                console_error!("Brian could not read {}, using the stand-in voice: {e}", t.id);
+                console_error!(
+                    "Brian could not read {}, using the stand-in voice: {e}",
+                    t.id
+                );
                 None
             }
         };
