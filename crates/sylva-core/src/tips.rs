@@ -697,7 +697,6 @@ impl TipSettings {
         let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
         out.chars().any(char::is_alphanumeric).then_some(out)
     }
-
 }
 
 impl TipSettings {
