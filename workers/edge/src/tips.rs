@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS tips (
     dispute_status TEXT,
     evidence_at   INTEGER,
     blocked       INTEGER NOT NULL DEFAULT 0,
-    note          TEXT
+    note          TEXT,
+    livemode      INTEGER
 );
 CREATE INDEX IF NOT EXISTS tips_intent ON tips (intent);
 CREATE INDEX IF NOT EXISTS tips_charge ON tips (charge);
@@ -75,6 +76,23 @@ CREATE TABLE IF NOT EXISTS tts (
     created_at INTEGER NOT NULL
 );
 DROP TABLE IF EXISTS tip_voice";
+
+/// Brings an older `tips` table up to date. `livemode` is Stripe's own word
+/// on whether a tip was a test: 1 real money, 0 a test, NULL not known yet
+/// (tips from before the column, checked with Stripe later, see
+/// `check_tip_modes`). Tips with test ids were made on test keys.
+pub(crate) fn migrate(sql: &SqlStorage) {
+    // Fails harmlessly when the column is already there.
+    let _ = sql.exec("ALTER TABLE tips ADD COLUMN livemode INTEGER", None);
+    let _ = sql.exec(
+        "UPDATE tips SET livemode = 0 WHERE livemode IS NULL AND id LIKE 'tip_test_%'",
+        None,
+    );
+}
+
+/// Tips paid with real money, for `WHERE` clauses. A tip Stripe has not
+/// answered for yet goes by its id, like [`TipRow::is_test`].
+const REAL_TIP: &str = "(livemode = 1 OR (livemode IS NULL AND id NOT LIKE 'tip_test_%'))";
 
 /// The stand-in voice for tips, made on the server.
 const TTS_FALLBACK: &str = "@cf/deepgram/aura-2-en";
@@ -386,6 +404,8 @@ pub(crate) struct TipRow {
     evidence_at: Option<f64>,
     blocked: f64,
     note: Option<String>,
+    livemode: Option<f64>,
+    event_seq: Option<f64>,
 }
 
 /// A tip as the dashboard and Sylva Control see it. No IP address or email.
@@ -416,7 +436,7 @@ pub(crate) struct TipView {
     evidence_sent: bool,
     blocked: bool,
     note: Option<String>,
-    /// Paid with Stripe test keys.
+    /// A Stripe test payment: no real money moved.
     test: bool,
 }
 
@@ -453,7 +473,15 @@ impl TipRow {
             evidence_sent: self.evidence_at.is_some(),
             blocked: self.blocked > 0.0,
             note: self.note.clone(),
-            test: self.id.starts_with("tip_test_"),
+            test: self.is_test(),
+        }
+    }
+    /// A Stripe test payment, by Stripe's own `livemode` once it is known,
+    /// else by the id it got from the platform's keys.
+    pub(crate) fn is_test(&self) -> bool {
+        match self.livemode {
+            Some(m) => m == 0.0,
+            None => self.id.starts_with("tip_test_"),
         }
     }
     /// Everything that identifies the tipper, for blocklists.
@@ -680,9 +708,9 @@ impl ChannelDo {
         let rows = self
             .sql
             .exec(
-                "SELECT name, base, email_hash, card_hash FROM tips WHERE status = 'shown' AND blocked = 0
-                   AND released_at > ? AND (? OR id NOT LIKE 'tip_test_%')
-                 ORDER BY released_at",
+                &format!("SELECT name, base, email_hash, card_hash FROM tips WHERE status = 'shown' AND blocked = 0
+                   AND released_at > ? AND (? OR {REAL_TIP})
+                 ORDER BY released_at"),
                 vec![
                     ((now() - 7 * 86_400_000) as f64).into(),
                     (if test_mode(&self.env) { 1.0 } else { 0.0 }).into(),
@@ -886,15 +914,15 @@ impl ChannelDo {
             "DELETE FROM tips WHERE status IN ('pending', 'failed') AND created_at < ?",
             vec![((now - 3 * 86_400_000) as f64).into()],
         )?;
-        let id = if test_mode(&self.env) {
+        let id = if testing {
             format!("tip_test_{}", random_hex(12)?)
         } else {
             format!("tip_{}", random_hex(12)?)
         };
         self.sql.exec(
             "INSERT INTO tips (id, amount, currency, base, name, message, email_hash, email_hint,
-                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at, livemode)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
             vec![
                 id.as_str().into(),
                 (minor as f64).into(),
@@ -912,6 +940,7 @@ impl ChannelDo {
                 kind.as_str().into(),
                 (now as f64).into(),
                 (now as f64).into(),
+                (if testing { 0.0 } else { 1.0 }).into(),
             ],
         )?;
 
@@ -971,6 +1000,9 @@ impl ChannelDo {
             "intent = COALESCE(intent, ?)",
             vec![intent.as_str().into()],
         )?;
+        if let Some(live) = pi["livemode"].as_bool() {
+            self.set_tip(&id, "livemode = ?", vec![(live as i64 as f64).into()])?;
+        }
         if pi_status == "requires_payment_method" || pi_status == "canceled" {
             self.set_tip(&id, "status = 'failed'", vec![])?;
             return error("The payment was declined. Try another way to pay.", 402);
@@ -1201,7 +1233,8 @@ impl ChannelDo {
         };
         self.set_tip(
             &t.id,
-            "charge = ?, method = ?, card_country = ?, card_hash = ?, verified = ?, risk = ?, paid_at = ?, live = ?",
+            "charge = ?, method = ?, card_country = ?, card_hash = ?, verified = ?, risk = ?, paid_at = ?, live = ?,
+             livemode = COALESCE(?, livemode)",
             vec![
                 ch["id"].as_str().unwrap_or_default().into(),
                 method.as_str().into(),
@@ -1211,6 +1244,8 @@ impl ChannelDo {
                 risk.as_str().into(),
                 (now as f64).into(),
                 (live as i64 as f64).into(),
+                // Stripe's word on real money or a test, on the charge itself.
+                ch["livemode"].as_bool().map(|l| l as i64 as f64).into(),
             ],
         )?;
         match rules::hold_reason(&s, &paid) {
@@ -1276,7 +1311,7 @@ impl ChannelDo {
             .to_lowercase();
         let event = Event {
             // Test tips use the test event id, so they stay out of stats.
-            id: if t.id.starts_with("tip_test_") {
+            id: if t.is_test() {
                 format!("sylva:test:stripe:{}", t.id)
             } else {
                 format!("stripe:{}", t.id)
@@ -1765,8 +1800,10 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// `GET tips`: the dashboard's Tips page.
-    pub(crate) async fn tips_view(&self, origin: &str, host: &str) -> Result<Value> {
+    /// `GET tips`: the dashboard's Tips page. Only real tips, unless
+    /// `show_test` (the page's Show test tips switch). Held test tips are
+    /// always listed, since they wait on the streamer to approve them.
+    pub(crate) async fn tips_view(&self, origin: &str, host: &str, show_test: bool) -> Result<Value> {
         let ready = platform_ready(&self.env);
         let brian = crate::polly::ready(&self.env).await;
         let mut account = self.stripe_account()?;
@@ -1776,17 +1813,29 @@ impl ChannelDo {
             }
             self.register_domain(a, host).await?;
         }
+        self.check_tip_modes().await;
+        let listed = "status != 'pending' AND NOT (status = 'failed' AND created_at < ?)";
+        let day_ago = (now() - 86_400_000) as f64;
+        let which = if show_test {
+            String::new()
+        } else {
+            format!("AND (status = 'held' OR {REAL_TIP})")
+        };
         let tips: Vec<TipView> = self
             .sql
             .exec(
-                "SELECT * FROM tips WHERE status != 'pending' AND NOT (status = 'failed' AND created_at < ?)
-                 ORDER BY created_at DESC LIMIT 200",
-                vec![((now() - 86_400_000) as f64).into()],
+                &format!("SELECT * FROM tips WHERE {listed} {which} ORDER BY created_at DESC LIMIT 200"),
+                vec![day_ago.into()],
             )?
             .to_array::<TipRow>()?
             .iter()
             .map(TipRow::view)
             .collect();
+        // How many test tips the page leaves out, so it can offer them.
+        let test_tips = self.tip_count(
+            &format!("SELECT COUNT(*) AS n FROM tips WHERE {listed} AND status != 'held' AND NOT {REAL_TIP}"),
+            vec![day_ago.into()],
+        )?;
         let login = self.config("channel_login")?.unwrap_or_default();
         Ok(json!({
             "platformReady": ready,
@@ -1794,11 +1843,115 @@ impl ChannelDo {
             "account": account,
             "settings": self.tip_settings()?,
             "tips": tips,
+            "testTips": test_tips,
             "pageUrl": if login.is_empty() { Value::Null } else { json!(format!("{origin}/tip/{login}")) },
             "currencies": rules::CURRENCIES.iter().map(|c| c.code).collect::<Vec<_>>(),
             "countries": rules::STRIPE_COUNTRIES,
             "brianReady": brian,
         }))
+    }
+
+    /// Asks Stripe whether each tip saved before Sylva kept `livemode` was
+    /// real money or a test. Stripe answers with the payment itself, or, when
+    /// the platform's key is for the other mode, with an error that names the
+    /// mode the payment lives in. With no answer, the tip goes by the keys
+    /// Sylva runs on now. A test tip's event takes the test id, so stats and
+    /// stream summaries stop counting it. Runs a few at a time and only while
+    /// such tips are left; a failed call is tried again next time.
+    pub(crate) async fn check_tip_modes(&self) {
+        #[derive(Deserialize)]
+        struct Unknown {
+            id: String,
+            intent: Option<String>,
+        }
+        let Ok(rows) = self
+            .sql
+            .exec(
+                "SELECT id, intent FROM tips WHERE livemode IS NULL LIMIT 25",
+                None,
+            )
+            .and_then(|c| c.to_array::<Unknown>())
+        else {
+            return;
+        };
+        if rows.is_empty() {
+            return;
+        }
+        let account = self.stripe_account().ok().flatten();
+        let keys_live = !test_mode(&self.env);
+        let mut retagged = false;
+        for r in rows {
+            let from_stripe = match (&r.intent, &account) {
+                (Some(i), Some(a)) => {
+                    let path = format!("/payment_intents/{i}");
+                    match stripe(&self.env, Method::Get, &path, Some(&a.id), None, None).await {
+                        Ok((200, pi)) => pi["livemode"].as_bool(),
+                        // Busy or down: try again later.
+                        Ok((429, _)) => continue,
+                        Ok((s, _)) if s >= 500 => continue,
+                        Ok((_, e)) => {
+                            let m = stripe_error(&e);
+                            if m.contains("exists in live mode") {
+                                Some(true)
+                            } else if m.contains("exists in test mode") {
+                                Some(false)
+                            } else {
+                                None
+                            }
+                        }
+                        // Stripe could not be reached: try again later.
+                        Err(_) => continue,
+                    }
+                }
+                _ => None,
+            };
+            let live = from_stripe.unwrap_or(keys_live);
+            if self
+                .set_tip(&r.id, "livemode = ?", vec![(live as i64 as f64).into()])
+                .is_err()
+            {
+                continue;
+            }
+            if !live {
+                match self.retag_test_tip(&r.id) {
+                    Ok(true) => retagged = true,
+                    Ok(false) => {}
+                    Err(e) => console_error!("Could not mark the event of {} as a test: {e}", r.id),
+                }
+            }
+        }
+        if retagged {
+            if let Err(e) = self.redo_recaps() {
+                console_error!("Stream summaries could not be redone without test tips: {e}");
+            }
+        }
+    }
+
+    /// Give a test tip's event the test id it should have had. Returns
+    /// whether an event changed.
+    fn retag_test_tip(&self, id: &str) -> Result<bool> {
+        let Some(seq) = self.tip(id)?.and_then(|t| t.event_seq) else {
+            return Ok(false);
+        };
+        let real = format!("stripe:{id}");
+        let test = format!("sylva:test:stripe:{id}");
+        let n = self.tip_count(
+            "SELECT COUNT(*) AS n FROM events WHERE seq = ? AND event_id = ?",
+            vec![seq.into(), real.as_str().into()],
+        )?;
+        if n == 0 {
+            return Ok(false);
+        }
+        self.sql.exec(
+            "UPDATE events SET event_id = ?, body = json_set(body, '$.id', ?) WHERE seq = ? AND event_id = ?",
+            vec![
+                test.as_str().into(),
+                test.as_str().into(),
+                seq.into(),
+                real.as_str().into(),
+            ],
+        )?;
+        Ok(true)
     }
 
     pub(crate) fn tips_held(&self) -> Result<Vec<TipView>> {

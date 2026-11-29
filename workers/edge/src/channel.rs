@@ -383,6 +383,9 @@ pub struct ChannelDo {
     alert_settings: RefCell<Option<AlertSettings>>,
     /// Whether old test events were cleared since the object woke.
     tests_cleared: Cell<bool>,
+    /// Whether older tips were checked with Stripe for test payments since
+    /// the object woke.
+    tip_modes_checked: Cell<bool>,
     /// The channel's third party emote names, for chat stats.
     pub(crate) emote_map: crate::chat_stats::EmoteMap,
     /// When the chat total last went to the directory.
@@ -401,6 +404,7 @@ impl DurableObject for ChannelDo {
         {
             sql.exec(stmt, None).expect("schema");
         }
+        crate::tips::migrate(&sql);
         let head = sql
             .exec("SELECT COALESCE(MAX(seq), 0) AS value FROM events", None)
             .and_then(|c| c.one::<ValueRow>())
@@ -416,6 +420,7 @@ impl DurableObject for ChannelDo {
             head: Cell::new(head),
             alert_settings: RefCell::new(None),
             tests_cleared: Cell::new(false),
+            tip_modes_checked: Cell::new(false),
             emote_map: RefCell::new(None),
             chat_reported: Cell::new(0.0),
             env,
@@ -457,10 +462,15 @@ impl DurableObject for ChannelDo {
         if let Some(k) = req.headers().get(CHANNEL_HEADER)? {
             self.remember_key(&k)?;
         }
+        let is_ws = segs.as_slice() == ["ws"];
         if !internal {
             match (access, segs.as_slice()) {
                 (Some(Access::Owner), _) | (Some(Access::Overlay), ["ws"]) => {}
                 _ => return Response::error("Unauthorized", 401),
+            }
+            // The streamer's own calls, which can wait for Stripe a moment.
+            if !is_ws && !self.tip_modes_checked.replace(true) {
+                self.check_tip_modes().await;
             }
         }
         match (req.method(), segs.as_slice()) {
@@ -533,7 +543,8 @@ impl DurableObject for ChannelDo {
             (Method::Get, ["tips"]) => {
                 let origin = url.origin().ascii_serialization();
                 let host = url.host_str().unwrap_or_default().to_string();
-                Response::from_json(&self.tips_view(&origin, &host).await?)
+                let show_test = q.get("test").is_some_and(|v| v == "1");
+                Response::from_json(&self.tips_view(&origin, &host, show_test).await?)
             }
             (Method::Get, ["tips", "held"]) => Response::from_json(&self.tips_held()?),
             (Method::Post, ["tips", "settings"]) => {

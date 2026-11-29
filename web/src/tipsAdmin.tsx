@@ -47,6 +47,8 @@ export function TipsPage() {
   const loaded = useRef('');
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Stripe test payments stay out of the list unless asked for.
+  const [showTest, setShowTest] = useState(false);
   const [country, setCountry] = useState('');
   const [files, setFiles] = useState<MediaFile[]>([]);
   const [twitchBanner, setTwitchBanner] = useState('');
@@ -56,13 +58,13 @@ export function TipsPage() {
   });
 
   const load = useCallback(() => {
-    api.tips(ch.key).then((v) => {
+    api.tips(ch.key, showTest).then((v) => {
       setView(v);
       if (loaded.current !== ch.key) { loaded.current = ch.key; tips.reset(v.settings); }
       setCountry((c) => c || v.account?.country || (v.countries.includes('US') ? 'US' : v.countries[0]));
     }).catch(() => setFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ch.key]);
+  }, [ch.key, showTest]);
 
   useEffect(() => {
     load();
@@ -151,7 +153,7 @@ export function TipsPage() {
         <Tile icon="link" />
         <div className="gr-main">
           <div className="t1 mono">{view?.pageUrl && acct?.chargesEnabled ? view.pageUrl.replace(/^https?:\/\//, '') : 'Your tip page'}</div>
-          <div className="t2">{!view ? '\u00a0' : status[0]}{view?.testMode ? '. Test mode, so no real money moves and tips stay out of your stats' : acct?.chargesEnabled && draft?.enabled ? '. Put it in your panels and chat commands' : ''}</div>
+          <div className="t2">{!view ? '\u00a0' : status[0]}{view?.testMode ? '. Test mode, so no real money moves and test tips stay out of your stats and lists' : acct?.chargesEnabled && draft?.enabled ? '. Put it in your panels and chat commands' : ''}</div>
         </div>
         <div className="link-ctl">
           {acct?.chargesEnabled && view?.pageUrl && (
@@ -207,9 +209,13 @@ export function TipsPage() {
                 <ul className="ta-tips">{held.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>
               </Sect>
             )}
-            <Sect title="Recent">
+            <Sect title="Recent" action={(showTest || (view.testTips ?? 0) > 0) && (
+              <button className="btn ghost sm" type="button" aria-pressed={showTest} onClick={() => setShowTest((v) => !v)}>
+                {showTest ? 'Hide test tips' : `Show test tips (${view.testTips})`}
+              </button>
+            )}>
               {recent.length === 0
-                ? <p className="ta-empty">No tips yet. Share your tip page link to get the first one.</p>
+                ? <p className="ta-empty">{!showTest && (view.testTips ?? 0) > 0 ? 'No real tips yet. Test tips are hidden.' : 'No tips yet. Share your tip page link to get the first one.'}</p>
                 : <ul className="ta-tips">{recent.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>}
             </Sect>
           </div>
