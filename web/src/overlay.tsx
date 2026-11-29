@@ -10,7 +10,7 @@ import { useWidth } from './charts';
 import { CodeDialog, CustomFrame, FieldInput, parseFields, STARTER, testEvent, type Field, type Send } from './customWidget';
 import { Card, PageHead, remember } from './pages';
 import { Link } from './router';
-import { errorText, Icon, num, Skel, useToast } from './ui';
+import { errorText, Icon, num, Seg, Skel, useToast } from './ui';
 import { PILL_ALERTS, TWITCH_CHAT } from './widgets';
 import { Floating, Select } from './dropdown';
 
@@ -43,6 +43,20 @@ const TRY = [
 ];
 
 const newId = () => 'o' + Math.random().toString(36).slice(2, 9);
+
+/**
+ * Resolutions an overlay can be made for: the height of the OBS canvas, 16:9.
+ * The overlay is laid out at 1920 by 1080, as the preview shows it, and the
+ * overlay page scales it to the source, so a 1440p source draws it with more
+ * pixels instead of OBS stretching a 1080p picture.
+ */
+const RESOLUTIONS = [
+  { id: 720, label: '720p' }, { id: 1080, label: '1080p' }, { id: 1440, label: '1440p' }, { id: 2160, label: '4K' },
+] as const;
+const resOf = (o: Overlay) => o.resolution || 1080;
+const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
+/** The resolution every overlay shares, or 0 when they differ. */
+const sharedRes = (list: Overlay[]) => (list.every((o) => resOf(o) === resOf(list[0])) ? resOf(list[0]) : 0);
 
 export function OverlayPage() {
   const ch = useChannel();
@@ -119,7 +133,11 @@ function Overlays() {
   };
   const add = (code: CustomCode, name: string) => {
     if (!list) return;
-    const o: Overlay = { id: newId(), name, code: { ...code, values: { ...code.values } }, sounds: [] };
+    const res = sharedRes(list);
+    const o: Overlay = {
+      id: newId(), name, code: { ...code, values: { ...code.values } }, sounds: [],
+      ...(res && res !== 1080 ? { resolution: res } : {}),
+    };
     update([...list, o], true);
     setAdding(false);
     setOpen(o.id);
@@ -156,6 +174,12 @@ function Overlays() {
   }
 
   const connected = ch.alerts?.overlaysConnected ?? 0;
+  const res = list ? sharedRes(list) : 1080;
+  const setRes = (h: number) => {
+    if (!list) return;
+    update(list.map((o) => ({ ...o, resolution: h === 1080 ? undefined : h })), true);
+    toast(`Overlays set to ${h === 2160 ? '4K' : h + 'p'}. In OBS, set each Browser Source to ${sizeText(h)}.`);
+  };
   return (
     <div className="page">
       <PageHead
@@ -209,10 +233,21 @@ function Overlays() {
       )}
       <section className="sect overlay-steps" aria-labelledby="obs-steps">
         <div className="sect-head"><div><h2 id="obs-steps">Adding an overlay to OBS</h2></div></div>
+        <div className="grp">
+          <div className="gr">
+            <div className="gr-main">
+              <div className="t1">Resolution</div>
+              <div className="t2">Match your OBS canvas. Higher ones look sharper on stream.</div>
+            </div>
+            <div className="gr-ctl">
+              <Seg label="Resolution" options={RESOLUTIONS} value={res} onChange={setRes} disabled={!list} />
+            </div>
+          </div>
+        </div>
         <ol className="grp steps">
           <li className="gr"><span className="mono faint">1</span><span className="t1">Copy the overlay link</span></li>
           <li className="gr"><span className="mono faint">2</span><span className="t1">In OBS, add a Browser source and paste the link</span></li>
-          <li className="gr"><span className="mono faint">3</span><span className="t1">Set it to 1920 by 1080, then drag and resize it where you want it</span></li>
+          <li className="gr"><span className="mono faint">3</span><span className="t1">{res ? `Set it to ${sizeText(res)}` : 'Set it to the size its overlay is made for'}, then drag and resize it where you want it</span></li>
         </ol>
         <p className="sect-foot">Links work without signing in, so keep them private. If one leaks, use New links at the top of this page.</p>
       </section>
@@ -338,7 +373,10 @@ function OverlayEditor({ o, link, save, onBack, onCopy, onChange, onDelete }: {
               <button key={t.kind} className="btn sm" type="button" onClick={() => send.current && testEvent(send.current, t.kind, !!code.alerts)}>{t.label}</button>
             ))}
           </div>
-          <p className="overlay-hint">This is the whole Browser Source at 1920 by 1080. Make it smaller and move it in OBS.</p>
+          <p className="overlay-hint">
+            This is the whole Browser Source. Set it to {sizeText(resOf(o))} in OBS, then make it smaller and move it there.
+            {resOf(o) !== 1080 && ' It is drawn at 1920 by 1080 and scaled up, so it looks the same, only sharper.'}
+          </p>
         </div>
 
         <div className="stack">
