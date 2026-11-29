@@ -262,6 +262,15 @@ pub fn weather_line(place: &str, current: &serde_json::Value) -> Option<String> 
 
 /// Every built-in command, in the order the dashboard lists them.
 pub const BUILTINS: &[Builtin] = &[
+    // !ask leads the list on the dashboard and the public commands page.
+    b(
+        "ask",
+        Fun,
+        "Ask an AI a question and it answers in chat",
+        "!ask why is the sky blue?",
+        Everyone,
+        30,
+    ),
     b(
         "commands",
         Info,
@@ -396,14 +405,6 @@ pub const BUILTINS: &[Builtin] = &[
         "!8ball will it rain?",
         Everyone,
         5,
-    ),
-    b(
-        "ask",
-        Fun,
-        "An AI answers a viewer's question in chat, using the streamer's own API key from the Bot page",
-        "!ask why is the sky blue?",
-        Everyone,
-        30,
     ),
     b(
         "dadjoke",
@@ -1244,6 +1245,8 @@ mod tests {
             assert_eq!(builtin(word).unwrap().group, Music);
         }
         assert!(builtin("volume").is_none());
+        // !ask comes first (Josh asked for it above the others on 2026-11-29).
+        assert_eq!(BUILTINS[0].name, "ask");
         assert_eq!(builtin("delquote").unwrap().name, "deletequote");
     }
 

@@ -45,7 +45,8 @@ export function CommandsBody({ data }: { data: PublicCommands }) {
     const w = q.trim().toLowerCase().replace(/^!/, '');
     return data.commands
       .filter((c) => !w || c.name.includes(w) || c.aliases.some((a) => a.includes(w)) || c.text.toLowerCase().includes(w))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      // !ask leads the list; the rest go A to Z.
+      .sort((a, b) => Number(b.name === 'ask') - Number(a.name === 'ask') || a.name.localeCompare(b.name));
   }, [data, q]);
 
   const open = shown.filter((c) => c.level === 'everyone');

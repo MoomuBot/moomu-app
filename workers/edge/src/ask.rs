@@ -26,8 +26,13 @@ impl ChannelDo {
             .unwrap_or_default())
     }
 
+    /// Whether the streamer has saved an AI key, so `!ask` can answer.
+    pub(crate) fn has_ask_key(&self) -> Result<bool> {
+        Ok(self.config(KEY)?.is_some_and(|k| !k.is_empty()))
+    }
+
     pub(crate) fn ask_view(&self) -> Result<AskView> {
-        let saved = self.config(KEY)?.is_some_and(|k| !k.is_empty());
+        let saved = self.has_ask_key()?;
         Ok(AskView {
             settings: self.ask_settings()?,
             key_hint: if saved {

@@ -930,7 +930,9 @@ impl ChannelDo {
                             c.reply
                         )
                     }
-                    None if named(n) => format!("!{n} is built in. Change it on Sylva's Commands page."),
+                    None if named(n) => {
+                        format!("!{n} is built in. Change it on Sylva's Commands page.")
+                    }
                     None => format!("There is no !{n}."),
                 });
             }
@@ -951,7 +953,9 @@ impl ChannelDo {
                     }
                     (None, _) => {
                         if named(n) {
-                            return Ok(format!("!{n} is built in. Change it on Sylva's Commands page."));
+                            return Ok(format!(
+                                "!{n} is built in. Change it on Sylva's Commands page."
+                            ));
                         }
                         next.commands.push(sylva_core::bot::Command {
                             name: n.clone(),
@@ -1311,12 +1315,15 @@ impl ChannelDo {
                 builtin: false,
             })
             .collect();
+        // Without the streamer's AI key `!ask` stays quiet, so viewers are
+        // not told about it until it can answer.
+        let ask_ready = self.has_ask_key()?;
         for b in core::BUILTINS {
             let Some((_, s)) = settings.builtin(b.name) else {
                 continue;
             };
             let quotes_off = b.group == core::Group::Quotes && !settings.quotes.enabled;
-            if !s.enabled || quotes_off {
+            if !s.enabled || quotes_off || (b.name == "ask" && !ask_ready) {
                 continue;
             }
             commands.push(PublicCommand {
