@@ -1803,7 +1803,12 @@ impl ChannelDo {
     /// `GET tips`: the dashboard's Tips page. Only real tips, unless
     /// `show_test` (the page's Show test tips switch). Held test tips are
     /// always listed, since they wait on the streamer to approve them.
-    pub(crate) async fn tips_view(&self, origin: &str, host: &str, show_test: bool) -> Result<Value> {
+    pub(crate) async fn tips_view(
+        &self,
+        origin: &str,
+        host: &str,
+        show_test: bool,
+    ) -> Result<Value> {
         let ready = platform_ready(&self.env);
         let brian = crate::polly::ready(&self.env).await;
         let mut account = self.stripe_account()?;
@@ -1824,7 +1829,9 @@ impl ChannelDo {
         let tips: Vec<TipView> = self
             .sql
             .exec(
-                &format!("SELECT * FROM tips WHERE {listed} {which} ORDER BY created_at DESC LIMIT 200"),
+                &format!(
+                    "SELECT * FROM tips WHERE {listed} {which} ORDER BY created_at DESC LIMIT 200"
+                ),
                 vec![day_ago.into()],
             )?
             .to_array::<TipRow>()?
