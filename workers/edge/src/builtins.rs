@@ -930,7 +930,9 @@ impl ChannelDo {
                             c.reply
                         )
                     }
-                    None if named(n) => format!("!{n} is built in. Change it on Sylva's Commands page."),
+                    None if named(n) => {
+                        format!("!{n} is built in. Change it on Sylva's Commands page.")
+                    }
                     None => format!("There is no !{n}."),
                 });
             }
@@ -951,7 +953,9 @@ impl ChannelDo {
                     }
                     (None, _) => {
                         if named(n) {
-                            return Ok(format!("!{n} is built in. Change it on Sylva's Commands page."));
+                            return Ok(format!(
+                                "!{n} is built in. Change it on Sylva's Commands page."
+                            ));
                         }
                         next.commands.push(sylva_core::bot::Command {
                             name: n.clone(),

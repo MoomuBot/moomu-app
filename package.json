@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "cd workers/edge && wrangler dev --port 8787",
-    "dev:test": "cd workers/edge && wrangler dev --port 8787 --var TWITCH_AUTH_URL:http://localhost:8788/oauth2 --var TWITCH_API_URL:http://localhost:8788/helix --var SYLVA_LOYALTY_TICK_MS:3000 --var SYLVA_BOT_USER_ID: --var SYLVA_BOT_LOGIN: --var SYLVA_LOOKUP_URL:http://localhost:8788/lookup --var SYLVA_SE_URL:http://localhost:8788/se",
+    "dev:test": "node tools/test-config.mjs && cd workers/edge && wrangler dev -c wrangler.test.toml --port 8787 --var TWITCH_AUTH_URL:http://localhost:8788/oauth2 --var TWITCH_API_URL:http://localhost:8788/helix --var SYLVA_LOYALTY_TICK_MS:3000 --var SYLVA_BOT_USER_ID: --var SYLVA_BOT_LOGIN: --var SYLVA_LOOKUP_URL:http://localhost:8788/lookup --var SYLVA_SE_URL:http://localhost:8788/se",
     "dev:web": "vite web",
     "build:web": "tsc -p web && vite build web",
     "deploy": "cd workers/edge && wrangler deploy",

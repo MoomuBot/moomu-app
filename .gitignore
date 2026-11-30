@@ -5,3 +5,4 @@
 .dev.vars
 *.log
 web/dist/
+workers/edge/wrangler.test.toml
