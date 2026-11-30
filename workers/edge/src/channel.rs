@@ -650,7 +650,9 @@ impl DurableObject for ChannelDo {
             }
             (_, ["songs", rest @ ..]) => self.songs_route(req, rest).await,
             (Method::Get, ["public", "chatstats"]) => Response::from_json(&self.chat_stats()?),
-            (Method::Get, ["public", "profile"]) => Response::from_json(&self.public_profile().await?),
+            (Method::Get, ["public", "profile"]) => {
+                Response::from_json(&self.public_profile().await?)
+            }
             (Method::Get, ["public", "commands"]) => match self.public_commands()? {
                 Some(p) => Response::from_json(&p),
                 None => Response::error("This channel's bot is off", 404),

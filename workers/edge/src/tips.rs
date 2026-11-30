@@ -1153,7 +1153,7 @@ impl ChannelDo {
         if t.is_some() {
             self.set_tip(id, "intent = ?", vec![i.into()])?;
         }
-        Ok(self.tip(id)?)
+        self.tip(id)
     }
 
     async fn charge_succeeded(&self, ch: &Value) -> Result<()> {
@@ -1354,7 +1354,10 @@ impl ChannelDo {
         let made = match crate::polly::speak(&self.env, text).await {
             Ok(a) => Some(a).filter(|a| !a.is_empty()),
             Err(e) => {
-                console_error!("Brian could not read {}, using the stand-in voice: {e}", t.id);
+                console_error!(
+                    "Brian could not read {}, using the stand-in voice: {e}",
+                    t.id
+                );
                 None
             }
         };
@@ -1399,7 +1402,7 @@ impl ChannelDo {
     }
 
     fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
-        let ms = sylva_core::speech::mp3_ms(&audio)
+        let ms = sylva_core::speech::mp3_ms(audio)
             .unwrap_or(text.chars().count() as u32 * 65 + 800)
             .min(60_000) as i64;
         let audio = sylva_core::media::b64_encode(audio);

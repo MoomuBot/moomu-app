@@ -115,7 +115,11 @@ impl ChannelDo {
             history.truncate(HISTORY);
             self.set_json("song_history", &history)?;
         }
-        let next = if queue.is_empty() { None } else { Some(queue.remove(0)) };
+        let next = if queue.is_empty() {
+            None
+        } else {
+            Some(queue.remove(0))
+        };
         self.set_json("song_current", &next)?;
         self.set_json("song_queue", &queue)?;
         Ok(())
@@ -182,8 +186,13 @@ impl ChannelDo {
                     Err(m) => return Response::error(m, 400),
                 };
                 let (queue, current) = (self.song_queue()?, self.song_current()?);
-                let settings = SongSettings { max_duration_s: core::MAX_DURATION_S, ..self.song_settings()? };
-                if let Some(m) = core::refusal(&settings, &queue, current.as_ref(), &found, "", true) {
+                let settings = SongSettings {
+                    max_duration_s: core::MAX_DURATION_S,
+                    ..self.song_settings()?
+                };
+                if let Some(m) =
+                    core::refusal(&settings, &queue, current.as_ref(), &found, "", true)
+                {
                     return Response::error(m, 400);
                 }
                 let id = self.broadcaster_id().unwrap_or_default();
@@ -281,7 +290,9 @@ impl ChannelDo {
             .filter(|b| !b.is_empty())
             .map(|b| format!("{b}/youtube"))
             .unwrap_or_else(|| "https://www.youtube.com".into());
-        let url = format!("{base}/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{id}");
+        let url = format!(
+            "{base}/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{id}"
+        );
         let req = Request::new(&url, Method::Get).ok()?;
         let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(LOOKUP_TIMEOUT_MS));
         let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
@@ -293,27 +304,44 @@ impl ChannelDo {
     }
 
     /// A link or a search, as one Spotify track. `Err` is worded for chat.
-    pub(crate) async fn find_song(&self, query: &str) -> Result<std::result::Result<Found, String>> {
+    pub(crate) async fn find_song(
+        &self,
+        query: &str,
+    ) -> Result<std::result::Result<Found, String>> {
         let query = query.trim();
         if query.is_empty() {
-            return Ok(Err("Add a song name or a Spotify link, such as !sr never gonna give you up".into()));
+            return Ok(Err(
+                "Add a song name or a Spotify link, such as !sr never gonna give you up".into(),
+            ));
         }
         if let Some(id) = core::spotify_track(query) {
-            return Ok(match self.spotify_get(&format!("/tracks/{id}?market=from_token")).await? {
-                Ok(v) if v["is_playable"].as_bool() == Some(false) => {
-                    Err("That song can't play on Spotify here.".into())
-                }
-                Ok(v) => core::parse_spotify_track(&v).ok_or_else(|| "Spotify has no such song.".to_string()),
-                Err(m) => Err(m),
-            });
+            return Ok(
+                match self
+                    .spotify_get(&format!("/tracks/{id}?market=from_token"))
+                    .await?
+                {
+                    Ok(v) if v["is_playable"].as_bool() == Some(false) => {
+                        Err("That song can't play on Spotify here.".into())
+                    }
+                    Ok(v) => core::parse_spotify_track(&v)
+                        .ok_or_else(|| "Spotify has no such song.".to_string()),
+                    Err(m) => Err(m),
+                },
+            );
         }
         let words = match core::video_id(query).filter(|_| query.contains("youtu")) {
             Some(id) => match self.youtube_title(&id).await {
                 Some(t) => t,
-                None => return Ok(Err("That YouTube video could not be found. Try the song name.".into())),
+                None => {
+                    return Ok(Err(
+                        "That YouTube video could not be found. Try the song name.".into(),
+                    ))
+                }
             },
             None if query.starts_with("http") || query.contains("://") => {
-                return Ok(Err("Use a song name, a Spotify link or a YouTube link.".into()))
+                return Ok(Err(
+                    "Use a song name, a Spotify link or a YouTube link.".into()
+                ))
             }
             None => query.to_string(),
         };
@@ -323,13 +351,18 @@ impl ChannelDo {
             .append_pair("type", "track")
             .append_pair("limit", "1")
             .append_pair("market", "from_token");
-        Ok(match self.spotify_get(&format!("/search?{}", q.query().unwrap_or(""))).await? {
-            Ok(v) => v["tracks"]["items"]
-                .get(0)
-                .and_then(core::parse_spotify_track)
-                .ok_or_else(|| format!("No song on Spotify matches {words}.")),
-            Err(m) => Err(m),
-        })
+        Ok(
+            match self
+                .spotify_get(&format!("/search?{}", q.query().unwrap_or("")))
+                .await?
+            {
+                Ok(v) => v["tracks"]["items"]
+                    .get(0)
+                    .and_then(core::parse_spotify_track)
+                    .ok_or_else(|| format!("No song on Spotify matches {words}.")),
+                Err(m) => Err(m),
+            },
+        )
     }
 
     /// Whether a viewer follows the channel. `None` when Twitch can't say.
@@ -387,11 +420,20 @@ impl ChannelDo {
                     };
                     return Ok(format!("{at} Song requests are for {who} right now."));
                 }
-                if settings.who == SongWho::Followers && ask.level < UserLevel::Subscriber && !by_id.is_empty() {
+                if settings.who == SongWho::Followers
+                    && ask.level < UserLevel::Subscriber
+                    && !by_id.is_empty()
+                {
                     match self.follows(by_id).await? {
                         Some(true) => {}
-                        Some(false) => return Ok(format!("{at} Follow the channel to request songs.")),
-                        None => return Ok(format!("{at} Twitch could not say if you follow. Try again in a minute.")),
+                        Some(false) => {
+                            return Ok(format!("{at} Follow the channel to request songs."))
+                        }
+                        None => {
+                            return Ok(format!(
+                                "{at} Twitch could not say if you follow. Try again in a minute."
+                            ))
+                        }
                     }
                 }
                 let found = match self.find_song(&args.join(" ")).await? {
@@ -399,13 +441,21 @@ impl ChannelDo {
                     Err(m) => return Ok(format!("{at} {m}")),
                 };
                 let (queue, current) = (self.song_queue()?, self.song_current()?);
-                if let Some(m) = core::refusal(&settings, &queue, current.as_ref(), &found, by_id, is_mod) {
+                if let Some(m) =
+                    core::refusal(&settings, &queue, current.as_ref(), &found, by_id, is_mod)
+                {
                     return Ok(format!("{at} {m}"));
                 }
-                let length = if found.duration_s > 0 { format!(" ({})", clock(found.duration_s)) } else { String::new() };
+                let length = if found.duration_s > 0 {
+                    format!(" ({})", clock(found.duration_s))
+                } else {
+                    String::new()
+                };
                 let title = found.title.clone();
                 if ask.dry {
-                    return Ok(format!("{at} Added {title}{length}. (Test chat: nothing was queued.)"));
+                    return Ok(format!(
+                        "{at} Added {title}{length}. (Test chat: nothing was queued.)"
+                    ));
                 }
                 let (_, place) = self.push_song(found, who.name, by_id)?;
                 self.songs_changed()?;
@@ -416,7 +466,13 @@ impl ChannelDo {
                 })
             }
             "song" => Ok(match self.song_current()? {
-                Some(s) => format!("Now playing: {} by {} (requested by {}) {}", s.title, s.author, s.by, song_link(&s)),
+                Some(s) => format!(
+                    "Now playing: {} by {} (requested by {}) {}",
+                    s.title,
+                    s.author,
+                    s.by,
+                    song_link(&s)
+                ),
                 None => "No song is playing.".into(),
             }),
             "songlist" => {
@@ -434,12 +490,19 @@ impl ChannelDo {
                     .enumerate()
                     .map(|(i, s)| format!("{}. {}", i + 1, s.title))
                     .collect();
-                let more = if queue.len() > 3 { format!(" and {} more.", queue.len() - 3) } else { String::new() };
+                let more = if queue.len() > 3 {
+                    format!(" and {} more.", queue.len() - 3)
+                } else {
+                    String::new()
+                };
                 Ok(format!("Next up: {}{more}{link}", next.join(" | ")))
             }
             "wrongsong" => {
                 let mut queue = self.song_queue()?;
-                let Some(i) = queue.iter().rposition(|s| !by_id.is_empty() && s.by_id == by_id) else {
+                let Some(i) = queue
+                    .iter()
+                    .rposition(|s| !by_id.is_empty() && s.by_id == by_id)
+                else {
                     return Ok(format!("{at} You have no song waiting."));
                 };
                 if ask.dry {

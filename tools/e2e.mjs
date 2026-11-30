@@ -401,7 +401,10 @@ await check('widgets get their data, follow events live, and never play alerts',
   assert.equal(state.overlaysConnected, before.overlaysConnected, 'a widget is not an alert box');
 
   // A gifted sub's recipient counts toward a sub goal but plays no alert of its own.
-  await admin(`/v1/channels/${key}/test-event`, { kind: 'giftedSub', name: 'Widgetfan' });
+  // It comes from Twitch, because Try it tests never count toward a goal.
+  await sendEventSub({ subType: 'channel.subscribe', condition: { broadcaster_user_id: id },
+    event: { user_id: '7301', user_login: 'widgetfan', user_name: 'Widgetfan', broadcaster_user_id: id,
+             tier: '1000', is_gift: true } });
   const live = await widget.next((f) => f.type === 'event' && f.actor?.displayName === 'Widgetfan');
   assert.equal(live.kind, 'giftedSub');
   assert.equal(widget.frames.filter((f) => f.type === 'play').length, 0);
@@ -489,13 +492,18 @@ await check('the overlay editor saves drafts, publishes versions and pushes the 
 
 await check('a cheer updates top labels on screen', async () => {
   // Its own channel, so the cheer's alert does not join this channel's queue.
-  const tkey = `twitch:${randomChannelId()}`;
+  const tid = randomChannelId();
+  const tkey = `twitch:${tid}`;
   const widget = new Client(tkey, 'widget', 0);
   await widget.opened;
   assert.deepEqual((await widget.next((f) => f.type === 'widgets')).top, []);
-  await admin(`/v1/channels/${tkey}/test-event`, { kind: 'cheer', name: 'Small', amount: 100 });
-  await admin(`/v1/channels/${tkey}/test-event`, { kind: 'cheer', name: 'Topfan', amount: 500 });
-  await admin(`/v1/channels/${tkey}/test-event`, { kind: 'cheer', name: 'Topfan', amount: 600 });
+  // Cheers from Twitch, because Try it tests never count toward top labels.
+  const cheer = (name, bits) => sendEventSub({ subType: 'channel.cheer', condition: { broadcaster_user_id: tid },
+    event: { is_anonymous: false, user_id: name === 'Topfan' ? '7401' : '7402', user_login: name.toLowerCase(),
+             user_name: name, broadcaster_user_id: tid, message: 'yay', bits } });
+  await cheer('Small', 100);
+  await cheer('Topfan', 500);
+  await cheer('Topfan', 600);
   const top = await widget.next((f) => f.type === 'top' && f.top.some((t) => t.name === 'Topfan' && t.amount === 1100));
   assert.deepEqual(top.top, [{ kind: 'cheer', name: 'Topfan', amount: 1100 }], 'cheers add up per viewer');
   await widget.close();
