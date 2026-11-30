@@ -39,6 +39,10 @@ npm run test:e2e             # webhooks, alerts, overlay links and sign in (SKIP
 npm run test:burst           # raid burst against one channel
 ```
 
+## Deploy
+
+GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workflows/deploy.yml`). To redeploy without a new commit, run the Deploy workflow from the Actions tab. It needs one repository secret, `CLOUDFLARE_API_TOKEN`, a Cloudflare API token made from the "Edit Cloudflare Workers" template for the account in `workers/edge/wrangler.toml`. `npm run deploy` still deploys from your own machine.
+
 ## API
 
 | Route | Does |
