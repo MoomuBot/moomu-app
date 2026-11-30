@@ -47,6 +47,8 @@ export interface Tip {
 export interface StripeAccount { id: string; country: string; chargesEnabled: boolean; detailsSubmitted: boolean; due: number; domain: string; stripeStatus?: string; reasons?: string[]; needs?: string[] }
 export interface TipsView {
   platformReady: boolean; testMode?: boolean; account: StripeAccount | null; settings: TipSettings; tips: Tip[];
+  /** Test tips left out of `tips` (all but held ones), when not asked for. */
+  testTips?: number;
   pageUrl: string | null; currencies: string[]; countries: string[]; brianReady?: boolean;
 }
 export interface TipCurrency { code: string; decimals: number; min: number; max: number; suggested: number[] }
@@ -468,7 +470,7 @@ export const api = {
   importStreamElements: (key: string, body: { token: string } & Record<string, boolean | string>) =>
     request<ImportResult>('POST', `${ch(key)}/import/streamelements`, body),
   importOther: (key: string, body: MigrateBody) => request<MigrateResult>('POST', `${ch(key)}/import/other`, body),
-  tips: (key: string) => request<TipsView>('GET', `${ch(key)}/tips`),
+  tips: (key: string, withTests = false) => request<TipsView>('GET', `${ch(key)}/tips${withTests ? '?test=1' : ''}`),
   heldTips: (key: string) => request<Tip[]>('GET', `${ch(key)}/tips/held`),
   saveTipSettings: (key: string, s: TipSettings) => request<TipSettings>('POST', `${ch(key)}/tips/settings`, s),
   connectStripe: (key: string, country: string) => request<{ url: string }>('POST', `${ch(key)}/tips/connect`, { country }),
