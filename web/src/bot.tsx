@@ -169,8 +169,12 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
   const editing = open === 'new' ? blank() : open !== null ? settings.commands[open] : undefined;
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
 
+  const askBuiltin = view.builtins.find((b) => b.name === 'ask');
+
   return (
     <>
+      {askBuiltin && <AskCard ask={view.ask} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
+
       <section className="sect" aria-labelledby="cmds-title">
         <div className="sect-head">
           <div><h2 id="cmds-title">Your commands</h2></div>
@@ -292,6 +296,32 @@ function BuiltinDrawer({ b, s, readOnly, onClose, onSet, children }: { b: Builti
       <p className="sect-foot">Changes save as you make them.</p>
       {children}
     </Drawer>
+  );
+}
+
+/** !ask at the top of the Commands page: whether it can answer, and the way
+ *  in to its AI and API key, which live in its drawer. */
+function AskCard({ ask, on, replaced, onOpen }: { ask: AskView; on: boolean; replaced: boolean; onOpen(): void }) {
+  const ch = useChannel();
+  const label = (PROVIDERS.find((x) => x.value === ask.settings.provider) ?? PROVIDERS[0]).label;
+  const status = replaced ? 'Replaced by your own !ask command'
+    : !ask.keyHint ? 'Viewers ask a question and an AI answers in chat. It starts once an AI API key is added'
+      : !on ? `Off. ${label} is set up with the key ending in ${ask.keyHint}`
+        : `On. ${label} answers with the key ending in ${ask.keyHint}`;
+  const needsKey = !ask.keyHint && ch.can.own;
+  return (
+    <div className="grp link-card ask-card">
+      <Tile icon="message" />
+      <div className="gr-main">
+        <div className="t1"><span className="mono">!ask</span> AI answers</div>
+        <div className="t2">{status}</div>
+      </div>
+      <div className="link-ctl">
+        <button className={'btn sm' + (needsKey ? ' primary' : '')} type="button" onClick={onOpen}>
+          {needsKey ? 'Add API key' : ch.can.own ? 'Set up' : 'Open'}
+        </button>
+      </div>
+    </div>
   );
 }
 

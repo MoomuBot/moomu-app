@@ -264,10 +264,10 @@ pub fn error_line(provider: Provider, status: u16) -> String {
     let name = provider.label();
     match status {
         401 | 403 => {
-            format!("{name} turned down the streamer's API key. Check it on the Bot page.")
+            format!("{name} turned down the streamer's API key. Check it on the Commands page.")
         }
         402 => format!("The streamer's {name} account is out of credit."),
-        404 => format!("{name} does not know that model. Check it on the Bot page."),
+        404 => format!("{name} does not know that model. Check it on the Commands page."),
         429 => format!("{name} is busy or out of credit. Try again in a minute."),
         _ => format!("{name} did not answer. Try again in a minute."),
     }
