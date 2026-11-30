@@ -127,7 +127,7 @@ pub fn mp3_ms(data: &[u8]) -> Option<u32> {
         frames += 1;
         i += len.max(1);
     }
-    (frames > 0).then(|| (micros / 1000) as u32)
+    (frames > 0).then_some((micros / 1000) as u32)
 }
 
 #[cfg(test)]

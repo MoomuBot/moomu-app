@@ -181,7 +181,7 @@ pub fn fossabot_commands(v: &Value) -> Vec<Incoming> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|c| c["type"].as_str().map_or(true, |t| t == "custom"))
+        .filter(|c| c["type"].as_str().is_none_or(|t| t == "custom"))
         .map(|c| {
             let roles: Vec<UserLevel> = c["role_ids"]
                 .as_array()

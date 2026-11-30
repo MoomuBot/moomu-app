@@ -730,7 +730,9 @@ pub fn se_chat_stats(v: &Value) -> SeChatStats {
             let name = e["emote"].as_str().unwrap_or_default().to_string();
             let ok_id = !id.is_empty()
                 && id.len() <= 64
-                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
             if ok_id && !name.is_empty() && name.len() <= 100 {
                 emotes.push((provider.to_string(), id, name, num(&e["amount"])));
             }
@@ -784,7 +786,10 @@ pub fn add_counters(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
         if settings.counters.len() >= crate::community::MAX_COUNTERS {
             skipped.push(Skipped {
                 what: format!("Counter {raw}"),
-                why: format!("A channel can have up to {} counters", crate::community::MAX_COUNTERS),
+                why: format!(
+                    "A channel can have up to {} counters",
+                    crate::community::MAX_COUNTERS
+                ),
             });
             continue;
         }
@@ -801,7 +806,10 @@ pub fn add_counters(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
 
 /// Sylva's points settings from StreamElements' (`GET /loyalty/{se}`).
 /// StreamElements pays `amount` every `interval` minutes; Sylva pays every 5.
-pub fn loyalty_from_se(v: &Value, mut s: crate::loyalty::LoyaltySettings) -> crate::loyalty::LoyaltySettings {
+pub fn loyalty_from_se(
+    v: &Value,
+    mut s: crate::loyalty::LoyaltySettings,
+) -> crate::loyalty::LoyaltySettings {
     let l = &v["loyalty"];
     if let Some(name) = l["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
         s.name = name.to_lowercase().chars().take(20).collect();
@@ -823,15 +831,28 @@ pub fn loyalty_from_se(v: &Value, mut s: crate::loyalty::LoyaltySettings) -> cra
 
 /// Add StreamElements store items (`GET /store/{se}/items`) as rewards. An
 /// item Sylva already has by that name is left alone.
-pub fn add_store_items(store: &mut crate::store::StoreSettings, list: &Value) -> (usize, Vec<Skipped>) {
+pub fn add_store_items(
+    store: &mut crate::store::StoreSettings,
+    list: &Value,
+) -> (usize, Vec<Skipped>) {
     let mut added = 0;
     let mut skipped = Vec::new();
     for i in list.as_array().into_iter().flatten() {
-        let name: String = i["name"].as_str().unwrap_or_default().trim().chars().take(60).collect();
+        let name: String = i["name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(60)
+            .collect();
         if name.is_empty() {
             continue;
         }
-        if store.items.iter().any(|x| x.name.eq_ignore_ascii_case(&name)) {
+        if store
+            .items
+            .iter()
+            .any(|x| x.name.eq_ignore_ascii_case(&name))
+        {
             skipped.push(Skipped {
                 what: format!("Reward {name}"),
                 why: "Sylva already has a reward by that name".into(),
@@ -846,11 +867,18 @@ pub fn add_store_items(store: &mut crate::store::StoreSettings, list: &Value) ->
             continue;
         }
         let total = num(&i["quantity"]["total"]);
-        let user_s = num(&i["cooldown"]["user"]).max(num(&i["cooldown"]["global"])).max(0);
+        let user_s = num(&i["cooldown"]["user"])
+            .max(num(&i["cooldown"]["global"]))
+            .max(0);
         store.items.push(crate::store::StoreItem {
             id: String::new(),
             name,
-            description: i["description"].as_str().unwrap_or_default().chars().take(200).collect(),
+            description: i["description"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect(),
             cost: num(&i["cost"]).clamp(0, u32::MAX as i64) as u32,
             enabled: i["enabled"].as_bool().unwrap_or(true),
             stock: (total >= 0).then_some(total.min(u32::MAX as i64) as u32),
