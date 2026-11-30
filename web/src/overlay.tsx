@@ -10,7 +10,7 @@ import { useWidth } from './charts';
 import { CodeDialog, CustomFrame, FieldInput, parseFields, STARTER, testEvent, type Field, type Send } from './customWidget';
 import { Card, PageHead, remember } from './pages';
 import { Link } from './router';
-import { errorText, Icon, num, Skel, useToast } from './ui';
+import { errorText, Icon, num, Seg, Skel, useToast } from './ui';
 import { PILL_ALERTS, TWITCH_CHAT } from './widgets';
 import { Floating, Select } from './dropdown';
 
@@ -43,6 +43,19 @@ const TRY = [
 ];
 
 const newId = () => 'o' + Math.random().toString(36).slice(2, 9);
+
+/**
+ * Resolutions an overlay can be made for: the height of the OBS canvas, 16:9.
+ * The overlay is laid out at 1920 by 1080, as the preview shows it, and the
+ * overlay page scales it to the source, so a 1440p source draws it with more
+ * pixels instead of OBS stretching a 1080p picture.
+ */
+const RESOLUTIONS = [
+  { id: 720, label: '720p' }, { id: 1080, label: '1080p' }, { id: 1440, label: '1440p' }, { id: 2160, label: '4K' },
+] as const;
+const resOf = (o: Overlay) => o.resolution || 1080;
+const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
+const resName = (h: number) => (h === 2160 ? '4K' : `${h}p`);
 
 export function OverlayPage() {
   const ch = useChannel();
@@ -196,6 +209,7 @@ function Overlays() {
                 <p className="t2">
                   {o.builtin === 'alerts' ? 'Every alert, styled in Alert style' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : codeOf(o).alerts ? 'Your own code, plays alerts' : 'Your own code'}
                   {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
+                  {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
                 </p>
               </div>
               <div className="overlay-actions">
@@ -212,7 +226,7 @@ function Overlays() {
         <ol className="grp steps">
           <li className="gr"><span className="mono faint">1</span><span className="t1">Copy the overlay link</span></li>
           <li className="gr"><span className="mono faint">2</span><span className="t1">In OBS, add a Browser source and paste the link</span></li>
-          <li className="gr"><span className="mono faint">3</span><span className="t1">Set it to 1920 by 1080, then drag and resize it where you want it</span></li>
+          <li className="gr"><span className="mono faint">3</span><span className="t1">Set it to its overlay's size, 1920 by 1080 unless you picked another resolution, then drag and resize it where you want it</span></li>
         </ol>
         <p className="sect-foot">Links work without signing in, so keep them private. If one leaks, use New links at the top of this page.</p>
       </section>
@@ -338,13 +352,23 @@ function OverlayEditor({ o, link, save, onBack, onCopy, onChange, onDelete }: {
               <button key={t.kind} className="btn sm" type="button" onClick={() => send.current && testEvent(send.current, t.kind, !!code.alerts)}>{t.label}</button>
             ))}
           </div>
-          <p className="overlay-hint">This is the whole Browser Source at 1920 by 1080. Make it smaller and move it in OBS.</p>
+          <p className="overlay-hint">
+            This is the whole Browser Source. Set it to {sizeText(resOf(o))} in OBS, then make it smaller and move it there.
+            {resOf(o) !== 1080 && ' It is drawn at 1920 by 1080 and scaled up, so it looks the same, only sharper.'}
+          </p>
         </div>
 
         <div className="stack">
           <Card id="ov-name" title="Name">
             <div className="card-body">
               <input className="input" aria-label="Name" value={o.name} maxLength={60} onChange={(e) => onChange({ ...o, name: e.target.value })} />
+            </div>
+          </Card>
+
+          <Card id="ov-res" title="Resolution" desc="Match your OBS canvas. Higher ones look sharper on stream.">
+            <div className="card-body">
+              <Seg label="Resolution" full options={RESOLUTIONS} value={resOf(o)}
+                onChange={(h) => onChange({ ...o, resolution: h === 1080 ? undefined : h })} />
             </div>
           </Card>
 

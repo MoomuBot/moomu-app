@@ -54,7 +54,17 @@ pub(crate) struct Overlay {
     pub code: Option<Value>,
     #[serde(default)]
     pub sounds: Vec<Sound>,
+    /// The height of the OBS Browser Source, for a canvas other than 1080p:
+    /// 720, 1440 or 2160. The overlay is laid out at 1920 by 1080 as in the
+    /// dashboard's preview and scaled to the source, so at 1440p or 4K the
+    /// browser draws it with more pixels instead of OBS stretching a 1080p
+    /// picture. `None` is 1080p: the widget fills the source as it always has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<u32>,
 }
+
+/// Source heights an overlay can be made for, with 16:9 widths.
+pub(crate) const RESOLUTIONS: [u32; 4] = [720, 1080, 1440, 2160];
 
 const KINDS: [&str; 11] = [
     "any",
@@ -101,6 +111,11 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
                 o.values = None;
             }
         }
+        match o.resolution {
+            None | Some(1080) => o.resolution = None,
+            Some(r) if RESOLUTIONS.contains(&r) => {}
+            Some(_) => return Err("Pick 720p, 1080p, 1440p or 4K".into()),
+        }
         if o.sounds.len() > MAX_SOUNDS {
             return Err(format!("Up to {MAX_SOUNDS} sounds on one overlay"));
         }
@@ -138,6 +153,7 @@ fn default_overlay(id: &str) -> Overlay {
         values: None,
         code: None,
         sounds: Vec::new(),
+        resolution: None,
     }
 }
 
@@ -183,6 +199,7 @@ mod tests {
             values: None,
             code: Some(serde_json::json!({ "html": "<p>hi</p>" })),
             sounds: vec![],
+            resolution: None,
         }
     }
 
@@ -207,5 +224,22 @@ mod tests {
             volume: 1.0,
         });
         assert!(validated(vec![bad_sound]).is_err());
+        let mut odd = custom("z");
+        odd.resolution = Some(1200);
+        assert!(validated(vec![odd]).is_err());
+    }
+
+    #[test]
+    fn resolutions() {
+        let mut sharp = custom("a1");
+        sharp.resolution = Some(1440);
+        let mut plain = custom("a2");
+        plain.resolution = Some(1080);
+        let list = validated(vec![sharp, plain]).unwrap();
+        assert_eq!(list[2].resolution, Some(1440));
+        assert_eq!(list[3].resolution, None, "1080p is the default");
+        let old: Overlay =
+            serde_json::from_str(r#"{"id":"alerts","name":"Alerts","builtin":"alerts"}"#).unwrap();
+        assert_eq!(old.resolution, None, "saved lists without it still load");
     }
 }

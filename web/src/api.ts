@@ -169,6 +169,12 @@ export interface Overlay {
   values?: Record<string, unknown>;
   code?: CustomCode;
   sounds: OverlaySound[];
+  /**
+   * The OBS Browser Source's height when it is not 1080p: 720, 1440 or 2160.
+   * The overlay is laid out at 1920 by 1080 and scaled to the source, so it
+   * draws sharp on a bigger canvas. Left out for 1080p.
+   */
+  resolution?: number | null;
 }
 export interface SceneState {
   draft: Scene;
