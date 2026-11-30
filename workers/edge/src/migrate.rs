@@ -264,7 +264,7 @@ impl ChannelDo {
             .filter_map(|r| Some((clean_login(&r.login)?, r.n.max(0.0).round() as i64)))
             .filter(|(_, n)| *n > 0)
             .collect();
-        out.sort_by(|a, b| b.1.cmp(&a.1));
+        out.sort_by_key(|b| std::cmp::Reverse(b.1));
         let mut seen = std::collections::HashSet::new();
         out.retain(|(l, _)| seen.insert(l.clone()));
         out.truncate(MAX_FILE_ROWS);
