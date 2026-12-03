@@ -75,25 +75,27 @@ An app cannot approve other apps or list or remove them; those need the streamer
 
 ## Song requests
 
-Viewers add songs with `!sr`; Sylva keeps the queue and the song up now, and
-Sylva Control plays them in the streamer's Spotify app (Spotify Premium) and
-reports what it is doing. Songs are found on Spotify with the streamer's own
-Spotify sign in; a YouTube link is searched on Spotify by its title. Types are in
+Viewers add songs with `!sr`. Sylva finds the song on Spotify with the
+streamer's own Spotify sign in and adds it straight to their Spotify queue
+(Spotify Premium), keeping its own row of who asked for what. A YouTube link is
+searched on Spotify by its title. Spotify can't take a song back out of its
+queue, so removing a request marks it and Sylva skips it when Spotify reaches
+it. While requests wait or one plays, the channel reads what Spotify plays every
+few seconds and lines the requests up with it. Types are in
 `crates/sylva-core/src/songs.rs`.
 
 | Route | Does |
 | --- | --- |
-| `GET songs` | `SongsView`: settings, `current`, `queue`, `playback`, `playerOnline`, `history`, `spotify` (`ready`, `name`, `premium`) |
+| `GET songs` | `SongsView`: `settings`, `now` (what Spotify plays, with `requestId` when it is a request), `requests` (waiting, oldest first), `skipping` (removed ones still in Spotify's queue), `history`, `spotify` (`ready`, `name`, `needsPremium`, `needsReconnect`), `banned` |
 | `POST songs/spotify/connect` | Owner only. `{ url }`: the Spotify page to send the streamer to. Spotify returns them to `/auth/spotify/callback` |
 | `POST songs/spotify/disconnect` | Owner only. Forget the Spotify sign in |
-| `GET songs/spotify/token` | Owner only. `{ accessToken, expiresAt }` for Sylva Control to drive Spotify; 409 with words when Spotify is not connected |
-| `POST songs/settings` | Save `SongSettings` (editors and the owner) |
-| `POST songs/add` `{ query }` | Add a link or a search, as the streamer |
-| `POST songs/next` `{ from }` | Finish the song up now and start the next. `from` is the song id the caller thinks is up; a stale id does nothing, so a track end and a skip never skip twice |
-| `POST songs/{id}/remove`, `POST songs/{id}/move` `{ to }`, `POST songs/clear` | Change the queue. Removing the song up now skips it |
-| `POST songs/control` | A `SongControl` (`play`, `pause`, `seek`, `volume`) for the player, sent to every feed socket as `songControl` |
-| `POST songs/player` | The player's `Playback`: `songId`, `playing`, `positionMs`, `volume`, `status`. Send it on every change and every 10 seconds while open; `playerOnline` turns false 45 seconds after the last one |
+| `POST songs/settings` | Save `SongSettings` (editors and the owner). `service` must be `spotify` for now; `voteskipVotes` is 1 to 50 |
+| `POST songs/add` `{ query }` | Add a link or a search to Spotify's queue, as the streamer |
+| `POST songs/skip` `{ id? }` | Skip what Spotify plays. With `id`, only if that request is still the one playing, so two clicks never skip twice |
+| `POST songs/{id}/remove`, `POST songs/clear` | Take requests out. They are skipped when they come up; the one playing is skipped at once |
+| `POST songs/unban` `{ track }` | Let a banned Spotify track be requested again |
 
-Feed sockets also get `songs` frames (a `SongsView`) whenever any of it
-changes. `GET /v1/public/{login}/songs` is the queue for the public channel
-page, without viewer ids.
+Feed sockets also get `songs` frames (a `SongsView`) whenever the requests or
+what Spotify plays change. `GET /v1/public/{login}/songs` is the queue for the
+public channel page, without viewer ids or what the streamer plays for
+themselves.

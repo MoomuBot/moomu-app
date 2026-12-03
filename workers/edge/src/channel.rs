@@ -1110,6 +1110,9 @@ impl DurableObject for ChannelDo {
         if let Err(e) = self.run_tip_releases(now).await {
             console_error!("A held tip could not be released: {e}");
         }
+        if let Err(e) = self.run_songs(now).await {
+            console_error!("Spotify could not be read for song requests: {e}");
+        }
         self.schedule().await?;
         Response::ok("ok")
     }
@@ -1964,7 +1967,7 @@ impl ChannelDo {
 
     /// Set the one alarm a Durable Object has to the earliest thing waiting:
     /// the timeout of the alert on screen, the next timer message, points or
-    /// `!filesay` line.
+    /// `!filesay` line, or the next read of Spotify for song requests.
     pub(crate) async fn schedule(&self) -> Result<()> {
         let now = Date::now().as_millis() as i64;
         let alert = self
@@ -1976,6 +1979,7 @@ impl ChannelDo {
         let raffle = self.next_raffle_at()?;
         let viewers = self.next_viewers_at()?;
         let tips = self.next_tip_at()?;
+        let songs = self.next_songs_at()?;
         let storage = self.state.storage();
         match alert
             .into_iter()
@@ -1985,6 +1989,7 @@ impl ChannelDo {
             .chain(raffle)
             .chain(viewers)
             .chain(tips)
+            .chain(songs)
             .min()
         {
             // Careful: a Duration here is an offset from now, not a timestamp.

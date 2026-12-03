@@ -315,12 +315,13 @@ export interface PublicCommands {
   channel: string; login: string; commands: PublicCommand[]; counters: BotCounter[];
 }
 export type SongWho = 'everyone' | 'followers' | 'subscriber' | 'vip' | 'moderator';
-export interface SongSettings { enabled: boolean; who: SongWho; maxQueue: number; maxPerUser: number; maxDurationS: number; liveOnly: boolean }
-export interface Song { id: number; track: string; videoId: string; title: string; author: string; durationS: number; by: string; byId: string; at: number }
-export interface Playback { songId: number | null; playing: boolean; positionMs: number; volume: number; status: string | null; at: number }
-export interface SpotifyLink { ready: boolean; name: string | null; premium: boolean }
-export interface SongsView { settings: SongSettings; current: Song | null; queue: Song[]; playback: Playback; playerOnline: boolean; history: Song[]; spotify: SpotifyLink }
-export type SongControl = { action: 'play' } | { action: 'pause' } | { action: 'seek'; positionMs: number } | { action: 'volume'; volume: number };
+export type SongService = 'spotify' | 'youtube' | 'soundcloud';
+export interface SongSettings { enabled: boolean; service: SongService; who: SongWho; maxQueue: number; maxPerUser: number; maxDurationS: number; liveOnly: boolean; voteskipVotes: number }
+export interface Song { id: number; track: string; videoId: string; title: string; author: string; durationS: number; by: string; byId: string; at: number; removed?: boolean }
+export interface NowPlaying { track: string; title: string; author: string; durationMs: number; positionMs: number; playing: boolean; requestId: number | null; at: number }
+export interface SpotifyLink { ready: boolean; name: string | null; needsPremium: boolean; needsReconnect: boolean }
+export interface BannedSong { track: string; title: string; author: string }
+export interface SongsView { settings: SongSettings; now: NowPlaying | null; playing: Song | null; requests: Song[]; skipping: number; history: Song[]; spotify: SpotifyLink; banned: BannedSong[] }
 export interface PublicSong { title: string; author: string; track?: string; videoId: string; durationS: number; by: string }
 export interface PublicSongs { enabled: boolean; who: SongWho; current: PublicSong | null; queue: PublicSong[]; playing: boolean; positionMs: number; at: number }
 export interface PublicProfile {
@@ -485,13 +486,12 @@ export const api = {
   songs: (key: string) => request<SongsView>('GET', `${ch(key)}/songs`),
   saveSongSettings: (key: string, s: SongSettings) => request<SongsView>('POST', `${ch(key)}/songs/settings`, s),
   addSong: (key: string, query: string) => request<SongsView>('POST', `${ch(key)}/songs/add`, { query }),
-  nextSong: (key: string, from: number | null) => request<SongsView>('POST', `${ch(key)}/songs/next`, { from }),
+  skipSong: (key: string, id: number | null) => request<SongsView>('POST', `${ch(key)}/songs/skip`, { id }),
   clearSongs: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/clear`),
   removeSong: (key: string, id: number) => request<SongsView>('POST', `${ch(key)}/songs/${id}/remove`),
-  moveSong: (key: string, id: number, to: number) => request<SongsView>('POST', `${ch(key)}/songs/${id}/move`, { to }),
+  unbanSong: (key: string, track: string) => request<SongsView>('POST', `${ch(key)}/songs/unban`, { track }),
   spotifyConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/songs/spotify/connect`),
   spotifyDisconnect: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/spotify/disconnect`),
-  songControl: (key: string, c: SongControl) => request<SongsView>('POST', `${ch(key)}/songs/control`, c),
   publicSongs: (login: string) => request<PublicSongs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`),
   publicProfile: (login: string) => request<PublicProfile>('GET', `/v1/public/${encodeURIComponent(login)}/profile`),
   chatTop: () => request<ChatTopRow[]>('GET', '/v1/chatstats/top'),

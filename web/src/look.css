@@ -1397,6 +1397,13 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
 .sr-add-field { flex: 1; min-width: 0; }
 .sr-add-field .input { width: 100%; }
 .sr-row .gr-main { min-width: 0; }
+.sr-svc { display: flex; flex-direction: column; gap: 8px; }
+.sr-svc .seg { align-self: flex-start; max-width: 100%; }
+.sr-svc .seg button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.sr-soon { font: 500 12px/16px var(--sans); color: var(--muted); }
+.sr-num { flex: none; width: 24px; font: 500 13px/20px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sr-by { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.sr-row .icon-btn { width: 44px; height: 44px; }
 .gr.off .t1 { color: var(--muted); }
 .sr-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--bar-hover); overflow: hidden; }
 .sr-bar > span { display: block; height: 100%; background: var(--ink-2); }
@@ -1410,6 +1417,7 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
   .sr-now-row { flex-wrap: wrap; }
   .sr-ctl { width: 100%; }
   .sr-foot input[type="range"] { width: 104px; }
+  .sr-by { max-width: 96px; }
 }
 
 /* ---------- Public tip page ----------

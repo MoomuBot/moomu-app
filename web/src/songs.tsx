@@ -1,9 +1,9 @@
-// The Song requests page: what is playing, the queue, and the rules for !sr.
-// Sylva Control plays them in Spotify; this page drives it through Sylva, and the
-// rules match crates/sylva-core/src/songs.rs.
+// The Song requests page: where requests go, what Spotify plays, the requests
+// waiting, and the rules and chat commands for them. !sr adds songs straight to
+// the streamer's Spotify queue; the rules match crates/sylva-core/src/songs.rs.
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Builtin, type BotView, type BuiltinSetting, type Song, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
+import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongService, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { NumberField } from './moderation';
@@ -26,7 +26,11 @@ const CMD_WHO: { id: UserLevel; label: string }[] = [
 ];
 const ORDER: UserLevel[] = ['everyone', 'subscriber', 'vip', 'moderator', 'broadcaster'];
 const LENGTHS = [180, 300, 420, 600, 900, 1200, 1800, 3600];
-const CONTROL_URL = 'https://github.com/SylvaBot/sylva-control/releases/latest';
+const SERVICES: { id: SongService; label: string; ready: boolean }[] = [
+  { id: 'spotify', label: 'Spotify', ready: true },
+  { id: 'youtube', label: 'YouTube', ready: false },
+  { id: 'soundcloud', label: 'SoundCloud', ready: false },
+];
 
 /** Where a song lives: Spotify, or YouTube for songs queued before Spotify. */
 export function songLink(s: { track?: string; videoId: string }): string {
@@ -62,8 +66,8 @@ export function SongsPage() {
 
   useEffect(() => {
     load();
-    // Requests arrive from chat and Sylva Control reports as it plays.
-    const t = setInterval(() => { if (!document.hidden) load(); }, 3_000);
+    // Requests arrive from chat, and Spotify moves on by itself.
+    const t = setInterval(() => { if (!document.hidden) load(); }, 5_000);
     return () => clearInterval(t);
   }, [load]);
 
@@ -80,7 +84,7 @@ export function SongsPage() {
 
   return (
     <div className="page">
-      <PageHead title="Song requests" desc="Viewers ask for songs with !sr. Sylva Control plays them in Spotify on your PC, so only you choose what reaches the stream.">
+      <PageHead title="Song requests" desc="Viewers ask for songs with !sr. They go straight into your Spotify queue, and Sylva keeps track of who asked for what.">
         {view && (
           <label className="sr-master">
             <span>{view.settings.enabled ? 'Taking requests' : 'Requests off'}</span>
@@ -93,17 +97,12 @@ export function SongsPage() {
       {!view && !failed && <SkelCard rows={4} />}
       {view && (
         <div className="stack">
-          <SpotifyCard view={view} onRun={run} />
-          {!view.playerOnline && (
-            <div className="notice">
-              <span>Sylva Control plays the songs in Spotify. Open both on your streaming PC and the queue starts there.</span>
-              <a className="btn sm" href={CONTROL_URL} target="_blank" rel="noreferrer"><Icon id="download" />Get Sylva Control</a>
-            </div>
-          )}
+          <Service view={view} onSave={saveSettings} onRun={run} />
           <NowPlaying view={view} onRun={run} />
-          <Queue view={view} onRun={run} />
+          <Requests view={view} onRun={run} />
           <Rules view={view} onSave={saveSettings} />
           <SongCommands />
+          {view.banned.length > 0 && <Banned list={view.banned} onRun={run} />}
           {view.history.length > 0 && <History list={view.history} />}
         </div>
       )}
@@ -111,7 +110,30 @@ export function SongsPage() {
   );
 }
 
-function SpotifyCard({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, done?: string): void }) {
+/** Where requests go, and the Spotify sign in that takes them. */
+function Service({ view, onSave, onRun }: { view: SongsView; onSave(s: SongSettings, done: string): void; onRun(p: Promise<SongsView>, done?: string): void }) {
+  const ch = useChannel();
+  const current = view.settings.service ?? 'spotify';
+  return (
+    <section className="sect" aria-labelledby="sr-svc-title">
+      <div className="sect-head"><div><h2 id="sr-svc-title">Where requests go</h2></div></div>
+      <div className="sr-svc">
+        <div className="seg sm" role="radiogroup" aria-labelledby="sr-svc-title">
+          {SERVICES.map((x) => (
+            <button key={x.id} type="button" role="radio" aria-checked={current === x.id}
+              disabled={!ch.can.edit || !x.ready}
+              onClick={() => { if (current !== x.id) onSave({ ...view.settings, service: x.id }, `Requests go to ${x.label}`); }}>
+              {x.label}{!x.ready && <span className="sr-soon">Soon</span>}
+            </button>
+          ))}
+        </div>
+        {current === 'spotify' && <SpotifyLinkRow view={view} onRun={onRun} />}
+      </div>
+    </section>
+  );
+}
+
+function SpotifyLinkRow({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, done?: string): void }) {
   const ch = useChannel();
   const toast = useToast();
   const sp = view.spotify;
@@ -136,86 +158,78 @@ function SpotifyCard({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsV
       setBusy(false);
     }
   };
+  const connectBtn = (label: string, primary: boolean) => sp.ready && ch.can.own ? (
+    <button className={'btn sm' + (primary ? ' primary' : '')} type="button" disabled={busy} onClick={() => void connect()}>
+      {busy ? 'Opening Spotify' : label}
+    </button>
+  ) : null;
 
-  if (sp.name && sp.premium) {
+  if (!sp.ready) return <div className="notice"><span>Spotify is not set up on this Sylva server yet, so requests can't be taken.</span></div>;
+  if (!sp.name) {
     return (
       <div className="notice">
-        <span>Songs play in Spotify as {sp.name}.</span>
-        {ch.can.own && <button className="btn sm" type="button" onClick={() => onRun(api.spotifyDisconnect(ch.key), 'Spotify disconnected')}>Disconnect</button>}
+        <span>Connect your Spotify to take requests. Songs go into your Spotify queue, which needs Spotify Premium.</span>
+        {connectBtn('Connect Spotify', true)}
       </div>
     );
   }
-  const text = !sp.ready
-    ? 'Spotify is not set up on this Sylva server yet, so songs cannot be found or played.'
-    : sp.name
-      ? `${sp.name} is not on Spotify Premium. Spotify only lets apps play songs for Premium accounts.`
-      : 'Connect Spotify to take requests. Songs are found on Spotify and play in your Spotify app. Spotify Premium is needed.';
   return (
-    <div className="notice">
-      <span>{text}</span>
-      {sp.ready && ch.can.own && (
-        <button className="btn sm primary" type="button" disabled={busy} onClick={() => void connect()}>
-          {busy ? 'Opening Spotify' : sp.name ? 'Connect again' : 'Connect Spotify'}
-        </button>
+    <>
+      {sp.needsPremium && (
+        <div className="notice warn">
+          <span>Spotify turned the last request away because {sp.name} is not on Spotify Premium. Spotify only lets apps add to the queue for Premium accounts.</span>
+        </div>
       )}
-    </div>
+      {sp.needsReconnect && (
+        <div className="notice">
+          <span>Connect Spotify again so !songlike can save songs to your Liked Songs.</span>
+          {connectBtn('Connect again', false)}
+        </div>
+      )}
+      <div className="notice">
+        <span>Requests go to the Spotify queue of {sp.name}. Keep Spotify playing on your streaming PC.</span>
+        {ch.can.own && <button className="btn sm" type="button" onClick={() => onRun(api.spotifyDisconnect(ch.key), 'Spotify disconnected')}>Disconnect</button>}
+      </div>
+    </>
   );
 }
 
 function NowPlaying({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, done?: string): void }) {
   const ch = useChannel();
-  const s = view.current;
-  const p = view.playback;
-  const loaded = !!s && p.songId === s.id && view.playerOnline;
-  const playing = loaded && p.playing;
-  const pos = usePosition(loaded ? p.positionMs : 0, p.at, playing);
-  const total = (s?.durationS ?? 0) * 1000;
-  const pct = total ? Math.min(100, (pos / total) * 100) : 0;
-  const can = ch.can.moderate;
+  const n = view.now;
+  const req = n && n.requestId != null && view.playing?.id === n.requestId ? view.playing : null;
+  const pos = usePosition(n?.positionMs ?? 0, n?.at ?? 0, !!n?.playing);
+  const total = n?.durationMs ?? 0;
+  const shown = Math.min(pos, total || pos);
+  const pct = total ? Math.min(100, (shown / total) * 100) : 0;
+  const link = n?.track ? `https://open.spotify.com/track/${n.track}` : null;
 
   return (
     <section className="sect" aria-labelledby="sr-now-title">
       <div className="sect-head"><div><h2 id="sr-now-title">Now playing</h2></div></div>
       <div className="card sr-now">
-        {!s ? (
-          <p className="empty"><Icon id="music" />Nothing is playing. The next request starts right away.</p>
+        {!n ? (
+          <p className="empty"><Icon id="music" />{view.spotify.name ? 'Nothing is playing on Spotify.' : 'Connect Spotify to see what plays.'}</p>
         ) : (
           <>
             <div className="sr-now-row">
               <span className="tile" aria-hidden="true"><Icon id="music" /></span>
               <div className="sr-now-text">
-                <a className="t1 sr-title" href={songLink(s)} target="_blank" rel="noreferrer">{s.title}</a>
-                <div className="t2">{[s.author, `asked by ${s.by}`].filter(Boolean).join(' · ')}</div>
+                {link ? <a className="t1 sr-title" href={link} target="_blank" rel="noreferrer">{n.title}</a> : <div className="t1 sr-title">{n.title}</div>}
+                <div className="t2">{[n.author, req ? `asked by ${req.by}` : 'from your Spotify', n.playing ? null : 'paused'].filter(Boolean).join(' · ')}</div>
               </div>
-              <div className="sr-ctl">
-                <button className="icon-btn lg" type="button" disabled={!can || !view.playerOnline}
-                  aria-label={playing ? 'Pause' : 'Play'}
-                  onClick={() => onRun(api.songControl(ch.key, { action: playing ? 'pause' : 'play' }))}>
-                  <Icon id={playing ? 'pause' : 'play'} />
-                </button>
-                <button className="icon-btn lg" type="button" disabled={!can} aria-label="Skip"
-                  onClick={() => onRun(api.nextSong(ch.key, s.id), 'Skipped')}>
-                  <Icon id="skip" />
-                </button>
-              </div>
+              {ch.can.moderate && (
+                <div className="sr-ctl">
+                  <button className="btn" type="button" onClick={() => onRun(api.skipSong(ch.key, n.requestId), 'Skipped')}>
+                    <Icon id="skip" />Skip
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="sr-time">
-              <span className="mono">{clock(pos / 1000)}</span>
-              <input type="range" className="sr-seek" min={0} max={Math.max(1, total)} step={1000} value={Math.min(pos, total)}
-                aria-label="Position" disabled={!can || !loaded || !total}
-                style={{ '--p': pct + '%' } as React.CSSProperties}
-                onChange={(e) => onRun(api.songControl(ch.key, { action: 'seek', positionMs: Number(e.target.value) }))} />
+            <div className="sr-time" aria-hidden={!total}>
+              <span className="mono">{clock(shown / 1000)}</span>
+              <span className="sr-bar"><span style={{ width: pct + '%' }} /></span>
               <span className="mono">{total ? clock(total / 1000) : '-'}</span>
-            </div>
-            <div className="sr-foot">
-              <span className="t2">{!view.playerOnline ? 'Waiting for Sylva Control' : p.status ? p.status : playing ? 'Playing in Spotify' : loaded ? 'Paused' : 'Press play to start it in Spotify'}</span>
-              <span className="slider">
-                <Icon id="vol" />
-                <input type="range" min={0} max={100} step={5} aria-label="Volume" value={p.volume} disabled={!can || !view.playerOnline}
-                  style={{ '--p': p.volume + '%' } as React.CSSProperties}
-                  onChange={(e) => onRun(api.songControl(ch.key, { action: 'volume', volume: Number(e.target.value) }))} />
-                <span className="mono faint">{p.volume}%</span>
-              </span>
             </div>
           </>
         )}
@@ -224,24 +238,29 @@ function NowPlaying({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsVi
   );
 }
 
-function Queue({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, done?: string): void }) {
+function Requests({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, done?: string): void }) {
   const ch = useChannel();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const can = ch.can.moderate;
-  const q = view.queue;
+  const q = view.requests;
   const total = q.reduce((n, s) => n + s.durationS, 0);
 
   const add = async () => {
     setBusy(true);
-    await onRun(api.addSong(ch.key, query), 'Added to the queue');
+    await onRun(api.addSong(ch.key, query), 'Added to your Spotify queue');
     setBusy(false);
     setQuery('');
   };
 
+  const desc = [
+    q.length ? `${q.length} song${q.length === 1 ? '' : 's'}, ${clock(total)} in all` : null,
+    view.skipping ? `${view.skipping} removed song${view.skipping === 1 ? '' : 's'} will be skipped when Spotify reaches ${view.skipping === 1 ? 'it' : 'them'}` : null,
+  ].filter(Boolean).join('. ') || undefined;
+
   return (
-    <Card id="sr-queue" title="Queue" desc={q.length ? `${q.length} song${q.length === 1 ? '' : 's'}, ${clock(total)} in all` : undefined}
-      action={can && q.length > 0 ? <button className="btn sm" type="button" onClick={() => onRun(api.clearSongs(ch.key), 'Queue cleared')}>Clear</button> : undefined}>
+    <Card id="sr-queue" title="Requests" desc={desc}
+      action={can && q.length > 0 ? <button className="btn sm" type="button" onClick={() => onRun(api.clearSongs(ch.key), 'Requests cleared')}>Clear all</button> : undefined}>
       {can && (
         <form className="sr-add" onSubmit={(e) => { e.preventDefault(); if (query.trim()) void add(); }}>
           <label className="search sr-add-field">
@@ -252,18 +271,19 @@ function Queue({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView>, 
         </form>
       )}
       <div className="grp">
-        {q.length === 0 && <div className="empty">No songs waiting. Viewers add them with !sr and a link or a song name.</div>}
+        {q.length === 0 && <div className="empty">No requests waiting. Viewers add them with !sr and a song name or a Spotify link.</div>}
         {q.map((s, i) => (
           <div className="gr sr-row" key={s.id}>
+            <span className="sr-num mono" aria-hidden="true">{i + 1}</span>
             <div className="gr-main">
               <a className="t1 sr-title" href={songLink(s)} target="_blank" rel="noreferrer">{s.title}</a>
-              <div className="t2">{s.by} · {clock(s.durationS)}</div>
+              <div className="t2">{[s.author, clock(s.durationS)].filter(Boolean).join(' · ')}</div>
             </div>
+            <span className="sr-by">{s.by}</span>
             {can && (
               <div className="gr-ctl">
-                <button className="icon-btn" type="button" aria-label={`Play ${s.title} next`} disabled={i === 0} onClick={() => onRun(api.moveSong(ch.key, s.id, 0))}><Icon id="arrow-up" /></button>
-                <button className="icon-btn" type="button" aria-label={`Move ${s.title} down`} disabled={i === q.length - 1} onClick={() => onRun(api.moveSong(ch.key, s.id, i + 1))}><Icon id="arrow-down" /></button>
-                <button className="icon-btn" type="button" aria-label={`Remove ${s.title}`} onClick={() => onRun(api.removeSong(ch.key, s.id), 'Removed')}><Icon id="trash" /></button>
+                <button className="icon-btn" type="button" aria-label={`Remove ${s.title}, asked by ${s.by}`} title="Remove"
+                  onClick={() => onRun(api.removeSong(ch.key, s.id), 'Removed. Sylva skips it when it comes up')}><Icon id="trash" /></button>
               </div>
             )}
           </div>
@@ -299,6 +319,10 @@ function Rules({ view, onSave }: { view: SongsView; onSave(s: SongSettings, done
           <div className="gr-ctl"><NumberField label="Songs each viewer can have waiting" value={s.maxPerUser} min={1} max={20} onChange={(n) => set({ maxPerUser: n })} /></div>
         </div>
         <div className="gr">
+          <div className="gr-main"><div className="t1">Votes to skip</div><div className="t2">How many viewers !voteskip needs to skip the song playing.</div></div>
+          <div className="gr-ctl"><NumberField label="Votes to skip" value={s.voteskipVotes ?? 3} min={1} max={50} onChange={(n) => set({ voteskipVotes: n })} /></div>
+        </div>
+        <div className="gr">
           <div className="gr-main"><div className="t1">Only while live</div><div className="t2">Viewers can't request songs while you are offline.</div></div>
           <div className="gr-ctl"><Switch label="Only while live" on={s.liveOnly} disabled={ro} onChange={(v) => set({ liveOnly: v })} /></div>
         </div>
@@ -328,6 +352,7 @@ function SongCommands() {
   return (
     <Card id="sr-cmds" title="Chat commands" desc={view.settings.enabled ? 'Who can use each one. !sr follows the Who can request rule too.' : 'These answer once the chat bot is on, on the Commands page.'}>
       <div className="grp">
+        {list.length === 0 && <div className="empty">No song commands on this server yet.</div>}
         {list.map((b) => {
           const s = mine(b);
           const levels = CMD_WHO.filter((l) => ORDER.indexOf(l.id) >= ORDER.indexOf(b.min));
@@ -347,6 +372,27 @@ function SongCommands() {
             </div>
           );
         })}
+      </div>
+    </Card>
+  );
+}
+
+function Banned({ list, onRun }: { list: BannedSong[]; onRun(p: Promise<SongsView>, done?: string): void }) {
+  const ch = useChannel();
+  return (
+    <Card id="sr-banned" title="Banned songs" desc="Moderators ban songs with !bansong. These can't be requested.">
+      <div className="grp">
+        {list.map((b) => (
+          <div className="gr" key={b.track}>
+            <div className="gr-main">
+              <a className="t1 sr-title" href={`https://open.spotify.com/track/${b.track}`} target="_blank" rel="noreferrer">{b.title}</a>
+              {b.author && <div className="t2">{b.author}</div>}
+            </div>
+            {ch.can.moderate && (
+              <div className="gr-ctl"><button className="btn sm" type="button" onClick={() => onRun(api.unbanSong(ch.key, b.track), `${b.title} can be requested again`)}>Unban</button></div>
+            )}
+          </div>
+        ))}
       </div>
     </Card>
   );

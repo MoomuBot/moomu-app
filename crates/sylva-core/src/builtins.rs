@@ -671,7 +671,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "sr",
             Music,
-            "Adds a YouTube song to the queue, from a link or a search",
+            "Adds a song to the streamer's Spotify queue, from a Spotify or YouTube link or a search",
             "!sr never gonna give you up",
             Everyone,
             0,
@@ -682,7 +682,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "song",
             Music,
-            "Says which song is playing and who asked for it",
+            "Says which song is playing, and who asked for it when it was a request",
             "!song",
             Everyone,
             10,
@@ -693,8 +693,32 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "songlist",
             Music,
-            "Says the next songs and links to the full queue",
+            "Says the next requests and links to the full list",
             "!songlist",
+            Everyone,
+            10,
+        )
+    },
+    Builtin {
+        aliases: &["upnext", "nextsong"],
+        on: false,
+        ..b(
+            "next",
+            Music,
+            "Says which request plays next",
+            "!next",
+            Everyone,
+            10,
+        )
+    },
+    Builtin {
+        aliases: &["position", "mysong"],
+        on: false,
+        ..b(
+            "pos",
+            Music,
+            "Says where your request is in the queue",
+            "!pos",
             Everyone,
             10,
         )
@@ -704,20 +728,106 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "wrongsong",
             Music,
-            "Takes your newest request out of the queue",
+            "Takes your newest request out. It is skipped when it comes up in Spotify",
             "!wrongsong",
             Everyone,
             0,
         )
     },
     Builtin {
-        aliases: &["skip", "nextsong"],
+        on: false,
+        ..b(
+            "voteskip",
+            Music,
+            "Chat votes to skip the song playing. Set the votes it needs on the Song requests page",
+            "!voteskip",
+            Everyone,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["skip"],
         min: UserLevel::Vip,
         ..b(
             "skipsong",
             Music,
-            "Skips the song that is playing",
-            "!skipsong",
+            "Skips the song playing in Spotify",
+            "!skip",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["resume"],
+        min: UserLevel::Vip,
+        on: false,
+        ..b(
+            "play",
+            Music,
+            "Resumes Spotify",
+            "!play",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
+        min: UserLevel::Vip,
+        on: false,
+        ..b(
+            "pause",
+            Music,
+            "Pauses Spotify",
+            "!pause",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["volume"],
+        min: UserLevel::Vip,
+        on: false,
+        ..b(
+            "vol",
+            Music,
+            "Says Spotify's volume, or sets it from 0 to 100",
+            "!vol 40",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["likesong"],
+        min: UserLevel::Vip,
+        on: false,
+        ..b(
+            "songlike",
+            Music,
+            "Saves the song playing to the streamer's Liked Songs on Spotify",
+            "!songlike",
+            Moderator,
+            10,
+        )
+    },
+    Builtin {
+        min: Moderator,
+        on: false,
+        ..b(
+            "bansong",
+            Music,
+            "Bans the song playing, or a named one, from requests and skips it",
+            "!bansong",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
+        min: Moderator,
+        on: false,
+        ..b(
+            "togglesr",
+            Music,
+            "Turns song requests on or off",
+            "!togglesr",
             Moderator,
             0,
         )
@@ -1240,11 +1350,27 @@ mod tests {
             ("queue", "songlist"),
             ("wrongsong", "wrongsong"),
             ("skip", "skipsong"),
+            // And these on 2026-12-03, most off until the streamer turns them on.
+            ("togglesr", "togglesr"),
+            ("bansong", "bansong"),
+            ("pause", "pause"),
+            ("play", "play"),
+            ("vol", "vol"),
+            ("volume", "vol"),
+            ("songlike", "songlike"),
+            ("pos", "pos"),
+            ("next", "next"),
+            ("voteskip", "voteskip"),
         ] {
             assert_eq!(builtin(word).unwrap().name, name, "{word}");
             assert_eq!(builtin(word).unwrap().group, Music);
         }
-        assert!(builtin("volume").is_none());
+        // Commands that act on the streamer's Spotify start with moderators.
+        for name in [
+            "skipsong", "play", "pause", "vol", "songlike", "bansong", "togglesr",
+        ] {
+            assert_eq!(builtin(name).unwrap().level, Moderator, "{name}");
+        }
         // !ask comes first (Josh asked for it above the others on 2026-11-29).
         assert_eq!(BUILTINS[0].name, "ask");
         assert_eq!(builtin("delquote").unwrap().name, "deletequote");

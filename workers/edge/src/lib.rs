@@ -349,7 +349,6 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["tips"])
                 | (Method::Get, ["tips", "held"])
                 | (Method::Get, ["songs"])
-                | (Method::Get, ["songs", "spotify", "token"])
                 | (Method::Post, ["songs", ..])
                 | (Method::Post, ["tips", ..])
                 | (Method::Post, ["alerts", ..]) => forward(req, &env, key, rest, None).await,
