@@ -165,7 +165,8 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
   const waiting = (needs: 'commands' | 'moderation') => view.permissions[needs] !== 'ok'
     && view.builtins.some((b) => b.needs === needs && mine(b).enabled && !replaced(b));
   const commands = settings.commands.map((c, i) => ({ c, i })).filter(({ c }) => match(c.name, c.aliases, c.reply));
-  const builtins = view.builtins.filter((b) => match(b.name, b.aliases, b.about));
+  // Song request commands live on the Song requests page.
+  const builtins = view.builtins.filter((b) => b.group !== 'music' && match(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? settings.commands[open] : undefined;
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
 
@@ -208,7 +209,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
       </section>
 
       <section className="sect" aria-labelledby="builtin-title">
-        <div className="sect-head"><div><h2 id="builtin-title">Built in</h2><p>Ready in every channel. A command of yours with the same name takes its place.</p></div></div>
+        <div className="sect-head"><div><h2 id="builtin-title">Built in</h2><p>Ready in every channel. A command of yours with the same name takes its place. Song request commands are on the <Link href="/app/songs">Song requests</Link> page.</p></div></div>
         {waiting('commands') && (
           <div className="notice">
             <span>Some built-in commands need {ch.can.own ? 'your' : `${ch.name}'s`} permission{view.permissions.commands === 'expired' ? ' again, because Twitch no longer accepts the old one.' : ' to make clips, change the title and category, and see followers.'}</span>

@@ -1,17 +1,18 @@
-//! Song requests: viewers ask for a song with `!sr`, Sylva keeps the queue,
-//! and Sylva Control plays it in the streamer's Spotify app.
+//! Song requests: viewers ask for a song with `!sr`, and Sylva puts it
+//! straight into the streamer's own Spotify queue.
 //!
 //! Who owns what:
-//! * The queue and the song that is up now live in the channel's Durable
-//!   Object, because chat, the dashboard and Sylva Control all change them.
-//! * Playback (playing or paused, the position, the volume) belongs to
-//!   Sylva Control, which reports it here so every page shows the truth.
+//! * Spotify owns the playback queue. Its Web API can add to the queue but
+//!   has no way to take a song out of it, so a removed request stays in
+//!   Spotify's queue and Sylva skips it when it comes up.
+//! * Sylva keeps the list of requests (who asked for what) in the channel's
+//!   Durable Object, because Spotify's queue does not say who added a song.
+//!   [`reconcile`] lines that list up with what Spotify is playing.
 //!
 //! Nothing here touches the network. The Worker looks songs up on Spotify
 //! (with the streamer's own Spotify sign in) and hands the answers to
-//! [`parse_spotify_track`]. YouTube links still work in `!sr`: their title
-//! is searched on Spotify. Songs queued before Spotify carry only a
-//! `video_id`, and [`parse_player`] and [`parse_search`] read YouTube.
+//! [`parse_spotify_track`] and [`parse_now`]. YouTube links still work in
+//! `!sr`: their title is searched on Spotify.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,10 +23,11 @@ pub const MAX_QUEUE: u32 = 200;
 pub const MAX_PER_USER: u32 = 20;
 /// The longest song a streamer may allow, in seconds (one hour).
 pub const MAX_DURATION_S: u32 = 3600;
-/// How long a player report counts as "Sylva Control is open".
-pub const PLAYER_FRESH_MS: i64 = 45_000;
 /// How many finished songs the dashboard can show.
 pub const HISTORY: usize = 20;
+/// A request that has not come up in this long is forgotten: the streamer
+/// most likely cleared their Spotify queue.
+pub const PENDING_TTL_MS: i64 = 6 * 3600 * 1000;
 
 /// Who may request songs. Unlike other commands this has a followers step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -38,12 +40,39 @@ pub enum SongWho {
     Moderator,
 }
 
+/// Where requested songs go. Only Spotify works so far; the others are
+/// listed so the page can show them as coming.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SongService {
+    #[default]
+    Spotify,
+    Youtube,
+    Soundcloud,
+}
+
+impl SongService {
+    pub fn ready(self) -> bool {
+        self == SongService::Spotify
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SongService::Spotify => "Spotify",
+            SongService::Youtube => "YouTube",
+            SongService::Soundcloud => "SoundCloud",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongSettings {
     /// Off until the streamer turns song requests on.
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default)]
+    pub service: SongService,
     #[serde(default = "everyone")]
     pub who: SongWho,
     /// Songs waiting at most.
@@ -58,6 +87,16 @@ pub struct SongSettings {
     /// Take requests only while the stream is live.
     #[serde(default)]
     pub live_only: bool,
+    /// Votes `!voteskip` needs to skip the song playing.
+    #[serde(default = "d_votes")]
+    pub voteskip_votes: u32,
+}
+
+/// The most votes `!voteskip` can be set to need.
+pub const MAX_VOTESKIP: u32 = 50;
+
+fn d_votes() -> u32 {
+    3
 }
 
 fn everyone() -> SongWho {
@@ -77,17 +116,25 @@ impl Default for SongSettings {
     fn default() -> Self {
         SongSettings {
             enabled: false,
+            service: SongService::Spotify,
             who: SongWho::Everyone,
             max_queue: d_queue(),
             max_per_user: d_per_user(),
             max_duration_s: d_duration(),
             live_only: false,
+            voteskip_votes: d_votes(),
         }
     }
 }
 
 impl SongSettings {
     pub fn validated(self) -> Result<SongSettings, Invalid> {
+        if !self.service.ready() {
+            return Err(Invalid(format!(
+                "{} song requests are not ready yet. Use Spotify for now.",
+                self.service.name()
+            )));
+        }
         if self.max_queue == 0 || self.max_queue > MAX_QUEUE {
             return Err(Invalid(format!(
                 "The queue can hold 1 to {MAX_QUEUE} songs"
@@ -96,6 +143,11 @@ impl SongSettings {
         if self.max_per_user == 0 || self.max_per_user > MAX_PER_USER {
             return Err(Invalid(format!(
                 "Each viewer can have 1 to {MAX_PER_USER} songs waiting"
+            )));
+        }
+        if self.voteskip_votes == 0 || self.voteskip_votes > MAX_VOTESKIP {
+            return Err(Invalid(format!(
+                "!voteskip can need 1 to {MAX_VOTESKIP} votes"
             )));
         }
         if self.max_duration_s < 30 || self.max_duration_s > MAX_DURATION_S {
@@ -130,54 +182,63 @@ pub struct Song {
     #[serde(default)]
     pub by_id: String,
     pub at: i64,
+    /// Taken out by the streamer or a moderator. It is still in Spotify's
+    /// queue (Spotify can't take songs out), so Sylva skips it there.
+    #[serde(default)]
+    pub removed: bool,
 }
 
-/// What Sylva Control says it is doing.
+/// What the streamer's Spotify is playing, as Sylva last read it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Playback {
-    /// The song it has loaded, by [`Song::id`].
+pub struct NowPlaying {
+    /// The Spotify track id. Empty for an episode or an ad.
     #[serde(default)]
-    pub song_id: Option<u64>,
+    pub track: String,
+    pub title: String,
     #[serde(default)]
-    pub playing: bool,
-    /// Where it was when it reported, in milliseconds.
-    #[serde(default)]
+    pub author: String,
+    pub duration_ms: u64,
     pub position_ms: u64,
-    /// 0 to 100.
-    #[serde(default = "d_volume")]
-    pub volume: u8,
-    /// Loading the audio, or the last error, for the dashboard.
+    pub playing: bool,
+    /// The request this is, when it is one.
     #[serde(default)]
-    pub status: Option<String>,
-    /// Server time of the report, filled in by the server.
-    #[serde(default)]
+    pub request_id: Option<u64>,
+    /// Server time of the reading, for moving the position on between reads.
     pub at: i64,
 }
 
-fn d_volume() -> u8 {
-    60
-}
-
-/// Everything a song requests page or player needs.
+/// Everything a song requests page or Sylva Control needs.
+///
+/// The field names differ from the old queue Sylva Control played from
+/// (`current`, `queue`, `playback`), so an older Control never starts a song.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SongsView {
     pub settings: SongSettings,
-    pub current: Option<Song>,
-    pub queue: Vec<Song>,
-    pub playback: Playback,
-    /// Sylva Control reported within [`PLAYER_FRESH_MS`].
-    pub player_online: bool,
-    /// Recently finished or skipped, newest first.
+    /// What Spotify plays now, request or not. `None` when nothing plays,
+    /// Spotify is closed or not connected.
+    pub now: Option<NowPlaying>,
+    /// The request playing now, when what Spotify plays is one: who asked.
+    #[serde(default)]
+    pub playing: Option<Song>,
+    /// Requests still to come up, oldest first. Removed ones are left out.
+    pub requests: Vec<Song>,
+    /// Removed requests still in Spotify's queue, to be skipped.
+    #[serde(default)]
+    pub skipping: u32,
+    /// Recently played requests, newest first.
     #[serde(default)]
     pub history: Vec<Song>,
     #[serde(default)]
     pub spotify: SpotifyLink,
+    /// Songs that can't be requested.
+    #[serde(default)]
+    pub banned: Vec<BannedSong>,
 }
 
 /// The streamer's Spotify connection, as pages show it. Tokens never leave
-/// the server except to the owner's own Sylva Control.
+/// the server.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpotifyLink {
@@ -185,34 +246,43 @@ pub struct SpotifyLink {
     pub ready: bool,
     /// The Spotify account's display name, when connected.
     pub name: Option<String>,
-    /// Spotify Premium, which playback through Spotify's API needs.
-    pub premium: bool,
+    /// The last request failed because the account is not on Spotify
+    /// Premium, which adding to the queue needs.
+    #[serde(default)]
+    pub needs_premium: bool,
+    /// The sign in predates `!songlike`, so Spotify won't let Sylva save
+    /// songs to Liked Songs until the streamer connects again.
+    #[serde(default)]
+    pub needs_reconnect: bool,
 }
 
-/// A remote control press from the dashboard or chat, sent to Sylva Control.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "camelCase")]
-pub enum SongControl {
-    Play,
-    Pause,
-    #[serde(rename_all = "camelCase")]
-    Seek {
-        position_ms: u64,
-    },
-    Volume {
-        volume: u8,
-    },
+/// One song kept out of requests with `!bansong` or the dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BannedSong {
+    pub track: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
 }
 
-/// Why a request was refused, worded for chat.
+/// The most songs a channel can ban.
+pub const MAX_BANS: usize = 500;
+
+/// Why a request was refused, worded for chat. `requests` is every request
+/// still to come up, removed ones too: a removed song is still in Spotify's
+/// queue, so asking for it again would be skipped with it.
 pub fn refusal(
     settings: &SongSettings,
-    queue: &[Song],
+    requests: &[Song],
     current: Option<&Song>,
     found: &Found,
     by_id: &str,
     is_mod: bool,
 ) -> Option<String> {
+    if found.banned {
+        return Some("That song can't be requested here.".into());
+    }
     if found.live {
         return Some("Live streams can't be requested.".into());
     }
@@ -223,10 +293,11 @@ pub fn refusal(
             clock(settings.max_duration_s)
         ));
     }
-    if queue.len() as u32 >= settings.max_queue {
+    let waiting = || requests.iter().filter(|s| !s.removed);
+    if waiting().count() as u32 >= settings.max_queue {
         return Some("The song queue is full. Try again later.".into());
     }
-    let dup = queue.iter().chain(current).any(|s| {
+    let dup = requests.iter().chain(current).any(|s| {
         if found.track.is_empty() {
             s.video_id == found.video_id
         } else {
@@ -237,7 +308,7 @@ pub fn refusal(
         return Some("That song is already in the queue.".into());
     }
     if !is_mod && !by_id.is_empty() {
-        let mine = queue.iter().filter(|s| s.by_id == by_id).count() as u32;
+        let mine = waiting().filter(|s| s.by_id == by_id).count() as u32;
         if mine >= settings.max_per_user {
             return Some(format!(
                 "You already have {mine} song{} waiting. Wait for one to play first.",
@@ -248,15 +319,100 @@ pub fn refusal(
     None
 }
 
-/// Move a song to `to` (clamped). Returns false when there is no such song.
-pub fn move_song(queue: &mut Vec<Song>, id: u64, to: usize) -> bool {
-    let Some(from) = queue.iter().position(|s| s.id == id) else {
-        return false;
+/// What [`reconcile`] found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    /// The request list, the request playing or the history changed.
+    pub changed: bool,
+    /// The request playing now was removed: tell Spotify to skip it.
+    pub skip: bool,
+}
+
+/// Line Sylva's requests up with the track Spotify plays now (`None` when
+/// nothing plays or Spotify can't be read, which changes nothing).
+///
+/// Requests go into Spotify's queue in the order they were asked for, so
+/// when Spotify plays the track of a waiting request, that request is up
+/// and every one before it has had its turn. When Spotify moves on to a
+/// track that is no request, the request that was playing is done.
+/// Finished requests go to `history` unless they were removed.
+pub fn reconcile(
+    pending: &mut Vec<Song>,
+    current: &mut Option<Song>,
+    history: &mut Vec<Song>,
+    track: Option<&str>,
+    now: i64,
+) -> Reconciled {
+    let mut out = Reconciled::default();
+    let before = pending.len();
+    pending.retain(|s| now - s.at < PENDING_TTL_MS);
+    out.changed = pending.len() != before;
+    let Some(track) = track.filter(|t| !t.is_empty()) else {
+        return out;
     };
-    let s = queue.remove(from);
-    let to = to.min(queue.len());
-    queue.insert(to, s);
-    true
+    if let Some(c) = current.as_ref() {
+        if c.track == track {
+            out.skip = c.removed;
+            return out;
+        }
+    }
+    let mut finish = |s: Song| {
+        if !s.removed {
+            history.insert(0, s);
+            history.truncate(HISTORY);
+        }
+    };
+    if let Some(done) = current.take() {
+        finish(done);
+        out.changed = true;
+    }
+    if let Some(i) = pending.iter().position(|s| s.track == track) {
+        for s in pending.drain(..i) {
+            finish(s);
+        }
+        let up = pending.remove(0);
+        out.skip = up.removed;
+        *current = Some(up);
+        out.changed = true;
+    }
+    out
+}
+
+/// Read `GET /me/player` (an empty answer means nothing plays).
+pub fn parse_now(v: &Value, at: i64) -> Option<NowPlaying> {
+    let item = v.get("item").filter(|i| i.is_object())?;
+    let episode = item["type"].as_str() == Some("episode");
+    let author = if episode {
+        item["show"]["name"].as_str().unwrap_or("").to_string()
+    } else {
+        item["artists"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x["name"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    };
+    Some(NowPlaying {
+        track: if episode {
+            String::new()
+        } else {
+            item["id"]
+                .as_str()
+                .filter(|s| is_track(s))
+                .unwrap_or("")
+                .to_string()
+        },
+        title: item["name"].as_str().unwrap_or("Untitled").to_string(),
+        author,
+        duration_ms: item["duration_ms"].as_u64().unwrap_or(0),
+        position_ms: v["progress_ms"].as_u64().unwrap_or(0),
+        playing: v["is_playing"].as_bool().unwrap_or(false),
+        request_id: None,
+        at,
+    })
 }
 
 /// "3:07", "1:02:03".
@@ -331,6 +487,9 @@ pub struct Found {
     pub author: String,
     pub duration_s: u32,
     pub live: bool,
+    /// On the channel's ban list (filled in by the Worker).
+    #[serde(default)]
+    pub banned: bool,
 }
 
 /// Read a YouTube `youtubei/v1/player` answer. `Err` carries words for chat.
@@ -364,6 +523,7 @@ pub fn parse_player(v: &Value) -> Result<Found, String> {
         live: d["isLive"].as_bool().unwrap_or(false)
             || (d["isLiveContent"].as_bool() == Some(true)
                 && d["lengthSeconds"].as_str() == Some("0")),
+        banned: false,
     })
 }
 
@@ -411,6 +571,7 @@ fn renderer(r: &Value) -> Option<Found> {
         author: text(&r["ownerText"]),
         duration_s,
         live: length.is_empty(),
+        banned: false,
     })
 }
 
@@ -460,6 +621,7 @@ pub fn parse_spotify_track(v: &Value) -> Option<Found> {
         author,
         duration_s: (v["duration_ms"].as_u64().unwrap_or(0) / 1000) as u32,
         live: false,
+        banned: false,
     })
 }
 
@@ -550,6 +712,7 @@ mod tests {
             by: by.into(),
             by_id: by.into(),
             at: 0,
+            removed: false,
         }
     }
 
@@ -561,6 +724,7 @@ mod tests {
             author: "A".into(),
             duration_s: secs,
             live: false,
+            banned: false,
         }
     }
 
@@ -591,14 +755,137 @@ mod tests {
             .contains("full"));
     }
 
+    fn req(id: u64, track: &str) -> Song {
+        Song {
+            track: track.into(),
+            ..song(id, "a")
+        }
+    }
+
+    fn ids(list: &[Song]) -> Vec<u64> {
+        list.iter().map(|s| s.id).collect()
+    }
+
     #[test]
-    fn moves_songs() {
-        let mut q = vec![song(1, "a"), song(2, "a"), song(3, "a")];
-        assert!(move_song(&mut q, 3, 0));
-        assert_eq!(q.iter().map(|s| s.id).collect::<Vec<_>>(), [3, 1, 2]);
-        assert!(move_song(&mut q, 3, 99));
-        assert_eq!(q.iter().map(|s| s.id).collect::<Vec<_>>(), [1, 2, 3]);
-        assert!(!move_song(&mut q, 9, 0));
+    fn removed_songs_still_count_as_queued() {
+        let s = SongSettings::default();
+        let mut gone = song(1, "a");
+        gone.removed = true;
+        // Asking again for a removed song would be skipped with it.
+        assert!(refusal(
+            &s,
+            &[gone.clone()],
+            None,
+            &found("vid00000001", 200),
+            "b",
+            false
+        )
+        .unwrap()
+        .contains("already"));
+        // It no longer takes up the viewer's turns.
+        let s = SongSettings {
+            max_per_user: 1,
+            ..s
+        };
+        assert!(refusal(&s, &[gone], None, &found("x", 200), "a", false).is_none());
+    }
+
+    #[test]
+    fn follows_spotify() {
+        let mut pending = vec![req(1, "t1"), req(2, "t2"), req(3, "t3")];
+        let (mut current, mut history) = (None, vec![]);
+        // The streamer's own music plays: nothing moves.
+        let r = reconcile(&mut pending, &mut current, &mut history, Some("mine"), 0);
+        assert_eq!(r, Reconciled::default());
+        // The first request comes up.
+        let r = reconcile(&mut pending, &mut current, &mut history, Some("t1"), 0);
+        assert!(r.changed && !r.skip);
+        assert_eq!(
+            (current.as_ref().map(|s| s.id), ids(&pending)),
+            (Some(1), vec![2, 3])
+        );
+        // Still playing, or paused with nothing to read: no change.
+        assert!(!reconcile(&mut pending, &mut current, &mut history, Some("t1"), 0).changed);
+        assert!(!reconcile(&mut pending, &mut current, &mut history, None, 0).changed);
+        // The streamer skipped ahead to the third: the first two had their turn.
+        let r = reconcile(&mut pending, &mut current, &mut history, Some("t3"), 0);
+        assert!(r.changed);
+        assert_eq!(current.as_ref().map(|s| s.id), Some(3));
+        assert_eq!((ids(&pending), ids(&history)), (vec![], vec![2, 1]));
+        // Back to their own music: the request is done.
+        reconcile(&mut pending, &mut current, &mut history, Some("mine"), 0);
+        assert_eq!((current, ids(&history)), (None, vec![3, 2, 1]));
+    }
+
+    #[test]
+    fn skips_removed_requests() {
+        let mut pending = vec![req(1, "t1"), req(2, "t2")];
+        pending[0].removed = true;
+        let (mut current, mut history) = (None, vec![]);
+        let r = reconcile(&mut pending, &mut current, &mut history, Some("t1"), 0);
+        assert!(r.skip, "a removed song that comes up is skipped");
+        // Until Spotify has moved on, every read asks again.
+        assert!(reconcile(&mut pending, &mut current, &mut history, Some("t1"), 0).skip);
+        let r = reconcile(&mut pending, &mut current, &mut history, Some("t2"), 0);
+        assert!(!r.skip);
+        assert_eq!(
+            ids(&history),
+            Vec::<u64>::new(),
+            "removed songs never count as played"
+        );
+        assert_eq!(current.map(|s| s.id), Some(2));
+    }
+
+    #[test]
+    fn forgets_old_requests() {
+        let mut pending = vec![req(1, "t1"), req(2, "t2")];
+        pending[1].at = PENDING_TTL_MS;
+        let (mut current, mut history) = (None, vec![]);
+        let r = reconcile(
+            &mut pending,
+            &mut current,
+            &mut history,
+            None,
+            PENDING_TTL_MS + 1,
+        );
+        assert!(r.changed);
+        assert_eq!(ids(&pending), vec![2]);
+    }
+
+    #[test]
+    fn reads_the_player() {
+        let v = json!({
+            "is_playing": true, "progress_ms": 1200,
+            "item": { "id": "4uLU6hMCjMI75M1A2tKUQC", "type": "track", "name": "Never Gonna Give You Up",
+                "duration_ms": 213573, "artists": [{ "name": "Rick Astley" }] }
+        });
+        let n = parse_now(&v, 7).unwrap();
+        assert_eq!(n.track, "4uLU6hMCjMI75M1A2tKUQC");
+        assert_eq!(
+            (n.playing, n.position_ms, n.duration_ms, n.at),
+            (true, 1200, 213573, 7)
+        );
+        assert_eq!(n.author, "Rick Astley");
+        assert_eq!(parse_now(&Value::Null, 0), None);
+        assert_eq!(
+            parse_now(&json!({ "item": null, "currently_playing_type": "ad" }), 0),
+            None
+        );
+        let e = parse_now(&json!({ "item": { "type": "episode", "id": "x", "name": "Ep", "show": { "name": "Pod" } } }), 0).unwrap();
+        assert_eq!((e.track.as_str(), e.author.as_str()), ("", "Pod"));
+    }
+
+    #[test]
+    fn only_spotify_saves() {
+        assert!(SongSettings::default().validated().is_ok());
+        let yt = SongSettings {
+            service: SongService::Youtube,
+            ..Default::default()
+        };
+        assert!(yt.validated().unwrap_err().0.contains("YouTube"));
+        // Settings saved before the picker read as Spotify.
+        let old: SongSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(old.service, SongService::Spotify);
     }
 
     #[test]
@@ -624,17 +911,6 @@ mod tests {
         assert_eq!(
             (f.video_id.as_str(), f.duration_s, f.title.as_str()),
             ("dQw4w9WgXcQ", 213, "Never Gonna")
-        );
-    }
-
-    #[test]
-    fn control_frames_are_tagged() {
-        let c: SongControl =
-            serde_json::from_str(r#"{"action":"seek","positionMs":5000}"#).unwrap();
-        assert_eq!(c, SongControl::Seek { position_ms: 5000 });
-        assert_eq!(
-            serde_json::to_string(&SongControl::Pause).unwrap(),
-            r#"{"action":"pause"}"#
         );
     }
 

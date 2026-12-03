@@ -65,7 +65,7 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         ["tips", "connect" | "disconnect" | "settings"] => false,
         // `!ask` spends the owner's own AI credit.
         ["bot", "ask"] => false,
-        // The Spotify sign in plays on the owner's own account.
+        // The Spotify sign in is the owner's own account.
         ["songs", "spotify", ..] => false,
         _ if !post => true,
         _ if role == Role::Editor => true,
@@ -80,8 +80,8 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
                 | ["tips", _, "approve" | "reject"]
                 | ["bot", "quotes", ..]
                 // Moderators run the song queue; settings stay with editors.
-                | ["songs", "next" | "control" | "add" | "clear"]
-                | ["songs", _, "remove" | "move"]
+                | ["songs", "skip" | "add" | "clear" | "unban"]
+                | ["songs", _, "remove"]
                 | ["bot", "counters", _, "set"]
                 // Trying a message changes nothing.
                 | ["bot", "try"]

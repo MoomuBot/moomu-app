@@ -349,7 +349,8 @@ impl ChannelDo {
                 }
             }
             "weather" => self.weather(args).await,
-            "sr" | "song" | "songlist" | "wrongsong" | "skipsong" => {
+            "sr" | "song" | "songlist" | "wrongsong" | "skipsong" | "next" | "pos"
+            | "voteskip" | "play" | "pause" | "vol" | "songlike" | "bansong" | "togglesr" => {
                 self.song_command(name, args, ask, who).await?
             }
             "ask" => self.ask_reply(args, ask, who).await?,

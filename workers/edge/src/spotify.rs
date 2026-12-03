@@ -1,11 +1,11 @@
 //! The streamer's Spotify connection, in the channel's Durable Object.
 //!
-//! Song requests play in the streamer's own Spotify app, driven by Sylva
-//! Control through Spotify's Web API. The streamer connects Spotify once on
-//! the Song requests page (OAuth with PKCE, so Sylva needs no Spotify client
-//! secret). The refresh token is sealed with `SYLVA_TOKEN_KEY` and stays
-//! here: `!sr` searches Spotify with it, and Sylva Control asks for a short
-//! lived access token (`GET songs/spotify/token`, owner only) to play.
+//! Song requests go straight into the streamer's own Spotify queue through
+//! Spotify's Web API. The streamer connects Spotify once on the Song
+//! requests page (OAuth with PKCE, so Sylva needs no Spotify client
+//! secret). The refresh token is sealed with `SYLVA_TOKEN_KEY` and never
+//! leaves this Durable Object: searching, queueing, reading what plays and
+//! the playback commands all run here.
 //!
 //! `SPOTIFY_CLIENT_ID` names the Spotify app. Its redirect URI must be
 //! `{site}/auth/spotify/callback`.
@@ -21,7 +21,11 @@ use crate::util::{random_bytes, random_hex};
 
 const ACCOUNTS: &str = "https://accounts.spotify.com";
 const API: &str = "https://api.spotify.com/v1";
-const SCOPES: &str = "user-read-playback-state user-modify-playback-state user-read-private";
+/// `user-library-modify` is for `!songlike`; sign ins from before it was
+/// added still queue songs, and the page asks to connect again for likes.
+const SCOPES: &str =
+    "user-read-playback-state user-modify-playback-state user-read-private user-library-modify";
+const LIKE_SCOPE: &str = "user-library-modify";
 const TIMEOUT_MS: u32 = 6_000;
 /// A sign in started this long ago is no longer accepted.
 const PKCE_TTL_MS: i64 = 15 * 60_000;
@@ -83,10 +87,15 @@ impl ChannelDo {
         )
     }
 
-    pub(crate) fn spotify_link(&self) -> Result<SpotifyLink> {
-        let connected = self
+    pub(crate) fn spotify_connected(&self) -> Result<bool> {
+        Ok(self
             .config("spotify_refresh")?
-            .is_some_and(|v| !v.is_empty());
+            .is_some_and(|v| !v.is_empty()))
+    }
+
+    pub(crate) fn spotify_link(&self) -> Result<SpotifyLink> {
+        let connected = self.spotify_connected()?;
+        let scope = self.config("spotify_scope")?.unwrap_or_default();
         Ok(SpotifyLink {
             ready: self.spotify_client_id().is_some(),
             name: if connected {
@@ -94,8 +103,15 @@ impl ChannelDo {
             } else {
                 None
             },
-            premium: connected && self.config("spotify_premium")?.as_deref() == Some("1"),
+            needs_premium: connected
+                && self.config("spotify_premium_needed")?.as_deref() == Some("1"),
+            needs_reconnect: connected && !scope.split(' ').any(|s| s == LIKE_SCOPE),
         })
+    }
+
+    /// Note whether Spotify last turned a request down for want of Premium.
+    pub(crate) fn set_needs_premium(&self, needs: bool) -> Result<()> {
+        self.set_config("spotify_premium_needed", if needs { "1" } else { "" })
     }
 
     /// Start a sign in: the Spotify page to send the streamer to.
@@ -151,14 +167,16 @@ impl ChannelDo {
         let Some(access) = self.spotify_tokens(body).await? else {
             return Ok("/app/songs?spotify=failed".into());
         };
+        // Spotify no longer says whether an account has Premium (its
+        // February 2026 change took `product` away), so that is learned from
+        // the first request Spotify turns down for it.
+        self.set_needs_premium(false)?;
         if let Some((200, me)) = self.spotify_call(Method::Get, "/me", None, &access).await {
             let name = me["display_name"]
                 .as_str()
                 .or(me["id"].as_str())
                 .unwrap_or("Spotify");
             self.set_config("spotify_name", name)?;
-            let premium = me["product"].as_str() == Some("premium");
-            self.set_config("spotify_premium", if premium { "1" } else { "0" })?;
         }
         Ok("/app/songs?spotify=connected".into())
     }
@@ -181,6 +199,10 @@ impl ChannelDo {
         // Spotify may hand out a new refresh token; the old one then stops working.
         if let Some(r) = v["refresh_token"].as_str() {
             self.set_sealed("spotify_refresh", r)?;
+        }
+        // What the streamer allowed; a refresh may leave it out.
+        if let Some(scope) = v["scope"].as_str() {
+            self.set_config("spotify_scope", scope)?;
         }
         let exp = now() + v["expires_in"].as_i64().unwrap_or(3600) * 1000;
         let a = Access {
@@ -238,6 +260,8 @@ impl ChannelDo {
             "spotify_access",
             "spotify_name",
             "spotify_premium",
+            "spotify_premium_needed",
+            "spotify_scope",
             "spotify_pkce",
         ] {
             self.set_config(k, "")?;
@@ -264,12 +288,13 @@ impl ChannelDo {
         send(Request::new_with_init(&format!("{API}{path}"), &init).ok()?).await
     }
 
-    /// GET from the Web API as the streamer, refreshing once on a 401.
-    /// `Err` is worded for chat.
-    pub(crate) async fn spotify_get(
+    /// Call the Web API as the streamer, with a new access token once if
+    /// Spotify turns the saved one down. `Err` is worded for chat.
+    pub(crate) async fn spotify_api(
         &self,
+        method: Method,
         path: &str,
-    ) -> Result<std::result::Result<Value, String>> {
+    ) -> Result<std::result::Result<(u16, Value), String>> {
         let (token, _) = match self.spotify_access(false).await? {
             Ok(t) => t,
             Err(_) => {
@@ -278,21 +303,42 @@ impl ChannelDo {
                 ))
             }
         };
-        let mut got = self.spotify_call(Method::Get, path, None, &token).await;
+        let mut got = self.spotify_call(method.clone(), path, None, &token).await;
         if matches!(got, Some((401, _))) {
             if let Ok((token, _)) = self.spotify_access(true).await? {
-                got = self.spotify_call(Method::Get, path, None, &token).await;
+                got = self.spotify_call(method, path, None, &token).await;
             }
         }
-        Ok(match got {
-            Some((200, v)) => Ok(v),
-            Some((404, _)) => Err("Spotify has no such song.".into()),
-            Some((429, _)) => Err("Spotify is busy. Try again in a minute.".into()),
-            _ => Err("Spotify did not answer. Try again in a minute.".into()),
+        Ok(got.ok_or_else(|| "Spotify did not answer. Try again in a minute.".to_string()))
+    }
+
+    /// Like [`Self::spotify_api`], but anything but a 2xx is turned into words.
+    pub(crate) async fn spotify_do(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<std::result::Result<Value, String>> {
+        Ok(match self.spotify_api(method, path).await? {
+            Ok((200..=299, v)) => Ok(v),
+            Ok((status, v)) => Err(spotify_words(status, &v)),
+            Err(m) => Err(m),
         })
     }
 
-    /// `songs/spotify/...` from the dashboard and Sylva Control (owner only).
+    /// GET from the Web API as the streamer. `Err` is worded for chat.
+    pub(crate) async fn spotify_get(
+        &self,
+        path: &str,
+    ) -> Result<std::result::Result<Value, String>> {
+        Ok(match self.spotify_api(Method::Get, path).await? {
+            Ok((200, v)) => Ok(v),
+            Ok((404, _)) => Err("Spotify has no such song.".into()),
+            Ok((status, v)) => Err(spotify_words(status, &v)),
+            Err(m) => Err(m),
+        })
+    }
+
+    /// `songs/spotify/...` from the dashboard (owner only).
     pub(crate) async fn spotify_route(
         &self,
         req: &Request,
@@ -311,24 +357,32 @@ impl ChannelDo {
                 self.spotify_disconnect()?;
                 return Ok(None);
             }
-            (false, ["token"]) => {
-                // `?fresh=1` when Spotify turned the last token down.
-                let fresh = req
-                    .url()?
-                    .query_pairs()
-                    .any(|(k, v)| k == "fresh" && v == "1");
-                match self.spotify_access(fresh).await? {
-                    Ok((token, exp)) => {
-                        let mut r = Response::from_json(
-                            &json!({ "accessToken": token, "expiresAt": exp }),
-                        )?;
-                        r.headers_mut().set("Cache-Control", "no-store")?;
-                        r
-                    }
-                    Err(m) => Response::error(m, 409)?,
-                }
-            }
             _ => Response::error("Not found", 404)?,
         }))
     }
+}
+
+/// Why Spotify said no, worded for chat and the dashboard.
+pub(crate) fn spotify_words(status: u16, v: &Value) -> String {
+    let reason = v["error"]["reason"].as_str().unwrap_or("");
+    match (status, reason) {
+        (403, "PREMIUM_REQUIRED") => "Spotify only lets apps do that for Premium accounts.".into(),
+        (403, "VOLUME_CONTROL_DISALLOW") => {
+            "The Spotify device playing now doesn't let apps change its volume.".into()
+        }
+        (_, "NO_ACTIVE_DEVICE") | (404, _) => {
+            "Spotify isn't playing on any device right now. Open Spotify and play something first."
+                .into()
+        }
+        (403, _) => "Spotify didn't allow that right now.".into(),
+        (429, _) => "Spotify is busy. Try again in a minute.".into(),
+        (401, _) => {
+            "Spotify signed Sylva out. Connect Spotify again on the Song requests page.".into()
+        }
+        _ => "Spotify did not answer. Try again in a minute.".into(),
+    }
+}
+
+pub(crate) fn premium_refusal(status: u16, v: &Value) -> bool {
+    status == 403 && v["error"]["reason"].as_str() == Some("PREMIUM_REQUIRED")
 }
