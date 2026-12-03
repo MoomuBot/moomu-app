@@ -41,7 +41,7 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
       <SiteHeader>
         <span className="spacer" />
         {signedIn
-          ? <Link className="btn primary" href="/app">Open dashboard</Link>
+          ? <Link className="btn primary" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link>
           : <Link className="btn" href="/">Home</Link>}
       </SiteHeader>
       <main id="content" className="prose wrap">
