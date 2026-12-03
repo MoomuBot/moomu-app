@@ -68,7 +68,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
           <nav aria-label="Settings sections">
             {shown.map((s) => (
               <button key={s.id} type="button" className="si" aria-current={s.id === current.id ? 'page' : undefined} onClick={() => onSection(s.id)}>
-                <Icon id={s.icon} />{s.label}
+                <Icon id={s.icon} /><span>{s.label}</span>
               </button>
             ))}
             {shown.length === 0 && <p className="settings-none">Nothing matches.</p>}

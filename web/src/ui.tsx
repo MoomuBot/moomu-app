@@ -42,25 +42,40 @@ const ToastContext = createContext<ShowToast>(() => {});
 
 export function Toasts({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+  const dismiss = useCallback((id: number) => {
+    const t = timers.current.get(id);
+    if (t !== undefined) clearTimeout(t);
+    timers.current.delete(id);
+    setToasts((list) => list.filter((x) => x.id !== id));
+  }, []);
   const show = useCallback<ShowToast>((text, bad = false, action) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, bad, action }]);
-    // A toast with Undo stays long enough to reach the button.
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : bad ? 6500 : 3000);
+    // Newest on top, three at most.
+    setToasts((list) => [{ id, text, bad, action }, ...list].slice(0, 3));
+    // An error stays until it is dismissed; a toast with Undo stays long enough
+    // to reach the button; the rest go after four seconds.
+    if (!bad) timers.current.set(id, setTimeout(() => dismiss(id), action ? 8000 : 4000));
+  }, [dismiss]);
+  useEffect(() => {
+    const all = timers.current;
+    return () => { all.forEach((t) => clearTimeout(t)); all.clear(); };
   }, []);
-  const dismiss = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div className="toasts" aria-live="assertive">
+      <div className="toasts">
         {toasts.map((t) => (
-          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '') + (t.action ? ' has-action' : '')}>
-            {t.text}
+          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>
+            <span className="toast-text" title={t.text}>{t.text}</span>
             {t.action && (
               <button className="toast-action" type="button" onClick={() => { dismiss(t.id); t.action!.run(); }}>
                 {t.action.label}
               </button>
             )}
+            <button className="toast-close" type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
+              <Icon id="x" />
+            </button>
           </div>
         ))}
       </div>
@@ -127,14 +142,22 @@ export function PageSkel({ kpis = true }: { kpis?: boolean }) {
 
 /* ---------- The 2026-11-27 look: shared pieces every page uses ---------- */
 
-/** Sylva's leaf. */
-export function Leaf({ size = 24 }: { size?: number }) {
+/** Sylva's leaf: an ember leaf with dark veins in both themes. `size` is its
+ * height; the leaf is 30 wide for every 42 tall. */
+export function Leaf({ size = 22 }: { size?: number }) {
+  const w = Math.round((size * 30) / 42);
   return (
-    <svg className="leaf" width={size} height={size} viewBox="17 10 30 42" aria-hidden="true" style={{ width: size, height: size }}>
+    <svg className="leaf" width={w} height={size} viewBox="17 10 30 42" aria-hidden="true" style={{ width: w, height: size }}>
       <path className="leaf-body" d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" />
       <path className="leaf-vein" d="M32 22v30M32 38l-7-6M32 44l7-6" strokeWidth="2.6" strokeLinecap="round" fill="none" />
     </svg>
   );
+}
+
+/** An event's icon in a 40px box: the event's bright colour behind its icon
+ * in the deep one. `hue` is one of blue, lilac, sun, moss or neutral. */
+export function EventBox({ icon, hue, small }: { icon: string; hue: string; small?: boolean }) {
+  return <span className={'evbox ' + hue + (small ? ' sm' : '')}><Icon id={icon} /></span>;
 }
 
 /** A section: a small label (and optional note and actions) over a filled box. */

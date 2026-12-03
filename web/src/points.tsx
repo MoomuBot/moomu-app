@@ -122,7 +122,7 @@ function Rewards() {
           <button className="btn sm primary" type="button" disabled={!s || !ch.can.edit} onClick={() => setEditing('new')}><Icon id="plus" />New reward</button>
         </div>
       </div>
-      {failed && !s && <div className="notice">Could not load your rewards. Refresh to try again.</div>}
+      {failed && !s && <div className="notice danger" role="alert">Could not load your rewards. Refresh to try again.</div>}
       {view && !view.pointsOn && <div className="notice"><span>Rewards are bought with points, which are off. Turn points on in How viewers earn.</span></div>}
       {view && view.pointsOn && s?.enabled && !view.botOn && (
         <div className="notice"><span>Viewers buy with <code>!redeem</code> in chat, which only answers while the chat bot is on.</span><Link className="btn sm" href="/app/commands">Open Commands</Link></div>
@@ -286,7 +286,7 @@ function Earning({ onName }: { onName(n: string): void }) {
   return (
     <section className="sect earning" aria-labelledby="earn-title">
       <div className="sect-head"><div><h2 id="earn-title">How viewers earn</h2></div></div>
-      {failed && !s && <div className="notice">Could not load points. Refresh to try again.</div>}
+      {failed && !s && <div className="notice danger" role="alert">Could not load points. Refresh to try again.</div>}
       {s && view && s.enabled && view.permission !== 'ok' && (
         <div className="notice">
           <span>{ch.can.own ? 'Only viewers who chat earn watch points right now. Let Sylva see who is in your chat so lurkers earn too.' : `Only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>

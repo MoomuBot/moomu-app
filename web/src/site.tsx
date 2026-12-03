@@ -3,12 +3,13 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { Link } from './router';
+import { Leaf } from './ui';
 
 export function SiteHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="site-nav">
       <Link className="brand" href="/" aria-label="Sylva home">
-        <img src="/logo.svg" alt="" width="26" height="26" />
+        <Leaf size={32} />
         <span>Sylva</span>
       </Link>
       {children}
@@ -40,7 +41,7 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
       <SiteHeader>
         <span className="spacer" />
         {signedIn
-          ? <Link className="btn primary" href="/app">Open dashboard</Link>
+          ? <Link className="btn primary" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link>
           : <Link className="btn" href="/">Home</Link>}
       </SiteHeader>
       <main id="content" className="prose wrap">

@@ -43,7 +43,7 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
   const header = (
     <SiteHeader>
       <span className="spacer" />
-      {signedIn ? <Link className="btn" href="/app">Open dashboard</Link> : <Link className="btn" href="/">What is Sylva?</Link>}
+      {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Sylva?</Link>}
     </SiteHeader>
   );
 

@@ -25,6 +25,14 @@ const FILES: &[&str] = &[
     "fonts/geist-wght.woff2",
     "fonts/geist-mono-wght.woff2",
     "fonts/LICENSE-Geist.txt",
+    "fonts/stack-sans-text-400.woff2",
+    "fonts/stack-sans-text-500.woff2",
+    "fonts/stack-sans-text-600.woff2",
+    "fonts/stack-sans-headline-400.woff2",
+    "fonts/stack-sans-headline-500.woff2",
+    "fonts/stack-sans-headline-600.woff2",
+    "fonts/stack-sans-notch-600.woff2",
+    "fonts/LICENSE-StackSans.txt",
 ];
 
 /// Files that `index.html` links with a version, so browsers can keep them

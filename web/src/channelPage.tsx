@@ -31,7 +31,7 @@ function Frame({ signedIn, stats, children }: { signedIn: boolean; stats?: boole
       <SiteHeader>
         {stats && <Link className="ch-section" href="/c">Chat stats</Link>}
         <span className="spacer" />
-        {signedIn ? <Link className="btn" href="/app">Open dashboard</Link> : <Link className="btn" href="/">What is Sylva?</Link>}
+        {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Sylva?</Link>}
       </SiteHeader>
       {children}
       <SiteFooter />

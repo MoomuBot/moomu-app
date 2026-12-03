@@ -7,10 +7,11 @@
   <title>Sylva</title>
   <link rel="icon" href="/logo.svg" type="image/svg+xml" />
   <link rel="preload" href="/fonts/geist-wght.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="/fonts/geist-mono-wght.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/stack-sans-text-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/stack-sans-headline-400.woff2" as="font" type="font/woff2" crossorigin />
   <meta name="description" content="Sylva is a home for your Twitch stream: alerts and chat overlays for OBS, every follow, sub, cheer and raid in one feed, a chat bot and loyalty points, on one calm dashboard." />
   <meta name="theme-color" content="#0a0a0a" />
-  <script>try{var d=document.documentElement,t=localStorage.getItem('sylva.theme');if(t==='light'||(t==='system'&&matchMedia('(prefers-color-scheme: light)').matches))d.dataset.theme='light';if(localStorage.getItem('sylva.density')==='compact')d.dataset.density='compact';var m=localStorage.getItem('sylva.motion');if(m==='reduce'||(m!=='full'&&matchMedia('(prefers-reduced-motion: reduce)').matches))d.dataset.motion='reduce'}catch(e){}</script>
+  <script>try{var d=document.documentElement,p=location.pathname,a='landing',c=/^\/([A-Za-z0-9_]{1,25})(\/(leaderboard|commands|songs))?\/?$/.exec(p);if(p==='/app'||p.indexOf('/app/')===0)a='app';else if(/^\/(device|privacy|c\/?)$/.test(p)||/^\/(s|tip|c)\/[A-Za-z0-9_]{1,25}\/?$/.test(p)||(c&&!/^(app|device|privacy|s|c|tip|overlay|overlay-frame|media|tts|auth|v1|assets|kokoro|health)$/i.test(c[1])))a='site';d.dataset.area=a;var t=null;try{t=localStorage.getItem('sylva.theme')}catch(e){}var l=t==='light'||(t==='system'&&matchMedia('(prefers-color-scheme: light)').matches)||(t!=='dark'&&t!=='system'&&t!=='light'&&a==='site');if(l)d.dataset.theme='light';document.querySelector('meta[name="theme-color"]').setAttribute('content',a==='landing'?'#0a0a0a':l?'#f3f0e8':'#161213');if(localStorage.getItem('sylva.density')==='compact')d.dataset.density='compact';var m=localStorage.getItem('sylva.motion');if(m==='reduce'||(m!=='full'&&matchMedia('(prefers-reduced-motion: reduce)').matches))d.dataset.motion='reduce'}catch(e){}</script>
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
@@ -102,6 +103,22 @@
 <symbol id="i-music" viewBox="0 0 256 256" fill="currentColor"><path d="M210.3,56.34l-80-24A8,8,0,0,0,120,40V148.26A48,48,0,1,0,136,184V98.75l69.7,20.91A8,8,0,0,0,216,112V64A8,8,0,0,0,210.3,56.34Z"/></symbol>
 <symbol id="i-gauge" viewBox="0 0 256 256" fill="currentColor"><path d="M240,152v24a16,16,0,0,1-16,16H115.93a4,4,0,0,1-3.24-6.35L174.27,101a8.21,8.21,0,0,0-1.37-11.3,8,8,0,0,0-11.37,1.61l-72,99.06A4,4,0,0,1,86.25,192H32a16,16,0,0,1-16-16V153.13c0-1.79,0-3.57.13-5.33a4,4,0,0,1,4-3.8H48a8,8,0,0,0,8-8.53A8.17,8.17,0,0,0,47.73,128H23.92a4,4,0,0,1-3.87-5c12-43.84,49.66-77.13,95.52-82.28a4,4,0,0,1,4.43,4V72a8,8,0,0,0,8.53,8A8.17,8.17,0,0,0,136,71.73V44.67a4,4,0,0,1,4.43-4A112.18,112.18,0,0,1,236.23,123a4,4,0,0,1-3.88,5H208.27a8.17,8.17,0,0,0-8.25,7.47,8,8,0,0,0,8,8.53h27.92a4,4,0,0,1,4,3.86C240,149.23,240,150.61,240,152Z"/></symbol>
 <symbol id="i-pin" viewBox="0 0 256 256" fill="currentColor"><path d="M235.33,104l-53.47,53.65c4.56,12.67,6.45,33.89-13.19,60A15.93,15.93,0,0,1,157,224c-.38,0-.75,0-1.13,0a16,16,0,0,1-11.32-4.69L96.29,171,53.66,213.66a8,8,0,0,1-11.32-11.32L85,159.71l-48.3-48.3A16,16,0,0,1,38,87.63c25.42-20.51,49.75-16.48,60.4-13.14L152,20.7a16,16,0,0,1,22.63,0l60.69,60.68A16,16,0,0,1,235.33,104Z"/></symbol>
+<symbol id="i-ev-ad" viewBox="0 0 24 24" fill="currentColor"><path d="M2 8.5h5L18 3v18L7 15.5H2ZM7 17h3.5L12 21.5H8.5Z"/></symbol>
+<symbol id="i-ev-bits" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h10l5 6-10 11L2 10Z"/></symbol>
+<symbol id="i-ev-charity" viewBox="0 0 24 24" fill="currentColor"><path d="M12 16L4 8V5l2.5-2.5h3L12 5l2.5-2.5h3L20 5v3ZM2 18.5h20V21H2Z"/></symbol>
+<symbol id="i-ev-follow" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21L2 11V6l3.5-3.5h4L12 5l2.5-2.5h4L22 6v5Z"/></symbol>
+<symbol id="i-ev-gift" viewBox="0 0 24 24" fill="currentColor"><path d="M2 7h9v4H2ZM13 7h9v4h-9ZM3.5 12.5H11V22H3.5ZM13 12.5h7.5V22H13ZM11 5.5L7.5 2H5L3.5 3.5L5.5 5.5ZM13 5.5L16.5 2H19L20.5 3.5L18.5 5.5Z"/></symbol>
+<symbol id="i-ev-hype" viewBox="0 0 24 24" fill="currentColor"><path d="M14.5 2L4 13.5h7L9.5 22L20 10.5h-7Z"/></symbol>
+<symbol id="i-ev-other" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.75 7.25L22 12l-7.25 2.75L12 22l-2.75-7.25L2 12l7.25-2.75Z"/></symbol>
+<symbol id="i-ev-poll" viewBox="0 0 24 24" fill="currentColor"><path d="M3 12h5v9H3ZM9.5 3h5v18h-5ZM16 8h5v13h-5Z"/></symbol>
+<symbol id="i-ev-prediction" viewBox="0 0 24 24" fill="currentColor"><path d="M9 2h6l4.5 4.5v6L15 17H9l-4.5-4.5v-6ZM7.5 6.5v3H9V8h1.5V6.5ZM6.5 18.5h11L19 22H5Z"/></symbol>
+<symbol id="i-ev-prime" viewBox="0 0 24 24" fill="currentColor"><path d="M2 17V6l5.5 4.5L12 3l4.5 7.5L22 6v11ZM2 18.5h20V21H2Z"/></symbol>
+<symbol id="i-ev-raid" viewBox="0 0 24 24" fill="currentColor"><path d="M2 10.5h11.5V6l8.5 6-8.5 6v-4.5H2Z"/></symbol>
+<symbol id="i-ev-redeem" viewBox="0 0 24 24" fill="currentColor"><path d="M2 5h20v5h-2v4h2v5H2v-5h2v-4H2ZM14.75 6.5v2.5h1.5V6.5ZM14.75 10.75v2.5h1.5v-2.5ZM14.75 15v2.5h1.5V15Z"/></symbol>
+<symbol id="i-ev-stream-live" viewBox="0 0 24 24" fill="currentColor"><path d="M2 3.5h20V16H2ZM7 18.5h10V21H7Z"/></symbol>
+<symbol id="i-ev-stream-update" viewBox="0 0 24 24" fill="currentColor"><path d="M13 5.5l5.5 5.5L8 21.5H2.5V16ZM14.5 4l2.5-2.5L22.5 7L20 9.5Z"/></symbol>
+<symbol id="i-ev-sub" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6L14.47 9.2L21.51 9.51L15.99 13.9L17.88 20.69L12 16.8L6.12 20.69L8.01 13.9L2.49 9.51L9.53 9.2Z"/></symbol>
+<symbol id="i-ev-tip" viewBox="0 0 24 24" fill="currentColor"><path d="M5 4.5h14V7H5ZM5 4.5h2.5v8.75H5ZM5 10.75h14v2.5H5ZM16.5 10.75H19v8.75h-2.5ZM5 17h14v2.5H5ZM10.75 2h2.5v20h-2.5Z"/></symbol>
 </defs></svg>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>

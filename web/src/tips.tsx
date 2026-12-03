@@ -202,12 +202,14 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
     return (
       <div className="tip-site">
         <main id="content" className="tip-main">
-          {page === null ? <div className="tip-card tip-pad"><SkelRows n={4} tile={false} /></div> : (
-            <div className="tip-card tip-pad tip-done">
-              <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
-              <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${typeof page === 'object' ? page.name : login} is not taking tips right now, or the link is mistyped.`}</p>
-            </div>
-          )}
+          <div className="tip-layout">
+            {page === null ? <div className="tip-card tip-pad"><SkelRows n={4} tile={false} /></div> : (
+              <div className="tip-card tip-pad tip-done">
+                <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
+                <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${typeof page === 'object' ? page.name : login} is not taking tips right now, or the link is mistyped.`}</p>
+              </div>
+            )}
+          </div>
         </main>
       </div>
     );

@@ -152,7 +152,9 @@ export function TipsPage() {
       <div className="grp link-card">
         <Tile icon="link" />
         <div className="gr-main">
-          <div className="t1 mono">{view?.pageUrl && acct?.chargesEnabled ? view.pageUrl.replace(/^https?:\/\//, '') : 'Your tip page'}</div>
+          {view?.pageUrl && acct?.chargesEnabled
+            ? <div className="t1 mono">{view.pageUrl.replace(/^https?:\/\//, '')}</div>
+            : <div className="t1">Your tip page</div>}
           <div className="t2">{!view ? '\u00a0' : status[0]}{view?.testMode ? '. Test mode, so no real money moves and test tips stay out of your stats and lists' : acct?.chargesEnabled && draft?.enabled ? '. Put it in your panels and chat commands' : ''}</div>
         </div>
         <div className="link-ctl">
@@ -162,7 +164,7 @@ export function TipsPage() {
         </div>
       </div>
 
-      {failed && !view && <div className="notice">Could not load tips. Refresh to try again.</div>}
+      {failed && !view && <div className="notice danger" role="alert">Could not load tips. Refresh to try again.</div>}
       {!view && !failed && <SkelCard rows={4} />}
 
       {view && draft && <>

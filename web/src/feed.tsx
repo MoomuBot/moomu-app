@@ -3,19 +3,20 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Kind, SylvaEvent } from './api';
-import { ago, Icon, num, SkelRows, timeOf } from './ui';
+import { ago, EventBox, Icon, num, SkelRows, timeOf } from './ui';
 
-export interface Group { id: string; label: string; color: string; icon: string; kinds: Kind[] }
+/** `ev` is the event's icon and `hue` its colour in Sylva's design guide. */
+export interface Group { id: string; label: string; color: string; icon: string; ev: string; hue: string; kinds: Kind[] }
 
 export const GROUPS: Group[] = [
-  { id: 'follow', label: 'Follows', color: 'c-follow', icon: 'heart', kinds: ['follow'] },
-  { id: 'sub', label: 'Subs', color: 'c-sub', icon: 'star', kinds: ['subscriber'] },
-  { id: 'gift', label: 'Gifts', color: 'c-gift', icon: 'gift', kinds: ['giftedSub', 'communityGift'] },
-  { id: 'cheer', label: 'Bits', color: 'c-bits', icon: 'zap', kinds: ['cheer'] },
-  { id: 'raid', label: 'Raids', color: 'c-raid', icon: 'raid', kinds: ['raid'] },
-  { id: 'tip', label: 'Tips', color: 'c-tip', icon: 'tip', kinds: ['tip'] },
-  { id: 'redemption', label: 'Redemptions', color: 'c-reward', icon: 'gem', kinds: ['redemption'] },
-  { id: 'other', label: 'Other', color: 'c-other', icon: 'sparkles', kinds: ['other'] },
+  { id: 'follow', label: 'Follows', color: 'c-follow', icon: 'heart', ev: 'ev-follow', hue: 'lilac', kinds: ['follow'] },
+  { id: 'sub', label: 'Subs', color: 'c-sub', icon: 'star', ev: 'ev-sub', hue: 'lilac', kinds: ['subscriber'] },
+  { id: 'gift', label: 'Gifts', color: 'c-gift', icon: 'gift', ev: 'ev-gift', hue: 'lilac', kinds: ['giftedSub', 'communityGift'] },
+  { id: 'cheer', label: 'Bits', color: 'c-bits', icon: 'zap', ev: 'ev-bits', hue: 'sun', kinds: ['cheer'] },
+  { id: 'raid', label: 'Raids', color: 'c-raid', icon: 'raid', ev: 'ev-raid', hue: 'lilac', kinds: ['raid'] },
+  { id: 'tip', label: 'Tips', color: 'c-tip', icon: 'tip', ev: 'ev-tip', hue: 'sun', kinds: ['tip'] },
+  { id: 'redemption', label: 'Redemptions', color: 'c-reward', icon: 'gem', ev: 'ev-redeem', hue: 'moss', kinds: ['redemption'] },
+  { id: 'other', label: 'Other', color: 'c-other', icon: 'sparkles', ev: 'ev-other', hue: 'neutral', kinds: ['other'] },
 ];
 
 const KNOWN = new Set<Kind>(GROUPS.flatMap((g) => g.kinds));
@@ -192,7 +193,7 @@ export function FeedRow({ e, fresh, onReplay, clock, actions }: {
   const at = Date.parse(e.createdAt);
   return (
     <li className={`item k-${kind}${fresh ? ' fresh' : ''}`}>
-      <span className="tile" aria-hidden="true"><Icon id={g.icon} /></span>
+      <EventBox icon={g.ev} hue={g.hue} />
       <div className="item-main">
         <div className="item-title">{d.title}</div>
         {second.length > 0 && <p className="item-msg">{d.message}{d.message && d.pills.length > 0 ? ' · ' : ''}{d.pills.join(', ')}</p>}

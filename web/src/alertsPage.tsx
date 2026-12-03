@@ -13,23 +13,26 @@ import { CustomFrame, testEvent, type Send } from './customWidget';
 import { codeOf } from './overlay';
 import { PageHead, sendTest, TESTS } from './pages';
 import { Link } from './router';
-import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tile, useAutosave, useToast } from './ui';
+import { ArmedButton, Drawer, errorText, EventBox, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tile, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
-interface Meta { name: string; desc: string; icon: string; unit?: string; chat: string[]; smallest?: string }
+/** `ev` and `hue` are the event's icon and colour in the list (Sylva's design guide). */
+interface Meta { name: string; desc: string; icon: string; ev: string; hue: string; unit?: string; chat: string[]; smallest?: string }
 const META: Partial<Record<Kind, Meta>> = {
-  follow: { name: 'Follow', desc: '', icon: 'heart', chat: ['follows'] },
-  subscriber: { name: 'Subscription', desc: 'New subs and resubs', icon: 'star', chat: ['subs', 'resubs'] },
-  communityGift: { name: 'Gifted subs', desc: 'One alert per gift', icon: 'gift', unit: 'subs', chat: ['gifts', 'mass'], smallest: 'Fewest gifted subs that alert' },
-  cheer: { name: 'Bits', desc: '', icon: 'zap', unit: 'bits', chat: ['bits'], smallest: 'Fewest bits that alert' },
-  raid: { name: 'Raid', desc: '', icon: 'raid', unit: 'viewers', chat: ['raids'], smallest: 'Fewest raiders that alert' },
-  tip: { name: 'Tip', desc: '', icon: 'tip', unit: '', chat: [], smallest: 'Smallest tip that alerts' },
-  redemption: { name: 'Points redemption', desc: 'Channel points rewards', icon: 'gem', chat: [] },
+  follow: { name: 'Follow', desc: '', icon: 'heart', ev: 'ev-follow', hue: 'lilac', chat: ['follows'] },
+  subscriber: { name: 'Subscription', desc: 'New subs and resubs', icon: 'star', ev: 'ev-sub', hue: 'lilac', chat: ['subs', 'resubs'] },
+  communityGift: { name: 'Gifted subs', desc: 'One alert per gift', icon: 'gift', ev: 'ev-gift', hue: 'lilac', unit: 'subs', chat: ['gifts', 'mass'], smallest: 'Fewest gifted subs that alert' },
+  cheer: { name: 'Bits', desc: '', icon: 'zap', ev: 'ev-bits', hue: 'sun', unit: 'bits', chat: ['bits'], smallest: 'Fewest bits that alert' },
+  raid: { name: 'Raid', desc: '', icon: 'raid', ev: 'ev-raid', hue: 'lilac', unit: 'viewers', chat: ['raids'], smallest: 'Fewest raiders that alert' },
+  tip: { name: 'Tip', desc: '', icon: 'tip', ev: 'ev-tip', hue: 'sun', unit: '', chat: [], smallest: 'Smallest tip that alerts' },
+  redemption: { name: 'Points redemption', desc: 'Channel points rewards', icon: 'gem', ev: 'ev-redeem', hue: 'moss', chat: [] },
 };
 /** Chat alerts with no on stream alert of their own. */
-const MORE_ICONS: Record<string, string> = {
-  hype: 'zap', stream: 'monitor', predictions: 'dice', polls: 'chart', charity: 'heart', ads: 'clock', streaks: 'trophy',
+const MORE_ICONS: Record<string, [string, string]> = {
+  hype: ['ev-hype', 'sun'], stream: ['ev-stream-live', 'blue'], predictions: ['ev-prediction', 'blue'], polls: ['ev-poll', 'blue'],
+  charity: ['ev-charity', 'sun'], ads: ['ev-ad', 'sun'], streaks: ['trophy', 'neutral'],
 };
+const moreIcon = (id: string): [string, string] => MORE_ICONS[id] ?? ['message', 'neutral'];
 const LENGTHS = [4, 6, 8, 10, 15];
 const ALLOW_URL = '/auth/twitch/start?scopes=alerts&next=/app/alerts';
 
@@ -109,7 +112,7 @@ export function AlertsPage() {
 
       <OverlayLink />
 
-      {failed && !kinds.value && <div className="notice">Could not load your alert settings. Refresh to try again.</div>}
+      {failed && !kinds.value && <div className="notice danger" role="alert">Could not load your alert settings. Refresh to try again.</div>}
       {wantsGrant && (
         <div className="notice">
           <span>
@@ -130,7 +133,7 @@ export function AlertsPage() {
         {!kinds.value || !chat.value
           ? Object.keys(META).map((k) => (
             <div className="gr ev-row" key={k}>
-              <Skel w={32} h={32} round /><span className="ev-name"><Skel w={120} h={14} /></span>
+              <Skel w={40} h={40} /><span className="ev-name"><Skel w={120} h={14} /></span>
               <span className="ev-col"><Skel w={40} h={22} round /></span><span className="ev-col"><Skel w={40} h={22} round /></span><span className="ev-go" />
             </div>
           ))
@@ -139,7 +142,7 @@ export function AlertsPage() {
             const desc = minText(k, m, money);
             return (
               <div className={'gr ev-row' + (open?.kind === k.kind ? ' on' : '')} key={k.kind}>
-                <Tile icon={m.icon} />
+                <EventBox icon={m.ev} hue={m.hue} />
                 <button className="ev-name ev-open" type="button" onClick={() => setOpen({ kind: k.kind })}>
                   <span className="t1">{m.name}</span>{desc && <span className="t2">{desc}</span>}
                 </button>
@@ -161,7 +164,7 @@ export function AlertsPage() {
           {!chat.value
             ? Array.from({ length: 7 }, (_, i) => (
               <div className="gr ev-row" key={i}>
-                <Skel w={32} h={32} round /><span className="ev-name"><Skel w={140} h={14} /></span><span className="ev-col" />
+                <Skel w={40} h={40} /><span className="ev-name"><Skel w={140} h={14} /></span><span className="ev-col" />
                 <span className="ev-col"><Skel w={40} h={22} round /></span><span className="ev-go" />
               </div>
             ))
@@ -169,7 +172,7 @@ export function AlertsPage() {
               const on = g.alerts.filter((a) => chat.value!.alerts[a.id]?.enabled).length;
               return (
                 <div className={'gr ev-row' + (open?.group === g.id ? ' on' : '')} key={g.id}>
-                  <Tile icon={MORE_ICONS[g.id] ?? 'message'} />
+                  <EventBox icon={moreIcon(g.id)[0]} hue={moreIcon(g.id)[1]} />
                   <button className="ev-name ev-open" type="button" onClick={() => setOpen({ group: g.id })}>
                     <span className="t1">{g.title}</span>
                     <span className="t2">{on ? (g.alerts.length > 1 ? `${on} of ${g.alerts.length} on` : 'On') : 'Off'}</span>
@@ -203,7 +206,7 @@ export function AlertsPage() {
         />
       )}
       {editingGroup && chat.value && (
-        <Drawer title={editingGroup.title} icon={MORE_ICONS[editingGroup.id] ?? 'message'} onClose={() => setOpen(null)}
+        <Drawer title={editingGroup.title} icon={moreIcon(editingGroup.id)[0]} onClose={() => setOpen(null)}
           foot={<><span className="spacer" /><SaveState saving={saving} savedAt={savedAt} canUndo={lastUndo.canUndo} onUndo={lastUndo.undo} /></>}>
           {editingGroup.desc && <p className="muted small">{editingGroup.desc}</p>}
           <Gate on={ch.can.edit} className="stack">

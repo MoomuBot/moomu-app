@@ -176,7 +176,7 @@ export function HomePage() {
 
   return (
     <div className="page home">
-      <PageHead tag="/home" title={`${greeting()}, ${first}`} desc={`Here's how ${who} ${when}.`} big>
+      <PageHead title={`${greeting()}, ${first}`} desc={`Here's how ${who} ${when}.`} big>
         <Seg
           label="Date range"
           options={RANGES.map((r) => ({ id: r.id, label: <><span className="wide-only">{r.label}</span><span className="phone-only">{r.short}</span></> }))}
@@ -200,7 +200,7 @@ export function HomePage() {
         </div>
       </PageHead>
 
-      {failed && !ready && <div className="notice">Sylva could not load your numbers. Refresh to try again.</div>}
+      {failed && !ready && <div className="notice danger" role="alert">Sylva could not load your numbers. Refresh to try again.</div>}
 
       <div className="totals" role="group" aria-label="Totals">
         <Total label="Followers" value={now?.follows} before={before?.follows} vs={p.vs} fmt={num} />

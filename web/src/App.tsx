@@ -2,7 +2,7 @@
 // dashboard, which needs a Sylva session: without one it sends you to the
 // landing page, which offers Continue with Twitch.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { api, ApiError, type Me } from './api';
 import { ChannelProvider } from './channel';
 import { ChannelPage, ChatStatsHome, ChatStatsPage, type ChannelTab } from './channelPage';
@@ -13,7 +13,8 @@ import { Shell } from './Shell';
 import { PrivacyPage } from './site';
 import { PublicStorePage } from './store';
 import { PublicTipPage } from './tips';
-import { PageSkel, Skel } from './ui';
+import { setArea, type Area } from './theme';
+import { Leaf, PageSkel, Skel } from './ui';
 
 const SIGNIN_ERRORS: Record<string, string> = {
   denied: 'You cancelled on Twitch, so nothing changed. Sign in when you are ready.',
@@ -55,16 +56,20 @@ export function App() {
     if (path === '/') document.title = 'Sylva: alerts, overlays and activity for Twitch';
   }, [inApp, path]);
 
+  const area = areaOf(path);
+  // Before paint, so a page never shows in the other theme for a frame.
+  useLayoutEffect(() => setArea(area), [area]);
+
   if (path === '/device') return <DevicePage me={me} />;
   if (path === '/privacy') return <PrivacyPage signedIn={!!me} />;
-  const store = /^\/s\/([A-Za-z0-9_]{1,25})\/?$/.exec(path);
+  const store = STORE.exec(path);
   if (store) return <PublicStorePage login={store[1].toLowerCase()} signedIn={!!me} />;
-  const tip = /^\/tip\/([A-Za-z0-9_]{1,25})\/?$/.exec(path);
+  const tip = TIP.exec(path);
   if (tip) return <PublicTipPage login={tip[1].toLowerCase()} signedIn={!!me} />;
   if (path === '/c' || path === '/c/') return <ChatStatsHome signedIn={!!me} />;
-  const stats = /^\/c\/([A-Za-z0-9_]{1,25})\/?$/.exec(path);
+  const stats = STATS.exec(path);
   if (stats) return <ChatStatsPage login={stats[1].toLowerCase()} signedIn={!!me} />;
-  const channel = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/.exec(path);
+  const channel = CHANNEL.exec(path);
   if (channel && !RESERVED.has(channel[1].toLowerCase())) {
     return <ChannelPage login={channel[1].toLowerCase()} tab={(channel[2] || 'profile') as ChannelTab} signedIn={!!me} />;
   }
@@ -79,17 +84,34 @@ export function App() {
   return <Landing signedIn={!!me} error={error} notice={notice} notFound={path !== '/'} />;
 }
 
+const STORE = /^\/s\/([A-Za-z0-9_]{1,25})\/?$/;
+const TIP = /^\/tip\/([A-Za-z0-9_]{1,25})\/?$/;
+const STATS = /^\/c\/([A-Za-z0-9_]{1,25})\/?$/;
+const CHANNEL = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/;
+
+/** Which part of Sylva a path shows: the dashboard, a website page, or the
+ * landing page (which the not found page is too). index.html does the same
+ * before the page paints. */
+function areaOf(path: string): Area {
+  if (path === '/app' || path.startsWith('/app/')) return 'app';
+  if (path === '/device' || path === '/privacy' || path === '/c' || path === '/c/') return 'site';
+  if (STORE.test(path) || TIP.test(path) || STATS.test(path)) return 'site';
+  const channel = CHANNEL.exec(path);
+  if (channel && !RESERVED.has(channel[1].toLowerCase())) return 'site';
+  return 'landing';
+}
+
 /** The dashboard's frame in gray while your account loads, so the real one
  * appears in place instead of replacing a loading line. */
 function BootSkeleton({ numbers }: { numbers: boolean }) {
   return (
     <div className="shell boot" role="status" aria-label="Loading your channel">
-      <aside className="rail" aria-hidden="true">
-        <span className="rail-brand"><img src="/logo.svg" alt="" width="32" height="32" /></span>
-        <div className="rail-nav">{Array.from({ length: 9 }, (_, i) => <Skel key={i} />)}</div>
+      <aside className="side" aria-hidden="true">
+        <span className="side-brand"><Leaf size={22} /><span>Sylva</span></span>
+        <div className="side-nav">{Array.from({ length: 10 }, (_, i) => <Skel key={i} />)}</div>
       </aside>
       <div className="frame">
-        <header className="appbar"><span className="boot-menu"><Skel w={22} h={16} /></span><Skel w={140} h={16} /><Skel w={36} h={36} round /></header>
+        <header className="topbar"><span className="side-brand"><Leaf size={22} /><span>Sylva</span></span></header>
         <main className="main">
           <PageSkel kpis={numbers} />
         </main>

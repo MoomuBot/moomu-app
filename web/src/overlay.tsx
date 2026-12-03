@@ -383,7 +383,7 @@ function OverlayEditor({ o, link, save, onBack, onCopy, onChange, onDelete }: {
               </div>
             </details>
           ))}
-          {error && <div className="notice">{error}</div>}
+          {error && <div className="notice danger" role="alert">{error}</div>}
 
           <details className="card fold" open={o.sounds.length > 0}>
             <summary><h2>Sounds{o.sounds.length > 0 && <span className="tab-count">{o.sounds.length}</span>}</h2><Icon id="chevron" /></summary>
