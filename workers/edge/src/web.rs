@@ -87,6 +87,46 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "text/plain; charset=utf-8",
             "public, max-age=86400",
         ),
+        "/fonts/stack-sans-text-400.woff2" => (
+            web_file!("fonts/stack-sans-text-400.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-text-500.woff2" => (
+            web_file!("fonts/stack-sans-text-500.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-text-600.woff2" => (
+            web_file!("fonts/stack-sans-text-600.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-headline-400.woff2" => (
+            web_file!("fonts/stack-sans-headline-400.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-headline-500.woff2" => (
+            web_file!("fonts/stack-sans-headline-500.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-headline-600.woff2" => (
+            web_file!("fonts/stack-sans-headline-600.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/stack-sans-notch-600.woff2" => (
+            web_file!("fonts/stack-sans-notch-600.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/LICENSE-StackSans.txt" => (
+            web_file!("fonts/LICENSE-StackSans.txt"),
+            "text/plain; charset=utf-8",
+            "public, max-age=86400",
+        ),
         "/LICENSE-Phosphor.txt" => (
             web_file!("LICENSE-Phosphor.txt"),
             "text/plain; charset=utf-8",

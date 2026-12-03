@@ -79,7 +79,6 @@ export function AlertStylePage() {
       <PageHead
         title="Alert style"
         desc="Design how your alerts look on stream. They start neutral so they fit any layout."
-        tag="/alerts/style"
       >
         <SaveState saving={saving} savedAt={savedAt} canUndo={canUndo} onUndo={undo} />
         <button className="btn sm" type="button" disabled={!alerts || !ch.can.edit} onClick={() => { put(DEFAULTS, true); toast('Alert style is back to the default'); }}>
@@ -88,7 +87,7 @@ export function AlertStylePage() {
       </PageHead>
       <p className="back-link"><Link href="/app/alerts"><Icon id="chevron-left" />Alerts</Link></p>
 
-      {failed && !list && <div className="notice">Could not load your alert style. Refresh to try again.</div>}
+      {failed && !list && <div className="notice danger" role="alert">Could not load your alert style. Refresh to try again.</div>}
 
       <section className="grp style-preview" aria-label="Preview">
         <div className="style-preview-head">

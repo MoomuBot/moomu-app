@@ -111,7 +111,7 @@ export function ModerationPage() {
       <PageHead title="Moderation" desc="Sylva cleans up chat for you. It removes the message first, and times out chatters who keep going.">
         <SaveState saving={mod.saving} savedAt={mod.savedAt} canUndo={mod.canUndo} onUndo={mod.undo} />
       </PageHead>
-      {failed && !view && <div className="notice">Could not load moderation. Refresh to try again.</div>}
+      {failed && !view && <div className="notice danger" role="alert">Could not load moderation. Refresh to try again.</div>}
       {view?.permission === 'notMod' && (
         <div className="notice">
           <span>

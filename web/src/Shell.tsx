@@ -23,19 +23,20 @@ import { SongsPage } from './songs';
 import { Avatar, errorText, Icon, Leaf, useToast } from './ui';
 import { Select } from './dropdown';
 
-interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string }
+/** `hue` colours the page's icon in the sidebar, by area. */
+interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string; hue?: string }
 
 const PAGES: Page[] = [
   { path: '/app', label: 'Home', icon: 'home', view: HomePage, group: '' },
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
-  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
-  { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
-  { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
-  { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
-  { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },
-  { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },
-  { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
-  { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community' },
+  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream', hue: 'blue' },
+  { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream', hue: 'blue' },
+  { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream', hue: 'sun' },
+  { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream', hue: 'blue' },
+  { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat', hue: 'moss' },
+  { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat', hue: 'moss' },
+  { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community', hue: 'lilac' },
+  { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community', hue: 'lilac' },
 ];
 /** Pages that are not in the sidebar, shown under the page they belong to. */
 const SUBPAGES: Page[] = [
@@ -125,16 +126,16 @@ export function Shell({ path }: { path: string }) {
     <div className={'shell' + (open ? ' open' : '')}>
       <div className="drawer-scrim" onClick={() => setOpen(false)} />
       <aside ref={side} className="side" aria-label="Sylva">
-        <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={24} />Sylva</Link>
-        <button className="side-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K">
+        <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
+        <button className="side-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl K)">
           <Icon id="search" /><span>Search</span><span className="kbd">Ctrl K</span>
         </button>
         <nav className="side-nav" aria-label="Pages">
           {PAGES.map((p, i) => (
             <Fragment key={p.path}>
               {p.group && p.group !== PAGES[i - 1]?.group && <div className="side-label" role="presentation">{p.group}</div>}
-              <Link className="si" href={p.path} current={p.path === navPath && !isSettings}>
-                <Icon id={p.icon} />{p.label}
+              <Link className="si" href={p.path} current={p.path === navPath && !isSettings} data-hue={p.hue} title={p.label}>
+                <Icon id={p.icon} /><span>{p.label}</span>
               </Link>
             </Fragment>
           ))}
@@ -161,7 +162,7 @@ export function Shell({ path }: { path: string }) {
           <button ref={menuButton} className="icon-btn" type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon id="menu" />
           </button>
-          <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} />Sylva</Link>
+          <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
           <button className="icon-btn" type="button" aria-label="Search" onClick={() => setPalette(true)}>
             <Icon id="search" />
           </button>

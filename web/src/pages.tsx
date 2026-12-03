@@ -5,17 +5,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Kind, type Redemption, type SylvaEvent } from './api';
 import { PAGE, useChannel } from './channel';
 import { FeedRow, groupOf, GROUPS, matchesShown, useTick } from './feed';
-import { Link, usePath } from './router';
+import { Link } from './router';
 import { errorText, Icon, num, Skel, SkelRows, timeOf, useToast } from './ui';
 
-/** The top of every page: a mono tag with the page's address, its name, a line about it, and actions. */
-export function PageHead({ title, desc, children, tag, big }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; tag?: string; big?: boolean }) {
-  const path = usePath();
-  const shown = tag ?? ('/' + (path.replace(/^\/app\/?/, '').replace(/\/+$/, '') || 'home'));
+/** The top of every page: its name, a line about it, and actions. */
+export function PageHead({ title, desc, children, big }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; big?: boolean }) {
   return (
     <div className={'page-head' + (big ? ' big' : '')}>
       <div>
-        <span className="tag">{shown}</span>
         <h1>{title}</h1>
         {desc && <p>{desc}</p>}
       </div>
@@ -308,7 +305,7 @@ function RewardRow({ r, busy, can, onSettle }: { r: Redemption; busy: boolean; c
 export function NotFoundPage() {
   return (
     <div className="page">
-      <PageHead tag="/404" title="Page not found" desc="That page does not exist in your dashboard.">
+      <PageHead title="Page not found" desc="That page does not exist in your dashboard.">
         <Link className="btn primary" href="/app">Go to Home</Link>
       </PageHead>
     </div>

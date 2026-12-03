@@ -3,12 +3,13 @@
 
 import { useEffect, type ReactNode } from 'react';
 import { Link } from './router';
+import { Leaf } from './ui';
 
 export function SiteHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="site-nav">
       <Link className="brand" href="/" aria-label="Sylva home">
-        <img src="/logo.svg" alt="" width="26" height="26" />
+        <Leaf size={32} />
         <span>Sylva</span>
       </Link>
       {children}

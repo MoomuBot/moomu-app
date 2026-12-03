@@ -162,7 +162,7 @@ export function TipsPage() {
         </div>
       </div>
 
-      {failed && !view && <div className="notice">Could not load tips. Refresh to try again.</div>}
+      {failed && !view && <div className="notice danger" role="alert">Could not load tips. Refresh to try again.</div>}
       {!view && !failed && <SkelCard rows={4} />}
 
       {view && draft && <>

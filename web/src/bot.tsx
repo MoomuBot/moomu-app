@@ -113,7 +113,7 @@ export function CommandsPage() {
         </div>
       </div>
 
-      {failed && !view && <div className="notice">Could not load your commands. Refresh to try again.</div>}
+      {failed && !view && <div className="notice danger" role="alert">Could not load your commands. Refresh to try again.</div>}
       {tab === 'commands' && <CommandsTab view={view} save={save} sender={sender} onView={setView} />}
       {tab === 'timers' && (view ? <Gate on={ch.can.edit}><Timers view={view} onSave={save} onView={setView} /></Gate> : <TableSkel cols="tm-cols" />)}
       {tab === 'counters' && (view ? <Counters view={view} onSave={save} onView={setView} /> : <TableSkel cols="tm-cols" />)}

@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Me } from './api';
 import { Link } from './router';
 import { SiteFooter } from './site';
-import { errorText, Icon, SkelRows } from './ui';
+import { errorText, Icon, Leaf, SkelRows } from './ui';
 
 type Step =
   | { at: 'enter' }
@@ -68,7 +68,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
     <div className="site">
       <header className="site-nav">
         <Link className="brand" href="/" aria-label="Sylva home">
-          <img src="/logo.svg" alt="" width="26" height="26" />
+          <Leaf size={32} />
           <span>Sylva</span>
         </Link>
         <span className="spacer" />

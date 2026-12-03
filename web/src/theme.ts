@@ -1,6 +1,9 @@
-// Dark is Sylva's default. "System" follows the device. The choice is kept in
-// this browser only; index.html applies it, and the density and motion
-// choices, before the page paints.
+// The dashboard is dark unless you choose otherwise; the website's pages
+// (privacy, channel pages, tip and store pages) are light, like Sylva's
+// design guide says. "System" follows the device. A choice made in Settings is
+// kept in this browser only and applies everywhere; index.html applies it, and
+// the density and motion choices, before the page paints. The landing page
+// keeps its own look whatever is chosen.
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'comfortable' | 'compact';
@@ -22,16 +25,38 @@ export function getTheme(): Theme {
   return t === 'light' || t === 'system' ? t : 'dark';
 }
 
-function apply(t: Theme) {
-  const light = t === 'light' || (t === 'system' && media().matches);
+/** Which part of Sylva is on screen; it decides the theme when none was chosen. */
+export type Area = 'app' | 'site' | 'landing';
+// index.html works out the area before the page paints and leaves it here.
+const first = document.documentElement.dataset.area;
+let area: Area = first === 'site' || first === 'landing' ? first : 'app';
+
+/** The theme chosen in Settings, or null when none was. */
+function chosen(): Theme | null {
+  const t = read(KEY);
+  return t === 'light' || t === 'system' || t === 'dark' ? t : null;
+}
+
+function apply() {
+  const t = chosen();
+  const light = t ? t === 'light' || (t === 'system' && media().matches) : area === 'site';
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f6f6f3' : '#0a0a0a');
+  const bar = area === 'landing' ? '#0a0a0a' : light ? '#f3f0e8' : '#161213';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
+}
+
+/** Called as the page changes between the dashboard, the website and the landing page. */
+export function setArea(a: Area) {
+  document.documentElement.dataset.area = a;
+  if (a === area) return;
+  area = a;
+  apply();
 }
 
 export function setTheme(t: Theme) {
   write(KEY, t);
-  apply(t);
+  apply();
 }
 
 export const getDensity = (): Density => (read('sylva.density') === 'compact' ? 'compact' : 'comfortable');
@@ -56,10 +81,10 @@ export function setMotion(m: Motion) {
 
 /** Keep "System" in step with the device, and set the browser's bar color. */
 export function watchTheme() {
-  apply(getTheme());
+  apply();
   applyMotion(getMotion());
   media().addEventListener('change', () => {
-    if (getTheme() === 'system') apply('system');
+    if (chosen() === 'system') apply();
   });
   motionMedia().addEventListener('change', () => applyMotion(getMotion()));
 }
