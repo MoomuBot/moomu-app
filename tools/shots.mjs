@@ -10,7 +10,7 @@ const out = new URL('../shots/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const fake = await startFakeTwitch();
 const browser = await chromium.launch();
-const only = (process.env.SHOTS || '').split(',').filter(Boolean);
+const only = (process.env.SHOTS || 'd-home,d-settings,p-menu,l-').split(',').filter(Boolean);
 
 async function session(scheme, viewport, theme) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: scheme });
@@ -71,6 +71,17 @@ const site = [
 ];
 for (const [path, name] of site) await shoot(page, path, `s-${name}`, null, true);
 await ctx.close();
+
+for (const theme of ['light', 'dark']) {
+  const w = await session(theme, { width: 1440, height: 900 }, theme);
+  await shoot(w.page, '/app/commands', `l-${theme}-wide`);
+  await shoot(w.page, '/app/commands', `l-${theme}-rail`, async (p) => { await p.getByRole('button', { name: 'Shrink the sidebar' }).click(); await p.waitForTimeout(300); });
+  await w.page.evaluate(() => localStorage.removeItem('sylva.nav.rail'));
+  await w.ctx.close();
+  const t = await session(theme, { width: 900, height: 900 }, theme);
+  await shoot(t.page, '/app/commands', `l-${theme}-tablet`);
+  await t.ctx.close();
+}
 
 const phone = await session('dark', { width: 390, height: 844 });
 await shoot(phone.page, '/app', 'p-home', null, true);
