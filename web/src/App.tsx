@@ -107,11 +107,11 @@ function BootSkeleton({ numbers }: { numbers: boolean }) {
   return (
     <div className="shell boot" role="status" aria-label="Loading your channel">
       <aside className="side" aria-hidden="true">
-        <span className="side-brand"><Leaf size={22} /><span>Sylva</span></span>
+        <div className="side-top"><span className="side-brand"><Leaf size={22} /><span>Sylva</span></span></div>
         <div className="side-nav">{Array.from({ length: 10 }, (_, i) => <Skel key={i} />)}</div>
       </aside>
       <div className="frame">
-        <header className="topbar"><span className="side-brand"><Leaf size={22} /><span>Sylva</span></span></header>
+        <header className="topbar"><span className="side-brand top-brand"><Leaf size={22} /><span>Sylva</span></span></header>
         <main className="main">
           <PageSkel kpis={numbers} />
         </main>

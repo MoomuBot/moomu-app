@@ -7,6 +7,7 @@ import './styles.css';
 import './skeleton.css';
 import './polish.css';
 import './look.css';
+import './app.css';
 
 watchTheme();
 

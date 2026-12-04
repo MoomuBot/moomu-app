@@ -1,6 +1,5 @@
-// The dashboard is dark unless you choose otherwise; the website's pages
-// (privacy, channel pages, tip and store pages) are light, like Sylva's
-// design guide says. "System" follows the device. A choice made in Settings is
+// The dashboard and the website's pages (privacy, channel pages, tip and
+// store pages) are light unless you choose otherwise. "System" follows the device. A choice made in Settings is
 // kept in this browser only and applies everywhere; index.html applies it, and
 // the density and motion choices, before the page paints. The landing page
 // keeps its own look whatever is chosen.
@@ -22,7 +21,7 @@ function write(key: string, value: string) {
 
 export function getTheme(): Theme {
   const t = read(KEY);
-  return t === 'light' || t === 'system' ? t : 'dark';
+  return t === 'dark' || t === 'system' ? t : 'light';
 }
 
 /** Which part of Sylva is on screen; it decides the theme when none was chosen. */
@@ -39,10 +38,10 @@ function chosen(): Theme | null {
 
 function apply() {
   const t = chosen();
-  const light = t ? t === 'light' || (t === 'system' && media().matches) : area === 'site';
+  const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing';
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  const bar = area === 'landing' ? '#0a0a0a' : light ? '#f3f0e8' : '#161213';
+  const bar = area === 'landing' ? '#0a0a0a' : area === 'app' ? (light ? '#ffffff' : '#141516') : light ? '#f3f0e8' : '#161213';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
 }
 

@@ -1,0 +1,193 @@
+/*
+ * The dashboard's frame (2026-12-04): neutral greys, outline icons, a sidebar
+ * whose groups fold away, and a top bar that holds the search.
+ *
+ * Loaded after look.css. The colours here apply only on the dashboard
+ * (html[data-area="app"]); the website's pages and the landing page keep the
+ * guide's warm paper. The idea the rest supports: one hairline frame. The
+ * sidebar and the top bar meet on a single 1px line, the page is white inside
+ * it, and the leaf is the only colour in the frame.
+ */
+
+/* ---------- Tokens: light (the default) ---------- */
+:root[data-area="app"][data-theme="light"] {
+  --paper: #ffffff;
+  --raised: #ffffff;
+  --sunk: #f6f7f8;
+  --sidebar: #ffffff;
+  --bar: #f1f2f3;
+  --bar-hover: #e7e8ea;
+  --bar-pressed: #dcdee1;
+  --line: #e3e5e8;
+  --edge: #8a8f96;
+  --ink: #191a1c;
+  --ink-2: #3c3f44;
+  --muted: #5f646a;
+  --on-bright: #191a1c;
+  --steel: #e7ebf1;
+  --strip: #c9d1dc;
+  --scrim: rgba(25, 26, 28, .32);
+  --shadow-pop: 0 16px 32px rgba(25, 26, 28, .12);
+  --checker-a: #eef0f2;
+  --checker-b: #f6f7f8;
+  --selection: rgba(25, 26, 28, .14);
+}
+
+/* ---------- Tokens: dark, the same greys turned down ---------- */
+:root[data-area="app"]:not([data-theme="light"]) {
+  --paper: #141516;
+  --raised: #1c1d1f;
+  --sunk: #0f1011;
+  --sidebar: #141516;
+  --bar: #222427;
+  --bar-hover: #2c2f32;
+  --bar-pressed: #373a3e;
+  --line: #2a2d30;
+  --edge: #7d838a;
+  --ink: #ececed;
+  --ink-2: #c7cacd;
+  --muted: #9b9fa5;
+  --steel: #232a34;
+  --strip: #5d6878;
+  --scrim: rgba(8, 9, 10, .64);
+  --checker-a: #1c1d1f;
+  --checker-b: #18191a;
+  --selection: rgba(236, 236, 237, .2);
+}
+
+/* ---------- The frame ---------- */
+[data-area="app"] .shell { grid-template-columns: 256px minmax(0, 1fr); background: var(--paper); }
+[data-area="app"] .shell.shrunk { grid-template-columns: 76px minmax(0, 1fr); }
+
+.shell .side {
+  padding: 0 16px 16px; gap: 0; background: var(--sidebar);
+  border-right: 1px solid var(--line);
+}
+.side-top { display: flex; align-items: center; gap: 8px; height: 64px; flex: none; }
+.side-top .side-brand { flex: 1; min-width: 0; height: 44px; margin: 0; padding: 0 8px; }
+.side-rail { color: var(--muted); }
+.side-close { display: none; }
+
+/* Groups: a hairline between them, a small grey heading that folds the group */
+.shell .side-nav { margin-top: 8px; gap: 0; }
+.side-group { display: flex; flex-direction: column; gap: 0; padding: 8px 0; }
+.side-group + .side-group { border-top: 1px solid var(--line); }
+.side-items { display: flex; flex-direction: column; gap: 0; }
+.side-items[hidden] { display: none; }
+.shell .side-label {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 44px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer;
+  font: 400 13px/16px var(--sans); letter-spacing: 0; text-align: left;
+}
+.shell .side-label svg { width: 16px; height: 16px; flex: none; }
+.shell .side-label:hover { color: var(--ink); background: var(--bar); }
+.shell .side-label:focus-visible { outline-offset: -2px; }
+
+/* A page: outline icon and name; the page you are on is a soft grey pill */
+.shell .si {
+  --ht: var(--ink-2);
+  gap: 16px; height: 44px; padding: 0 16px 0 12px; border-radius: var(--radius-md);
+  color: var(--ink-2); font: 400 15px/20px var(--sans);
+}
+.shell .si svg { width: 20px; height: 20px; color: var(--ink-2); }
+.shell .si:hover { background: var(--bar); color: var(--ink); }
+.shell .si:hover svg { color: var(--ink); }
+.shell .si:active { background: var(--bar-pressed); }
+.shell .si[aria-current="page"], .shell .si[aria-current="page"]:hover { background: var(--bar-hover); color: var(--ink); font-weight: 500; }
+.shell .si[aria-current="page"] svg { color: var(--ink); }
+.shell .si:focus-visible { outline-offset: -2px; }
+
+.shell .side-foot { padding-top: 16px; border-top: 1px solid var(--line); }
+.side-me .icon-btn { color: var(--muted); }
+
+/* The top bar: the search on the right, then the action and the alert switches */
+.shell .topbar {
+  position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 24px 0 32px;
+  background: var(--paper); border-bottom: 1px solid var(--line);
+}
+.top-menu, .top-brand { display: none; }
+.shell .topbar .side-brand.top-brand { display: none; }
+.top-search {
+  display: flex; align-items: center; gap: 8px; width: min(320px, 100%); height: 44px; margin-left: auto; padding: 0 8px 0 16px;
+  border: 1px solid var(--edge); border-radius: 999px; background: var(--paper); color: var(--muted); cursor: pointer;
+  font: 400 15px/20px var(--sans); text-align: left; transition: background-color .12s linear, border-color .12s linear;
+}
+.top-search svg { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
+.top-search-text { flex: 1; }
+.top-search .kbd { border-radius: 999px; padding: 0 8px; }
+.top-search:hover { border-color: var(--ink-2); color: var(--ink-2); }
+.top-actions { display: flex; align-items: center; gap: 4px; }
+.top-actions .btn.top-new { height: 44px; padding: 0 16px 0 12px; border-radius: var(--radius-md); font: 400 15px/20px var(--sans); color: var(--ink); }
+.top-actions .icon-btn { border-radius: var(--radius-md); }
+.top-actions .icon-btn[aria-pressed="true"] { background: var(--bar-hover); color: var(--ink); }
+
+.shell .main { background: var(--paper); }
+
+/* The Settings window's own list of sections takes the same grey pill */
+.settings-side .si[aria-current="page"] { color: var(--ink); font-weight: 500; }
+.settings-side .si[aria-current="page"]::before { background: var(--bar-hover); }
+.settings-side .si[aria-current="page"] svg { color: var(--ink); }
+
+/* ---------- Shrunk to icons: chosen, or below 1024px ---------- */
+.shell.shrunk .side, .shell.boot .side { padding: 0 16px 16px; }
+@media (min-width: 721px) {
+  .shell.shrunk .side { align-items: center; overflow: visible; }
+  .shell.shrunk .side-top { flex-direction: column; height: auto; padding: 8px 0 0; gap: 4px; }
+  .shell.shrunk .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; }
+  .shell.shrunk .side-brand > span, .shell.shrunk .si > span:not(.count), .shell.shrunk .side-label,
+  .shell.shrunk .side-me-name, .shell.shrunk .side-channel { display: none; }
+  .shell.shrunk .side-items[hidden] { display: flex; }
+  .shell.shrunk .side-nav { width: 44px; overflow: visible; }
+  .shell.shrunk .si { width: 44px; padding: 0; justify-content: center; }
+  .shell.shrunk .side-me { flex-direction: column; padding: 0; }
+  .shell.shrunk .side-foot { width: 44px; align-items: center; }
+}
+@media (max-width: 1023px) and (min-width: 721px) {
+  [data-area="app"] .shell { grid-template-columns: 76px minmax(0, 1fr); }
+  .shell .side { align-items: center; overflow: visible; }
+  .shell .side-top { flex-direction: column; height: auto; padding: 8px 0 0; gap: 4px; }
+  .shell .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; }
+  .side-rail { display: none; }
+  .shell .side-label { display: none; }
+  .shell .side-items[hidden] { display: flex; }
+  .shell .side-foot { width: 44px; align-items: center; }
+  .shell .topbar { padding: 0 16px 0 24px; }
+}
+
+/* ---------- Phones: the top bar opens the sidebar as a drawer ---------- */
+@media (max-width: 720px) {
+  .shell .side { padding: 0 16px 16px; background: var(--paper); border-right: 0; }
+  .side-rail { display: none; }
+  .side-close { display: grid; }
+  .shell .topbar { padding: 0 8px; gap: 4px; }
+  .shell .topbar .top-menu { display: grid; }
+  .shell .topbar .side-brand.top-brand { display: flex; flex: 1; margin: 0; padding: 0 8px; }
+  .top-search { width: 44px; flex: none; margin-left: 0; padding: 0; justify-content: center; border: 0; border-radius: var(--radius-md); }
+  .top-search:hover { background: var(--bar); }
+  .top-search-text, .top-search .kbd { display: none; }
+  .top-actions .btn.top-new { display: none; }
+}
+
+/* The loading frame matches */
+.shell.boot .side-top .skel { height: 22px; }
+
+/* ---------- What is selected, on the dashboard ----------
+ * The soft grey pill the sidebar uses, in place of ember, so the frame and the
+ * page agree; the only solid fill left is the ink of the main action. */
+[data-area="app"] :is(.segmented, .seg) button,
+[data-area="app"] .tabs [role="tab"] { border-radius: var(--radius-md); font: 400 15px/20px var(--sans); color: var(--ink-2); }
+[data-area="app"] :is(.segmented, .seg).sm button { font-size: 14px; }
+[data-area="app"] :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
+[data-area="app"] :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled),
+[data-area="app"] .tabs [role="tab"][aria-selected="true"],
+[data-area="app"] .chip[aria-pressed="true"],
+[data-area="app"] .btn[aria-pressed="true"]:not(.primary),
+[data-area="app"] .btn[aria-pressed="true"]:not(.primary):hover:not(:disabled) {
+  background: var(--bar-hover); color: var(--ink); font-weight: 500;
+}
+[data-area="app"] :is(.segmented, .seg).sm button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Switches: ink when on */
+[data-area="app"] .switch[aria-checked="true"] { background: var(--ink); }
+[data-area="app"] .switch[aria-checked="true"]::after { background: var(--paper); }
+[data-area="app"] .switch[aria-checked="true"]:disabled { background: color-mix(in srgb, var(--ink) 40%, var(--sunk)); }
