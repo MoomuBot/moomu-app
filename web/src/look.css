@@ -188,6 +188,10 @@
   --twitch-bg: #18181b;
 }
 
+/* In dark, the highlighted chart bar is a soft light grey, not full ink: a
+ * near-white block glares on a dark page, and the bars around it read better. */
+:root:not([data-theme="light"]) { --chart-hi: color-mix(in srgb, var(--ink) 72%, var(--paper)); }
+
 /* ---------- Base ---------- */
 body {
   background: var(--paper);

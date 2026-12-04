@@ -9,7 +9,7 @@
  * it, and the leaf is the only colour in the frame.
  */
 
-/* ---------- Tokens: light (the default) ---------- */
+/* ---------- Tokens: light ---------- */
 :root[data-area="app"][data-theme="light"] {
   --paper: #ffffff;
   --raised: #ffffff;
@@ -75,27 +75,29 @@
 .side-items { display: flex; flex-direction: column; gap: 0; }
 .side-items[hidden] { display: none; }
 .shell .side-label {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 44px; padding: 0 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 8px;
   border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer;
-  font: 400 13px/16px var(--sans); letter-spacing: 0; text-align: left;
+  font: 400 12px/16px var(--sans); letter-spacing: 0; text-align: left;
 }
 .shell .side-label svg { width: 16px; height: 16px; flex: none; }
 .shell .side-label:hover { color: var(--ink); background: var(--bar); }
 .shell .side-label:focus-visible { outline-offset: -2px; }
 
-/* A page: outline icon and name; the page you are on is a soft grey pill */
-.shell .si {
+/* A page: outline icon and name, compact (Josh, Dec 4: 13px names, 16px icons,
+ * 32px rows); the page you are on is a soft grey pill */
+.shell .side .si {
   --ht: var(--ink-2);
-  gap: 16px; height: 44px; padding: 0 16px 0 12px; border-radius: var(--radius-md);
-  color: var(--ink-2); font: 400 15px/20px var(--sans);
+  gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--radius-md);
+  color: var(--ink-2); font: 400 13px/20px var(--sans);
 }
-.shell .si svg { width: 20px; height: 20px; color: var(--ink-2); }
-.shell .si:hover { background: var(--bar); color: var(--ink); }
-.shell .si:hover svg { color: var(--ink); }
-.shell .si:active { background: var(--bar-pressed); }
-.shell .si[aria-current="page"], .shell .si[aria-current="page"]:hover { background: var(--bar-hover); color: var(--ink); font-weight: 500; }
-.shell .si[aria-current="page"] svg { color: var(--ink); }
-.shell .si:focus-visible { outline-offset: -2px; }
+.shell .side .si svg { width: 16px; height: 16px; color: var(--ink-2); }
+.shell .side .si:hover { background: var(--bar); color: var(--ink); }
+.shell .side .si:hover svg { color: var(--ink); }
+.shell .side .si:active { background: var(--bar-pressed); }
+.shell .side .si[aria-current="page"], .shell .side .si[aria-current="page"]:hover { background: var(--bar-hover); color: var(--ink); font-weight: 500; }
+.shell .side .si[aria-current="page"] svg { color: var(--ink); }
+.shell .side .si:focus-visible { outline-offset: -2px; }
+.shell .side .si .count { height: 20px; font-size: 12px; }
 
 .shell .side-foot { padding-top: 16px; border-top: 1px solid var(--line); }
 .side-me .icon-btn { color: var(--muted); }
@@ -138,7 +140,7 @@
   .shell.shrunk .side-me-name, .shell.shrunk .side-channel { display: none; }
   .shell.shrunk .side-items[hidden] { display: flex; }
   .shell.shrunk .side-nav { width: 44px; overflow: visible; }
-  .shell.shrunk .si { width: 44px; padding: 0; justify-content: center; }
+  .shell.shrunk .side .si { width: 44px; padding: 0; justify-content: center; }
   .shell.shrunk .side-me { flex-direction: column; padding: 0; }
   .shell.shrunk .side-foot { width: 44px; align-items: center; }
 }
@@ -149,6 +151,7 @@
   .shell .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; }
   .side-rail { display: none; }
   .shell .side-label { display: none; }
+  .shell .side .si { width: 44px; padding: 0; justify-content: center; }
   .shell .side-items[hidden] { display: flex; }
   .shell .side-foot { width: 44px; align-items: center; }
   .shell .topbar { padding: 0 16px 0 24px; }

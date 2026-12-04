@@ -12,8 +12,7 @@
  * a white primary button, short calm motion) and lays them out as a website:
  * a landing page, and a dashboard with an icon rail and separate pages.
  *
- * Dark is the default. Light is chosen in Settings, or follows the system
- * when set to "System".
+ * The theme follows the device unless Light or Dark is chosen in Settings.
  */
 :root {
   --bg: #070606;

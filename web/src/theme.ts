@@ -1,8 +1,8 @@
 // The dashboard and the website's pages (privacy, channel pages, tip and
-// store pages) are light unless you choose otherwise. "System" follows the device. A choice made in Settings is
-// kept in this browser only and applies everywhere; index.html applies it, and
-// the density and motion choices, before the page paints. The landing page
-// keeps its own look whatever is chosen.
+// store pages) follow the device's light or dark setting unless you choose
+// Light or Dark in Settings. A choice is kept in this browser only and applies
+// everywhere; index.html applies it, and the density and motion choices, before
+// the page paints. The landing page keeps its own look whatever is chosen.
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'comfortable' | 'compact';
@@ -20,8 +20,7 @@ function write(key: string, value: string) {
 }
 
 export function getTheme(): Theme {
-  const t = read(KEY);
-  return t === 'dark' || t === 'system' ? t : 'light';
+  return chosen() ?? 'system';
 }
 
 /** Which part of Sylva is on screen; it decides the theme when none was chosen. */
@@ -38,7 +37,9 @@ function chosen(): Theme | null {
 
 function apply() {
   const t = chosen();
-  const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing';
+  // Nothing chosen: the dashboard and the website follow the device, and the
+  // landing page stays dark as it always has.
+  const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing' && media().matches;
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
   const bar = area === 'landing' ? '#0a0a0a' : area === 'app' ? (light ? '#ffffff' : '#141516') : light ? '#f3f0e8' : '#161213';
@@ -83,7 +84,8 @@ export function watchTheme() {
   apply();
   applyMotion(getMotion());
   media().addEventListener('change', () => {
-    if (chosen() === 'system') apply();
+    const t = chosen();
+    if (t === null || t === 'system') apply();
   });
   motionMedia().addEventListener('change', () => applyMotion(getMotion()));
 }
