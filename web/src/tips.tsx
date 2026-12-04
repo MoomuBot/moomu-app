@@ -411,14 +411,15 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
                   </span>
                   {!s.before && <span className="tip-figure-sign" aria-hidden="true">{s.text}</span>}
                 </label>
-                <div className="tip-keys" role="group" aria-label="Pick an amount">
+                {chips.length > 0 && <div className="tip-keys" role="group" aria-label="Pick an amount"
+                  style={{ ['--cols' as string]: chips.length + 1 <= 4 ? chips.length + 1 : Math.ceil((chips.length + 1) / 2) }}>
                   {chips.map((v) => (
                     <button key={v} type="button" className="tip-key" aria-pressed={picked && amount === v}
                       onClick={() => { setCustom(false); setAmountText(String(v)); }}>{short(v, currency)}</button>
                   ))}
                   <button type="button" className="tip-key" aria-pressed={other}
                     onClick={() => { setCustom(true); setAmountText(''); figure.current?.focus(); }}>Other</button>
-                </div>
+                </div>}
                 {cur && <p id="tip-range" className={outside ? 'tip-hint bad' : 'tip-hint'}>From {short(cur.min, currency)} to {short(cur.max, currency)}</p>}
               </fieldset>
 
@@ -448,7 +449,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
                 <Icon id="lock" />
                 {busy ? 'Working' : minor > 0 ? `Tip ${short(amount, currency)}` : 'Tip'}
               </button>
-              <p className="tip-fine">Secure payment by Stripe<span aria-hidden="true">·</span>Page by <Link href="/"><Leaf size={16} />Sylva</Link></p>
+              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link href="/"><Leaf size={16} />Sylva</Link></span></p>
             </form>
           )}
         </div>

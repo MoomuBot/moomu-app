@@ -48,7 +48,7 @@ window.Stripe = function () {
             on(ev, cb) { if (ev === 'ready') ready = cb; },
             mount(node) {
               draw = () => {
-                const v = look.variables, r = look.rules;
+                const v = { ...look.variables, fontFamily: look.variables.fontFamily.replace(/"/g, "'") }, r = look.rules;
                 const tab = (label, on) => '<div style="flex:1;height:64px;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:0 12px;border-radius:4px;font:500 14px/18px ' + v.fontFamily + ';background:' + (on ? r['.Tab--selected'].backgroundColor : r['.Tab'].backgroundColor) + ';color:' + (on ? r['.Tab--selected'].color : v.colorText) + '"><span style="width:20px;height:14px;border:2px solid currentColor;border-radius:3px"></span>' + label + '</div>';
                 const field = (label, ph) => '<label style="display:flex;flex-direction:column;gap:6px;flex:1;font:500 14px/18px ' + v.fontFamily + ';color:' + r['.Label'].color + '">' + label + '<span style="height:44px;display:flex;align-items:center;padding:0 12px;border-radius:4px;border:' + r['.Input'].border + ';background:' + r['.Input'].backgroundColor + ';color:' + v.colorTextPlaceholder + ';font:400 16px/20px ' + v.fontFamily + '">' + ph + '</span></label>';
                 node.innerHTML = '<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;gap:12px">' + tab('Card', true) + tab('Apple Pay', false) + tab('Link', false) + '</div>' + field('Card number', '1234 1234 1234 1234') + '<div style="display:flex;gap:12px">' + field('Expiration date', 'MM / YY') + field('Security code', 'CVC') + '</div>' + field('Country', 'United States') + '</div>';

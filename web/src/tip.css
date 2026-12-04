@@ -93,7 +93,7 @@
 .tip-amount { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .tip-amount-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
 .tip-amount legend { float: left; padding: 0; font: 500 14px/20px var(--sans); color: var(--ink); }
-.tip-currency { min-width: 88px; }
+.tip-amount-head .tip-currency { flex: none; width: 96px; min-width: 0; }
 
 .tip-figure {
   display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden;
@@ -118,7 +118,7 @@
   .tip-figure-sign { font-size: 24px; line-height: 32px; }
 }
 
-.tip-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+.tip-keys { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
 .tip-key {
   height: 44px; padding: 0 8px; border: 0; border-radius: var(--radius-sm);
   background: var(--bar); color: var(--ink); cursor: pointer;
@@ -163,6 +163,7 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: -8px 0 0;
   font: 400 13px/20px var(--sans); color: var(--muted);
 }
+.tip-fine > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .tip-fine a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--ink-2); text-decoration: none; }
 .tip-fine a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 .tip-fine a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
