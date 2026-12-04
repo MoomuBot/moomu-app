@@ -6,6 +6,13 @@ on:
     branches: [claude/project-thread-nvsu9w]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+concurrency:
+  group: shots
+  cancel-in-progress: true
+
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -27,8 +34,13 @@ jobs:
           npm run dev:test > dev.log 2>&1 &
           for i in $(seq 1 120); do curl -sf localhost:8787/health && exit 0; sleep 2; done
           cat dev.log; exit 1
-      - run: node tools/shots.mjs
-      - name: Print the pictures
-        run: for f in shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
+      - name: Commit the pictures back to the branch for review
+        run: |
+          mkdir -p shots && node tools/shots.mjs > shots/log.txt 2>&1 || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898201+github-actions[bot]@users.noreply.github.com"
+          git add -f shots
+          git commit -m "Dark theme screenshots (temporary)" || exit 0
+          git push origin HEAD:${GITHUB_REF_NAME}
       - if: failure()
         run: cat dev.log

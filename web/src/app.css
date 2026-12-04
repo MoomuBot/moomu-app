@@ -9,7 +9,7 @@
  * it, and the leaf is the only colour in the frame.
  */
 
-/* ---------- Tokens: light (the default) ---------- */
+/* ---------- Tokens: light ---------- */
 :root[data-area="app"][data-theme="light"] {
   --paper: #ffffff;
   --raised: #ffffff;

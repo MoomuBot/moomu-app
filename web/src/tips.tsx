@@ -53,6 +53,50 @@ function cssVar(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
+/** Stripe's payment form in the guide's colours for the theme on screen: fields
+ * on paper with an edge, a raised fill and a field-focus bar while typing, and
+ * the picked method in ember. */
+function stripeAppearance() {
+  const light = document.documentElement.dataset.theme === 'light';
+  const v = (name: string, lightFallback: string, darkFallback: string) => cssVar(name, light ? lightFallback : darkFallback);
+  const paper = v('--paper', '#f3f0e8', '#161213');
+  const raised = v('--raised', '#faf8f3', '#252021');
+  const ink = v('--ink', '#1a1617', '#f3efe6');
+  const muted = v('--muted', '#5f585a', '#a99f97');
+  const edge = v('--edge', '#857d72', '#8c827b');
+  const bar = v('--bar', '#e4e0d6', '#2b2526');
+  const barHover = v('--bar-hover', '#d9d4c8', '#383132');
+  const ember = v('--ember', '#ff5c1a', '#ff5c1a');
+  const onBright = v('--on-bright', '#1a1617', '#1a1617');
+  const focus = v('--field-focus', '#e04100', '#ff5c1a');
+  return {
+    theme: light ? 'stripe' : 'night',
+    variables: {
+      colorPrimary: ink,
+      colorBackground: paper,
+      colorText: ink,
+      colorTextSecondary: muted,
+      colorTextPlaceholder: muted,
+      colorDanger: v('--danger', '#6b1424', '#ff8577'),
+      borderRadius: '4px',
+      fontFamily: 'Inter, system-ui, sans-serif',
+      fontSizeBase: '14px',
+      spacingUnit: '3px',
+    },
+    rules: {
+      '.Input': { backgroundColor: paper, border: `1px solid ${edge}`, boxShadow: 'none' },
+      '.Input:focus': { backgroundColor: raised, border: `1px solid ${edge}`, boxShadow: `inset 0 -2px 0 ${focus}` },
+      '.Tab': { backgroundColor: bar, border: '1px solid transparent', boxShadow: 'none' },
+      '.Tab:hover': { backgroundColor: barHover },
+      '.Tab--selected': { backgroundColor: ember, color: onBright, border: '1px solid transparent', boxShadow: 'none' },
+      '.Tab--selected:hover': { backgroundColor: ember, color: onBright },
+      '.TabIcon--selected': { fill: onBright },
+      '.TabLabel--selected': { color: onBright },
+      '.Label': { fontSize: '12.5px', fontWeight: '500', color: muted },
+    },
+  };
+}
+
 export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) {
   const [page, setPage] = useState<PublicTipPage | null | 'missing' | 'failed'>(null);
   const [currency, setCurrency] = useState('USD');
@@ -102,7 +146,6 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
       if (gone || !mount.current) return;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       stripe.current = (window as any).Stripe(page.publishableKey, { stripeAccount: page.account });
-      const light = document.documentElement.dataset.theme === 'light';
       elements.current = stripe.current.elements({
         mode: 'payment',
         amount: Math.max(minor, 1),
@@ -110,29 +153,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
         // Must match the charge: automatic methods minus the excluded ones.
         // (An allow list here makes Stripe refuse the charge.)
         excludedPaymentMethodTypes: page.excluded,
-        appearance: {
-          theme: light ? 'stripe' : 'night',
-          variables: {
-            colorPrimary: cssVar('--primary', '#8b5cf6'),
-            colorBackground: cssVar('--surface', light ? '#ffffff' : '#161618'),
-            colorText: cssVar('--text', light ? '#111' : '#ededef'),
-            colorTextSecondary: cssVar('--muted', light ? '#52525a' : '#a39f9b'),
-            colorTextPlaceholder: cssVar('--faint', light ? '#65656c' : '#8a8580'),
-            colorDanger: cssVar('--danger', '#f0686a'),
-            borderRadius: '10px',
-            fontFamily: 'Inter, system-ui, sans-serif',
-            fontSizeBase: '14px',
-            spacingUnit: '3px',
-          },
-          rules: {
-            '.Input': { backgroundColor: cssVar('--sunken', light ? '#f4f4f6' : '#0d0c0c'), border: '1px solid transparent', boxShadow: 'none' },
-            '.Input:focus': { border: `1px solid ${cssVar('--focus', '#e9e4df')}`, boxShadow: 'none' },
-            '.Tab': { backgroundColor: cssVar('--sunken', light ? '#f4f4f6' : '#0d0c0c'), border: '1px solid transparent', boxShadow: 'none' },
-            '.Tab:hover': { backgroundColor: cssVar('--surface-2', light ? '#f4f4f6' : '#1b1a19') },
-            '.Tab--selected': { backgroundColor: cssVar('--surface-3', light ? '#ebebee' : '#262422'), border: '1px solid transparent', boxShadow: 'none' },
-            '.Label': { fontSize: '12.5px', fontWeight: '500', color: cssVar('--muted', light ? '#52525a' : '#a39f9b') },
-          },
-        },
+        appearance: stripeAppearance(),
       });
       const pe = elements.current.create('payment', {
         layout: { type: 'tabs' },
@@ -146,6 +167,14 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, !!cur]);
+
+  // The form follows the theme if it changes while the page is open (a device
+  // switching to dark at sunset, or a choice made in another tab).
+  useEffect(() => {
+    const watch = new MutationObserver(() => elements.current?.update({ appearance: stripeAppearance() }));
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => watch.disconnect();
+  }, []);
 
   // The form shows the methods that fit this amount and currency.
   useEffect(() => {
