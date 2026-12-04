@@ -217,7 +217,7 @@ export interface BotView {
   permissions: { commands: Permission; moderation: ModPermission };
   ask: AskView;
 }
-export type AskProvider = 'anthropic' | 'openai' | 'gemini';
+export type AskProvider = 'anthropic' | 'openai' | 'gemini' | 'xai' | 'deepseek' | 'mistral' | 'openrouter';
 export interface AskSettings { provider: AskProvider; model: string; instructions: string }
 export interface AskView { settings: AskSettings; keyHint?: string }
 export interface AskUpdate extends AskSettings { key?: string; clearKey?: boolean }
