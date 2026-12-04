@@ -3,14 +3,14 @@
  * whose groups fold away, and a top bar that holds the search.
  *
  * Loaded after look.css. The colours here apply only on the dashboard
- * (html[data-area="app"]); the website's pages and the landing page keep the
+ * (html[data-area="app"]) and the public tip page (tip.css); the website's pages and the landing page keep the
  * guide's warm paper. The idea the rest supports: one hairline frame. The
  * sidebar and the top bar meet on a single 1px line, the page is white inside
  * it, and the leaf is the only colour in the frame.
  */
 
 /* ---------- Tokens: light ---------- */
-:root[data-area="app"][data-theme="light"] {
+:root:is([data-area="app"], [data-area="tip"])[data-theme="light"] {
   --paper: #ffffff;
   --raised: #ffffff;
   --sunk: #f6f7f8;
@@ -34,7 +34,7 @@
 }
 
 /* ---------- Tokens: dark, the same greys turned down ---------- */
-:root[data-area="app"]:not([data-theme="light"]) {
+:root:is([data-area="app"], [data-area="tip"]):not([data-theme="light"]) {
   --paper: #141516;
   --raised: #1c1d1f;
   --sunk: #0f1011;

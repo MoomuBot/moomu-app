@@ -1,0 +1,23 @@
+name: Tip page screenshots
+
+# Temporary: pictures of the tip page remake for review. Removed before merge.
+on:
+  push:
+    branches: [claude/project-thread-jbu86l]
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:web
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: node tools/tip-shots.mjs
+      - name: Print the pictures (the artifact store is out of reach for the reviewer)
+        if: always()
+        run: for f in shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done

@@ -1,0 +1,210 @@
+/*
+ * The public tip page, /tip/{login} (2026-12-04), in the dashboard's neutral
+ * greys (app.css sets the tokens for html[data-area="tip"]).
+ *
+ * The idea the rest supports: a checkout split in two. The streamer's side
+ * sits on their own background (or the sunk grey when they chose none); the
+ * payment side is plain paper, and the amount is the one big thing on it. On
+ * phones the two stack: who you are tipping, then the form, then the board.
+ *
+ * Spacing is 4/8/16/24/32 only. Lines only on fields, the focus ring and the
+ * hairlines between rows. Ink is the one solid fill: the amount you picked,
+ * the method you picked, and the button that pays.
+ */
+
+.tip-site {
+  min-height: 100vh; min-height: 100dvh;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "who" "pay" "board";
+  grid-template-rows: auto 1fr auto;
+  background: var(--paper); color: var(--ink);
+}
+.tip-backdrop { grid-area: who; background: var(--sunk); }
+.tip-who { grid-area: who; position: relative; padding: 24px 16px; }
+.tip-pay { grid-area: pay; padding: 24px 16px 32px; }
+.tip-board { grid-area: board; padding: 24px 16px 32px; border-top: 1px solid var(--line); }
+.tip-pay-inner, .tip-who .tip-panel, .tip-board .tip-panel { width: 100%; max-width: 440px; margin: 0 auto; }
+
+/* On the streamer's own background, their panels sit on paper */
+.tip-site.own .tip-who .tip-panel { padding: 16px; border-radius: var(--radius-md); background: var(--paper); }
+
+/* ---------- Two sides, from 880px ---------- */
+@media (min-width: 880px) {
+  .tip-site {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "who pay" "board pay";
+    grid-template-rows: auto 1fr;
+  }
+  .tip-backdrop { grid-column: 1; grid-row: 1 / -1; }
+  .tip-who { padding: 32px; }
+  .tip-board { grid-area: board; padding: 0 32px 32px; border-top: 0; }
+  .tip-who .tip-panel, .tip-board .tip-panel { max-width: 400px; margin: 0 0 0 auto; }
+  .tip-pay { padding: 32px; }
+  .tip-pay-inner { margin: 0; }
+  .tip-site.own .tip-who .tip-panel, .tip-site.own .tip-board .tip-panel { padding: 24px; border-radius: var(--radius-md); background: var(--paper); }
+  .tip-site.own .tip-board .tip-panel { padding-top: 16px; }
+}
+/* Wide screens: both sides meet at the middle, with room around the seam */
+@media (min-width: 1200px) {
+  .tip-who, .tip-pay { padding-top: 32px; }
+  .tip-who { padding-right: 32px; }
+  .tip-pay { padding-left: 32px; }
+}
+
+/* ---------- Who you are tipping ---------- */
+.tip-banner {
+  aspect-ratio: 3 / 1; margin-bottom: 24px; border-radius: var(--radius-md);
+  background: var(--bar) center / cover no-repeat;
+}
+.tip-id { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.tip-id .avatar.lg { width: 64px; height: 64px; flex: none; font-size: 24px; background: var(--bar-hover); color: var(--ink); }
+.tip-id-text { min-width: 0; display: flex; flex-direction: column; }
+.tip-kicker { margin: 0; font: 400 14px/20px var(--sans); color: var(--muted); }
+.tip-id h1 { margin: 0; font: 500 32px/40px var(--head); letter-spacing: -0.01em; color: var(--ink); overflow-wrap: anywhere; }
+.tip-id a {
+  display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 32px;
+  color: var(--muted); font: 400 14px/20px var(--sans); text-decoration: none; position: relative;
+}
+.tip-id a::after { content: ""; position: absolute; inset: -6px -4px; }
+.tip-id a svg { width: 16px; height: 16px; flex: none; }
+.tip-id a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.tip-id a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.tip-note {
+  margin: 16px 0 0; font: 400 16px/24px var(--sans); color: var(--ink-2);
+  overflow-wrap: anywhere; white-space: pre-line;
+}
+@media (max-width: 879px) {
+  .tip-banner { margin-bottom: 16px; }
+  .tip-id h1 { font-size: 24px; line-height: 32px; }
+  .tip-id .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
+}
+
+/* ---------- The form ---------- */
+.tip-form { display: flex; flex-direction: column; gap: 24px; }
+.tip-form .field { display: flex; flex-direction: column; gap: 8px; }
+.tip-form .field > span:first-child em { margin-left: 8px; font-style: normal; font-weight: 400; color: var(--muted); }
+.tip-test {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  font: 400 14px/20px var(--sans); color: var(--ink-2);
+}
+.tip-test svg { width: 20px; height: 20px; flex: none; color: var(--sun-text); }
+
+/* The amount: a big figure you can type in, and keys that fill it */
+.tip-amount { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tip-amount-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; }
+.tip-amount legend { float: left; padding: 0; font: 500 14px/20px var(--sans); color: var(--ink); }
+.tip-currency { min-width: 88px; }
+
+.tip-figure {
+  display: flex; align-items: baseline; gap: 4px; min-width: 0; overflow: hidden;
+  padding: 16px; border: 1px solid var(--edge); border-radius: var(--radius-sm);
+  background: var(--paper); cursor: text;
+  font: 600 56px/64px var(--notch); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; color: var(--ink);
+  transition: background-color .12s linear;
+}
+.tip-figure:focus-within { background: var(--raised); border-bottom-color: var(--field-focus); box-shadow: inset 0 -1px 0 var(--field-focus); }
+.tip-figure[aria-invalid="true"] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.tip-figure-sign { flex: none; color: var(--muted); font-size: 32px; line-height: 40px; }
+.tip-figure-grow { position: relative; display: inline-grid; min-width: 1ch; max-width: 100%; }
+.tip-figure-grow::after { content: attr(data-value); grid-area: 1 / 1; visibility: hidden; white-space: pre; padding-right: 2px; }
+.tip-figure-grow input {
+  grid-area: 1 / 1; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: none; outline: none;
+  font: inherit; letter-spacing: inherit; color: inherit;
+}
+.tip-figure-grow input::placeholder { color: var(--muted); opacity: 1; }
+.tip-figure-grow input:focus, .tip-figure-grow input:focus-visible { outline: none; background: none; box-shadow: none; }
+@media (max-width: 879px) {
+  .tip-figure { font-size: 48px; line-height: 56px; }
+  .tip-figure-sign { font-size: 24px; line-height: 32px; }
+}
+
+.tip-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+.tip-key {
+  height: 44px; padding: 0 8px; border: 0; border-radius: var(--radius-sm);
+  background: var(--bar); color: var(--ink); cursor: pointer;
+  font: 400 16px/20px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap;
+  transition: background-color .12s linear, color .12s linear;
+}
+.tip-key:hover { background: var(--bar-hover); }
+.tip-key:active { background: var(--bar-pressed); }
+.tip-key[aria-pressed="true"], .tip-key[aria-pressed="true"]:hover { background: var(--ink); color: var(--paper); font-weight: 500; }
+.tip-key:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tip-hint { margin: 0; font: 400 14px/20px var(--sans); color: var(--muted); }
+.tip-hint.bad { color: var(--danger); }
+
+/* Message, with what is left to type in its corner */
+.tip-message { position: relative; display: block; }
+.tip-message textarea.input { display: block; width: 100%; padding-bottom: 32px; }
+.tip-count { position: absolute; right: 16px; bottom: 8px; font: 400 12px/16px var(--mono); color: var(--muted); pointer-events: none; }
+
+/* Stripe's own form, and its loading rows */
+.tip-method { display: flex; flex-direction: column; gap: 16px; }
+.tip-stripe { min-height: 1px; }
+
+.tip-agree { display: flex; align-items: center; gap: 16px; min-height: 44px; cursor: pointer; font: 400 15px/22px var(--sans); color: var(--ink-2); }
+.tip-agree input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink); cursor: pointer; }
+.tip-agree input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.tip-error { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 400 15px/22px var(--sans); color: var(--danger); }
+.tip-error svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+
+.tip-submit {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 52px;
+  border: 0; border-radius: var(--radius-sm); background: var(--ink); color: var(--paper); cursor: pointer;
+  font: 500 18px/24px var(--head); font-variant-numeric: tabular-nums;
+  transition: background-color .12s linear;
+}
+.tip-submit svg { width: 20px; height: 20px; }
+.tip-submit:hover:not(:disabled) { background: var(--ink-2); }
+.tip-submit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tip-submit:disabled { background: var(--bar); color: var(--muted); cursor: default; }
+
+.tip-fine {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: -8px 0 0;
+  font: 400 13px/20px var(--sans); color: var(--muted);
+}
+.tip-fine a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--ink-2); text-decoration: none; }
+.tip-fine a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.tip-fine a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ---------- Thank you, confirming, and nothing to tip ---------- */
+.tip-done { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 32px 0; }
+.tip-done-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%; background: var(--moss); color: var(--moss-deep); }
+.tip-done-icon.quiet { background: var(--bar); color: var(--ink-2); }
+.tip-done-icon svg { width: 28px; height: 28px; }
+.tip-done h1, .tip-done h2 { margin: 0; font: 500 32px/40px var(--head); letter-spacing: -0.01em; color: var(--ink); }
+.tip-done p { margin: 0; font: 400 16px/24px var(--sans); color: var(--ink-2); }
+.tip-done .tip-fine { margin-top: 16px; justify-content: flex-start; }
+.tip-spinner {
+  display: block; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%;
+  border: 4px solid var(--bar); border-top-color: var(--ink); animation: tip-spin .9s linear infinite;
+}
+@keyframes tip-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tip-spinner { animation-duration: 2.4s; } }
+:root[data-motion="reduce"] .tip-spinner { animation-duration: 2.4s; }
+
+/* Loading, missing or closed: the form's column alone, centred */
+.tip-site.tip-solo { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pay"; grid-template-rows: 1fr; }
+.tip-solo .tip-pay { display: flex; align-items: center; padding: 32px 16px; }
+.tip-solo .tip-pay-inner { margin: 0 auto; }
+
+/* ---------- Top tippers ---------- */
+.tip-board-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.tip-board-head h2 { margin: 0; font: 500 18px/24px var(--head); color: var(--ink); }
+.tip-board-head span { font: 400 14px/20px var(--sans); color: var(--muted); }
+.tip-board-empty { margin: 0; padding: 8px 0; font: 400 15px/22px var(--sans); color: var(--muted); }
+.tip-board-list { list-style: none; margin: 0; padding: 0; }
+.tip-board-list li { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 0; min-width: 0; }
+.tip-board-list li + li { border-top: 1px solid var(--line); }
+.tip-rank {
+  display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-sm);
+  background: var(--bar); color: var(--ink-2); font: 500 12px/16px var(--mono);
+}
+.tip-board-list li.first .tip-rank { background: var(--sun); color: var(--sun-deep); }
+.tip-board-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tip-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 15px/20px var(--sans); color: var(--ink); }
+.tip-board-bar { display: block; height: 4px; border-radius: 999px; background: var(--bar); overflow: hidden; }
+.tip-board-bar i { display: block; height: 100%; width: var(--share); border-radius: inherit; background: var(--edge); }
+.tip-board-list li.first .tip-board-bar i { background: var(--ink); }
+.tip-board-amt { flex: none; font: 500 14px/20px var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tip-board-list li.first .tip-board-amt { color: var(--ink); }

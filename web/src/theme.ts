@@ -23,11 +23,12 @@ export function getTheme(): Theme {
   return chosen() ?? 'system';
 }
 
-/** Which part of Sylva is on screen; it decides the theme when none was chosen. */
-export type Area = 'app' | 'site' | 'landing';
+/** Which part of Sylva is on screen; it decides the theme when none was chosen.
+ * 'tip' is the public tip page, which wears the dashboard's neutral greys. */
+export type Area = 'app' | 'site' | 'tip' | 'landing';
 // index.html works out the area before the page paints and leaves it here.
 const first = document.documentElement.dataset.area;
-let area: Area = first === 'site' || first === 'landing' ? first : 'app';
+let area: Area = first === 'site' || first === 'tip' || first === 'landing' ? first : 'app';
 
 /** The theme chosen in Settings, or null when none was. */
 function chosen(): Theme | null {
@@ -42,7 +43,7 @@ function apply() {
   const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing' && media().matches;
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  const bar = area === 'landing' ? '#0a0a0a' : area === 'app' ? (light ? '#ffffff' : '#141516') : light ? '#f3f0e8' : '#161213';
+  const bar = area === 'landing' ? '#0a0a0a' : area === 'app' || area === 'tip' ? (light ? '#ffffff' : '#141516') : light ? '#f3f0e8' : '#161213';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
 }
 
