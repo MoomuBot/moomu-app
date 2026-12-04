@@ -1372,10 +1372,41 @@ if (!fake || !usesFake) {
     assert.match(await (await post(`${path}/log/${deleted.id}/undo`)).text(), /cannot bring back/);
     assert.equal((await post(`${path}/log/999999/undo`)).status, 404);
 
+    // Each filter can skip its own chatters and act on its own: regulars and
+    // subscribers may post links, a link from anyone else is a ban, and caps
+    // only ever removes the message.
+    const tuned = await (await post(path, {
+      ...saved.settings, preset: 'custom', regulars: 1,
+      tuning: { links: { skip: 'regular', action: { kind: 'ban' } }, caps: { action: { kind: 'remove' } }, symbols: {} },
+    })).json();
+    assert.equal(tuned.settings.preset, 'custom');
+    assert.deepEqual(tuned.settings.tuning, { links: { skip: 'regular', action: { kind: 'ban' } }, caps: { skip: null, action: { kind: 'remove' } } },
+      'tuning that changes nothing is dropped');
+    assert.deepEqual(tuned.presets.map(([, p]) => p.tuning), [{}, {}, {}], 'presets carry no tuning');
+    const asRegular = await (await post(`${path}/try`, { message: 'spam.xyz', regular: true })).json();
+    assert.deepEqual(asRegular, { rule: 'links', skipped: true, steps: [0, 300, 1800] });
+    const asNew = await (await post(`${path}/try`, { message: 'spam.xyz' })).json();
+    assert.deepEqual(asNew, { rule: 'links', skipped: false, steps: [0, 300, 1800], action: { kind: 'ban' } });
+
+    let n = acts().length;
+    await say('spam.xyz', { id: '9005', name: 'Subby', badges: ['subscriber'] });
+    assert.equal(acts().length, n, 'subscribers may post links now');
+    await say('hello there', { id: '9010', name: 'Known' });
+    await say('my clip spam.xyz', { id: '9010', name: 'Known' });
+    assert.equal(acts().length, n, 'a regular may post links');
+    await say('spam.xyz', { id: '9011', name: 'Stranger' });
+    const ban = acts().at(-1);
+    assert.deepEqual([ban.type, ban.user_id, ban.duration], ['timeout', '9011', undefined], 'a ban has no duration');
+    entries = await log();
+    assert.deepEqual([entries[0].action, entries[0].rule, entries[0].user], ['ban', 'links', 'Stranger']);
+    for (let i = 0; i < 3; i++) await say('WHY IS EVERYONE SHOUTING TODAY', { id: '9012', name: 'Loud' });
+    assert.deepEqual(acts().slice(-3).map((a) => a.type), ['delete', 'delete', 'delete'], 'remove only never times out');
+    n = acts().length;
+
     // Off again, so the rest of the run is not moderated.
     await post(path, { ...saved.settings, preset: 'off' });
     await say('spam.xyz', { id: '9006', name: 'Late' });
-    assert.equal(acts().length, count + 2);
+    assert.equal(acts().length, n);
   });
 
   await check('with the chatter list allowed, viewers who only watch earn too', async () => {

@@ -6,8 +6,15 @@
 //! first time and the chatter is timed out if they keep going, on a ladder the
 //! preset sets. Strikes are forgotten after an hour without one.
 //!
+//! Each filter can also skip its own set of chatters (such as letting
+//! regulars post links while everyone else is moderated) and do its own
+//! thing instead of the ladder: only remove the message, time out for a set
+//! time, or ban. A filter with no such tuning follows the channel's settings.
+//!
 //! Nothing here talks to Twitch. The channel's Durable Object runs [`check`]
 //! on every chat line and carries out the [`penalty`].
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +28,99 @@ pub const MAX_ALLOWED_LINKS: usize = 50;
 pub const MAX_TIMEOUT_S: u32 = 1_209_600;
 /// Strikes older than this are forgotten.
 pub const STRIKE_RESET_MS: i64 = 3_600_000;
+/// Messages Sylva has to have seen from a chatter before they count as a
+/// regular, unless the channel says otherwise.
+pub const REGULAR_MESSAGES: u32 = 50;
+pub const MAX_REGULAR_MESSAGES: u32 = 100_000;
+
+/// How far moderation trusts a chatter. A regular is a chatter without a
+/// badge whom Sylva has seen send enough messages in this chat. Moderators
+/// and the streamer are never moderated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Trust {
+    Everyone,
+    Regular,
+    Subscriber,
+    Vip,
+    #[serde(alias = "broadcaster")]
+    Moderator,
+}
+
+impl Trust {
+    /// A chatter's trust from their badges, and whether they are a regular.
+    pub fn of(level: UserLevel, regular: bool) -> Trust {
+        match level {
+            UserLevel::Everyone if regular => Trust::Regular,
+            UserLevel::Everyone => Trust::Everyone,
+            UserLevel::Subscriber => Trust::Subscriber,
+            UserLevel::Vip => Trust::Vip,
+            UserLevel::Moderator | UserLevel::Broadcaster => Trust::Moderator,
+        }
+    }
+}
+
+/// What a filter does to a message that breaks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Action {
+    /// Remove first, then the channel's timeouts.
+    #[default]
+    Ladder,
+    /// Only remove the message. It is not a strike.
+    Remove,
+    /// Time out for this long straight away. It is a strike.
+    Timeout { seconds: u32 },
+    /// Ban the chatter.
+    Ban,
+}
+
+/// One filter's own settings on top of the channel's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Tuning {
+    /// Chatters at this trust or above are skipped by this filter. None uses
+    /// the channel's setting.
+    #[serde(default)]
+    pub skip: Option<Trust>,
+    #[serde(default)]
+    pub action: Action,
+}
+
+/// What happens to one message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Delete,
+    Timeout(u32),
+    Ban,
+}
+
+impl Outcome {
+    /// `delete`, `timeout` or `ban`, as the action log stores it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Delete => "delete",
+            Outcome::Timeout(_) => "timeout",
+            Outcome::Ban => "ban",
+        }
+    }
+
+    pub fn seconds(self) -> u32 {
+        match self {
+            Outcome::Timeout(s) => s,
+            _ => 0,
+        }
+    }
+
+    /// Said in chat after the rule's notice, such as "message removed".
+    pub fn words(self) -> String {
+        match self {
+            Outcome::Delete => "message removed".into(),
+            Outcome::Timeout(s) => format!("timed out for {}", duration_text(s)),
+            Outcome::Ban => "banned".into(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -71,9 +171,10 @@ pub struct Rules {
 pub struct ModSettings {
     pub preset: Preset,
     pub rules: Rules,
-    /// Chatters at this level or above are never moderated. Moderators and the
-    /// streamer always are skipped.
-    pub exempt: UserLevel,
+    /// Chatters at this trust or above are never moderated, unless a filter's
+    /// own tuning says otherwise. Moderators and the streamer always are
+    /// skipped.
+    pub exempt: Trust,
     /// Seconds of timeout for the first, second and third strike. 0 deletes
     /// the message only.
     pub steps: [u32; 3],
@@ -87,10 +188,22 @@ pub struct ModSettings {
     /// Say in chat why a message was removed.
     #[serde(default = "yes")]
     pub notice: bool,
+    /// Filters with their own skip or action. A filter missing here follows
+    /// the channel's settings.
+    #[serde(default)]
+    pub tuning: BTreeMap<Rule, Tuning>,
+    /// Messages Sylva has to have seen from a chatter before they count as a
+    /// regular.
+    #[serde(default = "regular_messages")]
+    pub regulars: u32,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn regular_messages() -> u32 {
+    REGULAR_MESSAGES
 }
 
 impl Default for ModSettings {
@@ -104,6 +217,8 @@ impl Default for ModSettings {
             words: Vec::new(),
             allowed_links: vec!["clips.twitch.tv".into()],
             notice: true,
+            tuning: BTreeMap::new(),
+            regulars: REGULAR_MESSAGES,
         }
     }
 }
@@ -114,8 +229,9 @@ const OFF_SHARE: Share = Share {
     percent: 80,
 };
 
-/// What a preset sets: the rules, who is skipped and the timeout ladder.
-pub fn preset(p: Preset) -> (Rules, UserLevel, [u32; 3]) {
+/// What a preset sets: the rules, who is skipped and the timeout ladder. A
+/// preset has no per-filter tuning.
+pub fn preset(p: Preset) -> (Rules, Trust, [u32; 3]) {
     match p {
         Preset::Relaxed => (
             Rules {
@@ -134,7 +250,7 @@ pub fn preset(p: Preset) -> (Rules, UserLevel, [u32; 3]) {
                 repeats: Limit { on: false, max: 20 },
                 zalgo: true,
             },
-            UserLevel::Subscriber,
+            Trust::Subscriber,
             [0, 60, 600],
         ),
         Preset::Strict => (
@@ -155,7 +271,7 @@ pub fn preset(p: Preset) -> (Rules, UserLevel, [u32; 3]) {
                 repeats: Limit { on: true, max: 12 },
                 zalgo: true,
             },
-            UserLevel::Vip,
+            Trust::Vip,
             [60, 600, 3600],
         ),
         // Standard, and the starting point for Off and Custom.
@@ -177,14 +293,14 @@ pub fn preset(p: Preset) -> (Rules, UserLevel, [u32; 3]) {
                 repeats: Limit { on: true, max: 20 },
                 zalgo: true,
             },
-            UserLevel::Vip,
+            Trust::Vip,
             [0, 300, 1800],
         ),
     }
 }
 
 /// Which rule a message broke.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Rule {
     Words,
@@ -200,6 +316,18 @@ pub enum Rule {
 }
 
 impl Rule {
+    /// The rules a channel can tune, in the order [`check`] tries them.
+    pub const FILTERS: [Rule; 8] = [
+        Rule::Words,
+        Rule::Links,
+        Rule::Zalgo,
+        Rule::Length,
+        Rule::Repeats,
+        Rule::Caps,
+        Rule::Symbols,
+        Rule::Emotes,
+    ];
+
     /// Said in chat after `@name, `.
     pub fn notice(self) -> &'static str {
         match self {
@@ -234,6 +362,7 @@ impl ModSettings {
             self.rules = rules;
             self.exempt = exempt;
             self.steps = steps;
+            self.tuning.clear();
         }
         let r = &mut self.rules;
         for s in [&mut r.caps, &mut r.symbols] {
@@ -246,13 +375,18 @@ impl ModSettings {
         for s in &mut self.steps {
             *s = (*s).min(MAX_TIMEOUT_S);
         }
-        if self.exempt < UserLevel::Subscriber {
-            // Everyone exempt would make moderation do nothing.
-            self.exempt = UserLevel::Subscriber;
-        }
-        if self.exempt > UserLevel::Moderator {
-            self.exempt = UserLevel::Moderator;
-        }
+        // Everyone skipped would make moderation do nothing.
+        self.exempt = self.exempt.max(Trust::Regular);
+        self.regulars = self.regulars.clamp(1, MAX_REGULAR_MESSAGES);
+        self.tuning.retain(|rule, t| {
+            if let Some(skip) = &mut t.skip {
+                *skip = (*skip).max(Trust::Regular);
+            }
+            if let Action::Timeout { seconds } = &mut t.action {
+                *seconds = (*seconds).clamp(1, MAX_TIMEOUT_S);
+            }
+            *rule != Rule::Nuke && *t != Tuning::default()
+        });
 
         let mut words: Vec<String> = Vec::new();
         for w in &self.words {
@@ -294,35 +428,69 @@ impl ModSettings {
         Ok(self)
     }
 
-    /// Whether a chatter at this level is moderated at all.
-    pub fn applies_to(&self, level: UserLevel) -> bool {
-        self.preset != Preset::Off && level < self.exempt && level < UserLevel::Moderator
+    /// Whether any filter looks at a chatter with this trust.
+    pub fn applies_to(&self, trust: Trust) -> bool {
+        self.preset != Preset::Off && Rule::FILTERS.iter().any(|r| self.checks(*r, trust))
+    }
+
+    /// Whether `rule` looks at a chatter with this trust.
+    pub fn checks(&self, rule: Rule, trust: Trust) -> bool {
+        trust < Trust::Moderator && trust < self.skip_for(rule)
+    }
+
+    /// Chatters at this trust or above are skipped by `rule`.
+    pub fn skip_for(&self, rule: Rule) -> Trust {
+        self.tuning
+            .get(&rule)
+            .and_then(|t| t.skip)
+            .unwrap_or(self.exempt)
+    }
+
+    pub fn action_for(&self, rule: Rule) -> Action {
+        self.tuning.get(&rule).map(|t| t.action).unwrap_or_default()
+    }
+
+    /// What happens to a chatter with `strikes` recent strikes who breaks
+    /// `rule`, and whether it counts as a strike.
+    pub fn outcome(&self, rule: Rule, strikes: u32) -> (Outcome, bool) {
+        match self.action_for(rule) {
+            Action::Ladder => match penalty(&self.steps, strikes) {
+                0 => (Outcome::Delete, true),
+                s => (Outcome::Timeout(s), true),
+            },
+            Action::Remove => (Outcome::Delete, false),
+            Action::Timeout { seconds } => (Outcome::Timeout(seconds), true),
+            Action::Ban => (Outcome::Ban, false),
+        }
     }
 }
 
-/// The first rule `msg` breaks, if any.
-pub fn check(s: &ModSettings, msg: &Message) -> Option<Rule> {
+/// The first rule `msg` from a chatter with this trust breaks, if any.
+pub fn check(s: &ModSettings, msg: &Message, trust: Trust) -> Option<Rule> {
     if s.preset == Preset::Off {
         return None;
     }
     let r = &s.rules;
-    let lower = msg.text.to_lowercase();
-    if s.words.iter().any(|w| contains_word(&lower, w)) {
-        return Some(Rule::Words);
+    let on = |rule| s.checks(rule, trust);
+    if on(Rule::Words) {
+        let lower = msg.text.to_lowercase();
+        if s.words.iter().any(|w| contains_word(&lower, w)) {
+            return Some(Rule::Words);
+        }
     }
-    if r.links && links(msg.text).any(|h| !allowed(&h, &s.allowed_links)) {
+    if r.links && on(Rule::Links) && links(msg.text).any(|h| !allowed(&h, &s.allowed_links)) {
         return Some(Rule::Links);
     }
-    if r.zalgo && is_zalgo(msg.text) {
+    if r.zalgo && on(Rule::Zalgo) && is_zalgo(msg.text) {
         return Some(Rule::Zalgo);
     }
-    if r.length.on && msg.text.chars().count() as u32 > r.length.max {
+    if r.length.on && on(Rule::Length) && msg.text.chars().count() as u32 > r.length.max {
         return Some(Rule::Length);
     }
-    if r.repeats.on && longest_run(msg.text) > r.repeats.max {
+    if r.repeats.on && on(Rule::Repeats) && longest_run(msg.text) > r.repeats.max {
         return Some(Rule::Repeats);
     }
-    if r.caps.on {
+    if r.caps.on && on(Rule::Caps) {
         let letters = msg
             .words_only
             .chars()
@@ -338,7 +506,7 @@ pub fn check(s: &ModSettings, msg: &Message) -> Option<Rule> {
             return Some(Rule::Caps);
         }
     }
-    if r.symbols.on {
+    if r.symbols.on && on(Rule::Symbols) {
         let (mut all, mut sym) = (0u32, 0u32);
         for c in msg.words_only.chars().filter(|c| !c.is_whitespace()) {
             all += 1;
@@ -350,7 +518,7 @@ pub fn check(s: &ModSettings, msg: &Message) -> Option<Rule> {
             return Some(Rule::Symbols);
         }
     }
-    if r.emotes.on && msg.emotes > r.emotes.max {
+    if r.emotes.on && on(Rule::Emotes) && msg.emotes > r.emotes.max {
         return Some(Rule::Emotes);
     }
     None
@@ -517,8 +685,11 @@ mod tests {
     #[test]
     fn off_catches_nothing() {
         let s = ModSettings::default();
-        assert_eq!(check(&s, &msg("buy followers at cheap.xyz")), None);
-        assert!(!s.applies_to(UserLevel::Everyone));
+        assert_eq!(
+            check(&s, &msg("buy followers at cheap.xyz"), Trust::Everyone),
+            None
+        );
+        assert!(!s.applies_to(Trust::Everyone));
     }
 
     #[test]
@@ -531,7 +702,11 @@ mod tests {
             "(bit.ly/abc)",
             "HTTPS://Spam.Example.COM",
         ] {
-            assert_eq!(check(&s, &msg(t)), Some(Rule::Links), "{t}");
+            assert_eq!(
+                check(&s, &msg(t), Trust::Everyone),
+                Some(Rule::Links),
+                "{t}"
+            );
         }
         for t in [
             "ok.so what now",
@@ -541,7 +716,7 @@ mod tests {
             "https://clips.twitch.tv/x",
             "v1.2.3 is out",
         ] {
-            assert_eq!(check(&s, &msg(t)), None, "{t}");
+            assert_eq!(check(&s, &msg(t), Trust::Everyone), None, "{t}");
         }
     }
 
@@ -551,29 +726,48 @@ mod tests {
         s.words = vec!["  Bad Word ".into(), "spam".into(), "spam".into()];
         let s = s.validated().unwrap();
         assert_eq!(s.words, ["bad word", "spam"]);
-        assert_eq!(check(&s, &msg("this is SPAM!")), Some(Rule::Words));
-        assert_eq!(check(&s, &msg("a bad word here")), Some(Rule::Words));
-        assert_eq!(check(&s, &msg("spamming is fine")), None);
-        assert_eq!(check(&s, &msg("antispam")), None);
-        assert_eq!(check(&s, &msg("é spam é")), Some(Rule::Words));
+        assert_eq!(
+            check(&s, &msg("this is SPAM!"), Trust::Everyone),
+            Some(Rule::Words)
+        );
+        assert_eq!(
+            check(&s, &msg("a bad word here"), Trust::Everyone),
+            Some(Rule::Words)
+        );
+        assert_eq!(check(&s, &msg("spamming is fine"), Trust::Everyone), None);
+        assert_eq!(check(&s, &msg("antispam"), Trust::Everyone), None);
+        assert_eq!(
+            check(&s, &msg("é spam é"), Trust::Everyone),
+            Some(Rule::Words)
+        );
     }
 
     #[test]
     fn caps_symbols_length_repeats_and_emotes() {
         let s = with(Preset::Standard);
         assert_eq!(
-            check(&s, &msg("WHY IS EVERYONE SHOUTING TODAY")),
+            check(&s, &msg("WHY IS EVERYONE SHOUTING TODAY"), Trust::Everyone),
             Some(Rule::Caps)
         );
-        assert_eq!(check(&s, &msg("GG WP")), None, "short shouts are fine");
         assert_eq!(
-            check(&s, &msg("$$$$$$$$$$ !!!!!! ######")),
+            check(&s, &msg("GG WP"), Trust::Everyone),
+            None,
+            "short shouts are fine"
+        );
+        assert_eq!(
+            check(&s, &msg("$$$$$$$$$$ !!!!!! ######"), Trust::Everyone),
             Some(Rule::Symbols)
         );
-        assert_eq!(check(&s, &msg("$%^&*()_+{}|:<>?~ hi")), Some(Rule::Symbols));
-        assert_eq!(check(&s, &msg(&"a ".repeat(201))), Some(Rule::Length));
         assert_eq!(
-            check(&s, &msg("noooooooooooooooooooooo")),
+            check(&s, &msg("$%^&*()_+{}|:<>?~ hi"), Trust::Everyone),
+            Some(Rule::Symbols)
+        );
+        assert_eq!(
+            check(&s, &msg(&"a ".repeat(201)), Trust::Everyone),
+            Some(Rule::Length)
+        );
+        assert_eq!(
+            check(&s, &msg("noooooooooooooooooooooo"), Trust::Everyone),
             Some(Rule::Repeats)
         );
         let m = Message {
@@ -581,23 +775,30 @@ mod tests {
             words_only: "",
             emotes: 16,
         };
-        assert_eq!(check(&s, &m), Some(Rule::Emotes));
+        assert_eq!(check(&s, &m, Trust::Everyone), Some(Rule::Emotes));
         let m = Message {
             text: "LUL LUL LUL LUL LUL LUL LUL",
             words_only: "      ",
             emotes: 7,
         };
-        assert_eq!(check(&s, &m), None, "emote names are not caps");
+        assert_eq!(
+            check(&s, &m, Trust::Everyone),
+            None,
+            "emote names are not caps"
+        );
     }
 
     #[test]
     fn zalgo_is_caught_but_accents_are_not() {
         let s = with(Preset::Relaxed);
         assert_eq!(
-            check(&s, &msg("he\u{0336}\u{0337}\u{0338}llo")),
+            check(&s, &msg("he\u{0336}\u{0337}\u{0338}llo"), Trust::Everyone),
             Some(Rule::Zalgo)
         );
-        assert_eq!(check(&s, &msg("Tiếng Việt, café, naïve")), None);
+        assert_eq!(
+            check(&s, &msg("Tiếng Việt, café, naïve"), Trust::Everyone),
+            None
+        );
     }
 
     #[test]
@@ -620,19 +821,18 @@ mod tests {
     #[test]
     fn who_is_moderated() {
         let s = with(Preset::Standard);
-        assert!(s.applies_to(UserLevel::Everyone));
-        assert!(s.applies_to(UserLevel::Subscriber));
-        assert!(!s.applies_to(UserLevel::Vip));
-        assert!(!s.applies_to(UserLevel::Moderator));
-        assert!(!s.applies_to(UserLevel::Broadcaster));
+        assert!(s.applies_to(Trust::Everyone));
+        assert!(s.applies_to(Trust::Subscriber));
+        assert!(!s.applies_to(Trust::Vip));
+        assert!(!s.applies_to(Trust::Moderator));
         let r = with(Preset::Relaxed);
-        assert!(!r.applies_to(UserLevel::Subscriber));
+        assert!(!r.applies_to(Trust::Subscriber));
         let mut c = s.clone();
         c.preset = Preset::Custom;
-        c.exempt = UserLevel::Broadcaster;
+        c.exempt = Trust::Moderator;
         let c = c.validated().unwrap();
-        assert_eq!(c.exempt, UserLevel::Moderator);
-        assert!(!c.applies_to(UserLevel::Moderator));
+        assert_eq!(c.exempt, Trust::Moderator);
+        assert!(!c.applies_to(Trust::Moderator));
     }
 
     #[test]
@@ -641,7 +841,10 @@ mod tests {
         s.allowed_links = vec!["https://www.YouTube.com/".into(), "youtube.com".into()];
         let s = s.validated().unwrap();
         assert_eq!(s.allowed_links, ["youtube.com"]);
-        assert_eq!(check(&s, &msg("m.youtube.com/watch")), None);
+        assert_eq!(
+            check(&s, &msg("m.youtube.com/watch"), Trust::Everyone),
+            None
+        );
         let mut bad = s.clone();
         bad.allowed_links = vec!["not a site".into()];
         assert!(bad.validated().is_err());
@@ -657,5 +860,160 @@ mod tests {
         assert_eq!(duration_text(3600), "1 hour");
         assert_eq!(duration_text(10), "10 seconds");
         assert_eq!(duration_text(86_400), "1 day");
+    }
+
+    #[test]
+    fn trust_from_badges_and_messages() {
+        assert_eq!(Trust::of(UserLevel::Everyone, false), Trust::Everyone);
+        assert_eq!(Trust::of(UserLevel::Everyone, true), Trust::Regular);
+        assert_eq!(Trust::of(UserLevel::Subscriber, true), Trust::Subscriber);
+        assert_eq!(Trust::of(UserLevel::Vip, false), Trust::Vip);
+        assert_eq!(Trust::of(UserLevel::Broadcaster, false), Trust::Moderator);
+        assert!(Trust::Everyone < Trust::Regular && Trust::Regular < Trust::Subscriber);
+    }
+
+    #[test]
+    fn a_filter_can_skip_its_own_chatters() {
+        // Standard skips VIPs; let regulars and subscribers post links too.
+        let mut s = with(Preset::Standard);
+        s.preset = Preset::Custom;
+        s.tuning.insert(
+            Rule::Links,
+            Tuning {
+                skip: Some(Trust::Regular),
+                action: Action::Ladder,
+            },
+        );
+        let s = s.validated().unwrap();
+        let link = msg("my clip is at youtube.com/watch?v=1");
+        assert_eq!(check(&s, &link, Trust::Everyone), Some(Rule::Links));
+        assert_eq!(check(&s, &link, Trust::Regular), None);
+        assert_eq!(check(&s, &link, Trust::Subscriber), None);
+        // Other filters still follow the channel: subscribers shouting are caught.
+        let shout = msg("WHY IS EVERYONE SHOUTING TODAY");
+        assert_eq!(check(&s, &shout, Trust::Subscriber), Some(Rule::Caps));
+        assert_eq!(check(&s, &shout, Trust::Vip), None);
+        assert_eq!(s.skip_for(Rule::Caps), Trust::Vip);
+
+        // A filter can also reach further up than the channel does.
+        let mut t = s.clone();
+        t.exempt = Trust::Subscriber;
+        t.tuning.insert(
+            Rule::Words,
+            Tuning {
+                skip: Some(Trust::Moderator),
+                action: Action::Ladder,
+            },
+        );
+        t.words = vec!["badword".into()];
+        let t = t.validated().unwrap();
+        assert!(t.applies_to(Trust::Vip), "banned words still reach VIPs");
+        assert_eq!(check(&t, &msg("badword"), Trust::Vip), Some(Rule::Words));
+        assert_eq!(check(&t, &shout, Trust::Vip), None);
+        assert!(!t.applies_to(Trust::Moderator));
+        assert_eq!(check(&t, &msg("badword"), Trust::Moderator), None);
+    }
+
+    #[test]
+    fn each_filter_can_have_its_own_action() {
+        let mut s = with(Preset::Standard);
+        s.preset = Preset::Custom;
+        let tune = |action| Tuning { skip: None, action };
+        s.tuning.insert(Rule::Caps, tune(Action::Remove));
+        s.tuning
+            .insert(Rule::Links, tune(Action::Timeout { seconds: 600 }));
+        s.tuning.insert(Rule::Words, tune(Action::Ban));
+        let s = s.validated().unwrap();
+        // The ladder: remove, 5 minutes, 30 minutes.
+        assert_eq!(s.outcome(Rule::Symbols, 0), (Outcome::Delete, true));
+        assert_eq!(s.outcome(Rule::Symbols, 1), (Outcome::Timeout(300), true));
+        assert_eq!(s.outcome(Rule::Symbols, 9), (Outcome::Timeout(1800), true));
+        // Remove only, however often, and it is not a strike.
+        assert_eq!(s.outcome(Rule::Caps, 5), (Outcome::Delete, false));
+        // A set timeout from the first message.
+        assert_eq!(s.outcome(Rule::Links, 0), (Outcome::Timeout(600), true));
+        assert_eq!(s.outcome(Rule::Words, 0), (Outcome::Ban, false));
+        assert_eq!(Outcome::Ban.name(), "ban");
+        assert_eq!(Outcome::Ban.words(), "banned");
+        assert_eq!(Outcome::Timeout(600).words(), "timed out for 10 minutes");
+        assert_eq!(Outcome::Delete.words(), "message removed");
+    }
+
+    #[test]
+    fn tuning_is_tidied_and_presets_clear_it() {
+        let mut s = with(Preset::Standard);
+        s.preset = Preset::Custom;
+        s.regulars = 0;
+        s.tuning.insert(
+            Rule::Links,
+            Tuning {
+                skip: Some(Trust::Everyone),
+                action: Action::Timeout {
+                    seconds: 99_999_999,
+                },
+            },
+        );
+        s.tuning.insert(Rule::Caps, Tuning::default());
+        s.tuning.insert(
+            Rule::Nuke,
+            Tuning {
+                skip: None,
+                action: Action::Ban,
+            },
+        );
+        let s = s.validated().unwrap();
+        assert_eq!(s.regulars, 1);
+        assert_eq!(
+            s.tuning.get(&Rule::Links),
+            Some(&Tuning {
+                skip: Some(Trust::Regular),
+                action: Action::Timeout {
+                    seconds: MAX_TIMEOUT_S
+                },
+            }),
+            "nobody can be skipped by everyone, and timeouts stay within Twitch's"
+        );
+        assert!(
+            !s.tuning.contains_key(&Rule::Caps),
+            "plain tuning is dropped"
+        );
+        assert!(!s.tuning.contains_key(&Rule::Nuke));
+
+        let mut back = s.clone();
+        back.preset = Preset::Relaxed;
+        let back = back.validated().unwrap();
+        assert!(back.tuning.is_empty(), "a preset has no per-filter tuning");
+        assert_eq!(back.regulars, 1, "who counts as a regular stays");
+    }
+
+    #[test]
+    fn settings_saved_before_tuning_still_load() {
+        let old = r#"{"preset":"custom","rules":{"links":true,"caps":{"on":true,"min":20,"percent":80},
+            "symbols":{"on":true,"min":15,"percent":60},"emotes":{"on":true,"max":15},
+            "length":{"on":true,"max":400},"repeats":{"on":true,"max":20},"zalgo":true},
+            "exempt":"vip","steps":[0,300,1800],"words":["x"],"allowedLinks":[],"notice":false}"#;
+        let s: ModSettings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.exempt, Trust::Vip);
+        assert!(s.tuning.is_empty());
+        assert_eq!(s.regulars, REGULAR_MESSAGES);
+        let b: ModSettings =
+            serde_json::from_str(&old.replace("\"vip\"", "\"broadcaster\"")).unwrap();
+        assert_eq!(b.exempt, Trust::Moderator);
+
+        let mut s = s;
+        s.tuning.insert(
+            Rule::Links,
+            Tuning {
+                skip: Some(Trust::Regular),
+                action: Action::Timeout { seconds: 60 },
+            },
+        );
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            json["tuning"]["links"],
+            serde_json::json!({ "skip": "regular", "action": { "kind": "timeout", "seconds": 60 } })
+        );
+        let again: ModSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(again, s);
     }
 }
