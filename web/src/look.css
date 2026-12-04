@@ -216,10 +216,10 @@ svg { fill: currentColor; }
 .faint { color: var(--muted); }
 a:where(:not(.lp *)) { color: var(--ink); text-decoration: none; }
 a:where(:not(.lp *)):hover { color: var(--ink); }
-.card-text a, .prose a, .notice a:not(.btn), .t2 a, .sect-foot a, .site-footer a, .tip-fine a, .field-hint a {
+.card-text a, .prose a, .notice a:not(.btn), .t2 a, .sect-foot a, .site-footer a, .field-hint a {
   text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px;
 }
-.card-text a:hover, .prose a:hover, .notice a:hover, .t2 a:hover, .sect-foot a:hover, .site-footer a:hover, .tip-fine a:hover, .field-hint a:hover { text-decoration-color: var(--ink); }
+.card-text a:hover, .prose a:hover, .notice a:hover, .t2 a:hover, .sect-foot a:hover, .site-footer a:hover, .field-hint a:hover { text-decoration-color: var(--ink); }
 
 /* Nothing is glassy, outlined or shadowed unless the guide says so */
 .card, .feature, .moving li, .preview, .device-card, .menu, .toast, .palette, .code-dialog, .chart-tip, .filter-pop,
@@ -1433,87 +1433,6 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
   .sr-ctl { width: 100%; }
   .sr-foot input[type="range"] { width: 104px; }
   .sr-by { max-width: 96px; }
-}
-
-/* ---------- Public tip page ----------
- * The streamer's card floats on their own background: `raised`, 8px corners
- * and the pop shadow. The amounts are keys; the one you pick is ember. */
-.tip-site { background-color: var(--paper); }
-.tip-main { padding: 32px 24px; }
-.tip-card { background: var(--raised); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
-.tip-pad { padding: 32px; }
-.tip-banner { background-color: var(--bar); }
-.tip-banner.plain { height: 64px; background: var(--steel); }
-.tip-who { gap: 16px; padding: 0 32px; }
-.tip-who .avatar.lg { border: 4px solid var(--raised); background: var(--lilac); color: var(--lilac-deep); }
-.tip-id h1 { font: 500 24px/32px var(--head); letter-spacing: 0; color: var(--ink); }
-.tip-id a { gap: 4px; margin-top: 0; min-height: 24px; font-size: 13px; line-height: 20px; color: var(--muted); }
-.tip-id a svg { width: 16px; height: 16px; }
-.tip-id a:hover { color: var(--ink); }
-.tip-note { margin: 16px 32px 0; font-size: 15px; line-height: 22px; color: var(--ink-2); }
-.tip-form { gap: 24px; padding: 24px 32px 32px; }
-.tip-test { position: relative; gap: 8px; padding: 8px 0 8px 24px; border-radius: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); background: none; }
-.tip-test-dot { position: absolute; left: 4px; top: 14px; width: 8px; height: 8px; background: var(--sun-text); }
-.tip-section { gap: 8px; }
-.tip-label, .tip-field > span:first-child { font: 500 14px/20px var(--sans); color: var(--ink); }
-.tip-field > span:first-child em { color: var(--muted); margin-left: 4px; }
-.tip-currency {
-  height: 32px; padding: 0 32px 0 8px; border: 0; border-radius: var(--radius-sm); background-color: var(--bar); color: var(--ink);
-  font: 400 14px/20px var(--sans);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='%23857d72'%3E%3Cpath d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80A8 8 0 0 1 53.66 90.34L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E");
-  background-position: right 8px center; background-size: 16px 16px;
-}
-.tip-currency:hover { background-color: var(--bar-hover); }
-.tip-currency:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tip-amounts { gap: 4px; padding: 0; border-radius: 0; background: none; }
-.tip-amount-btn { height: 44px; border-radius: var(--radius-sm); background: var(--bar); color: var(--ink); font: 400 18px/24px var(--head); font-variant-numeric: tabular-nums; transition: background-color .12s linear, color .12s linear; }
-.tip-amount-btn:hover { background: var(--bar-hover); color: var(--ink); }
-.tip-amount-btn[aria-pressed="true"], .tip-amount-btn[aria-pressed="true"]:hover { background: var(--ember); color: var(--on-bright); box-shadow: none; }
-.tip-amount-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tip-field { gap: 8px; }
-.tip-input { height: 44px; padding: 0 16px; border: 1px solid var(--edge); border-radius: var(--radius-sm); background: var(--raised); color: var(--ink); font: 400 16px/22px var(--sans); transition: background-color .12s linear; }
-.tip-input::placeholder { color: var(--muted); }
-.tip-input:hover { border-color: var(--edge); }
-.tip-input:focus { outline: 0; background: var(--paper); border-color: var(--edge); border-bottom-color: var(--field-focus); box-shadow: inset 0 -1px 0 var(--field-focus); }
-textarea.tip-input { min-height: 88px; padding: 8px 16px 24px; border-radius: var(--radius-md); line-height: 22px; }
-.tip-other { font: 500 16px/22px var(--sans); }
-.tip-count { right: 16px; bottom: 4px; font: 400 12px/16px var(--mono); color: var(--muted); }
-.tip-agree { gap: 8px; min-height: 44px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
-.tip-agree input { width: 20px; height: 20px; accent-color: var(--ink); }
-.tip-error { padding: 8px 0; border-radius: 0; color: var(--danger); background: none; font-size: 14px; line-height: 20px; }
-.tip-submit { height: 44px; border-radius: var(--radius-sm); background: var(--ink); color: var(--paper); font: 400 18px/24px var(--head); transition: background-color .12s linear; }
-.tip-submit:hover:not(:disabled) { background: var(--ink-2); }
-.tip-submit:disabled { opacity: 1; background: var(--sunk); color: var(--muted); }
-.tip-fine { margin: -8px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
-.tip-fine a:hover { color: var(--ink); }
-.tip-done { padding: 32px; }
-.tip-done-icon { width: 44px; height: 44px; border-radius: var(--radius-sm); color: var(--moss-deep); background: var(--moss); }
-.tip-spinner { width: 32px; height: 32px; border: 3px solid var(--bar-hover); border-top-color: var(--ink); }
-.tip-done h1, .tip-done h2 { margin: 16px 0 8px; font: 500 20px/28px var(--head); letter-spacing: 0; }
-.tip-done h1:first-child, .tip-done h2:first-child { margin-top: 0; }
-.tip-done p { color: var(--ink-2); font-size: 15px; line-height: 22px; }
-.tip-board { padding: 24px; border-radius: var(--radius-md); background: var(--raised); box-shadow: var(--shadow-pop); -webkit-backdrop-filter: none; backdrop-filter: none; }
-.tip-board-head { gap: 8px; margin-bottom: 16px; }
-.tip-board-head h2 { font: 500 16px/24px var(--head); letter-spacing: 0; }
-.tip-board-head span { font-size: 13px; line-height: 20px; color: var(--muted); }
-.tip-board-empty { padding: 16px 0; border-radius: 0; background: none; font-size: 14px; line-height: 20px; color: var(--muted); }
-.tip-board-list { gap: 0; }
-.tip-board-list li { gap: 8px; padding: 8px 0; border-radius: 0; }
-.tip-board-list li + li { border-top: 1px solid var(--line); }
-.tip-board-list li.first { background: none; }
-.tip-rank { width: 24px; height: 24px; border-radius: var(--radius-sm); font: 500 12px/16px var(--mono); color: var(--ink-2); background: var(--bar); }
-.tip-board-list li.first .tip-rank { color: var(--sun-deep); background: var(--sun); }
-.tip-board-who { gap: 4px; }
-.tip-board-name { font-size: 14px; line-height: 20px; font-weight: 500; }
-.tip-board-bar { height: 4px; border-radius: 999px; background: var(--bar); }
-.tip-board-bar i { background: var(--edge); }
-.tip-board-list li.first .tip-board-bar i { background: var(--sun); }
-.tip-board-amt { font: 500 14px/20px var(--mono); color: var(--ink-2); }
-.tip-board-list li.first .tip-board-amt { color: var(--ink); }
-@media (max-width: 520px) {
-  .tip-main { padding: 16px 16px 24px; }
-  .tip-who, .tip-form { padding-left: 16px; padding-right: 16px; }
-  .tip-note { margin-left: 16px; margin-right: 16px; }
 }
 
 /* ---------- The loading frame (BootSkeleton) ---------- */

@@ -3,9 +3,9 @@
 // streamer's Stripe account; the rules live in crates/sylva-core/src/tips.rs.
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { api, mediaUrl, type PublicTipPage } from './api';
+import { api, mediaUrl, type PublicTipPage, type TipCurrency } from './api';
 import { Link } from './router';
-import { Avatar, errorText, Icon, SkelRows } from './ui';
+import { Avatar, errorText, Icon, Leaf, SkelRows } from './ui';
 import { Select } from './dropdown';
 
 
@@ -32,6 +32,7 @@ const COUNTRY_NAMES = (() => {
 })();
 export const countryName = (c: string) => COUNTRY_NAMES?.of(c) || c;
 
+
 /* ---------------- Public tip page ---------------- */
 
 // Stripe.js, loaded once, only on tip pages.
@@ -53,21 +54,19 @@ function cssVar(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-/** Stripe's payment form in the guide's colours for the theme on screen: fields
- * on paper with an edge, a raised fill and a field-focus bar while typing, and
- * the picked method in ember. */
+/** Stripe's payment form in the dashboard's neutral greys for the theme on
+ * screen: fields with the same edge as Sylva's, a raised fill and a 2px bar
+ * while typing, and the picked method filled with ink, like the amount keys. */
 function stripeAppearance() {
   const light = document.documentElement.dataset.theme === 'light';
   const v = (name: string, lightFallback: string, darkFallback: string) => cssVar(name, light ? lightFallback : darkFallback);
-  const paper = v('--paper', '#f3f0e8', '#161213');
-  const raised = v('--raised', '#faf8f3', '#252021');
-  const ink = v('--ink', '#1a1617', '#f3efe6');
-  const muted = v('--muted', '#5f585a', '#a99f97');
-  const edge = v('--edge', '#857d72', '#8c827b');
-  const bar = v('--bar', '#e4e0d6', '#2b2526');
-  const barHover = v('--bar-hover', '#d9d4c8', '#383132');
-  const ember = v('--ember', '#ff5c1a', '#ff5c1a');
-  const onBright = v('--on-bright', '#1a1617', '#1a1617');
+  const paper = v('--paper', '#ffffff', '#141516');
+  const raised = v('--raised', '#ffffff', '#1c1d1f');
+  const ink = v('--ink', '#191a1c', '#ececed');
+  const muted = v('--muted', '#5f646a', '#9b9fa5');
+  const edge = v('--edge', '#8a8f96', '#7d838a');
+  const bar = v('--bar', '#f1f2f3', '#222427');
+  const barHover = v('--bar-hover', '#e7e8ea', '#2c2f32');
   const focus = v('--field-focus', '#e04100', '#ff5c1a');
   return {
     theme: light ? 'stripe' : 'night',
@@ -79,23 +78,82 @@ function stripeAppearance() {
       colorTextPlaceholder: muted,
       colorDanger: v('--danger', '#6b1424', '#ff8577'),
       borderRadius: '4px',
-      fontFamily: 'Inter, system-ui, sans-serif',
-      fontSizeBase: '14px',
-      spacingUnit: '3px',
+      fontFamily: '"Stack Sans Text", ui-sans-serif, system-ui, sans-serif',
+      fontSizeBase: '16px',
+      spacingUnit: '4px',
     },
     rules: {
       '.Input': { backgroundColor: paper, border: `1px solid ${edge}`, boxShadow: 'none' },
       '.Input:focus': { backgroundColor: raised, border: `1px solid ${edge}`, boxShadow: `inset 0 -2px 0 ${focus}` },
       '.Tab': { backgroundColor: bar, border: '1px solid transparent', boxShadow: 'none' },
       '.Tab:hover': { backgroundColor: barHover },
-      '.Tab--selected': { backgroundColor: ember, color: onBright, border: '1px solid transparent', boxShadow: 'none' },
-      '.Tab--selected:hover': { backgroundColor: ember, color: onBright },
-      '.TabIcon--selected': { fill: onBright },
-      '.TabLabel--selected': { color: onBright },
-      '.Label': { fontSize: '12.5px', fontWeight: '500', color: muted },
+      '.Tab:focus': { boxShadow: `0 0 0 2px ${ink}` },
+      '.Tab--selected': { backgroundColor: ink, color: paper, border: '1px solid transparent', boxShadow: 'none' },
+      '.Tab--selected:hover': { backgroundColor: ink, color: paper },
+      '.TabIcon--selected': { fill: paper },
+      '.TabLabel--selected': { color: paper },
+      '.Label': { fontSize: '14px', fontWeight: '500', color: ink },
     },
   };
 }
+
+/** Sylva's text face for Stripe's form, which runs in its own frame. */
+function stripeFonts() {
+  return [400, 500].map((w) => ({ family: 'Stack Sans Text', weight: String(w), src: `url(${location.origin}/fonts/stack-sans-text-${w}.woff2)` }));
+}
+
+/** Where the currency's sign goes, before the number (US$) or after it (€ in
+ * most of Europe), for the big amount field. */
+function sign(currency: string): { text: string; before: boolean } {
+  try {
+    const parts = new Intl.NumberFormat(undefined, { style: 'currency', currency }).formatToParts(1);
+    const at = parts.findIndex((p) => p.type === 'currency');
+    const num = parts.findIndex((p) => p.type === 'integer');
+    return { text: at >= 0 ? parts[at].value : currency, before: at < num };
+  } catch {
+    return { text: currency, before: false };
+  }
+}
+
+const short = (amount: number, currency: string) => money(amount, currency).replace(/\.00$/, '');
+
+const finite = (n: unknown, fallback: number) => (typeof n === 'number' && Number.isFinite(n) ? n : fallback);
+const strings = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
+
+/** The page as sent, made safe to draw: a streamer whose settings predate a
+ * field, or a field the server leaves out, never takes the page down. */
+function tidy(p: PublicTipPage): PublicTipPage {
+  const currencies = (Array.isArray(p.currencies) ? p.currencies : [])
+    .filter((c) => c && typeof c.code === 'string' && c.code)
+    .map((c) => {
+      const min = finite(c.min, 1);
+      return {
+        code: c.code,
+        decimals: finite(c.decimals, 2),
+        min,
+        max: Math.max(min, finite(c.max, 1000)),
+        suggested: (Array.isArray(c.suggested) ? c.suggested : []).filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0),
+      };
+    });
+  const currency = currencies.some((c) => c.code === p.currency) ? p.currency : currencies[0]?.code ?? 'USD';
+  return {
+    ...p,
+    open: !!p.open && currencies.length > 0,
+    name: p.name || p.login,
+    currency,
+    baseCurrency: typeof p.baseCurrency === 'string' && p.baseCurrency ? p.baseCurrency : currency,
+    currencies,
+    excluded: strings(p.excluded),
+    order: strings(p.order),
+    messageMax: finite(p.messageMax, 300),
+    nameMax: finite(p.nameMax, 40),
+    note: typeof p.note === 'string' ? p.note : '',
+    top: (Array.isArray(p.top) ? p.top : []).filter((t) => t && typeof t.name === 'string' && typeof t.amount === 'number' && Number.isFinite(t.amount)),
+    look: p.look && typeof p.look === 'object' ? p.look : undefined,
+  };
+}
+
+const pickFor = (c: TipCurrency | undefined) => (c?.suggested.length ? String(c.suggested[Math.min(1, c.suggested.length - 1)]) : '');
 
 export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) {
   const [page, setPage] = useState<PublicTipPage | null | 'missing' | 'failed'>(null);
@@ -112,15 +170,16 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
   const stripe = useRef<StripeJs>(null);
   const elements = useRef<StripeJs>(null);
   const mount = useRef<HTMLDivElement>(null);
+  const figure = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api.publicTip(login)
-      .then((p) => {
+      .then((raw) => {
+        const p = tidy(raw);
         setPage(p);
         setCurrency(p.currency);
-        const c = p.currencies.find((x) => x.code === p.currency);
-        if (c?.suggested.length) setAmountText(String(c.suggested[Math.min(1, c.suggested.length - 1)]));
-        document.title = `Tip ${p.name || login} · Sylva`;
+        setAmountText(pickFor(p.currencies.find((x) => x.code === p.currency)));
+        document.title = `Tip ${p.name} · Sylva`;
       })
       .catch((x) => { setPage(x?.status === 404 ? 'missing' : 'failed'); document.title = 'Tip · Sylva'; });
   }, [login]);
@@ -154,6 +213,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
         // (An allow list here makes Stripe refuse the charge.)
         excludedPaymentMethodTypes: page.excluded,
         appearance: stripeAppearance(),
+        fonts: stripeFonts(),
       });
       const pe = elements.current.create('payment', {
         layout: { type: 'tabs' },
@@ -225,20 +285,37 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
     }
   };
 
+  // Typed amounts: digits and one decimal point (a comma counts as one), no
+  // more decimals than the currency has.
+  const typeAmount = (raw: string) => {
+    let t = raw.replace(/,/g, '.').replace(/[^\d.]/g, '');
+    const dot = t.indexOf('.');
+    if (dot >= 0) {
+      t = t.slice(0, dot + 1) + t.slice(dot + 1).replace(/\./g, '');
+      const d = cur?.decimals ?? 2;
+      t = d === 0 ? t.slice(0, dot) : t.slice(0, dot + 1 + d);
+    }
+    setCustom(true);
+    setAmountText(t.slice(0, 10));
+  };
+
   const left = useMemo(() => (typeof page === 'object' && page ? page.messageMax - [...message].length : 0), [page, message]);
 
   if (page === null || page === 'missing' || page === 'failed' || !page.open) {
+    const who = typeof page === 'object' && page ? page.name : login;
     return (
-      <div className="tip-site">
-        <main id="content" className="tip-main">
-          <div className="tip-layout">
-            {page === null ? <div className="tip-card tip-pad"><SkelRows n={4} tile={false} /></div> : (
-              <div className="tip-card tip-pad tip-done">
-                <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
-                <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${typeof page === 'object' ? page.name : login} is not taking tips right now, or the link is mistyped.`}</p>
-              </div>
-            )}
-          </div>
+      <div className="tip-site tip-solo">
+        <main id="content" className="tip-pay">
+          {page === null ? (
+            <div className="tip-pay-inner" role="status" aria-label="Loading"><SkelRows n={4} tile={false} /></div>
+          ) : (
+            <div className="tip-pay-inner tip-done">
+              <span className="tip-done-icon quiet"><Icon id={page === 'failed' ? 'warning' : 'tip'} /></span>
+              <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
+              <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${who} is not taking tips right now, or the link is mistyped.`}</p>
+              <p className="tip-fine"><Link href="/"><Leaf size={16} />Sylva</Link></p>
+            </div>
+          )}
         </main>
       </div>
     );
@@ -249,136 +326,159 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
   const avatar = file(look?.avatar) || page.avatar;
   const banner = look?.banner === 'none' ? '' : file(look?.banner) || page.banner || '';
   const bg = file(look?.background);
-  const siteStyle: CSSProperties = {};
-  if (look?.bgColor) siteStyle.backgroundColor = look.bgColor;
+  const bgColor = typeof look?.bgColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(look.bgColor) ? look.bgColor : '';
+  const backdrop: CSSProperties = {};
+  if (bgColor) backdrop.backgroundColor = bgColor;
   if (bg) {
-    siteStyle.backgroundImage = `url("${bg}")`;
+    backdrop.backgroundImage = `url("${bg}")`;
     if (look?.bgTile) {
-      siteStyle.backgroundRepeat = 'repeat';
-      siteStyle.backgroundSize = `${look.tileSize}px ${look.tileSize}px`;
-      siteStyle.backgroundPosition = 'center top';
+      const size = finite(look.tileSize, 128);
+      backdrop.backgroundRepeat = 'repeat';
+      backdrop.backgroundSize = `${size}px ${size}px`;
+      backdrop.backgroundPosition = 'center top';
     } else {
-      siteStyle.backgroundRepeat = 'no-repeat';
-      siteStyle.backgroundSize = 'cover';
-      siteStyle.backgroundPosition = 'center';
-      siteStyle.backgroundAttachment = 'fixed';
+      backdrop.backgroundRepeat = 'no-repeat';
+      backdrop.backgroundSize = 'cover';
+      backdrop.backgroundPosition = 'center';
     }
   }
+  // The streamer's own background: the panels on it sit on paper so the text
+  // reads whatever the picture is.
+  const own = !!(bg || bgColor);
 
   const chips = cur?.suggested ?? [];
   const picked = chips.includes(amount) && !custom;
   const other = custom || (!picked && amountText !== '');
   const top = page.top ?? [];
-
   const best = top[0]?.amount || 1;
+  const s = sign(currency);
+  const outside = minor > 0 && !!cur && (amount < cur.min || amount > cur.max);
 
   return (
-    <div className="tip-site" style={siteStyle}>
-      <main id="content" className="tip-main">
-        <div className="tip-layout">
-          <section className="tip-card" aria-label={`Tip ${page.name}`}>
-            {banner ? <div className="tip-banner" style={{ backgroundImage: `url("${banner}")` }} /> : <div className="tip-banner plain" />}
-            <div className="tip-who">
-              <Avatar name={page.name} url={avatar} large />
-              <div className="tip-id">
-                <h1>{page.name}</h1>
-                <a href={`https://twitch.tv/${page.login}`} target="_blank" rel="noreferrer"><Icon id="twitch" />{page.login}</a>
-              </div>
-            </div>
-            {page.note && <p className="tip-note">{page.note}</p>}
+    <div className={own ? 'tip-site own' : 'tip-site'}>
+      <div className="tip-backdrop" style={backdrop} aria-hidden="true" />
 
-            {done === 'paid' ? (
-              <div className="tip-done">
-                <span className="tip-done-icon"><Icon id="check" /></span>
-                <h2>Thank you</h2>
-                <p>Your tip went through and will show on stream soon.</p>
-              </div>
-            ) : done === 'pending' ? (
-              <div className="tip-done">
-                <span className="tip-spinner" aria-hidden="true" />
-                <h2>Confirming your payment</h2>
-                <p>This can take a moment. Keep this page open.</p>
-              </div>
-            ) : (
-              <form className="tip-form" onSubmit={(e) => { e.preventDefault(); void pay(); }}>
-                {page.testMode && <p className="tip-test"><span className="tip-test-dot" />Test mode. Use a Stripe test card, no real money moves.</p>}
-                <div className="tip-section">
-                  <div className="tip-label-row">
-                    <span className="tip-label">Amount</span>
+      <header className="tip-who">
+        <div className="tip-panel">
+          {banner && <div className="tip-banner" style={{ backgroundImage: `url("${banner}")` }} />}
+          <div className="tip-id">
+            <Avatar name={page.name} url={avatar} large />
+            <div className="tip-id-text">
+              <p className="tip-kicker">Send a tip to</p>
+              <h1>{page.name}</h1>
+              <a href={`https://twitch.tv/${page.login}`} target="_blank" rel="noreferrer"><Icon id="twitch" />twitch.tv/{page.login}</a>
+            </div>
+          </div>
+          {page.note && <p className="tip-note">{page.note}</p>}
+        </div>
+      </header>
+
+      <main id="content" className="tip-pay" aria-label={`Tip ${page.name}`}>
+        <div className="tip-pay-inner">
+          {done === 'paid' ? (
+            <div className="tip-done" role="status">
+              <span className="tip-done-icon"><Icon id="check" /></span>
+              <h2>Thank you</h2>
+              <p>Your tip to {page.name} went through and will show on stream soon.</p>
+            </div>
+          ) : done === 'pending' ? (
+            <div className="tip-done" role="status">
+              <span className="tip-spinner" aria-hidden="true" />
+              <h2>Confirming your payment</h2>
+              <p>This can take a moment. Keep this page open.</p>
+            </div>
+          ) : (
+            <form className="tip-form" onSubmit={(e) => { e.preventDefault(); void pay(); }}>
+              {page.testMode && <p className="tip-test"><Icon id="info" />Test mode. Use a Stripe test card, no real money moves.</p>}
+
+              <fieldset className="tip-amount">
+                <div className="tip-amount-head">
+                  <legend>Amount</legend>
+                  {page.currencies.length > 1 && (
                     <Select className="sm tip-currency" label="Currency" value={currency} onChange={(code) => {
-                      const next = page.currencies.find((c) => c.code === code);
                       setCurrency(code);
                       setCustom(false);
-                      if (next?.suggested.length) setAmountText(String(next.suggested[Math.min(1, next.suggested.length - 1)]));
+                      setAmountText(pickFor(page.currencies.find((c) => c.code === code)));
                     }} options={page.currencies.map((c) => ({ value: c.code, label: c.code }))} />
-                  </div>
-                  <div className="tip-amounts" role="group" aria-label="Amount">
-                    {chips.map((v) => (
-                      <button key={v} type="button" className="tip-amount-btn" aria-pressed={picked && amount === v}
-                        onClick={() => { setCustom(false); setAmountText(String(v)); }}>{money(v, currency).replace(/\.00$/, '')}</button>
-                    ))}
-                    <button type="button" className="tip-amount-btn" aria-pressed={other}
-                      onClick={() => { setCustom(true); setAmountText(''); }}>Other</button>
-                  </div>
-                  {other && (
-                    <input className="tip-input tip-other" type="number" inputMode="decimal" autoFocus placeholder={cur ? `${money(cur.min, currency)} to ${money(cur.max, currency)}` : ''}
-                      aria-label="Your amount" min={cur?.min} max={cur?.max} step={cur?.decimals ? 0.01 : 1}
-                      value={amountText} onChange={(e) => setAmountText(e.target.value)} required />
                   )}
                 </div>
-
-                <label className="tip-field">
-                  <span>Name</span>
-                  <input className="tip-input" maxLength={page.nameMax} value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" placeholder="Shown on stream" required />
-                </label>
-                <label className="tip-field">
-                  <span>Message <em>optional</em></span>
-                  <span className="tip-message">
-                    <textarea className="tip-input" rows={3} maxLength={page.messageMax} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Say something nice" />
-                    <span className="tip-count" aria-hidden="true">{left}</span>
+                <label className="tip-figure" aria-invalid={outside || undefined}>
+                  {s.before && <span className="tip-figure-sign" aria-hidden="true">{s.text}</span>}
+                  <span className="tip-figure-grow" data-value={amountText || '0'}>
+                    <input ref={figure} type="text" inputMode="decimal" autoComplete="off" placeholder="0" size={1}
+                      aria-label={`Your tip in ${currency}`} aria-describedby="tip-range" aria-invalid={outside || undefined}
+                      value={amountText} onChange={(e) => typeAmount(e.target.value)} required />
                   </span>
+                  {!s.before && <span className="tip-figure-sign" aria-hidden="true">{s.text}</span>}
                 </label>
+                {chips.length > 0 && <div className="tip-keys" role="group" aria-label="Pick an amount"
+                  style={{ ['--cols' as string]: chips.length + 1 <= 4 ? chips.length + 1 : Math.ceil((chips.length + 1) / 2) }}>
+                  {chips.map((v) => (
+                    <button key={v} type="button" className="tip-key" aria-pressed={picked && amount === v}
+                      onClick={() => { setCustom(false); setAmountText(String(v)); }}>{short(v, currency)}</button>
+                  ))}
+                  <button type="button" className="tip-key" aria-pressed={other}
+                    onClick={() => { setCustom(true); setAmountText(''); figure.current?.focus(); }}>Other</button>
+                </div>}
+                {cur && <p id="tip-range" className={outside ? 'tip-hint bad' : 'tip-hint'}>From {short(cur.min, currency)} to {short(cur.max, currency)}</p>}
+              </fieldset>
 
-                <div className="tip-pay" ref={mount} />
+              <label className="field">
+                <span>Name</span>
+                <input className="input" maxLength={page.nameMax} value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" placeholder="Shown on stream" required />
+              </label>
+              <label className="field">
+                <span>Message <em>Optional</em></span>
+                <span className="tip-message">
+                  <textarea className="input" rows={3} maxLength={page.messageMax} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Say something nice" />
+                  <span className="tip-count" aria-hidden="true">{left}</span>
+                </span>
+              </label>
+
+              <div className="tip-method">
+                <div className="tip-stripe" ref={mount} />
                 {!ready && !error && <SkelRows n={2} tile={false} />}
+              </div>
 
-                <label className="tip-agree">
-                  <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-                  <span>This tip is a gift and is not refundable.</span>
-                </label>
-                {error && <p className="tip-error" role="alert">{error}</p>}
-                <button className="tip-submit" type="submit" disabled={busy || !ready}>
-                  {busy ? 'Working' : minor > 0 ? `Tip ${money(amount, currency).replace(/\.00$/, '')}` : 'Tip'}
-                </button>
-                <p className="tip-fine">Secure payment by Stripe · Page by <Link href="/">Sylva</Link></p>
-              </form>
-            )}
-          </section>
-
-          <aside className="tip-board" aria-labelledby="tip-board-h">
-            <div className="tip-board-head">
-              <h2 id="tip-board-h">Leaderboard</h2>
-              <span>Last 7 days</span>
-            </div>
-            {top.length === 0 ? (
-              <p className="tip-board-empty">No tips this week yet. Yours could be first.</p>
-            ) : (
-              <ol className="tip-board-list">
-                {top.map((t, i) => (
-                  <li key={i} className={i === 0 ? 'first' : undefined} style={{ ['--share' as string]: `${Math.max(6, Math.round((t.amount / best) * 100))}%` }}>
-                    <span className="tip-rank">{i + 1}</span>
-                    <span className="tip-board-who">
-                      <span className="tip-board-name">{t.name}</span>
-                      <span className="tip-board-bar" aria-hidden="true"><i /></span>
-                    </span>
-                    <span className="tip-board-amt">{money(t.amount, page.baseCurrency).replace(/\.00$/, '')}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </aside>
+              <label className="tip-agree">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <span>This tip is a gift and is not refundable.</span>
+              </label>
+              {error && <p className="tip-error" role="alert"><Icon id="warning" />{error}</p>}
+              <button className="tip-submit" type="submit" disabled={busy || !ready}>
+                <Icon id="lock" />
+                {busy ? 'Working' : minor > 0 ? `Tip ${short(amount, currency)}` : 'Tip'}
+              </button>
+              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link href="/"><Leaf size={16} />Sylva</Link></span></p>
+            </form>
+          )}
         </div>
       </main>
+
+      <aside className="tip-board" aria-labelledby="tip-board-h">
+        <div className="tip-panel">
+          <div className="tip-board-head">
+            <h2 id="tip-board-h">Top tippers</h2>
+            <span>Last 7 days</span>
+          </div>
+          {top.length === 0 ? (
+            <p className="tip-board-empty">No tips this week yet. Yours could be first.</p>
+          ) : (
+            <ol className="tip-board-list">
+              {top.map((t, i) => (
+                <li key={i} className={i === 0 ? 'first' : undefined} style={{ ['--share' as string]: `${Math.max(6, Math.round((t.amount / best) * 100))}%` }}>
+                  <span className="tip-rank">{i + 1}</span>
+                  <span className="tip-board-who">
+                    <span className="tip-board-name">{t.name}</span>
+                    <span className="tip-board-bar" aria-hidden="true"><i /></span>
+                  </span>
+                  <span className="tip-board-amt">{short(t.amount, page.baseCurrency)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }

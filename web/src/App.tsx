@@ -89,13 +89,14 @@ const TIP = /^\/tip\/([A-Za-z0-9_]{1,25})\/?$/;
 const STATS = /^\/c\/([A-Za-z0-9_]{1,25})\/?$/;
 const CHANNEL = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/;
 
-/** Which part of Sylva a path shows: the dashboard, a website page, or the
- * landing page (which the not found page is too). index.html does the same
+/** Which part of Sylva a path shows: the dashboard, a website page, the tip
+ * page, or the landing page (which the not found page is too). index.html does the same
  * before the page paints. */
 function areaOf(path: string): Area {
   if (path === '/app' || path.startsWith('/app/')) return 'app';
   if (path === '/device' || path === '/privacy' || path === '/c' || path === '/c/') return 'site';
-  if (STORE.test(path) || TIP.test(path) || STATS.test(path)) return 'site';
+  if (TIP.test(path)) return 'tip';
+  if (STORE.test(path) || STATS.test(path)) return 'site';
   const channel = CHANNEL.exec(path);
   if (channel && !RESERVED.has(channel[1].toLowerCase())) return 'site';
   return 'landing';

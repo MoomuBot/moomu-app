@@ -8,6 +8,7 @@ import './skeleton.css';
 import './polish.css';
 import './look.css';
 import './app.css';
+import './tip.css';
 
 watchTheme();
 
