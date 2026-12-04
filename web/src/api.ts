@@ -1,6 +1,8 @@
 // Types and calls for Sylva's API. Shapes match crates/sylva-core (event.rs,
 // protocol.rs) and workers/edge (account.rs, twitch_api.rs).
 
+import { modView } from './mod-shape';
+
 export type Kind =
   | 'follow' | 'subscriber' | 'giftedSub' | 'communityGift' | 'cheer'
   | 'tip' | 'redemption' | 'raid' | 'chat' | 'other';
@@ -448,8 +450,8 @@ export const api = {
   saveAsk: (key: string, a: AskUpdate) => request<BotView>('POST', `${ch(key)}/bot/ask`, a),
   saveShoutout: (key: string, s: ShoutoutSettings) => request<BotView>('POST', `${ch(key)}/bot/shoutout`, s),
   sendTimer: (key: string, id: string) => request<BotView>('POST', `${ch(key)}/bot/timers/${encodeURIComponent(id)}/send`),
-  moderation: (key: string) => request<ModView>('GET', `${ch(key)}/moderation`),
-  saveModeration: (key: string, s: ModSettings) => request<ModView>('POST', `${ch(key)}/moderation`, s),
+  moderation: (key: string) => request<ModView>('GET', `${ch(key)}/moderation`).then(modView),
+  saveModeration: (key: string, s: ModSettings) => request<ModView>('POST', `${ch(key)}/moderation`, s).then(modView),
   tryModeration: (key: string, message: string, level: UserLevel, regular: boolean, settings?: ModSettings) =>
     request<ModTry>('POST', `${ch(key)}/moderation/try`, { message, level, regular, settings }),
   modLog: (key: string, before?: number) =>

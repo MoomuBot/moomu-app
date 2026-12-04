@@ -40,6 +40,8 @@ jobs:
       - run: npm ci
       - name: Type check and build the dashboard
         run: npm run build:web
+      - name: Dashboard unit checks
+        run: npm run test:web
       - name: Build the Worker
         working-directory: workers/edge
         run: worker-build --release
