@@ -39,6 +39,9 @@ pub(crate) struct Chatter<'a> {
     /// `None` in the test chat.
     pub actor: Option<&'a Actor>,
     pub name: &'a str,
+    /// The bot's own line this chatter replied to, when they asked by
+    /// replying to it instead of with `!ask`.
+    pub earlier: Option<&'a str>,
 }
 
 /// What a built-in command did.
@@ -53,6 +56,10 @@ pub(crate) enum Outcome {
 struct EmoteCache {
     at: i64,
     line: String,
+    /// Every emote code by provider, for `!ask`. Caches saved before this
+    /// was added have none and are fetched again.
+    #[serde(default)]
+    groups: Option<Vec<(String, Vec<String>)>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -821,16 +828,57 @@ impl ChannelDo {
 
     async fn emotes(&self, reload: bool, ask: &Ask<'_>) -> Result<String> {
         if !reload {
-            if let Some(c) = self
-                .config("emotes")?
-                .and_then(|v| serde_json::from_str::<EmoteCache>(&v).ok())
-                .filter(|c| ask.now - c.at < EMOTES_TTL_MS)
-            {
+            if let Some(c) = self.fresh_emotes(ask.now)? {
                 return Ok(c.line);
             }
         }
-        let Some(id) = self.broadcaster_id() else {
+        let Some(c) = self.fetch_emotes(ask.now).await? else {
             return Ok("Sylva has not heard from this channel yet.".into());
+        };
+        if !ask.dry {
+            self.set_config("emotes", &serde_json::to_string(&c)?)?;
+        }
+        Ok(c.line)
+    }
+
+    fn fresh_emotes(&self, now: i64) -> Result<Option<EmoteCache>> {
+        Ok(self
+            .config("emotes")?
+            .and_then(|v| serde_json::from_str::<EmoteCache>(&v).ok())
+            .filter(|c| now - c.at < EMOTES_TTL_MS))
+    }
+
+    /// The channel's emote codes for `!ask`'s prompt, Twitch's first, from
+    /// the same cache as `!emotes`. A failed fetch gives none, so `!ask`
+    /// still answers.
+    pub(crate) async fn emote_codes(&self, now: i64) -> Vec<String> {
+        let cached = match self.fresh_emotes(now) {
+            Ok(Some(c)) if c.groups.is_some() => Some(c),
+            _ => match self.fetch_emotes(now).await {
+                Ok(Some(c)) => {
+                    if let Ok(v) = serde_json::to_string(&c) {
+                        let _ = self.set_config("emotes", &v);
+                    }
+                    Some(c)
+                }
+                Ok(None) => None,
+                Err(e) => {
+                    console_log!("!ask: emotes not fetched: {e}");
+                    None
+                }
+            },
+        };
+        cached
+            .and_then(|c| c.groups)
+            .map(|g| g.into_iter().flat_map(|(_, e)| e).collect())
+            .unwrap_or_default()
+    }
+
+    /// Fetch the channel's Twitch, 7TV, BetterTTV and FrankerFaceZ emotes.
+    /// `None` before Sylva knows the channel's Twitch id.
+    async fn fetch_emotes(&self, now: i64) -> Result<Option<EmoteCache>> {
+        let Some(id) = self.broadcaster_id() else {
+            return Ok(None);
         };
         let names = |v: &Value, list: &str, field: &str| -> Vec<String> {
             v[list]
@@ -892,22 +940,23 @@ impl ChannelDo {
                     .unwrap_or_default()
             })
             .unwrap_or_default();
-        let line = emote_line(&[
-            ("Twitch", twitch),
-            ("7TV", seven),
-            ("BetterTTV", bttv),
-            ("FrankerFaceZ", ffz),
-        ]);
-        if !ask.dry {
-            self.set_config(
-                "emotes",
-                &serde_json::to_string(&EmoteCache {
-                    at: ask.now,
-                    line: line.clone(),
-                })?,
-            )?;
-        }
-        Ok(line)
+        let groups: Vec<(String, Vec<String>)> = vec![
+            ("Twitch".into(), twitch),
+            ("7TV".into(), seven),
+            ("BetterTTV".into(), bttv),
+            ("FrankerFaceZ".into(), ffz),
+        ];
+        let line = emote_line(
+            &groups
+                .iter()
+                .map(|(p, e)| (p.as_str(), e.clone()))
+                .collect::<Vec<_>>(),
+        );
+        Ok(Some(EmoteCache {
+            at: now,
+            line,
+            groups: Some(groups),
+        }))
     }
 
     fn edit_command(

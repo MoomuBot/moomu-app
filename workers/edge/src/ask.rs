@@ -100,8 +100,10 @@ impl ChannelDo {
             ));
         };
         let settings = self.ask_settings()?;
-        let system = core::system_prompt(ask.channel, who.name, &settings.instructions);
+        let emotes = self.emote_codes(ask.now).await;
+        let system = core::system_prompt(ask.channel, who.name, &settings.instructions, &emotes);
         let base = self.var("SYLVA_LOOKUP_URL").map(|b| format!("{b}/ai"));
+        let question = core::with_earlier(&question, who.earlier);
         let req = core::request(&settings, &key, &system, &question, base.as_deref());
 
         let headers = Headers::new();

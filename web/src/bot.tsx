@@ -374,7 +374,7 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
   return (
     <form className="sect ask-setup" aria-labelledby="ask-title" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
       <div className="sect-head"><div><h2 id="ask-title">AI</h2></div></div>
-      <p className="muted small">{p.free
+      <p className="muted small">Viewers ask with !ask, by @-mentioning the bot or by replying to it, and answers know your channel's emotes. {p.free
         ? 'Answers use your own OpenRouter key. Left blank, the model is one of its free ones, so questions cost nothing; name any other OpenRouter model to use that instead.'
         : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Sylva stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
       <div className="field">
