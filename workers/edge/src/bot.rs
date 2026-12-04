@@ -447,6 +447,7 @@ impl ChannelDo {
                 let who = Chatter {
                     actor: None,
                     name: &user,
+                    earlier: None,
                 };
                 match self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
@@ -590,13 +591,15 @@ impl ChannelDo {
         if !settings.enabled {
             return Ok(());
         }
-        let Some((trigger, args)) = bot::parse(text) else {
-            return Ok(());
-        };
         let level = UserLevel::from_badges(
             badges(&e.raw).iter().map(String::as_str),
             actor.id == broadcaster,
         );
+        let Some((trigger, args)) = bot::parse(text) else {
+            return self
+                .answer_addressed(&mut settings, e, text, level, &broadcaster, &from, now)
+                .await;
+        };
         let Some(i) = settings.find(&trigger) else {
             // Not a command: maybe a counter, a quote or points.
             let channel = self.channel_name()?;
@@ -615,6 +618,7 @@ impl ChannelDo {
                 let who = Chatter {
                     actor: Some(actor),
                     name: &actor.display_name,
+                    earlier: None,
                 };
                 if let Some(out) = self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
@@ -690,6 +694,56 @@ impl ChannelDo {
         self.say(&broadcaster, &from, &reply, now).await
     }
 
+    /// A line that @-mentions the shared bot or replies to one of its lines
+    /// is a question for `!ask`, with `!ask`'s switch, level and cooldown.
+    /// Only the shared bot answers this way: when the streamer's own account
+    /// sends the replies, a mention of the streamer is not a question.
+    #[allow(clippy::too_many_arguments)]
+    async fn answer_addressed(
+        &self,
+        settings: &mut BotSettings,
+        e: &sylva_core::Event,
+        text: &str,
+        level: UserLevel,
+        broadcaster: &str,
+        from: &Sender,
+        now: i64,
+    ) -> Result<()> {
+        let Some(actor) = e.actor.as_ref() else {
+            return Ok(());
+        };
+        if from.kind != "sylva" {
+            return Ok(());
+        }
+        let Some(a) = sylva_core::ask::addressed(&e.raw, text, &from.id, from.login.as_deref())
+        else {
+            return Ok(());
+        };
+        let channel = self.channel_name()?;
+        let ask = crate::community::Ask {
+            level,
+            channel: &channel,
+            now,
+            dry: false,
+        };
+        let who = Chatter {
+            actor: Some(actor),
+            name: &actor.display_name,
+            earlier: a.earlier.as_deref(),
+        };
+        let args = vec![a.question];
+        if let Some(Outcome::Reply(r)) = self
+            .builtin_reply(settings, "ask", &args, &ask, &who)
+            .await?
+        {
+            // Thread the answer under the question in Twitch's chat.
+            let parent = e.raw["message_id"].as_str().filter(|id| !id.is_empty());
+            self.say_in_reply(broadcaster, from, &r, now, parent)
+                .await?;
+        }
+        Ok(())
+    }
+
     fn is_echo(&self, text: &str, now: i64) -> Result<bool> {
         let rows = self
             .sql
@@ -709,6 +763,19 @@ impl ChannelDo {
         text: &str,
         now: i64,
     ) -> Result<()> {
+        self.say_in_reply(broadcaster, from, text, now, None).await
+    }
+
+    /// Send a line to chat as the bot, as Twitch's reply to the message
+    /// `parent` when it is given.
+    pub(crate) async fn say_in_reply(
+        &self,
+        broadcaster: &str,
+        from: &Sender,
+        text: &str,
+        now: i64,
+        parent: Option<&str>,
+    ) -> Result<()> {
         // Remember it first: Twitch may deliver the echo before it answers.
         self.sql.exec(
             "DELETE FROM bot_sent WHERE at < ?",
@@ -718,17 +785,17 @@ impl ChannelDo {
             "INSERT INTO bot_sent (at, text) VALUES (?, ?)",
             vec![now.into(), text.trim().into()],
         )?;
+        let mut body = json!({
+            "broadcaster_id": broadcaster,
+            "sender_id": from.id,
+            "message": text,
+        });
+        if let Some(p) = parent {
+            body["reply_parent_message_id"] = json!(p);
+        }
         let app = App::new(&self.env).await?;
         let (status, v) = app
-            .helix(
-                Method::Post,
-                "/chat/messages",
-                Some(json!({
-                    "broadcaster_id": broadcaster,
-                    "sender_id": from.id,
-                    "message": text,
-                })),
-            )
+            .helix(Method::Post, "/chat/messages", Some(body))
             .await?;
         let sent = status == 200 && v["data"][0]["is_sent"].as_bool().unwrap_or(false);
         if !sent {

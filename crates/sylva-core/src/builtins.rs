@@ -266,7 +266,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "ask",
         Fun,
-        "Ask an AI a question and it answers in chat",
+        "Ask an AI a question and it answers in chat. Chat can also @ the bot or reply to it",
         "!ask why is the sky blue?",
         Everyone,
         30,

@@ -93,15 +93,22 @@ impl ChannelDo {
                 String::new()
             });
         };
+        let settings = self.ask_settings()?;
+        // Offline channels stay quiet unless the streamer chose otherwise, so
+        // nobody spends their key on an empty stream. The test chat answers.
+        if !ask.dry && !settings.answer_offline && self.uptime_ms()?.is_none() {
+            return Ok(String::new());
+        }
         let Some(question) = core::question(args) else {
             return Ok(format!(
                 "@{} Ask a question, such as !ask why is the sky blue?",
                 who.name
             ));
         };
-        let settings = self.ask_settings()?;
-        let system = core::system_prompt(ask.channel, who.name, &settings.instructions);
+        let emotes = self.emote_codes(ask.now).await;
+        let system = core::system_prompt(ask.channel, who.name, &settings.instructions, &emotes);
         let base = self.var("SYLVA_LOOKUP_URL").map(|b| format!("{b}/ai"));
+        let question = core::with_earlier(&question, who.earlier);
         let req = core::request(&settings, &key, &system, &question, base.as_deref());
 
         let headers = Headers::new();

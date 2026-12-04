@@ -326,10 +326,16 @@ function AskCard({ ask, on, replaced, onOpen }: { ask: AskView; on: boolean; rep
   );
 }
 
-const PROVIDERS: { value: AskProvider; label: string; model: string; keys: string }[] = [
+// The order the Provider menu lists them in. OpenRouter comes last: one key
+// for most other companies' models, and its default model is free.
+const PROVIDERS: { value: AskProvider; label: string; model: string; keys: string; free?: boolean }[] = [
   { value: 'anthropic', label: 'Claude', model: 'claude-haiku-5-5', keys: 'https://console.anthropic.com/settings/keys' },
   { value: 'openai', label: 'OpenAI', model: 'gpt-5-mini', keys: 'https://platform.openai.com/api-keys' },
   { value: 'gemini', label: 'Gemini', model: 'gemini-2.5-flash', keys: 'https://aistudio.google.com/apikey' },
+  { value: 'xai', label: 'Grok', model: 'grok-4.7', keys: 'https://console.x.ai' },
+  { value: 'deepseek', label: 'DeepSeek', model: 'deepseek-flash', keys: 'https://platform.deepseek.com/api_keys' },
+  { value: 'mistral', label: 'Mistral', model: 'mistral-small-latest', keys: 'https://console.mistral.ai/api-keys' },
+  { value: 'openrouter', label: 'OpenRouter', model: 'openrouter/free', keys: 'https://openrouter.ai/keys', free: true },
 ];
 
 /** !ask's AI: which one, and the streamer's own key. Only the owner sees the
@@ -368,7 +374,9 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
   return (
     <form className="sect ask-setup" aria-labelledby="ask-title" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
       <div className="sect-head"><div><h2 id="ask-title">AI</h2></div></div>
-      <p className="muted small">Answers use your own API key, so {p.label} bills your account for each question. Sylva stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
+      <p className="muted small">Viewers ask with !ask, by @-mentioning the bot or by replying to it, and answers know your channel's emotes. {p.free
+        ? 'Answers use your own OpenRouter key. Left blank, the model is one of its free ones, so questions cost nothing; name any other OpenRouter model to use that instead.'
+        : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Sylva stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
       <div className="field">
         <label htmlFor="ask-provider">Provider</label>
         <Select id="ask-provider" label="Provider" value={draft.provider} options={PROVIDERS.map((x) => ({ value: x.value, label: x.label }))}
@@ -384,9 +392,12 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
           placeholder={ask.keyHint ? `Saved key ending in ${ask.keyHint}. Paste a new one to replace it` : 'Paste your key'}
           value={key} onChange={(e) => setKey(e.target.value)} />
         <div className="chat-msg-foot">
-          <a className="faint small" href={p.keys} target="_blank" rel="noreferrer">Get a {p.label} key</a>
+          <a className="faint small" href={p.keys} target="_blank" rel="noreferrer">Get your {p.label} key</a>
           {ask.keyHint && <button className="btn sm" type="button" disabled={busy} onClick={() => void send(true)}>Remove key</button>}
         </div>
+      </div>
+      <div className="gr"><div className="gr-main"><div className="t1">Only while live</div><div className="t2">Stays quiet while you're offline, so your key isn't spent</div></div>
+        <div className="gr-ctl"><Switch label="Only while live" on={!draft.answerOffline} onChange={(v) => setDraft({ ...draft, answerOffline: !v })} /></div>
       </div>
       <div className="field">
         <label htmlFor="ask-notes">Extra instructions</label>
