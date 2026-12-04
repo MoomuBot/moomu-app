@@ -218,7 +218,7 @@ export interface BotView {
   ask: AskView;
 }
 export type AskProvider = 'anthropic' | 'openai' | 'gemini' | 'xai' | 'deepseek' | 'mistral' | 'openrouter';
-export interface AskSettings { provider: AskProvider; model: string; instructions: string }
+export interface AskSettings { provider: AskProvider; model: string; instructions: string; answerOffline: boolean }
 export interface AskView { settings: AskSettings; keyHint?: string }
 export interface AskUpdate extends AskSettings { key?: string; clearKey?: boolean }
 export type BotSkip = 'notACommand' | 'unknown' | 'off' | 'level' | 'cooldown';
