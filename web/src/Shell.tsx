@@ -158,7 +158,7 @@ export function Shell({ path }: { path: string }) {
   };
 
   return (
-    <div className={'shell' + (open ? ' open' : '') + (rail ? ' rail' : '')}>
+    <div className={'shell' + (open ? ' open' : '') + (rail ? ' shrunk' : '')}>
       <div className="drawer-scrim" onClick={() => setOpen(false)} />
       <aside ref={side} className="side" aria-label="Sylva">
         <div className="side-top">
