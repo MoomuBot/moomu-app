@@ -396,6 +396,9 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
           {ask.keyHint && <button className="btn sm" type="button" disabled={busy} onClick={() => void send(true)}>Remove key</button>}
         </div>
       </div>
+      <div className="gr"><div className="gr-main"><div className="t1">Only while live</div><div className="t2">Stays quiet while you're offline, so your key isn't spent</div></div>
+        <div className="gr-ctl"><Switch label="Only while live" on={!draft.answerOffline} onChange={(v) => setDraft({ ...draft, answerOffline: !v })} /></div>
+      </div>
       <div className="field">
         <label htmlFor="ask-notes">Extra instructions</label>
         <textarea id="ask-notes" className="input" rows={3} maxLength={500} placeholder="Talk like a calm forest ranger. Never spoil story games."

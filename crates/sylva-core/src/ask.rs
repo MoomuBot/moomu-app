@@ -120,6 +120,9 @@ pub struct AskSettings {
     pub model: String,
     /// Extra words for the AI, such as a personality or topics to avoid.
     pub instructions: String,
+    /// Answer while the stream is offline too. Off by default, so an
+    /// offline channel spends nothing on its key.
+    pub answer_offline: bool,
 }
 
 /// What the dashboard sends to save `!ask`. `key` is only set when the
@@ -130,6 +133,7 @@ pub struct AskUpdate {
     pub provider: Provider,
     pub model: String,
     pub instructions: String,
+    pub answer_offline: bool,
     pub key: Option<String>,
     pub clear_key: bool,
 }
@@ -177,6 +181,7 @@ impl AskUpdate {
                 provider: self.provider,
                 model,
                 instructions,
+                answer_offline: self.answer_offline,
             },
             key,
         ))
@@ -586,6 +591,19 @@ mod tests {
         let old: AskSettings =
             serde_json::from_str(r#"{"provider":"gemini","model":"","instructions":""}"#).unwrap();
         assert_eq!(old.provider, Provider::Gemini);
+        // ...and stay quiet while offline unless the streamer turns it on.
+        assert!(!old.answer_offline);
+        let (s, _) = AskUpdate {
+            answer_offline: true,
+            ..Default::default()
+        }
+        .validated()
+        .unwrap();
+        assert!(s.answer_offline);
+        assert_eq!(
+            serde_json::to_value(&s).unwrap()["answerOffline"],
+            json!(true)
+        );
     }
 
     #[test]
