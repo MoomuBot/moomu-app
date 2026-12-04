@@ -235,21 +235,31 @@ export interface ModRules {
   links: boolean; caps: ModShare; symbols: ModShare; emotes: ModLimit; length: ModLimit; repeats: ModLimit; zalgo: boolean;
 }
 export type ModRule = 'words' | 'links' | 'zalgo' | 'length' | 'repeats' | 'caps' | 'symbols' | 'emotes' | 'nuke';
+/** How far moderation trusts a chatter. A regular has no badge but has sent enough messages. */
+export type ModTrust = 'everyone' | 'regular' | 'subscriber' | 'vip' | 'moderator';
+/** What a filter does instead of following the timeouts. */
+export type ModAction = { kind: 'ladder' } | { kind: 'remove' } | { kind: 'timeout'; seconds: number } | { kind: 'ban' };
+/** One filter's own settings. A missing skip follows the channel's. */
+export interface ModTuning { skip?: ModTrust | null; action: ModAction }
+export type ModFilter = Exclude<ModRule, 'nuke'>;
 export interface ModSettings {
-  preset: ModPreset; rules: ModRules; exempt: UserLevel; steps: [number, number, number];
+  preset: ModPreset; rules: ModRules; exempt: ModTrust; steps: [number, number, number];
   words: string[]; allowedLinks: string[]; notice: boolean;
+  tuning: Partial<Record<ModFilter, ModTuning>>;
+  /** Messages Sylva has to have seen from a chatter before they count as a regular. */
+  regulars: number;
 }
 export interface ModView {
   settings: ModSettings;
   permission: ModPermission;
   operator: boolean;
-  presets: [ModPreset, { rules: ModRules; exempt: UserLevel; steps: [number, number, number] }][];
+  presets: [ModPreset, { rules: ModRules; exempt: ModTrust; steps: [number, number, number]; tuning: ModSettings['tuning'] }][];
 }
 export interface ModEntry {
   id: number; at: number; userId: string; user: string; rule: ModRule; message: string;
   action: 'delete' | 'timeout' | 'ban'; seconds: number; result: 'done' | 'failed'; detail?: string; undoneAt?: number;
 }
-export interface ModTry { rule?: ModRule; skipped: boolean; steps: [number, number, number] }
+export interface ModTry { rule?: ModRule; skipped: boolean; steps: [number, number, number]; action?: ModAction }
 
 export interface LoyaltySettings {
   enabled: boolean; name: string; watch: number; active: number; follow: number; sub: number;
@@ -440,8 +450,8 @@ export const api = {
   sendTimer: (key: string, id: string) => request<BotView>('POST', `${ch(key)}/bot/timers/${encodeURIComponent(id)}/send`),
   moderation: (key: string) => request<ModView>('GET', `${ch(key)}/moderation`),
   saveModeration: (key: string, s: ModSettings) => request<ModView>('POST', `${ch(key)}/moderation`, s),
-  tryModeration: (key: string, message: string, level: UserLevel, settings?: ModSettings) =>
-    request<ModTry>('POST', `${ch(key)}/moderation/try`, { message, level, settings }),
+  tryModeration: (key: string, message: string, level: UserLevel, regular: boolean, settings?: ModSettings) =>
+    request<ModTry>('POST', `${ch(key)}/moderation/try`, { message, level, regular, settings }),
   modLog: (key: string, before?: number) =>
     request<{ entries: ModEntry[] }>('GET', `${ch(key)}/moderation/log${before ? `?before=${before}` : ''}`),
   undoModAction: (key: string, id: number) => request<ModEntry>('POST', `${ch(key)}/moderation/log/${id}/undo`),

@@ -2,10 +2,10 @@
 // and read what Sylva did. Saves as you go. The rules match
 // crates/sylva-core/src/moderation.rs, which checks every save again.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  api, type ModEntry, type ModPreset, type ModRule, type ModRules, type ModSettings, type ModView,
-  type UserLevel,
+  api, type ModAction, type ModEntry, type ModFilter, type ModPreset, type ModRule, type ModRules, type ModSettings,
+  type ModTrust, type ModTry, type ModTuning, type ModView, type UserLevel,
 } from './api';
 import { useChannel } from './channel';
 import { Card, PageHead } from './pages';
@@ -33,11 +33,28 @@ export const RULE_NAMES: Record<ModRule, string> = {
 };
 
 const STEP_CHOICES = [0, 10, 60, 300, 600, 1800, 3600, 86400];
-const EXEMPT: { id: UserLevel; label: string }[] = [
-  { id: 'subscriber', label: 'Subscribers, VIPs and moderators' },
-  { id: 'vip', label: 'VIPs and moderators' },
-  { id: 'moderator', label: 'Moderators only' },
+const EXEMPT: { id: ModTrust; label: string; short: string }[] = [
+  { id: 'regular', label: 'Regulars, subscribers, VIPs and moderators', short: 'regulars and up' },
+  { id: 'subscriber', label: 'Subscribers, VIPs and moderators', short: 'subscribers and up' },
+  { id: 'vip', label: 'VIPs and moderators', short: 'VIPs and up' },
+  { id: 'moderator', label: 'Moderators only', short: 'moderators only' },
 ];
+const MAX_REGULARS = 100000;
+
+/** A filter's action as one select value: ladder, remove, ban or t600. */
+type ActionKey = 'ladder' | 'remove' | 'ban' | `t${number}`;
+const actionKey = (a: ModAction): ActionKey => (a.kind === 'timeout' ? `t${a.seconds}` : a.kind);
+const actionOf = (k: ActionKey): ModAction => (k.startsWith('t') ? { kind: 'timeout', seconds: Number(k.slice(1)) } : { kind: k as 'ladder' | 'remove' | 'ban' });
+
+/** "Remove the message only", "Time out for 10 minutes", "Ban". */
+function actionText(a: ModAction): string {
+  if (a.kind === 'ladder') return 'Follow the timeouts';
+  if (a.kind === 'remove') return 'Remove the message only';
+  if (a.kind === 'ban') return 'Ban';
+  return `Time out for ${lasting(a.seconds)}`;
+}
+
+const plain = (t: ModTuning | undefined) => !t || (!t.skip && t.action.kind === 'ladder');
 
 function parts(s: number): [number, string] {
   return s % 86400 === 0 ? [s / 86400, 'day'] : s % 3600 === 0 ? [s / 3600, 'hour'] : s % 60 === 0 ? [s / 60, 'minute'] : [s, 'second'];
@@ -98,6 +115,19 @@ export function ModerationPage() {
   // Changing any rule by hand makes it Custom.
   const tune = (patch: Partial<ModSettings>, now = true) => draft && mod.set({ ...draft, ...patch, preset: 'custom' }, now);
   const rule = <K extends keyof ModRules>(k: K, v: ModRules[K]) => draft && tune({ rules: { ...draft.rules, [k]: v } });
+  // A filter's own skip or action. Going back to the channel's drops it.
+  const tuneFilter = (f: ModFilter, patch: Partial<ModTuning>) => {
+    if (!draft) return;
+    const next: ModTuning = { action: { kind: 'ladder' }, ...draft.tuning[f], ...patch };
+    const tuning = { ...draft.tuning };
+    if (plain(next)) delete tuning[f]; else tuning[f] = next;
+    tune({ tuning });
+  };
+  const [open, setOpen] = useState<ModFilter | null>(null);
+  const tuneProps = (f: ModFilter) => draft && {
+    filter: f, tuning: draft.tuning[f], exempt: draft.exempt, open: open === f,
+    onOpen: (v: boolean) => setOpen(v ? f : null), onTune: (patch: Partial<ModTuning>) => tuneFilter(f, patch),
+  };
   // Each word or site saves the moment it is added or removed.
   const setWords = (words: string[]) => draft && mod.set({ ...draft, words }, true);
   const setSites = (allowedLinks: string[]) => draft && mod.set({ ...draft, allowedLinks }, true);
@@ -157,35 +187,35 @@ export function ModerationPage() {
               {!draft ? <div className="grp"><SkelRows n={7} tile={false} /></div> : (
                 <fieldset className="grp mod-rules" disabled={off}>
                   <legend className="sr-only">Filters</legend>
-                  <RuleRow name="Links" desc="Any website that is not on your allowed list" on={draft.rules.links} onToggle={(v) => rule('links', v)} />
-                  <RuleRow name="All caps" on={draft.rules.caps.on} onToggle={(v) => rule('caps', { ...draft.rules.caps, on: v })}>
+                  <RuleRow name="Links" desc="Any website that is not on your allowed list" on={draft.rules.links} onToggle={(v) => rule('links', v)} {...tuneProps('links')!} />
+                  <RuleRow name="All caps" on={draft.rules.caps.on} onToggle={(v) => rule('caps', { ...draft.rules.caps, on: v })} {...tuneProps('caps')!}>
                     <NumberField label="Percent capitals" value={draft.rules.caps.percent} min={10} max={100} onChange={(n) => rule('caps', { ...draft.rules.caps, percent: n })} />
                     <span>% or more, from</span>
                     <NumberField label="Letters" value={draft.rules.caps.min} min={1} max={500} onChange={(n) => rule('caps', { ...draft.rules.caps, min: n })} />
                     <span>letters</span>
                   </RuleRow>
-                  <RuleRow name="Symbols" on={draft.rules.symbols.on} onToggle={(v) => rule('symbols', { ...draft.rules.symbols, on: v })}>
+                  <RuleRow name="Symbols" on={draft.rules.symbols.on} onToggle={(v) => rule('symbols', { ...draft.rules.symbols, on: v })} {...tuneProps('symbols')!}>
                     <NumberField label="Percent symbols" value={draft.rules.symbols.percent} min={10} max={100} onChange={(n) => rule('symbols', { ...draft.rules.symbols, percent: n })} />
                     <span>% or more, from</span>
                     <NumberField label="Characters" value={draft.rules.symbols.min} min={1} max={500} onChange={(n) => rule('symbols', { ...draft.rules.symbols, min: n })} />
                     <span>characters</span>
                   </RuleRow>
-                  <RuleRow name="Emote spam" on={draft.rules.emotes.on} onToggle={(v) => rule('emotes', { ...draft.rules.emotes, on: v })}>
+                  <RuleRow name="Emote spam" on={draft.rules.emotes.on} onToggle={(v) => rule('emotes', { ...draft.rules.emotes, on: v })} {...tuneProps('emotes')!}>
                     <span>More than</span>
                     <NumberField label="Most emotes" value={draft.rules.emotes.max} min={1} max={100} onChange={(n) => rule('emotes', { ...draft.rules.emotes, max: n })} />
                     <span>emotes</span>
                   </RuleRow>
-                  <RuleRow name="Long messages" on={draft.rules.length.on} onToggle={(v) => rule('length', { ...draft.rules.length, on: v })}>
+                  <RuleRow name="Long messages" on={draft.rules.length.on} onToggle={(v) => rule('length', { ...draft.rules.length, on: v })} {...tuneProps('length')!}>
                     <span>More than</span>
                     <NumberField label="Most characters" value={draft.rules.length.max} min={20} max={500} onChange={(n) => rule('length', { ...draft.rules.length, max: n })} />
                     <span>characters</span>
                   </RuleRow>
-                  <RuleRow name="Repeated characters" on={draft.rules.repeats.on} onToggle={(v) => rule('repeats', { ...draft.rules.repeats, on: v })}>
+                  <RuleRow name="Repeated characters" on={draft.rules.repeats.on} onToggle={(v) => rule('repeats', { ...draft.rules.repeats, on: v })} {...tuneProps('repeats')!}>
                     <span>More than</span>
                     <NumberField label="Most in a row" value={draft.rules.repeats.max} min={3} max={100} onChange={(n) => rule('repeats', { ...draft.rules.repeats, max: n })} />
                     <span>of one character in a row</span>
                   </RuleRow>
-                  <RuleRow name="Glitched text" desc="Letters with stacked marks, often used to cover up chat" on={draft.rules.zalgo} onToggle={(v) => rule('zalgo', v)} />
+                  <RuleRow name="Glitched text" desc="Letters with stacked marks, often used to cover up chat" on={draft.rules.zalgo} onToggle={(v) => rule('zalgo', v)} {...tuneProps('zalgo')!} />
                 </fieldset>
               )}
             </section>
@@ -208,8 +238,17 @@ export function ModerationPage() {
                   <div className="gr">
                     <div className="gr-main"><label className="t1" htmlFor="mod-exempt">Never moderated</label><div className="t2">You and your moderators never are</div></div>
                     <div className="gr-ctl">
-                      <Select<UserLevel> id="mod-exempt" className="sm" value={draft.exempt} onChange={(v) => tune({ exempt: v })}
+                      <Select<ModTrust> id="mod-exempt" className="sm" value={draft.exempt} onChange={(v) => tune({ exempt: v })}
                         options={EXEMPT.map((x) => ({ value: x.id, label: x.label }))} />
+                    </div>
+                  </div>
+                  <div className="gr">
+                    <div className="gr-main">
+                      <div className="t1">Regulars</div>
+                      <div className="t2">Chatters without a badge count as regulars once Sylva has seen this many of their messages</div>
+                    </div>
+                    <div className="gr-ctl">
+                      <NumberField label="Messages to be a regular" value={draft.regulars} min={1} max={MAX_REGULARS} onChange={(n) => mod.set({ ...draft, regulars: n }, true)} />
                     </div>
                   </div>
                   <div className="gr">
@@ -218,7 +257,7 @@ export function ModerationPage() {
                   </div>
                 </fieldset>
               )}
-              <p className="sect-foot">Strikes are forgotten after an hour without one.</p>
+              <p className="sect-foot">Strikes are forgotten after an hour without one. Adjust on a filter sets who it skips and what it does.</p>
             </section>
 
             <section className="sect" aria-labelledby="mod-lists">
@@ -238,6 +277,7 @@ export function ModerationPage() {
                   }}
                   onChange={setWords}
                 />
+                {draft && <TuneLine {...tuneProps('words')!} name="Banned words" />}
                 <TagList
                   id="mod-sites"
                   label="Allowed sites"
@@ -257,23 +297,159 @@ export function ModerationPage() {
             </section>
           </Gate>
         </div>
-        <ActionLog permission={view?.permission ?? 'ok'} />
+        <div className="stack">
+          <TryBox draft={draft} />
+          <ActionLog permission={view?.permission ?? 'ok'} />
+        </div>
       </div>
     </div>
   );
 }
 
-function RuleRow({ name, desc, on, onToggle, children }: {
+interface TuneProps {
+  filter: ModFilter; tuning?: ModTuning; exempt: ModTrust; open: boolean;
+  onOpen(v: boolean): void; onTune(patch: Partial<ModTuning>): void;
+}
+
+/** "Skips regulars and up · Time out for 10 minutes", or nothing when the filter follows the channel. */
+function tuneSummary(t: ModTuning | undefined): string {
+  if (plain(t)) return '';
+  const parts: string[] = [];
+  if (t!.skip) parts.push(t!.skip === 'moderator' ? 'Checks everyone but moderators' : `Skips ${EXEMPT.find((x) => x.id === t!.skip)?.short}`);
+  if (t!.action.kind !== 'ladder') parts.push(actionText(t!.action));
+  return parts.join(' · ');
+}
+
+function RuleRow({ name, desc, on, onToggle, children, ...tune }: TuneProps & {
   name: string; desc?: string; on: boolean; onToggle(v: boolean): void; children?: ReactNode;
 }) {
+  const summary = tuneSummary(tune.tuning);
   return (
-    <div className={'gr mod-rule' + (on ? '' : ' off')}>
-      <div className="gr-main">
-        <div className="t1">{name}</div>
-        {desc ? <div className="t2">{desc}</div> : <div className="mod-limits">{children}</div>}
+    <div className={'mod-rule' + (on ? '' : ' off') + (tune.open ? ' open' : '')}>
+      <div className="gr">
+        <div className="gr-main">
+          <div className="t1">{name}</div>
+          {desc ? <div className="t2">{desc}</div> : <div className="mod-limits">{children}</div>}
+          {summary && !tune.open && <div className="mod-tuned">{summary}</div>}
+        </div>
+        <div className="gr-ctl">
+          <button className="btn sm ghost" type="button" aria-expanded={tune.open} aria-controls={`mod-tune-${tune.filter}`}
+            onClick={() => tune.onOpen(!tune.open)}>{tune.open ? 'Done' : 'Adjust'}</button>
+          <Switch label={name} on={on} onChange={onToggle} />
+        </div>
       </div>
-      <div className="gr-ctl"><Switch label={name} on={on} onChange={onToggle} /></div>
+      {tune.open && <TuneFields {...tune} />}
     </div>
+  );
+}
+
+/** A filter's own skip and action, without a switch (banned words). */
+function TuneLine(props: TuneProps & { name: string }) {
+  const summary = tuneSummary(props.tuning);
+  return (
+    <div className={'mod-rule' + (props.open ? ' open' : '')}>
+      <div className="gr">
+        <div className="gr-main">
+          <div className="t1">Who and what happens</div>
+          <div className="t2">{summary || 'Same as the other filters'}</div>
+        </div>
+        <div className="gr-ctl">
+          <button className="btn sm ghost" type="button" aria-expanded={props.open} aria-controls={`mod-tune-${props.filter}`}
+            onClick={() => props.onOpen(!props.open)}>{props.open ? 'Done' : 'Adjust'}</button>
+        </div>
+      </div>
+      {props.open && <TuneFields {...props} />}
+    </div>
+  );
+}
+
+function TuneFields({ filter, tuning, exempt, onTune }: TuneProps) {
+  const action = tuning?.action ?? { kind: 'ladder' as const };
+  const channel = EXEMPT.find((x) => x.id === exempt)?.label ?? '';
+  const timeouts = STEP_CHOICES.filter((x) => x > 0);
+  if (action.kind === 'timeout' && !timeouts.includes(action.seconds)) timeouts.push(action.seconds);
+  timeouts.sort((a, b) => a - b);
+  return (
+    <div className="mod-tune" id={`mod-tune-${filter}`}>
+      <label className="field" htmlFor={`mod-skip-${filter}`}>
+        Never checks
+        <Select<ModTrust | ''> id={`mod-skip-${filter}`} value={tuning?.skip ?? ''}
+          onChange={(v) => onTune({ skip: v || null })}
+          options={[{ value: '' as const, label: `Same as the rest: ${channel}` }, ...EXEMPT.map((x) => ({ value: x.id, label: x.label }))]} />
+      </label>
+      <label className="field" htmlFor={`mod-act-${filter}`}>
+        What happens
+        <Select<ActionKey> id={`mod-act-${filter}`} value={actionKey(action)} onChange={(v) => onTune({ action: actionOf(v) })}
+          options={[
+            { value: 'ladder', label: 'Follow the timeouts' },
+            { value: 'remove', label: 'Remove the message only' },
+            ...timeouts.map((x) => ({ value: `t${x}` as ActionKey, label: `Time out for ${lasting(x)}` })),
+            { value: 'ban', label: 'Ban' },
+          ]} />
+      </label>
+      <p className="field-hint">
+        {action.kind === 'ladder' && 'Removes the message, then times out chatters who keep going.'}
+        {action.kind === 'remove' && 'Never times anyone out, and does not count towards the timeouts.'}
+        {action.kind === 'timeout' && 'From the first message. It counts towards the timeouts of the other filters.'}
+        {action.kind === 'ban' && 'From the first message. You can unban from Recent actions.'}
+      </p>
+    </div>
+  );
+}
+
+const TRY_AS: { id: string; label: string; level: UserLevel; regular: boolean; who: string }[] = [
+  { id: 'new', label: 'A new chatter', level: 'everyone', regular: false, who: 'new chatters' },
+  { id: 'regular', label: 'A regular', level: 'everyone', regular: true, who: 'regulars' },
+  { id: 'subscriber', label: 'A subscriber', level: 'subscriber', regular: false, who: 'subscribers' },
+  { id: 'vip', label: 'A VIP', level: 'vip', regular: false, who: 'VIPs' },
+];
+
+/** What the rules on screen, saved or not, would do to a message. */
+function TryBox({ draft }: { draft: ModSettings | null }) {
+  const ch = useChannel();
+  const [text, setText] = useState('');
+  const [as, setAs] = useState('new');
+  const [result, setResult] = useState<{ r: ModTry; who: string } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { setResult(null); }, [draft, as]);
+
+  const run = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft || !text.trim()) return;
+    const who = TRY_AS.find((x) => x.id === as) ?? TRY_AS[0];
+    try {
+      setError('');
+      setResult({ r: await api.tryModeration(ch.key, text, who.level, who.regular, draft), who: who.who });
+    } catch (x) {
+      setError(errorText(x));
+    }
+  };
+
+  let answer: ReactNode = null;
+  if (result && draft) {
+    const { r, who } = result;
+    const ladder = r.steps.map((x, i) => (i === 0 ? timeoutText(x) : timeoutText(x).toLowerCase())).join(', then ');
+    if (draft.preset === 'off') answer = 'Moderation is off, so nothing happens.';
+    else if (r.skipped && r.rule) answer = <>{RULE_NAMES[r.rule]} would catch this, but that filter skips {who}.</>;
+    else if (r.skipped) answer = <>Sylva never moderates {who} with these settings.</>;
+    else if (r.rule) answer = <><b>{RULE_NAMES[r.rule]}</b> catches this. {r.action ? actionText(r.action) + '.' : ladder + '.'}</>;
+    else answer = 'Nothing catches this.';
+  }
+
+  return (
+    <Card id="mod-try" title="Try a message" desc="Uses the settings on this page, saved or not.">
+      <form className="card-body mod-try" onSubmit={(e) => void run(e)}>
+        <label className="sr-only" htmlFor="mod-try-text">Message</label>
+        <input id="mod-try-text" className="input" placeholder="Type a chat message" value={text} maxLength={500}
+          autoComplete="off" spellCheck={false} onChange={(e) => { setText(e.target.value); setResult(null); }} />
+        <div className="mod-try-row">
+          <Select<string> id="mod-try-as" className="sm" value={as} onChange={setAs}
+            options={TRY_AS.map((x) => ({ value: x.id, label: x.label }))} />
+          <button className="btn sm" type="submit" disabled={!draft || !text.trim()}>Try</button>
+        </div>
+        {(answer || error) && <p className={'mod-answer' + (error ? ' bad-text' : '')} role="status">{error || answer}</p>}
+      </form>
+    </Card>
   );
 }
 

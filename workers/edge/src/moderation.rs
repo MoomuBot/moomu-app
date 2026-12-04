@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sylva_core::bot::UserLevel;
 use sylva_core::moderation::{
-    self, check, duration_text, penalty, preset, ModSettings, Preset, Rule, Rules, STRIKE_RESET_MS,
+    self, check, preset, Action, ModSettings, Outcome, Preset, Rule, Rules, Trust, STRIKE_RESET_MS,
 };
 use sylva_core::StoredEvent;
 use worker::*;
@@ -36,8 +36,10 @@ const NOTICE_GAP_MS: i64 = 10_000;
 #[serde(rename_all = "camelCase")]
 pub struct PresetInfo {
     pub rules: Rules,
-    pub exempt: UserLevel,
+    pub exempt: Trust,
     pub steps: [u32; 3],
+    /// Always empty: picking a preset clears per-filter tuning.
+    pub tuning: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -117,6 +119,9 @@ pub struct TryRequest {
     pub message: String,
     #[serde(default = "everyone")]
     pub level: UserLevel,
+    /// Try it as a regular (only counts for chatters without a badge).
+    #[serde(default)]
+    pub regular: bool,
     /// Unsaved settings to try instead of the saved ones.
     #[serde(default)]
     pub settings: Option<ModSettings>,
@@ -129,14 +134,19 @@ fn everyone() -> UserLevel {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TryResult {
-    /// The rule it breaks, if any.
+    /// The rule it breaks, if any. When `skipped`, the rule it would break
+    /// for a chatter that rule looks at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<Rule>,
-    /// True when the chatter's level is skipped.
+    /// True when the chatter is skipped: by every filter, or by the one the
+    /// message would break.
     pub skipped: bool,
     /// What happens the first, second and third time, in seconds of timeout
     /// (0 deletes the message only).
     pub steps: [u32; 3],
+    /// What the rule does instead of the ladder, if it has its own action.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<Action>,
 }
 
 /// The text without emotes and the number of emotes, from the fragments
@@ -182,6 +192,7 @@ impl ChannelDo {
                     rules,
                     exempt,
                     steps,
+                    tuning: serde_json::Map::new(),
                 },
             )
         };
@@ -234,7 +245,10 @@ impl ChannelDo {
             badges(&e.raw).iter().map(String::as_str),
             actor.id == broadcaster,
         );
-        if !settings.applies_to(level) {
+        let regular =
+            level == UserLevel::Everyone && self.is_regular(&actor.id, settings.regulars)?;
+        let trust = Trust::of(level, regular);
+        if !settings.applies_to(trust) {
             return Ok(false);
         }
         // `!permit` lets someone skip the rules for a minute.
@@ -249,6 +263,7 @@ impl ChannelDo {
                 words_only: &words_only,
                 emotes,
             },
+            trust,
         ) else {
             return Ok(false);
         };
@@ -265,7 +280,7 @@ impl ChannelDo {
             .next()
             .filter(|r| (r.last_at as i64) > now - STRIKE_RESET_MS)
             .map_or(0, |r| r.count as u32);
-        let seconds = penalty(&settings.steps, strikes);
+        let (outcome_kind, strike) = settings.outcome(rule, strikes);
         let message_id = e.raw["message_id"].as_str().unwrap_or_default();
 
         let moderator = self.moderator_id();
@@ -273,27 +288,39 @@ impl ChannelDo {
             Token::No(p) => Err(crate::grants::mod_words(p)),
             Token::Ok(token) => {
                 let user = App::user(&self.env, &token)?;
-                let (status, v) = if seconds == 0 {
-                    user.helix(
-                        Method::Delete,
-                        &format!(
-                            "/moderation/chat?broadcaster_id={broadcaster}&moderator_id={moderator}&message_id={}",
-                            sylva_core::auth::encode(message_id)
-                        ),
-                        None,
-                    )
-                    .await?
-                } else {
-                    user.helix(
-                        Method::Post,
-                        &format!("/moderation/bans?broadcaster_id={broadcaster}&moderator_id={moderator}"),
-                        Some(json!({ "data": {
-                            "user_id": actor.id,
-                            "duration": seconds,
-                            "reason": format!("Sylva: {}", rule.notice()),
-                        }})),
-                    )
-                    .await?
+                let reason = format!("Sylva: {}", rule.notice());
+                let (status, v) = match outcome_kind {
+                    Outcome::Delete => {
+                        user.helix(
+                            Method::Delete,
+                            &format!(
+                                "/moderation/chat?broadcaster_id={broadcaster}&moderator_id={moderator}&message_id={}",
+                                sylva_core::auth::encode(message_id)
+                            ),
+                            None,
+                        )
+                        .await?
+                    }
+                    Outcome::Timeout(seconds) => {
+                        user.helix(
+                            Method::Post,
+                            &format!("/moderation/bans?broadcaster_id={broadcaster}&moderator_id={moderator}"),
+                            Some(json!({ "data": {
+                                "user_id": actor.id,
+                                "duration": seconds,
+                                "reason": reason,
+                            }})),
+                        )
+                        .await?
+                    }
+                    Outcome::Ban => {
+                        user.helix(
+                            Method::Post,
+                            &format!("/moderation/bans?broadcaster_id={broadcaster}&moderator_id={moderator}"),
+                            Some(json!({ "data": { "user_id": actor.id, "reason": reason } })),
+                        )
+                        .await?
+                    }
                 };
                 if status == 401 {
                     self.forget_token(PURPOSE);
@@ -307,7 +334,7 @@ impl ChannelDo {
         };
 
         // Only a strike that reached Twitch counts towards the next step.
-        if outcome.is_ok() {
+        if outcome.is_ok() && strike {
             self.sql.exec(
                 "INSERT INTO mod_strikes (user_id, count, last_at) VALUES (?, ?, ?)
                  ON CONFLICT(user_id) DO UPDATE SET count = excluded.count, last_at = excluded.last_at",
@@ -331,8 +358,8 @@ impl ChannelDo {
                     .unwrap_or_default()
                     .into(),
                 message.into(),
-                if seconds == 0 { "delete" } else { "timeout" }.into(),
-                i64::from(seconds).into(),
+                outcome_kind.name().into(),
+                i64::from(outcome_kind.seconds()).into(),
                 if outcome.is_ok() { "done" } else { "failed" }.into(),
                 outcome.as_ref().err().cloned().into(),
             ],
@@ -344,17 +371,35 @@ impl ChannelDo {
 
         if outcome.is_ok() && settings.notice && now - self.last_notice.get() >= NOTICE_GAP_MS {
             self.last_notice.set(now);
-            let what = if seconds == 0 {
-                "message removed".to_string()
-            } else {
-                format!("timed out for {}", duration_text(seconds))
-            };
-            let text = format!("@{}, {} ({what}).", actor.display_name, rule.notice());
+            let text = format!(
+                "@{}, {} ({}).",
+                actor.display_name,
+                rule.notice(),
+                outcome_kind.words()
+            );
             if let Err(e) = self.say(&broadcaster, &from, &text, now).await {
                 console_error!("Could not post the moderation notice: {e}");
             }
         }
         Ok(true)
+    }
+
+    /// Whether Sylva has seen at least `messages` chat messages from this
+    /// chatter (lines the rules removed never count).
+    fn is_regular(&self, user_id: &str, messages: u32) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Row {
+            messages: f64,
+        }
+        Ok(self
+            .sql
+            .exec(
+                "SELECT messages FROM chat_users WHERE user_id = ?",
+                vec![user_id.into()],
+            )?
+            .to_array::<Row>()?
+            .first()
+            .is_some_and(|r| r.messages >= f64::from(messages)))
     }
 
     pub(crate) fn mod_log(&self, before: i64, limit: i64) -> Result<Vec<LogEntry>> {
@@ -466,24 +511,27 @@ impl ChannelDo {
             None => self.mod_settings()?,
         };
         let msg: String = t.message.chars().take(500).collect();
-        let skipped = settings.preset != Preset::Off && !settings.applies_to(t.level);
-        let rule = if skipped {
-            None
-        } else {
-            // The test box has no emotes: everything typed counts as words.
-            check(
-                &settings,
-                &moderation::Message {
-                    text: &msg,
-                    words_only: &msg,
-                    emotes: 0,
-                },
-            )
+        let trust = Trust::of(t.level, t.regular);
+        // The test box has no emotes: everything typed counts as words.
+        let m = moderation::Message {
+            text: &msg,
+            words_only: &msg,
+            emotes: 0,
         };
+        let caught = check(&settings, &m, trust);
+        // What it would break for a chatter nobody skips.
+        let would = check(&settings, &m, Trust::Everyone);
+        let skipped = settings.preset != Preset::Off
+            && (!settings.applies_to(trust) || (caught.is_none() && would.is_some()));
+        let rule = if skipped { would } else { caught };
         Ok(Ok(TryResult {
             rule,
             skipped,
             steps: settings.steps,
+            action: rule
+                .filter(|_| !skipped)
+                .map(|r| settings.action_for(r))
+                .filter(|a| *a != Action::Ladder),
         }))
     }
 }
