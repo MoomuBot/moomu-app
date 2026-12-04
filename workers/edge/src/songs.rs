@@ -148,8 +148,15 @@ impl ChannelDo {
             self.set_json("song_now", &None::<NowPlaying>)?;
             return Ok(old.is_some());
         }
-        let mut np = match self.spotify_api(Method::Get, "/me/player").await? {
-            Ok((200, v)) => core::parse_now(&v, at),
+        let mut heard = None;
+        let mut np = match self
+            .spotify_api(Method::Get, "/me/player?market=from_token")
+            .await?
+        {
+            Ok((200, v)) => {
+                heard = core::Heard::parse(&v["item"]);
+                core::parse_now(&v, at)
+            }
             // Nothing plays, on any device.
             Ok((204, _)) => None,
             _ => {
@@ -160,13 +167,36 @@ impl ChannelDo {
         let mut requests = self.song_requests()?;
         let mut playing = self.song_playing()?;
         let mut history: Vec<Song> = self.json_config("song_history")?;
-        let r = core::reconcile(
+        // A request can play under another id than the one it was asked by.
+        let track = match (&np, &heard) {
+            (Some(_), Some(h)) => Some(core::request_track(&requests, playing.as_ref(), h)),
+            (Some(n), None) => Some(n.track.clone()),
+            (None, _) => None,
+        };
+        let mut r = core::reconcile(
             &mut requests,
             &mut playing,
             &mut history,
-            np.as_ref().map(|n| n.track.as_str()),
+            track.as_deref(),
             at,
         );
+        // Requests that played or were skipped between two reads never came
+        // up here: Spotify's queue no longer holds them.
+        if np.is_some() && !requests.is_empty() {
+            if let Ok((200, v)) = self.spotify_api(Method::Get, "/me/player/queue").await? {
+                let queue: Vec<core::Heard> = v["queue"]
+                    .as_array()
+                    .map(|q| {
+                        q.iter()
+                            .map(|i| core::Heard::parse(i).unwrap_or_default())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if core::drop_gone(&mut requests, &mut history, &queue, at) {
+                    r.changed = true;
+                }
+            }
+        }
         if r.changed {
             self.set_json("song_requests", &requests)?;
             self.set_json("song_playing", &playing)?;
@@ -175,7 +205,7 @@ impl ChannelDo {
         if let Some(n) = np.as_mut() {
             n.request_id = playing
                 .as_ref()
-                .filter(|p| p.track == n.track)
+                .filter(|p| track.as_deref() == Some(p.track.as_str()))
                 .map(|p| p.id);
         }
         if r.skip {
@@ -203,6 +233,13 @@ impl ChannelDo {
         };
         self.set_json("song_now", &np)?;
         Ok(r.changed || moved)
+    }
+
+    /// Read Spotify again `wait` ms from now, and move the alarm to it:
+    /// requests from chat change nothing else that would.
+    async fn read_soon(&self, wait: i64) -> Result<()> {
+        self.set_config("song_read_at", &(now() - POLL_MS + wait).to_string())?;
+        self.schedule().await
     }
 
     /// When the alarm should next read Spotify for song requests.
@@ -293,7 +330,7 @@ impl ChannelDo {
         self.set_json("song_requests", &requests)?;
         // Read Spotify on the next tick, so the request shows up as playing
         // straight away when nothing else was queued.
-        self.set_config("song_read_at", &(now() - POLL_MS + 1_000).to_string())?;
+        self.read_soon(1_000).await?;
         Ok(Ok(requests.iter().filter(|s| !s.removed).count()))
     }
 
@@ -313,7 +350,7 @@ impl ChannelDo {
             let title = p.title.clone();
             self.set_json("song_playing", &playing)?;
             let _ = self.spotify_api(Method::Post, "/me/player/next").await?;
-            self.set_config("song_read_at", &(now() - POLL_MS + 1_500).to_string())?;
+            self.read_soon(1_500).await?;
             return Ok(Some(title));
         }
         Ok(None)
@@ -328,7 +365,7 @@ impl ChannelDo {
         Ok(
             match self.spotify_do(Method::Post, "/me/player/next").await? {
                 Ok(_) => {
-                    self.set_config("song_read_at", &(now() - POLL_MS + 1_500).to_string())?;
+                    self.read_soon(1_500).await?;
                     Ok(np.title)
                 }
                 Err(m) => Err(m),
@@ -353,7 +390,7 @@ impl ChannelDo {
         self.read_spotify(false).await?;
         if self.song_now()?.is_some_and(|n| n.track == ban.track) {
             let _ = self.spotify_api(Method::Post, "/me/player/next").await?;
-            self.set_config("song_read_at", &(now() - POLL_MS + 1_500).to_string())?;
+            self.read_soon(1_500).await?;
         }
         Ok(())
     }
@@ -698,7 +735,7 @@ impl ChannelDo {
                     .await?
                 {
                     Ok(_) => {
-                        self.set_config("song_read_at", "0")?;
+                        self.read_soon(1_000).await?;
                         if name == "play" {
                             "Spotify is playing."
                         } else {

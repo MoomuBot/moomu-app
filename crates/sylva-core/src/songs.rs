@@ -415,6 +415,128 @@ pub fn parse_now(v: &Value, at: i64) -> Option<NowPlaying> {
     })
 }
 
+/// A track Spotify reports, playing now or waiting in its queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// The track id Spotify gives.
+    pub track: String,
+    /// The id it was asked for by, when Spotify relinked it to another
+    /// copy that plays in the streamer's country.
+    pub linked: String,
+    pub title: String,
+    pub author: String,
+}
+
+impl Heard {
+    /// Read a track object from `/me/player` or `/me/player/queue`. An
+    /// episode or a local file is `None`.
+    pub fn parse(item: &Value) -> Option<Heard> {
+        let track = item["id"].as_str().filter(|s| is_track(s))?;
+        Some(Heard {
+            track: track.to_string(),
+            linked: item["linked_from"]["id"]
+                .as_str()
+                .filter(|s| is_track(s))
+                .unwrap_or("")
+                .to_string(),
+            title: item["name"].as_str().unwrap_or("").to_string(),
+            author: item["artists"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x["name"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default(),
+        })
+    }
+
+    /// Whether this is the song a request asked for: the same track id,
+    /// the id Spotify relinked it from, or the same title by the same
+    /// artists (another copy of the song, such as one from a re-release).
+    pub fn is(&self, s: &Song) -> bool {
+        if s.track.is_empty() {
+            return false;
+        }
+        let fold = |t: &str| t.trim().to_lowercase();
+        s.track == self.track
+            || (!self.linked.is_empty() && s.track == self.linked)
+            || (!self.title.is_empty()
+                && fold(&s.title) == fold(&self.title)
+                && fold(&s.author) == fold(&self.author))
+    }
+}
+
+/// The track id [`reconcile`] should look for: the request's own id when
+/// what Spotify plays is a request under another id, else Spotify's.
+pub fn request_track(pending: &[Song], current: Option<&Song>, heard: &Heard) -> String {
+    current
+        .into_iter()
+        .chain(pending.iter())
+        .find(|s| heard.is(s))
+        .map_or_else(|| heard.track.clone(), |s| s.track.clone())
+}
+
+/// How long after a request is asked for Spotify's queue may still leave
+/// it out, while Spotify catches up with the add.
+pub const QUEUE_GRACE_MS: i64 = 20_000;
+
+/// How many upcoming tracks `/me/player/queue` lists at most.
+pub const QUEUE_LIST: usize = 20;
+
+/// Take out the requests Spotify's queue no longer holds: they played or
+/// were skipped between two reads, so [`reconcile`] never saw them come up.
+///
+/// `queue` is Spotify's upcoming list, without what plays now. Every
+/// request still to play is in it, ahead of the album or playlist that
+/// plays after, so it is cut short only when it ends on a request. Removed
+/// requests are still in Spotify's queue too, and count like the others.
+/// Requests that played go to `history`; removed ones are dropped.
+pub fn drop_gone(
+    pending: &mut Vec<Song>,
+    history: &mut Vec<Song>,
+    queue: &[Heard],
+    now: i64,
+) -> bool {
+    let mut used = vec![false; queue.len()];
+    let mut queued = vec![false; pending.len()];
+    // Match from the end: of two asks for one song, the later is the one
+    // still waiting.
+    for (i, s) in pending.iter().enumerate().rev() {
+        if let Some(j) = (0..queue.len()).rev().find(|&j| !used[j] && queue[j].is(s)) {
+            used[j] = true;
+            queued[i] = true;
+        }
+    }
+    let last_queued = queued.iter().rposition(|&q| q);
+    // A full list that ends on a request may hold back later requests.
+    let cut = queue.len() >= QUEUE_LIST && used.last() == Some(&true);
+    let gone: Vec<bool> = pending
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            !queued[i]
+                && now - s.at >= QUEUE_GRACE_MS
+                && !(cut && last_queued.is_some_and(|l| i > l))
+        })
+        .collect();
+    if !gone.contains(&true) {
+        return false;
+    }
+    let mut keep = Vec::with_capacity(pending.len());
+    for (s, g) in pending.drain(..).zip(gone) {
+        if !g {
+            keep.push(s);
+        } else if !s.removed {
+            history.insert(0, s);
+        }
+    }
+    history.truncate(HISTORY);
+    *pending = keep;
+    true
+}
+
 /// "3:07", "1:02:03".
 pub fn clock(secs: u32) -> String {
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
@@ -834,6 +956,108 @@ mod tests {
             "removed songs never count as played"
         );
         assert_eq!(current.map(|s| s.id), Some(2));
+    }
+
+    fn heard(track: &str) -> Heard {
+        Heard {
+            track: track.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn knows_a_request_by_another_copy() {
+        let s = Song {
+            title: "Dreams".into(),
+            author: "Fleetwood Mac".into(),
+            ..req(1, "aaaaaaaaaaaaaaaaaaaaaa")
+        };
+        assert!(heard("aaaaaaaaaaaaaaaaaaaaaa").is(&s));
+        let relinked = Heard {
+            linked: "aaaaaaaaaaaaaaaaaaaaaa".into(),
+            ..heard("bbbbbbbbbbbbbbbbbbbbbb")
+        };
+        assert!(relinked.is(&s));
+        let copy = Heard {
+            title: "dreams ".into(),
+            author: "Fleetwood Mac".into(),
+            ..heard("cccccccccccccccccccccc")
+        };
+        assert!(copy.is(&s));
+        assert_eq!(
+            request_track(std::slice::from_ref(&s), None, &copy),
+            s.track
+        );
+        assert!(!heard("dddddddddddddddddddddd").is(&s));
+        let v = serde_json::json!({
+            "id": "bbbbbbbbbbbbbbbbbbbbbb",
+            "linked_from": { "id": "aaaaaaaaaaaaaaaaaaaaaa" },
+            "name": "Dreams",
+            "artists": [{ "name": "Fleetwood Mac" }]
+        });
+        assert_eq!(
+            Heard::parse(&v),
+            Some(Heard {
+                title: "Dreams".into(),
+                author: "Fleetwood Mac".into(),
+                ..relinked
+            })
+        );
+    }
+
+    #[test]
+    fn drops_requests_spotify_already_played() {
+        let at = QUEUE_GRACE_MS;
+        let mut pending = vec![req(1, "t1"), req(2, "t2"), req(3, "t3")];
+        pending[1].removed = true;
+        let mut history = vec![];
+        // Spotify still holds the third: the first two went by unseen.
+        let queue = vec![heard("t3"), heard("ctx")];
+        assert!(drop_gone(&mut pending, &mut history, &queue, at));
+        assert_eq!(ids(&pending), vec![3]);
+        assert_eq!(
+            ids(&history),
+            vec![1],
+            "a removed song never counts as played"
+        );
+        // Nothing changes while it is still queued.
+        assert!(!drop_gone(&mut pending, &mut history, &queue, at));
+        // Played or skipped too, and only the album plays on.
+        assert!(drop_gone(&mut pending, &mut history, &[heard("ctx")], at));
+        assert_eq!((ids(&pending), ids(&history)), (vec![], vec![3, 1]));
+    }
+
+    #[test]
+    fn keeps_requests_spotify_may_not_list_yet() {
+        let mut pending = vec![req(1, "t1")];
+        pending[0].at = 5_000;
+        let mut history = vec![];
+        // Just asked for: Spotify's queue can lag behind the add.
+        assert!(!drop_gone(
+            &mut pending,
+            &mut history,
+            &[],
+            5_000 + QUEUE_GRACE_MS - 1
+        ));
+        // A list cut short on requests holds back the ones after it.
+        let mut pending: Vec<Song> = (0..25).map(|i| req(i, &format!("t{i}"))).collect();
+        let queue: Vec<Heard> = (1..21).map(|i| heard(&format!("t{i}"))).collect();
+        assert!(drop_gone(
+            &mut pending,
+            &mut history,
+            &queue,
+            QUEUE_GRACE_MS
+        ));
+        assert_eq!(pending.len(), 24, "only the first one went by");
+        // The same song asked for twice and queued once: the first one played.
+        let mut pending = vec![req(1, "t1"), req(2, "t1")];
+        assert!(drop_gone(
+            &mut pending,
+            &mut vec![],
+            &[heard("t1")],
+            QUEUE_GRACE_MS
+        ));
+        assert_eq!(ids(&pending), vec![2]);
     }
 
     #[test]
