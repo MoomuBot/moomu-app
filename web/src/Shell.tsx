@@ -1,10 +1,11 @@
-// The dashboard frame: a sidebar with the pages in four groups, the search
-// that jumps to any page or action (Ctrl K), and your name with Settings at
-// the foot. On phones a top bar opens the sidebar as a drawer. Settings opens
-// as a window over the page.
+// The dashboard frame: a sidebar with the pages in groups that fold away, and
+// your name with Settings at the foot; a top bar with the search that jumps to
+// any page or action (Ctrl K) and the alert controls. The sidebar can shrink to
+// its icons. On phones the top bar opens the sidebar as a drawer. Settings
+// opens as a window over the page.
 
 import { Command } from 'cmdk';
-import { Fragment, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './api';
 import { AlertsPage } from './alertsPage';
 import { AlertStylePage } from './alertStyle';
@@ -23,20 +24,19 @@ import { SongsPage } from './songs';
 import { Avatar, errorText, Icon, Leaf, useToast } from './ui';
 import { Select } from './dropdown';
 
-/** `hue` colours the page's icon in the sidebar, by area. */
-interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string; hue?: string }
+interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string }
 
 const PAGES: Page[] = [
   { path: '/app', label: 'Home', icon: 'home', view: HomePage, group: '' },
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
-  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream', hue: 'blue' },
-  { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream', hue: 'blue' },
-  { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream', hue: 'sun' },
-  { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream', hue: 'blue' },
-  { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat', hue: 'moss' },
-  { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat', hue: 'moss' },
-  { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community', hue: 'lilac' },
-  { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community', hue: 'lilac' },
+  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
+  { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
+  { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
+  { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
+  { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },
+  { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },
+  { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
+  { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community' },
 ];
 /** Pages that are not in the sidebar, shown under the page they belong to. */
 const SUBPAGES: Page[] = [
@@ -52,9 +52,23 @@ const MOVED: Record<string, string> = {
   '/app/store': '/app/points',
 };
 
+// Which groups are folded and whether the sidebar is shrunk to its icons are
+// kept in this browser.
+const FOLD_KEY = 'sylva.nav.folded';
+const RAIL_KEY = 'sylva.nav.rail';
+function readStore(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeStore(key: string, value: string | null) {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* private window: this visit only */ }
+}
+
 export function Shell({ path }: { path: string }) {
   const ch = useChannel();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [rail, setRail] = useState(() => readStore(RAIL_KEY) === '1');
+  const [folded, setFolded] = useState<string[]>(() => (readStore(FOLD_KEY) ?? '').split(',').filter(Boolean));
   const [palette, setPalette] = useState(false);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -117,28 +131,67 @@ export function Shell({ path }: { path: string }) {
     return () => clearTimeout(t);
   }, [ch.connected]);
 
+  const toggleRail = () => {
+    setRail((r) => { writeStore(RAIL_KEY, r ? null : '1'); return !r; });
+  };
+  const toggleGroup = (g: string) => {
+    setFolded((f) => {
+      const next = f.includes(g) ? f.filter((x) => x !== g) : [...f, g];
+      writeStore(FOLD_KEY, next.length ? next.join(',') : null);
+      return next;
+    });
+  };
+  const s = ch.alerts;
+  const alertAction = async (a: 'pause' | 'resume' | 'mute' | 'unmute', done: string) => {
+    try { ch.setAlerts(await api.alert(ch.key, a)); toast(done); } catch (x) { toast(errorText(x), true); }
+  };
+  const groups: { name: string; pages: Page[] }[] = [];
+  for (const p of PAGES) {
+    const last = groups[groups.length - 1];
+    if (last && last.name === p.group) last.pages.push(p);
+    else groups.push({ name: p.group, pages: [p] });
+  }
+
   const closeSettings = () => {
     setSettings(null);
     if (isSettings) navigate('/app', true);
   };
 
   return (
-    <div className={'shell' + (open ? ' open' : '')}>
+    <div className={'shell' + (open ? ' open' : '') + (rail ? ' rail' : '')}>
       <div className="drawer-scrim" onClick={() => setOpen(false)} />
       <aside ref={side} className="side" aria-label="Sylva">
-        <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
-        <button className="side-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" title="Search (Ctrl K)">
-          <Icon id="search" /><span>Search</span><span className="kbd">Ctrl K</span>
-        </button>
+        <div className="side-top">
+          <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
+          <button className="icon-btn side-rail" type="button" onClick={toggleRail} aria-pressed={rail}
+            aria-label={rail ? 'Show the sidebar' : 'Shrink the sidebar'} title={rail ? 'Show the sidebar' : 'Shrink the sidebar'}>
+            <Icon id="sidebar" />
+          </button>
+          <button className="icon-btn side-close" type="button" onClick={() => setOpen(false)} aria-label="Close menu">
+            <Icon id="x" />
+          </button>
+        </div>
         <nav className="side-nav" aria-label="Pages">
-          {PAGES.map((p, i) => (
-            <Fragment key={p.path}>
-              {p.group && p.group !== PAGES[i - 1]?.group && <div className="side-label" role="presentation">{p.group}</div>}
-              <Link className="si" href={p.path} current={p.path === navPath && !isSettings} data-hue={p.hue} title={p.label}>
-                <Icon id={p.icon} /><span>{p.label}</span>
-              </Link>
-            </Fragment>
-          ))}
+          {groups.map((g) => {
+            const shut = !!g.name && folded.includes(g.name);
+            const gid = 'nav-' + g.name.toLowerCase();
+            return (
+              <div className="side-group" key={g.name || 'top'}>
+                {g.name && (
+                  <button className="side-label" type="button" aria-expanded={!shut} aria-controls={gid} onClick={() => toggleGroup(g.name)}>
+                    <span>{g.name}</span><Icon id={shut ? 'chevron-down' : 'chevron-up'} />
+                  </button>
+                )}
+                <div id={g.name ? gid : undefined} className="side-items" hidden={shut}>
+                  {g.pages.map((p) => (
+                    <Link key={p.path} className="si" href={p.path} current={p.path === navPath && !isSettings} title={p.label}>
+                      <Icon id={p.icon} /><span>{p.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
         <div className="side-foot">
           {ch.channels.length > 1 && (
@@ -159,13 +212,30 @@ export function Shell({ path }: { path: string }) {
 
       <div className="frame" inert={open}>
         <header className="topbar">
-          <button ref={menuButton} className="icon-btn" type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
+          <button ref={menuButton} className="icon-btn top-menu" type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon id="menu" />
           </button>
-          <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
-          <button className="icon-btn" type="button" aria-label="Search" onClick={() => setPalette(true)}>
-            <Icon id="search" />
+          <Link className="side-brand top-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
+          <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label="Search pages and actions">
+            <Icon id="search" /><span className="top-search-text">Search</span><span className="kbd">Ctrl K</span>
           </button>
+          <div className="top-actions">
+            {ch.can.edit && (
+              <Link className="btn ghost top-new" href="/app/commands?new=1"><Icon id="plus" /><span>New command</span></Link>
+            )}
+            {ch.can.moderate && s && (
+              <>
+                <button className="icon-btn" type="button" aria-pressed={s.muted} onClick={() => void alertAction(s.muted ? 'unmute' : 'mute', s.muted ? 'Alerts unmuted' : 'Alerts muted')}
+                  aria-label={s.muted ? 'Unmute alerts' : 'Mute alerts'} title={s.muted ? 'Alerts are muted. Unmute' : 'Mute alerts'}>
+                  <Icon id={s.muted ? 'volx' : 'vol'} />
+                </button>
+                <button className="icon-btn" type="button" aria-pressed={s.paused} onClick={() => void alertAction(s.paused ? 'resume' : 'pause', s.paused ? 'Alerts resumed' : 'Alerts paused')}
+                  aria-label={s.paused ? 'Resume alerts' : 'Pause alerts'} title={s.paused ? 'Alerts are paused. Resume' : 'Pause alerts'}>
+                  <Icon id={s.paused ? 'play' : 'pause'} />
+                </button>
+              </>
+            )}
+          </div>
         </header>
         <main className="main" id="content">
           {lost && <div className="notice reconnect" role="status">Reconnecting to live events. Nothing is lost while this shows.</div>}
