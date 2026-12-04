@@ -605,7 +605,7 @@ if (!fake || !usesFake) {
     assert.equal((await fetch(`${BASE}${path}`)).status, 401, 'owner only');
     const fresh = await getJson(path);
     assert.equal(fresh.settings.enabled, false);
-    assert.deepEqual(fresh.settings.commands.map((c) => c.name), ['lurk', 'so']);
+    assert.deepEqual(fresh.settings.commands.map((c) => c.name), ['lurk']);
     assert.ok(fresh.builtins.some((b) => b.name === 'followage'), 'built-in commands are listed');
     assert.deepEqual(fresh.sender, { kind: 'streamer', id: bid });
 
@@ -616,7 +616,7 @@ if (!fake || !usesFake) {
     assert.equal((await post(path, { enabled: true, commands: [{ ...hello, reply: '${nope}' }] })).status, 400);
     assert.equal((await post(path, { enabled: true, commands: [hello, { ...hello, name: 'hi' }] })).status, 400);
     const saved = await (await post(path, { enabled: true, commands: [...fresh.settings.commands, hello] })).json();
-    assert.equal(saved.settings.commands[2].name, 'hello');
+    assert.equal(saved.settings.commands[1].name, 'hello');
 
     await say('!HI @Juniper');
     assert.deepEqual(sent().map((m) => [m.sender_id, m.message]), [[bid, 'Hi Maple, you are visitor 1! Juniper']]);
@@ -627,11 +627,13 @@ if (!fake || !usesFake) {
 
     await say('!so @Rowan', { id: '7004', name: 'Viper', badges: ['vip', 'subscriber'] });
     assert.equal(sent().length, 2, 'shoutouts are for moderators');
+    fake.state.users.set('rowan', { id: '8201', login: 'rowan', display_name: 'Rowan' });
     await say('!so @Rowan', { id: '7003', name: 'Modly', badges: ['moderator'] });
-    assert.equal(sent().at(-1).message, 'Go give Rowan a follow at twitch.tv/Rowan');
+    const shout = 'Go show Rowan some love at twitch.tv/rowan. They were last playing Just Chatting.';
+    assert.equal(sent().at(-1).message, shout);
 
     // The streamer's own account sends the replies, so their echo must not count.
-    await say('Go give Rowan a follow at twitch.tv/Rowan', { id: bid, name: 'Streamer' });
+    await say(shout, { id: bid, name: 'Streamer' });
     await say('!nothing here');
     await say('hello !lurk');
     assert.equal(sent().length, 3);
@@ -640,9 +642,9 @@ if (!fake || !usesFake) {
 
     // Counts are the server's: a save cannot reset or forge them.
     const now = await getJson(path);
-    assert.equal(now.settings.commands[2].count, 2);
+    assert.equal(now.settings.commands[1].count, 2);
     const forged = await (await post(path, { ...now.settings, commands: now.settings.commands.map((c) => ({ ...c, count: 999 })) })).json();
-    assert.equal(forged.settings.commands[2].count, 2);
+    assert.equal(forged.settings.commands[1].count, 2);
 
     // The sandbox answers without sending.
     const tryIt = async (body) => (await post(`${path}/try`, body)).json();
@@ -787,6 +789,52 @@ if (!fake || !usesFake) {
       await sleep(250);
     }
   };
+
+  await check('shoutouts: !so, raiders and listed streamers, once a stream', async () => {
+    const sid = randomChannelId();
+    const base = `/v1/channels/twitch:${sid}`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const sent = () => fake.state.chatSent.filter((m) => m.broadcaster_id === sid).map((m) => m.message);
+    const raid = (id, login, viewers) => sendEventSub({ subType: 'channel.raid', condition: { to_broadcaster_user_id: sid },
+      event: { from_broadcaster_user_id: id, from_broadcaster_user_login: login, from_broadcaster_user_name: login[0].toUpperCase() + login.slice(1),
+               to_broadcaster_user_id: sid, to_broadcaster_user_login: 'me', to_broadcaster_user_name: 'Me', viewers } });
+    fake.state.users.set('ashgrove', { id: '8202', login: 'ashgrove', display_name: 'Ashgrove' });
+    const ash = { id: '8202', name: 'Ashgrove' };
+
+    const view = await getJson(`${base}/bot`);
+    assert.deepEqual(view.shoutout.settings, { message: 'Go show ${name} some love at ${link}. They were last playing ${game}.',
+      native: true, onRaid: false, minRaiders: 1, streamers: [] });
+    assert.ok(view.builtins.some((b) => b.name === 'so' && b.aliases.includes('shoutout')));
+    assert.equal((await post(`${base}/bot/shoutout`, { ...view.shoutout.settings, message: 'Hi ${user}' })).status, 400);
+    assert.equal((await post(`${base}/bot/shoutout`, { ...view.shoutout.settings, streamers: ['two words'] })).status, 400);
+    await post(`${base}/bot`, { ...view.settings, enabled: true });
+    const saved = await (await post(`${base}/bot/shoutout`,
+      { ...view.shoutout.settings, onRaid: true, minRaiders: 5, streamers: ['@AshGrove', 'ashgrove'] })).json();
+    assert.deepEqual(saved.shoutout.settings.streamers, ['ashgrove']);
+
+    // The test chat says the line and sends nothing.
+    const tried = await (await post(`${base}/bot/try`, { message: '!shoutout @ashgrove', level: 'moderator' })).json();
+    assert.deepEqual(tried, { reply: 'Go show Ashgrove some love at twitch.tv/ashgrove. They were last playing Just Chatting.', command: 'shoutout' });
+    assert.match((await (await post(`${base}/bot/try`, { message: '!so @nobody_here', level: 'moderator' })).json()).reply, /no one called nobody_here/);
+
+    await raid('8203', 'tinyraid', 3);
+    await sendEventSub(chatLine(sid, { text: 'hi all', ...ash }));
+    assert.deepEqual(sent(), [], 'a small raid, and a listed streamer while offline, get nothing');
+
+    await raid('8202', 'ashgrove', 12);
+    assert.deepEqual(sent(), ['Go show Ashgrove some love at twitch.tv/ashgrove. They were last playing Just Chatting.']);
+
+    await streamState(sid, true);
+    await sendEventSub(chatLine(sid, { text: 'hello again', ...ash }));
+    assert.equal(sent().length, 2, 'the raid was before this stream, so their first line here gets one');
+    await sendEventSub(chatLine(sid, { text: 'still here', ...ash }));
+    assert.equal(sent().length, 2, 'once a stream');
+    // Live, so Twitch's own shoutout was tried; this channel has not allowed it.
+    assert.equal((await getJson(`${base}/bot`)).shoutout.native, 'missing');
+  });
 
   await check('a stream gets a summary when it ends', async () => {
     const rid = randomChannelId();

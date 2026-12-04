@@ -574,6 +574,18 @@ pub const BUILTINS: &[Builtin] = &[
         )
     },
     Builtin {
+        aliases: &["shoutout"],
+        min: UserLevel::Vip,
+        ..b(
+            "so",
+            Stream,
+            "Shouts out another streamer with what they last played, plus Twitch's own shoutout while live. Can also shout out raiders and streamers you pick",
+            "!so @name",
+            Moderator,
+            0,
+        )
+    },
+    Builtin {
         needs: Needs::Commands,
         min: Moderator,
         ..b(

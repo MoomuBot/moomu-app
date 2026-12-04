@@ -55,6 +55,7 @@ mod moderation;
 mod nuke;
 mod overlays;
 mod polly;
+mod shoutout;
 mod songs;
 mod spotify;
 mod stats;

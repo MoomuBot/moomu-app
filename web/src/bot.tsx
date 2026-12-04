@@ -4,7 +4,7 @@
 // which checks every save again.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type AskProvider, type AskView, type BotCommand, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type TimerStatus, type UserLevel } from './api';
+import { api, type AskProvider, type AskView, type BotCommand, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
@@ -268,6 +268,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
         <BuiltinDrawer b={editingBuiltin} s={mine(editingBuiltin)} readOnly={!ch.can.edit} onClose={() => setBuiltin(null)}
           onSet={(patch) => void setBuiltinSetting(editingBuiltin, patch, `Saved !${editingBuiltin.name}`)}>
           {editingBuiltin.name === 'ask' && <AskSetup ask={view.ask} onView={onView} />}
+          {editingBuiltin.name === 'so' && <ShoutoutSetup so={view.shoutout} botOn={settings.enabled} onView={onView} />}
         </BuiltinDrawer>
       )}
     </>
@@ -408,6 +409,91 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
       <div className="page-actions">
         <button className="btn sm primary" type="submit" disabled={busy || !changed}>{busy ? 'Saving' : 'Save'}</button>
       </div>
+    </form>
+  );
+}
+
+const SO_VARIABLES: { v: string; what: string }[] = [
+  { v: '${name}', what: 'The streamer being shouted out' },
+  { v: '${link}', what: 'Their Twitch link' },
+  { v: '${game}', what: 'What they last played. A sentence with it is left out when Twitch knows none' },
+];
+const MIN_RAIDERS = [1, 5, 10, 25];
+
+/** !so's line and the shoutouts Sylva gives by itself. */
+function ShoutoutSetup({ so, botOn, onView }: { so: ShoutoutView; botOn: boolean; onView(v: BotView): void }) {
+  const ch = useChannel();
+  const toast = useToast();
+  const [draft, setDraft] = useState(so.settings);
+  const [names, setNames] = useState(so.settings.streamers.join(' '));
+  const [busy, setBusy] = useState(false);
+  const message = useRef<HTMLTextAreaElement>(null);
+  const readOnly = !ch.can.edit;
+  const list = names.split(/[\s,]+/).map((n) => n.replace(/^@/, '')).filter(Boolean);
+  const next = { ...draft, streamers: list };
+  const changed = JSON.stringify(next) !== JSON.stringify(so.settings);
+  const set = (patch: Partial<typeof draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const insert = (v: string) => {
+    const el = message.current;
+    const at = el ? el.selectionStart : draft.message.length;
+    const end = el ? el.selectionEnd : at;
+    set({ message: (draft.message.slice(0, at) + v + draft.message.slice(end)).slice(0, MAX_REPLY) });
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + v.length, at + v.length); });
+  };
+  const send = async () => {
+    setBusy(true);
+    try {
+      const v = await api.saveShoutout(ch.key, next);
+      onView(v);
+      setDraft(v.shoutout.settings);
+      setNames(v.shoutout.settings.streamers.join(' '));
+      toast('Saved shoutouts');
+    } catch (x) {
+      toast(errorText(x), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const auto = draft.onRaid || list.length > 0;
+  return (
+    <form className="sect so-setup" aria-labelledby="so-title" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
+      <div className="sect-head"><div><h2 id="so-title">Shoutouts</h2></div></div>
+      <div className="field">
+        <label htmlFor="so-msg">Line in chat</label>
+        <textarea id="so-msg" ref={message} className="input" rows={3} maxLength={MAX_REPLY} disabled={readOnly}
+          value={draft.message} onChange={(e) => set({ message: e.target.value })} />
+        <div className="chat-msg-foot">
+          <span className="vars" aria-label="Insert a variable">{SO_VARIABLES.map((v) => <button key={v.v} type="button" className="var" title={v.what} disabled={readOnly} onClick={() => insert(v.v)}>{v.v}</button>)}</span>
+          <span className="faint mono count">{draft.message.length}/{MAX_REPLY}</span>
+        </div>
+      </div>
+      <div className="grp">
+        <div className="gr"><div className="gr-main"><div className="t1">Twitch shoutout too</div><div className="t2">While you're live. Twitch allows one every 2 minutes, and one an hour per streamer</div></div>
+          <div className="gr-ctl"><Switch label="Twitch shoutout too" on={draft.native} disabled={readOnly} onChange={(v) => set({ native: v })} /></div>
+        </div>
+        <div className="gr"><div className="gr-main"><div className="t1">Shout out raiders</div><div className="t2">As soon as the raid lands</div></div>
+          <div className="gr-ctl"><Switch label="Shout out raiders" on={draft.onRaid} disabled={readOnly} onChange={(v) => set({ onRaid: v })} /></div>
+        </div>
+        {draft.onRaid && (
+          <div className="gr stack-sm"><div className="gr-main"><div className="t1">Raids of at least</div></div>
+            <div className="gr-ctl"><Seg label="Raids of at least" small disabled={readOnly} options={withValue(MIN_RAIDERS, draft.minRaiders).map((n) => ({ id: n, label: n === 1 ? 'Any' : `${n} viewers` }))} value={draft.minRaiders} onChange={(n) => set({ minRaiders: n })} /></div>
+          </div>
+        )}
+      </div>
+      <div className="field">
+        <label htmlFor="so-names">Streamers to shout out</label>
+        <textarea id="so-names" className="input mono" rows={2} disabled={readOnly} spellCheck={false} placeholder="rowan ashgrove mossyplays"
+          value={names} onChange={(e) => setNames(e.target.value)} />
+        <span className="field-hint">Shouted out the first time they chat in each stream. Separate names with spaces.</span>
+      </div>
+      {draft.native && so.native === 'missing' && <p className="notice">Twitch's shoutout card isn't allowed for Sylva_Bot yet, so only the chat line posts.</p>}
+      {draft.native && so.native === 'notMod' && <p className="notice">Twitch's shoutout card needs Sylva_Bot to be a moderator. Type /mod sylva_bot in chat.</p>}
+      {auto && !botOn && <p className="notice">Turn the bot on for automatic shoutouts.</p>}
+      {!readOnly && (
+        <div className="page-actions">
+          <button className="btn sm primary" type="submit" disabled={busy || !changed}>{busy ? 'Saving' : 'Save'}</button>
+        </div>
+      )}
     </form>
   );
 }

@@ -690,6 +690,15 @@ impl DurableObject for ChannelDo {
                     Err(message) => Response::error(message, 400),
                 }
             }
+            (Method::Post, ["bot", "shoutout"]) => {
+                let Ok(body) = req.json::<sylva_core::shoutout::ShoutoutSettings>().await else {
+                    return Response::error("Those shoutout settings could not be read", 400);
+                };
+                match self.save_shoutout(body)? {
+                    Ok(()) => Response::from_json(&self.bot_view().await?),
+                    Err(message) => Response::error(message, 400),
+                }
+            }
             (Method::Post, ["bot", "timers", id, "send"]) => match self.send_timer_now(id).await? {
                 Ok(()) => Response::from_json(&self.bot_view().await?),
                 Err((status, message)) => Response::error(message, status),
@@ -1326,6 +1335,9 @@ impl ChannelDo {
         }
         if !is_chat {
             self.run_chat_alerts(&stored.event).await;
+            if stored_raw == "channel.raid" {
+                self.run_shoutouts(&stored.event).await;
+            }
         }
         if !stored.event.id.starts_with("sylva:test:") {
             if let Err(e) = self.chat_stream(&stored_raw, received_at) {
@@ -1351,6 +1363,7 @@ impl ChannelDo {
                     console_error!("Could not note the chatter: {e}");
                 }
                 self.run_bot(&stored).await;
+                self.run_shoutouts(&stored.event).await;
                 let command = self.chat_command(stored.event.message.as_deref());
                 self.count_chat(&stored, command).await;
             }
