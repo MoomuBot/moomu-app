@@ -456,6 +456,7 @@ impl ChannelDo {
                 }
             }
             "setgame" => self.set_game(args, ask).await?,
+            "so" => self.so_command(args, ask).await?,
             "permit" => {
                 let Some(login) = target_login(args.first()) else {
                     return Ok("Permit someone with !permit @name.".into());

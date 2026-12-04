@@ -1238,8 +1238,8 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
 .tag-list .field-hint { font-size: 13px; color: var(--muted); }
 
 /* !ask setup inside the built-in drawer */
-.ask-setup { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
-.ask-setup .chat-msg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ask-setup, .so-setup { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.ask-setup .chat-msg-foot, .so-setup .chat-msg-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* ---------- Website: header, footer, prose and connect-an-app ---------- */
 .site { min-height: 100vh; background: var(--paper); }

@@ -183,7 +183,7 @@ impl Timer {
 }
 
 /// The commands every channel starts with. They are ordinary commands the
-/// streamer can change or delete. `!commands`, `!uptime` and the rest are
+/// streamer can change or delete. `!commands`, `!uptime`, `!so` and the rest are
 /// built in (see [`builtins`]).
 pub fn default_commands() -> Vec<Command> {
     let c = |name: &str, reply: &str, level: UserLevel, cooldown: u32| Command {
@@ -196,21 +196,16 @@ pub fn default_commands() -> Vec<Command> {
         enabled: true,
         count: 0,
     };
-    vec![
-        c(
-            "lurk",
-            "${user} is lurking. Enjoy the stream!",
-            UserLevel::Everyone,
-            0,
-        ),
-        c(
-            "so",
-            "Go give ${touser} a follow at twitch.tv/${touser}",
-            UserLevel::Moderator,
-            0,
-        ),
-    ]
+    vec![c(
+        "lurk",
+        "${user} is lurking. Enjoy the stream!",
+        UserLevel::Everyone,
+        0,
+    )]
 }
+
+/// The reply `!so` had when it came with every channel as a plain command.
+const OLD_SO: &str = "Go give ${touser} a follow at twitch.tv/${touser}";
 
 /// Variable names a reply may use (without `${` and `}`).
 fn known_variable(name: &str) -> bool {
@@ -349,6 +344,19 @@ impl BotSettings {
     /// old "who may add quotes" level, and the old `!commands` and `!uptime`
     /// commands, if never changed, make way for the built-in ones.
     pub fn upgraded(mut self) -> BotSettings {
+        // `!so` was a plain command before the built-in one. Left as it came,
+        // it makes way, like `!commands` and `!uptime` did.
+        if !self.builtins.iter().any(|b| b.name == "so") {
+            self.commands.retain(|c| {
+                !(c.name == "so"
+                    && c.reply == OLD_SO
+                    && c.aliases.is_empty()
+                    && c.enabled
+                    && c.level == UserLevel::Moderator
+                    && c.cooldown == 0
+                    && c.user_cooldown == 0)
+            });
+        }
         if self.builtins.is_empty() {
             let add_level = self.quotes.add_level;
             let mut list = builtins::normalize(&[]);
@@ -702,6 +710,40 @@ mod tests {
     }
 
     #[test]
+    fn the_old_so_command_makes_way_for_the_built_in_one() {
+        let saved = |so: serde_json::Value| -> BotSettings {
+            let mut s = serde_json::to_value(BotSettings::default()).unwrap();
+            s["builtins"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|b| b["name"] != "so");
+            s["commands"].as_array_mut().unwrap().push(so);
+            serde_json::from_value::<BotSettings>(s).unwrap().upgraded()
+        };
+        let old = serde_json::json!({"name": "so", "level": "moderator", "reply": OLD_SO});
+        let up = saved(old.clone());
+        assert!(up.commands.iter().all(|c| c.name != "so"));
+        assert_eq!(up.builtin("so").unwrap().0.name, "so");
+        assert_eq!(up.builtin("shoutout").unwrap().0.name, "so");
+
+        let mine = saved(
+            serde_json::json!({"name": "so", "level": "moderator", "reply": "Follow ${touser}!"}),
+        );
+        assert!(
+            mine.builtin("so").is_none(),
+            "a changed !so stays the streamer's"
+        );
+        let off = saved(
+            serde_json::json!({"name": "so", "level": "moderator", "reply": OLD_SO, "enabled": false}),
+        );
+        assert!(off.commands.iter().any(|c| c.name == "so"));
+        assert!(!BotSettings::default()
+            .commands
+            .iter()
+            .any(|c| c.name == "so"));
+    }
+
+    #[test]
     fn durations_read_well() {
         assert_eq!(duration_words(40_000), "40 seconds");
         assert_eq!(duration_words(60_000), "1 minute");
@@ -751,7 +793,12 @@ mod tests {
         assert!(!bad(&|s| s.commands[0].name = "👋🏽hi".into()));
         assert!(!bad(&|s| s.commands[0].name = "🇨🇦".into()));
         assert!(bad(&|s| s.commands[0].name = "".into()));
-        assert!(bad(&|s| s.commands[1].aliases = vec!["lurk".into()]));
+        assert!(bad(&|s| {
+            let mut two = s.commands[0].clone();
+            two.name = "away".into();
+            two.aliases = vec!["lurk".into()];
+            s.commands.push(two);
+        }));
         assert!(bad(&|s| s.commands[0].reply = "  ".into()));
         assert!(bad(&|s| s.commands[0].reply = "${what}".into()));
         assert!(bad(&|s| s.commands[0].reply = "${user".into()));

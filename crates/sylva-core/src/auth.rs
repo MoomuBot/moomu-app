@@ -182,14 +182,20 @@ pub fn twitch_bot_authorize_url(
 /// What the shared bot account grants: `user:bot` to be a bot,
 /// `user:write:chat`, which Twitch also asks of whoever sends a chat message
 /// with the app's token, and the moderator scopes, so deletes, timeouts and
-/// bans are done by the bot and never by the streamer.
+/// bans are done by the bot and never by the streamer. It also sends
+/// Twitch's own shoutout card for `!so` ([`SHOUTOUT_SCOPE`]); a bot approved
+/// before that still moderates and chats, and approves again for shoutouts.
 pub const BOT_SCOPES: &[&str] = &[
     "user:bot",
     "user:write:chat",
     "moderator:manage:chat_messages",
     "moderator:manage:banned_users",
     "moderator:read:chatters",
+    SHOUTOUT_SCOPE,
 ];
+
+/// What Twitch asks of whoever sends its own shoutout card.
+pub const SHOUTOUT_SCOPE: &str = "moderator:manage:shoutouts";
 
 fn authorize_url(
     auth_base: &str,

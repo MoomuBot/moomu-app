@@ -40,6 +40,8 @@ export function startFakeTwitch(port = FAKE_PORT) {
     revoked: [],
     // Chat lines Sylva's bot sent.
     chatSent: [],
+    // Twitch shoutout cards Sylva sent: the query of each.
+    shoutouts: [],
     // Scopes authorize may grant: what was asked for, limited to these.
     // Tests narrow it to check "scopes".
     grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES],
@@ -258,6 +260,15 @@ export function startFakeTwitch(port = FAKE_PORT) {
           res.writeHead(204);
           return res.end();
         }
+      }
+      if (path === '/chat/shoutouts' && req.method === 'POST') {
+        // Twitch's own shoutout card: a moderator's token with its own scope.
+        if (isApp || !state.userTokens.get(token).includes('moderator:manage:shoutouts')) return json(res, 401, { message: 'missing scope moderator:manage:shoutouts' });
+        const q = Object.fromEntries(url.searchParams);
+        if (!q.from_broadcaster_id || !q.to_broadcaster_id || !q.moderator_id) return json(res, 400, { message: 'missing ids' });
+        state.shoutouts.push(q);
+        res.writeHead(204);
+        return res.end();
       }
       if (path === '/channels' && req.method === 'GET') {
         return json(res, 200, { data: [{ broadcaster_id: url.searchParams.get('broadcaster_id'), ...state.channelInfo }] });

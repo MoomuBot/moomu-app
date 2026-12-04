@@ -52,6 +52,8 @@ pub struct BotView {
     pub permissions: serde_json::Value,
     /// `!ask`'s AI choice and the last four characters of its key.
     pub ask: sylva_core::ask::AskView,
+    /// `!so`'s line and automatic shoutouts.
+    pub shoutout: crate::shoutout::ShoutoutView,
 }
 
 /// When a timer posts next, or what it waits for.
@@ -248,6 +250,7 @@ impl ChannelDo {
             builtins: sylva_core::builtins::BUILTINS,
             permissions: self.builtin_permissions().await?,
             ask: self.ask_view()?,
+            shoutout: self.shoutout_view()?,
         })
     }
 
