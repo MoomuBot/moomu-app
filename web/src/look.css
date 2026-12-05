@@ -746,6 +746,7 @@ a.tag:hover { background: var(--bar-hover); color: var(--ink); }
   .grid-3 { grid-template-columns: minmax(0, 1fr); }
   .gr, .setting { flex-wrap: wrap; }
   .gr > .gr-ctl, .setting > .gr-ctl { margin-left: auto; }
+  .gr > .gr-main, .setting > div:first-child { min-width: min(128px, 100%); }
   .gr.hover:hover, .gr.link:hover, .gr.on, .item:hover { box-shadow: -8px 0 0 var(--bar), 8px 0 0 var(--bar); }
   .drawer, .drawer.narrow { width: 100vw; }
   .drawer-head { padding: 16px 8px 8px 16px; }
@@ -897,7 +898,20 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
 .drawer .field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--ink); }
 .drawer .field > label { color: var(--ink); }
 .drawer .muted.small { margin: -4px 0 0; line-height: 20px; }
-.drawer .gr.stack-sm .gr-ctl { max-width: 100%; }
+/* A row's label never shrinks into a narrow column beside a wide control.
+ * Wherever a row may wrap, the label keeps room for a short phrase on one line
+ * and the control moves under it instead. */
+.gr.stack-sm > .gr-main, .drawer .gr > .gr-main, .modal .gr > .gr-main { min-width: min(128px, 100%); }
+.drawer .gr, .modal .gr { flex-wrap: wrap; }
+.drawer .gr > .gr-ctl, .modal .gr > .gr-ctl { margin-left: auto; max-width: 100%; }
+/* In a side panel, a row with a segmented choice always stacks: label on top,
+ * the choice full width under it, its options sharing the width. Rows read
+ * like the fields above them, and none ends up beside and none below. */
+.drawer .gr:has(> .gr-ctl > :is(.seg, .segmented)) { flex-direction: column; align-items: stretch; gap: 8px; padding: 16px 0; }
+.drawer .gr:has(> .gr-ctl > :is(.seg, .segmented)) > .gr-ctl { width: 100%; margin-left: 0; }
+.drawer .gr-ctl > :is(.seg, .segmented) { flex: 1 1 auto; min-width: 0; }
+.drawer .gr-ctl > :is(.seg, .segmented) button { flex: 1 0 auto; }
+.drawer .gr-ctl > :is(.seg, .segmented).sm button { padding: 0 8px; }
 
 /* Drag handles for reordering */
 .drag-handle { width: 24px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: grab; padding: 0; }

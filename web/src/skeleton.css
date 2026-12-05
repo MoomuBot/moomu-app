@@ -24,8 +24,10 @@
 .boot .boot-head { display: flex; flex-direction: column; gap: 10px; margin: 20px 0 22px; }
 .boot .kpis .card { height: 128px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
 
-/* New content fades in once, which reads calmer than popping in. */
-.page > *, .skel-card + *, .card-body > .types, .card-body > .feed, .card > .feed, .card > .types { animation: content-in .22s var(--ease) both; }
+/* New content fades in once, which reads calmer than popping in. Backwards,
+ * not both: a fill that outlives the fade keeps each section its own stacking
+ * context, and a side panel opened from inside one then sits under the top bar. */
+.page > *, .skel-card + *, .card-body > .types, .card-body > .feed, .card > .feed, .card > .types { animation: content-in .22s var(--ease) backwards; }
 @keyframes content-in { from { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
