@@ -82,6 +82,16 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "image/png",
             "public, max-age=86400",
         ),
+        "/apps/moomu-chat.webp" => (
+            web_file!("apps/moomu-chat.webp"),
+            "image/webp",
+            "public, max-age=86400",
+        ),
+        "/apps/moomu-control.webp" => (
+            web_file!("apps/moomu-control.webp"),
+            "image/webp",
+            "public, max-age=86400",
+        ),
         "/fonts/inter-latin-wght.woff2" => (
             web_file!("fonts/inter-latin-wght.woff2"),
             "font/woff2",
