@@ -261,7 +261,9 @@ export function timeOf(ms: number): string {
  * before the latest change. A save that fails keeps the change on screen
  * and says so.
  */
-export function useAutosave<T>(persist: (v: T) => Promise<T>, delay = 600) {
+/** `ok` holds a save back while what is typed can't be saved yet (the page
+ * says why next to the field); it saves as soon as it can. */
+export function useAutosave<T>(persist: (v: T) => Promise<T>, delay = 600, ok?: (v: T) => boolean) {
   const toast = useToast();
   const [value, setValue] = useState<T | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -274,6 +276,8 @@ export function useAutosave<T>(persist: (v: T) => Promise<T>, delay = 600) {
   const dirty = useRef(false);
   const persistRef = useRef(persist);
   persistRef.current = persist;
+  const okRef = useRef(ok);
+  okRef.current = ok;
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -314,6 +318,7 @@ export function useAutosave<T>(persist: (v: T) => Promise<T>, delay = 600) {
     dirty.current = true;
     setValue(v);
     clearTimeout(timer.current);
+    if (okRef.current && !okRef.current(v)) return;
     timer.current = setTimeout(() => void flush(v, false), now ? 0 : delay);
   }, [delay, flush]);
 

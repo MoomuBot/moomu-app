@@ -24,7 +24,17 @@ function num(value, fallback) {
 }
 
 window.addEventListener('onWidgetLoad', function (obj) {
-  settings = (obj && obj.detail && obj.detail.fieldData) || {};
+  apply((obj && obj.detail && obj.detail.fieldData) || {});
+});
+
+// New settings from the dashboard's editor, taken in place so the lines on
+// screen stay.
+var moomuApi = window.Moomu || window.Sylva;
+if (moomuApi && typeof moomuApi.on === 'function') moomuApi.on('fields', apply);
+
+var fontLinks = {};
+function apply(fieldData) {
+  settings = fieldData || {};
   var root = document.documentElement.style;
   var font = String(setting('fontFamily', 'Inter'));
   root.setProperty('--font', "'" + font + "', 'Inter', 'Segoe UI', Arial, sans-serif");
@@ -44,12 +54,14 @@ window.addEventListener('onWidgetLoad', function (obj) {
   });
   prefixes = String(setting('commandPrefixes', '!')).split(/\s+/).filter(Boolean);
 
+  if (fontLinks[font]) return;
+  fontLinks[font] = true;
   var link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = 'https://fonts.googleapis.com/css?family=' +
     encodeURIComponent(font).replace(/%20/g, '+') + ':400,700&display=swap';
   document.head.appendChild(link);
-});
+}
 
 window.addEventListener('onEventReceived', function (obj) {
   var detail = (obj && obj.detail) || {};

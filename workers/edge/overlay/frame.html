@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Moomu custom widget</title>
-<style>html, body { margin: 0; background: transparent; overflow: hidden; width: 100%; height: 100%; }</style>
+<style>html, body { margin: 0; background: transparent; overflow: hidden; width: 100%; height: 100%; }
+  /* The widget fills the source, so its own height: 100% (and where it puts
+     the alert) is the whole canvas. */
+  #widget { width: 100%; height: 100%; }</style>
 </head>
 <body>
 <script>
@@ -19,7 +22,8 @@
 //   Moomu.on(type, fn)  type: 'event' (every live event), a kind such as
 //                       'follow', 'subscriber', 'cheer', 'raid', 'chat',
 //                       'communityGift', 'tip', 'redemption'; 'data', 'top';
-//                       and 'alert' when the widget plays alerts
+//                       'alert' when the widget plays alerts; and 'fields'
+//                       (new settings from the editor, applied in place)
 //   Moomu.done()        an alert is over: the queue moves on
 //   Moomu.shown()       an alert is on screen now: its sound plays. Only for
 //                       widgets that set Moomu.paced = true, which also means
@@ -232,6 +236,15 @@
       dispatch('onEventReceived', { listener: 'alertService:toggleSound', event: { muted: !!f.muted } });
     } else if (f.type === 'button') {
       dispatch('onEventReceived', { listener: 'widget-button', event: { field: f.field, value: f.value } });
+    } else if (f.type === 'fields') {
+      // New settings while the widget runs (the dashboard's editor). A widget
+      // that listens with Moomu.on('fields') takes them in place, so what is
+      // on screen stays; any other gets a fresh frame from the editor.
+      const fields = fieldData(fieldsText, f.values);
+      window.Moomu.fields = fields;
+      const takes = (handlers.fields || []).length > 0 && !placeholders;
+      if (takes) emit('fields', fields);
+      send({ type: 'fields', ok: takes });
     }
   };
 
@@ -243,8 +256,14 @@
     return add(type, fn, opts);
   };
 
+  // The fields' definitions, for settings sent after the load, and whether
+  // the code fills {{field}} placeholders, which only a new frame redoes.
+  let fieldsText = '';
+  let placeholders = false;
   const load = async (f) => {
     alertsMode = !!f.alerts;
+    fieldsText = f.fields || '';
+    placeholders = /\{\{\s*[\w.-]+\s*\}\}/.test([f.html, f.css, f.js].join('\n'));
     const fields = fieldData(f.fields, f.values);
     window.Moomu.fields = fields;
     window.Moomu.data = f.data || null;
@@ -272,12 +291,14 @@
     if (f.data) emit('data', f.data);
     loaded = true;
     waiting.splice(0).forEach(live);
+    send({ type: 'loaded' });
   };
 
   addEventListener('message', (m) => {
     if (m.source !== parent) return;
     const f = m.data;
-    if (!f || f.moomu !== true) return;
+    // Pages from before the rename to Moomu say `sylva`.
+    if (!f || (f.moomu !== true && f.sylva !== true)) return;
     if (f.type === 'assets') {
       if (f.assets && typeof f.assets === 'object') assets = { badges: f.assets.badges || {}, emotes: f.assets.emotes || {} };
     } else if (f.type === 'load') {
