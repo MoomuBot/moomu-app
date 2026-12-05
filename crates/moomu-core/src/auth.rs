@@ -297,8 +297,36 @@ pub fn open(key: &[u8; 32], sealed: &str) -> Option<String> {
     String::from_utf8(pt).ok()
 }
 
+/// Decrypt with the first of `keys` that opens `sealed`, and say which one
+/// (its index), so a value sealed with an older key can be sealed again with
+/// the current one, which comes first.
+pub fn open_any(keys: &[[u8; 32]], sealed: &str) -> Option<(String, usize)> {
+    keys.iter()
+        .enumerate()
+        .find_map(|(i, k)| open(k, sealed).map(|v| (v, i)))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn open_any_tries_each_key_in_turn() {
+        let old = [7u8; 32];
+        let new = [9u8; 32];
+        let sealed = seal(&old, [1u8; 12], "sk-secret");
+        assert_eq!(
+            open_any(&[new], &sealed),
+            None,
+            "a new key alone can't open it"
+        );
+        assert_eq!(
+            open_any(&[new, old], &sealed),
+            Some(("sk-secret".into(), 1))
+        );
+        let fresh = seal(&new, [2u8; 12], "sk-secret");
+        assert_eq!(open_any(&[new, old], &fresh), Some(("sk-secret".into(), 0)));
+        assert_eq!(open_any(&[], &fresh), None);
+    }
+
     use super::*;
 
     #[test]

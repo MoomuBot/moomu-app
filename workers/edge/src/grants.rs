@@ -3,14 +3,13 @@
 //! owner's account, opens the sealed grant, refreshes it when it runs out and
 //! saves the refreshed one back, sealed. Plain tokens live only in memory.
 
-use moomu_core::auth::{can_moderate, has_grant, open, parse_key, seal};
+use moomu_core::auth::{can_moderate, has_grant};
 use serde::Serialize;
 use worker::*;
 
 use crate::account::{Grant, Lookup};
 use crate::channel::ChannelDo;
 use crate::twitch_api;
-use crate::util::random_bytes;
 
 /// Whether Moomu has a feature's permission for this channel.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -218,13 +217,10 @@ impl ChannelDo {
         if !enough(&grant.scopes) {
             return Ok(Token::No(missing));
         }
-        let seal_key = parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| {
-            Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into())
-        })?;
+        let keys = crate::util::SealKeys::from_env(&self.env)?;
         // A minute of margin, so a call never starts with a token about to lapse.
         if grant.expires_at > now + 60_000 {
-            if let Some(token) = open(&seal_key, &grant.access_token) {
+            if let Some(token) = keys.open(&grant.access_token) {
                 self.tokens.borrow_mut().insert(
                     cache.to_string(),
                     (token.clone(), grant.expires_at - 60_000),
@@ -237,7 +233,7 @@ impl ChannelDo {
         } else {
             Permission::Expired
         };
-        let Some(refresh) = open(&seal_key, &grant.refresh_token) else {
+        let Some(refresh) = keys.open(&grant.refresh_token) else {
             return Ok(Token::No(expired));
         };
         let Some(fresh) = twitch_api::refresh(&self.env, &refresh).await? else {
@@ -247,7 +243,7 @@ impl ChannelDo {
                 if again.status_code() == 200 {
                     if let Ok(g) = again.json::<Grant>().await {
                         if g.refresh_token != grant.refresh_token && g.expires_at > now + 60_000 {
-                            if let Some(token) = open(&seal_key, &g.access_token) {
+                            if let Some(token) = keys.open(&g.access_token) {
                                 self.tokens.borrow_mut().insert(
                                     cache.to_string(),
                                     (token.clone(), g.expires_at - 60_000),
@@ -270,8 +266,8 @@ impl ChannelDo {
             account,
             "/grant/save",
             &Grant {
-                access_token: seal(&seal_key, random_bytes()?, &fresh.access_token),
-                refresh_token: seal(&seal_key, random_bytes()?, &refresh_token),
+                access_token: keys.seal(&fresh.access_token)?,
+                refresh_token: keys.seal(&refresh_token)?,
                 expires_at,
                 scopes: grant.scopes,
                 ..key

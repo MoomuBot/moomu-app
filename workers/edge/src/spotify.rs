@@ -10,14 +10,13 @@
 //! `SPOTIFY_CLIENT_ID` names the Spotify app. Its redirect URI must be
 //! `{site}/auth/spotify/callback`.
 
-use moomu_core::auth::{open, parse_key, seal};
 use moomu_core::songs::{pkce_challenge, SpotifyLink};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use worker::*;
 
 use crate::channel::ChannelDo;
-use crate::util::{random_bytes, random_hex};
+use crate::util::random_hex;
 
 const ACCOUNTS: &str = "https://accounts.spotify.com";
 const API: &str = "https://api.spotify.com/v1";
@@ -68,14 +67,9 @@ impl ChannelDo {
         self.var("SPOTIFY_CLIENT_ID").filter(|s| !s.is_empty())
     }
 
-    fn spotify_seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
-    }
-
     fn sealed(&self, key: &str) -> Result<Option<String>> {
         match self.config(key)?.filter(|v| !v.is_empty()) {
-            Some(v) => Ok(open(&self.spotify_seal_key()?, &v)),
+            Some(v) => Ok(crate::util::SealKeys::from_env(&self.env)?.open(&v)),
             None => Ok(None),
         }
     }
@@ -83,7 +77,7 @@ impl ChannelDo {
     fn set_sealed(&self, key: &str, value: &str) -> Result<()> {
         self.set_config(
             key,
-            &seal(&self.spotify_seal_key()?, random_bytes()?, value),
+            &crate::util::SealKeys::from_env(&self.env)?.seal(value)?,
         )
     }
 

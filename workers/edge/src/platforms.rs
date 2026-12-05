@@ -20,7 +20,6 @@
 //! `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`. Redirect URIs are
 //! `{site}/auth/{kick|youtube|tiktok}/callback`.
 
-use moomu_core::auth::{open, parse_key, seal};
 use moomu_core::platforms::{capabilities, form, profile_url, LinkedAccount};
 use moomu_core::songs::pkce_challenge;
 use moomu_core::{kick, tiktok, youtube, Event, Platform};
@@ -29,7 +28,7 @@ use serde_json::{json, Value};
 use worker::*;
 
 use crate::channel::ChannelDo;
-use crate::util::{random_bytes, random_hex};
+use crate::util::random_hex;
 
 const TIMEOUT_MS: u32 = 8_000;
 /// A link started this long ago is no longer accepted.
@@ -213,11 +212,6 @@ impl ChannelDo {
             .unwrap_or_else(|| youtube::TOKEN_URL.into())
     }
 
-    fn link_seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
-    }
-
     /// The linked account on a platform, if any.
     pub(crate) fn linked(&self, p: Platform) -> Result<Option<LinkedAccount>> {
         Ok(self
@@ -234,15 +228,14 @@ impl ChannelDo {
         let Some(v) = self.config(&tokens_key(p))?.filter(|v| !v.is_empty()) else {
             return Ok(None);
         };
-        Ok(open(&self.link_seal_key()?, &v).and_then(|s| serde_json::from_str(&s).ok()))
+        Ok(crate::util::SealKeys::from_env(&self.env)?
+            .open(&v)
+            .and_then(|s| serde_json::from_str(&s).ok()))
     }
 
     fn save_tokens(&self, p: Platform, t: &Tokens) -> Result<()> {
-        let sealed = seal(
-            &self.link_seal_key()?,
-            random_bytes()?,
-            &serde_json::to_string(t)?,
-        );
+        let sealed =
+            crate::util::SealKeys::from_env(&self.env)?.seal(&serde_json::to_string(t)?)?;
         self.set_config(&tokens_key(p), &sealed)
     }
 

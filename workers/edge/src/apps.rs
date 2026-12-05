@@ -12,7 +12,7 @@ use moomu_core::apps::{
     api_token, clean_app_name, normalize_user_code, user_code, DeviceCode, DeviceToken,
     DEVICE_CODE_SECS, POLL_SECS,
 };
-use moomu_core::auth::{hash_secret, open, parse_key, seal, SessionToken};
+use moomu_core::auth::{hash_secret, parse_key, seal, SessionToken};
 use serde::Deserialize;
 use serde_json::json;
 use worker::*;
@@ -114,11 +114,11 @@ pub async fn device_token(mut req: Request, env: &Env) -> Result<Response> {
     let poll: DevicePollResult = res.json().await?;
     match poll.status.as_str() {
         "approved" => {
-            let key = key(env)?;
+            let keys = crate::util::SealKeys::from_env(env)?;
             let token = poll
                 .sealed_token
                 .as_deref()
-                .and_then(|s| open(&key, s))
+                .and_then(|s| keys.open(s))
                 .ok_or_else(|| Error::RustError("approved without a token".into()))?;
             let mut res = Response::from_json(&DeviceToken {
                 access_token: token,
