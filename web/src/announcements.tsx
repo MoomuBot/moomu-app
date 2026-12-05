@@ -24,8 +24,14 @@ const ALLOW_URL = '/auth/twitch/start?scopes=alerts&next=/app/announcements';
 
 export function AnnouncementsPage() {
   const ch = useChannel();
-  const chat = useAutosave<ChatAlertSettings>((v) => api.saveChatAlerts(ch.key, v).then((r) => { setView(r); return r.settings; }));
   const [view, setView] = useState<ChatAlertsView | null>(null);
+  const infos = useRef<ChatAlertInfo[]>([]);
+  infos.current = view?.groups.flatMap((g) => g.alerts) ?? [];
+  const chat = useAutosave<ChatAlertSettings>(
+    (v) => api.saveChatAlerts(ch.key, v).then((r) => { setView(r); return r.settings; }),
+    600,
+    (v) => infos.current.every((i) => !v.alerts[i.id] || !problemOf(i, v.alerts[i.id].message)),
+  );
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
 
@@ -155,6 +161,18 @@ function ChatGroupEditor({ group, chat, onChat }: {
 }
 
 const MAX_CHAT = 500;
+/** What stops a message from saving, the same checks the server makes. */
+function problemOf(info: ChatAlertInfo, message: string): string | null {
+  const text = message.trim();
+  if (!text) return 'Write a message, or press Default for Moomu’s.';
+  if ([...text].length > MAX_CHAT) return `The most is ${MAX_CHAT} characters.`;
+  const unknown = [...text.matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1].trim()).find((v) => !info.variables.includes(v));
+  if (unknown !== undefined) {
+    const can = info.variables.length ? `It can use ${info.variables.map((v) => `\${${v}}`).join(', ')}.` : 'It has no variables.';
+    return `\${${unknown}} isn’t a variable here. ${can}`;
+  }
+  return null;
+}
 function ChatMessage({ info, alert, many, onChange }: {
   info: ChatAlertInfo; alert?: { enabled: boolean; message: string }; many: boolean; onChange(p: Partial<{ enabled: boolean; message: string }>): void;
 }) {
@@ -162,6 +180,7 @@ function ChatMessage({ info, alert, many, onChange }: {
   if (!alert) return null;
   const id = 'chat-msg-' + info.id;
   const used = [...alert.message].length;
+  const problem = problemOf(info, alert.message);
   const insert = (v: string) => {
     const el = box.current;
     const text = `\${${v}}`;
@@ -182,6 +201,7 @@ function ChatMessage({ info, alert, many, onChange }: {
       </div>
       <div className="chat-msg-body">
         <textarea id={id} ref={box} className="input" rows={2} maxLength={MAX_CHAT} value={alert.message}
+          aria-invalid={problem ? true : undefined} aria-describedby={problem ? id + '-error' : undefined}
           onChange={(e) => onChange({ message: e.target.value.replace(/[\r\n]+/g, ' ') })} />
         <div className="chat-msg-foot">
           <span className="vars" aria-label="Insert a variable">
@@ -189,6 +209,7 @@ function ChatMessage({ info, alert, many, onChange }: {
           </span>
           <span className={'faint mono count' + (used > MAX_CHAT ? ' over' : '')}>{used}/{MAX_CHAT}</span>
         </div>
+        {problem && <span className="form-error" id={id + '-error'} role="alert">{problem} Changes save once it’s fixed.</span>}
       </div>
     </div>
   );
