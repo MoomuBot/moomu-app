@@ -37,6 +37,26 @@ async function panel(page, path, name, open) {
       return `head top ${Math.round(r.top)} scrollY ${scrollY} hit ${el ? el.className || el.tagName : 'none'} inDrawer ${!!el?.closest('.drawer')}`;
     });
     console.log(`HEAD ${name}: ${cover}`);
+    const ctxs = await page.evaluate(() => {
+      const out = [];
+      for (let el = document.querySelector('.drawer')?.parentElement; el; el = el.parentElement) {
+        const c = getComputedStyle(el);
+        const bits = [];
+        if (c.opacity !== '1') bits.push('opacity ' + c.opacity);
+        if (c.transform !== 'none') bits.push('transform');
+        if (c.filter !== 'none') bits.push('filter');
+        if (c.backdropFilter && c.backdropFilter !== 'none') bits.push('backdrop');
+        if (c.isolation === 'isolate') bits.push('isolate');
+        if (c.contain !== 'none') bits.push('contain ' + c.contain);
+        if (c.willChange !== 'auto') bits.push('will-change ' + c.willChange);
+        if (c.zIndex !== 'auto') bits.push('z ' + c.zIndex + ' ' + c.position);
+        if (c.containerType && c.containerType !== 'normal') bits.push('container ' + c.containerType);
+        if (c.animationName !== 'none') bits.push('anim ' + c.animationName + ' ' + c.animationPlayState);
+        if (bits.length) out.push(`${el.tagName.toLowerCase()}.${el.className}: ${bits.join(', ')}`);
+      }
+      return out.join(' | ');
+    });
+    console.log(`CTX ${name}: ${ctxs}`);
     if (name.startsWith('reward') || name.startsWith('timer')) await page.screenshot({ path: `${out}${name}-viewport.png` });
     const wide = await page.evaluate(() => {
       const b = document.querySelector('.drawer-body');
