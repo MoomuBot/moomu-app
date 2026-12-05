@@ -9,7 +9,7 @@
 //! its teams are erased (teammates lose the channel at once), the Twitch
 //! tokens are revoked and the cookie is cleared.
 
-use moomu_core::auth::{open, parse_key, set_cookie, SESSION_COOKIE};
+use moomu_core::auth::{set_cookie, SESSION_COOKIE};
 use serde::Deserialize;
 use serde_json::json;
 use worker::*;
@@ -119,12 +119,9 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
     }
 
     // 5. Twitch forgets Moomu's tokens (best effort: they may have expired).
-    let key = crate::util::secret(env, "MOOMU_TOKEN_KEY")
-        .ok()
-        .and_then(|k| parse_key(&k.to_string()));
-    if let Some(key) = key {
+    if let Ok(keys) = crate::util::SealKeys::from_env(env) {
         for sealed in &erased.sealed_tokens {
-            if let Some(token) = open(&key, sealed) {
+            if let Some(token) = keys.open(sealed) {
                 let _ = twitch_api::revoke_token(env, &token).await;
             }
         }

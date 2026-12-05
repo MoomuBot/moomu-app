@@ -6,17 +6,25 @@
 use moomu_core::ask::{
     self as core, answer_text, chat_line, error_line, key_hint, AskSettings, AskUpdate, AskView,
 };
-use moomu_core::auth::{open, parse_key, seal};
 use worker::*;
 
 use crate::builtins::Chatter;
 use crate::channel::ChannelDo;
 use crate::community::Ask;
-use crate::util::random_bytes;
+use crate::util::SealKeys;
 
 const SETTINGS: &str = "ask_settings";
 const KEY: &str = "ask_key";
 const HINT: &str = "ask_key_hint";
+
+/// The streamer's saved AI key, as `!ask` finds it.
+pub(crate) enum SavedKey {
+    None,
+    /// Saved, but sealed with a key this Worker no longer has, so it has to
+    /// be pasted again.
+    Unreadable,
+    Ok(String),
+}
 
 impl ChannelDo {
     pub(crate) fn ask_settings(&self) -> Result<AskSettings> {
@@ -26,12 +34,15 @@ impl ChannelDo {
             .unwrap_or_default())
     }
 
-    /// Whether the streamer has saved an AI key, so `!ask` can answer.
+    /// Whether the streamer has saved an AI key that opens, so `!ask` can
+    /// answer.
     pub(crate) fn has_ask_key(&self) -> Result<bool> {
-        Ok(self.config(KEY)?.is_some_and(|k| !k.is_empty()))
+        Ok(matches!(self.saved_ask_key()?, SavedKey::Ok(_)))
     }
 
     pub(crate) fn ask_view(&self) -> Result<AskView> {
+        // A key that no longer opens shows as not saved, so the Commands
+        // page asks for it again.
         let saved = self.has_ask_key()?;
         Ok(AskView {
             settings: self.ask_settings()?,
@@ -41,11 +52,6 @@ impl ChannelDo {
                 None
             },
         })
-    }
-
-    fn seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
     }
 
     /// Save the streamer's `!ask` choices. A new key is sealed before it is
@@ -61,7 +67,7 @@ impl ChannelDo {
         };
         self.set_config(SETTINGS, &serde_json::to_string(&settings)?)?;
         if let Some(k) = key {
-            self.set_config(KEY, &seal(&self.seal_key()?, random_bytes()?, &k))?;
+            self.set_config(KEY, &SealKeys::from_env(&self.env)?.seal(&k)?)?;
             self.set_config(HINT, &key_hint(&k))?;
         } else if clear {
             self.set_config(KEY, "")?;
@@ -71,10 +77,32 @@ impl ChannelDo {
     }
 
     pub(crate) fn ask_key(&self) -> Result<Option<String>> {
-        match self.config(KEY)?.filter(|k| !k.is_empty()) {
-            Some(sealed) => Ok(open(&self.seal_key()?, &sealed)),
-            None => Ok(None),
-        }
+        Ok(match self.saved_ask_key()? {
+            SavedKey::Ok(k) => Some(k),
+            SavedKey::None | SavedKey::Unreadable => None,
+        })
+    }
+
+    /// The saved key, opened. One sealed before `MOOMU_TOKEN_KEY` changed is
+    /// opened with the old key while it is still set, and sealed again with
+    /// the new one.
+    pub(crate) fn saved_ask_key(&self) -> Result<SavedKey> {
+        let Some(sealed) = self.config(KEY)?.filter(|k| !k.is_empty()) else {
+            return Ok(SavedKey::None);
+        };
+        let keys = SealKeys::from_env(&self.env)?;
+        Ok(match keys.open_marked(&sealed) {
+            Some((key, old)) => {
+                if old {
+                    self.set_config(KEY, &keys.seal(&key)?)?;
+                }
+                SavedKey::Ok(key)
+            }
+            None => {
+                console_log!("!ask: the saved AI key no longer opens");
+                SavedKey::Unreadable
+            }
+        })
     }
 
     /// Answer `!ask`. Empty means say nothing.
@@ -84,14 +112,21 @@ impl ChannelDo {
         ask: &Ask<'_>,
         who: &Chatter<'_>,
     ) -> Result<String> {
-        let Some(key) = self.ask_key()? else {
+        let key = match self.saved_ask_key()? {
+            SavedKey::Ok(k) => k,
             // Viewers in a channel without a key see nothing; the test chat
             // tells the streamer what is missing.
-            return Ok(if ask.dry {
-                "Add an AI API key under Ask on the Commands page to turn on !ask.".into()
-            } else {
-                String::new()
-            });
+            _ if !ask.dry => return Ok(String::new()),
+            SavedKey::None => {
+                return Ok(
+                    "Add an AI API key under Ask on the Commands page to turn on !ask.".into(),
+                )
+            }
+            SavedKey::Unreadable => {
+                return Ok("Your saved AI key can't be read since the Moomu update. \
+                    Paste it again under Ask on the Commands page."
+                    .into())
+            }
         };
         let settings = self.ask_settings()?;
         // Offline channels stay quiet unless the streamer chose otherwise, so
