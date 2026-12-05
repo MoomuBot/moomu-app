@@ -281,6 +281,10 @@ pub struct Grant {
 pub struct BotIdentity {
     pub id: String,
     pub login: String,
+    /// The Worker var `MOOMU_BOT_NEXT_LOGIN` this bot was connected under.
+    /// While the var still says the same, nobody can replace the bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<String>,
 }
 
 #[derive(Deserialize)]
