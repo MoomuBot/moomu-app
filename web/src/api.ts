@@ -266,7 +266,7 @@ export interface ShoutoutSettings { message: string; native: boolean; onRaid: bo
 export interface ShoutoutView { settings: ShoutoutSettings; native?: 'ok' | 'missing' | 'notMod' }
 export type AskProvider = 'anthropic' | 'openai' | 'gemini' | 'xai' | 'deepseek' | 'mistral' | 'openrouter';
 export interface AskSettings { provider: AskProvider; model: string; instructions: string; answerOffline: boolean }
-export interface AskView { settings: AskSettings; keyHint?: string }
+export interface AskView { settings: AskSettings; keyHint?: string; keyLost?: boolean }
 export interface AskUpdate extends AskSettings { key?: string; clearKey?: boolean }
 export type BotSkip = 'notACommand' | 'unknown' | 'off' | 'level' | 'cooldown';
 export interface BotTry { reply?: string; skip?: BotSkip; command?: string }

@@ -2,15 +2,15 @@
  * The dashboard's frame (2026-12-04): neutral greys, outline icons, a sidebar
  * whose groups fold away, and a top bar that holds the search.
  *
- * Loaded after look.css. The colours here apply only on the dashboard
- * (html[data-area="app"]) and the public tip page (tip.css); the website's pages and the landing page keep the
- * guide's warm paper. The idea the rest supports: one hairline frame. The
+ * Loaded after look.css. The colours here apply on the dashboard
+ * (html[data-area="app"]), the public tip page (tip.css) and the website's
+ * other pages (site.css); only the landing page keeps its own look. The idea the rest supports: one hairline frame. The
  * sidebar and the top bar meet on a single 1px line, the page is white inside
  * it, and colour is kept for status and data; the logo is in the text colour.
  */
 
 /* ---------- Tokens: light ---------- */
-:root:is([data-area="app"], [data-area="tip"])[data-theme="light"] {
+:root:is([data-area="app"], [data-area="tip"], [data-area="site"])[data-theme="light"] {
   --paper: #ffffff;
   --raised: #ffffff;
   --sunk: #f6f7f8;
@@ -34,7 +34,7 @@
 }
 
 /* ---------- Tokens: dark, the same greys turned down ---------- */
-:root:is([data-area="app"], [data-area="tip"]):not([data-theme="light"]) {
+:root:is([data-area="app"], [data-area="tip"], [data-area="site"]):not([data-theme="light"]) {
   --paper: #141516;
   --raised: #1c1d1f;
   --sunk: #0f1011;
@@ -177,23 +177,23 @@
 /* ---------- What is selected, on the dashboard ----------
  * The soft grey pill the sidebar uses, in place of ember, so the frame and the
  * page agree; the only solid fill left is the ink of the main action. */
-[data-area="app"] :is(.segmented, .seg) button,
-[data-area="app"] .tabs [role="tab"] { border-radius: var(--radius-md); font: 400 15px/20px var(--sans); color: var(--ink-2); }
-[data-area="app"] :is(.segmented, .seg).sm button { font-size: 14px; }
-[data-area="app"] :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
-[data-area="app"] :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled),
-[data-area="app"] .tabs [role="tab"][aria-selected="true"],
-[data-area="app"] .chip[aria-pressed="true"],
-[data-area="app"] .btn[aria-pressed="true"]:not(.primary),
-[data-area="app"] .btn[aria-pressed="true"]:not(.primary):hover:not(:disabled) {
+:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button,
+:is([data-area="app"], [data-area="site"]) .tabs [role="tab"] { border-radius: var(--radius-md); font: 400 15px/20px var(--sans); color: var(--ink-2); }
+:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm button { font-size: 14px; }
+:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
+:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled),
+:is([data-area="app"], [data-area="site"]) .tabs [role="tab"][aria-selected="true"],
+:is([data-area="app"], [data-area="site"]) .chip[aria-pressed="true"],
+:is([data-area="app"], [data-area="site"]) .btn[aria-pressed="true"]:not(.primary),
+:is([data-area="app"], [data-area="site"]) .btn[aria-pressed="true"]:not(.primary):hover:not(:disabled) {
   background: var(--bar-hover); color: var(--ink); font-weight: 500;
 }
-[data-area="app"] :is(.segmented, .seg).sm button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) { background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* Switches: ink when on */
-[data-area="app"] .switch[aria-checked="true"] { background: var(--ink); }
-[data-area="app"] .switch[aria-checked="true"]::after { background: var(--paper); }
-[data-area="app"] .switch[aria-checked="true"]:disabled { background: color-mix(in srgb, var(--ink) 40%, var(--sunk)); }
+:is([data-area="app"], [data-area="site"]) .switch[aria-checked="true"] { background: var(--ink); }
+:is([data-area="app"], [data-area="site"]) .switch[aria-checked="true"]::after { background: var(--paper); }
+:is([data-area="app"], [data-area="site"]) .switch[aria-checked="true"]:disabled { background: color-mix(in srgb, var(--ink) 40%, var(--sunk)); }
 
 /* ---------- Platforms ----------
  * Marks stay in ink like every other icon; the platform name beside them

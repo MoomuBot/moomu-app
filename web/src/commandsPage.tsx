@@ -1,92 +1,113 @@
 // The commands tab of the channel page: every chat command a channel's bot
 // answers. The bot's !commands links to /{login}/commands.
+//
+// One table, A to Z with !ask first, so a viewer scans a single column of
+// commands; a search and a "who can use it" filter narrow it down.
 
 import { useMemo, useState } from 'react';
 import { type PublicCommand, type PublicCommands, type UserLevel } from './api';
-import { num } from './ui';
+import { Icon, num, Seg } from './ui';
+
+type Who = 'all' | 'everyone' | 'subscriber' | 'vip' | 'moderator';
 
 const WHO: Record<UserLevel, string> = {
   everyone: 'Everyone',
-  subscriber: 'Subscribers and up',
-  vip: 'VIPs and up',
+  subscriber: 'Subscribers',
+  vip: 'VIPs',
   moderator: 'Moderators',
-  broadcaster: 'Only the streamer',
+  broadcaster: 'Streamer',
 };
+// The filter folds the streamer's own commands in with the moderators'.
+const group = (l: UserLevel): Who => (l === 'broadcaster' ? 'moderator' : l);
 
 function wait(s: number): string {
-  if (s < 60) return `${s} second${s === 1 ? '' : 's'}`;
+  if (s < 60) return `${s}s`;
   const m = Math.round(s / 60);
-  return m >= 60 ? '1 hour' : `${m} minute${m === 1 ? '' : 's'}`;
+  return m >= 60 ? '1h' : `${m}m`;
 }
 
 function Row({ c }: { c: PublicCommand }) {
-  const tags = [
-    c.level !== 'everyone' ? WHO[c.level] : null,
-    c.builtin && c.usage !== `!${c.name}` ? c.usage : null,
-    c.cooldown ? `Once every ${wait(c.cooldown)}` : null,
-  ].filter(Boolean) as string[];
+  const args = c.usage.startsWith(`!${c.name}`) ? c.usage.slice(c.name.length + 1).trim() : '';
   return (
-    <li>
-      <code className="pub-cmd">!{c.name}</code>
-      <div className="pub-item">
-        {c.aliases.length > 0 && <span className="pub-tags">Also {c.aliases.map((a) => '!' + a).join(', ')}</span>}
-        <span className="pub-text">{c.text}</span>
-        {tags.length > 0 && <span className="pub-tags">{tags.join(' · ')}</span>}
-      </div>
-    </li>
+    <tr>
+      <th scope="row" className="cmd-name">
+        <code>!{c.name}</code>{args && <code className="cmd-args"> {args}</code>}
+        {c.aliases.length > 0 && <span className="cmd-alias">or {c.aliases.map((a) => '!' + a).join(', ')}</span>}
+      </th>
+      <td className="cmd-text">{c.text}</td>
+      <td className={c.level === 'everyone' ? 'cmd-who all' : 'cmd-who'}>
+        {c.level !== 'everyone' && <Icon id="lock" />}{WHO[c.level]}
+      </td>
+      <td className={c.cooldown ? 'cmd-cd' : 'cmd-cd none'}>{c.cooldown ? wait(c.cooldown) : <span className="faint">None</span>}</td>
+    </tr>
   );
 }
 
 /** The commands tab of the channel page at /{login}/commands. */
 export function CommandsBody({ data }: { data: PublicCommands }) {
   const [q, setQ] = useState('');
+  const [who, setWho] = useState<Who>('all');
 
+  const all = useMemo(
+    // !ask leads the list; the rest go A to Z.
+    () => [...data.commands].sort((a, b) => Number(b.name === 'ask') - Number(a.name === 'ask') || a.name.localeCompare(b.name)),
+    [data],
+  );
   const shown = useMemo(() => {
     const w = q.trim().toLowerCase().replace(/^!/, '');
-    return data.commands
-      .filter((c) => !w || c.name.includes(w) || c.aliases.some((a) => a.includes(w)) || c.text.toLowerCase().includes(w))
-      // !ask leads the list; the rest go A to Z.
-      .sort((a, b) => Number(b.name === 'ask') - Number(a.name === 'ask') || a.name.localeCompare(b.name));
-  }, [data, q]);
+    return all.filter((c) => (who === 'all' || group(c.level) === who)
+      && (!w || c.name.includes(w) || c.aliases.some((a) => a.includes(w)) || c.text.toLowerCase().includes(w)));
+  }, [all, q, who]);
 
-  const open = shown.filter((c) => c.level === 'everyone');
-  const roles = shown.filter((c) => c.level !== 'everyone');
+  // Only the levels this channel uses get a filter button.
+  const levels = (['everyone', 'subscriber', 'vip', 'moderator'] as const).filter((l) => all.some((c) => group(c.level) === l));
+  const options: { id: Who; label: string }[] = [
+    { id: 'all', label: 'All' },
+    ...levels.map((l) => ({ id: l as Who, label: l === 'moderator' ? 'Mods' : l === 'subscriber' ? 'Subs' : WHO[l] })),
+  ];
+
   return (
-    <>
-      <div className="pub-look">
-        <label className="sr-only" htmlFor="pub-q">Find a command</label>
-        <input id="pub-q" className="input" type="search" placeholder="Find a command" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="cmds">
+      <div className="cmds-tools">
+        <label className="pub-search">
+          <Icon id="search" />
+          <span className="sr-only">Find a command</span>
+          <input className="input" type="search" placeholder="Find a command" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        {levels.length > 1 && <Seg<Who> label="Who can use them" options={options} value={who} onChange={setWho} />}
       </div>
-      <div className="pub-grid">
-        <section className="card" aria-labelledby="pub-everyone">
-          <div className="card-head"><div><h2 id="pub-everyone">For everyone</h2><p>Type these in {data.channel}’s chat on Twitch, and the bot answers.</p></div></div>
-          {open.length === 0
-            ? <p className="empty">{q ? 'No command matches that.' : 'None yet.'}</p>
-            : <ul className="pub-items pub-cmds">{open.map((c) => <Row key={c.name} c={c} />)}</ul>}
+      <p className="cmds-count" aria-live="polite">
+        {shown.length === all.length ? `${num(all.length)} commands` : `${num(shown.length)} of ${num(all.length)} commands`}
+        <span className="faint"> · type them in {data.channel}’s Twitch chat</span>
+      </p>
+      {shown.length === 0
+        ? <p className="empty">{all.length === 0 ? 'No commands yet.' : 'No command matches that.'}</p>
+        : (
+          <table className="cmd-table">
+            <thead>
+              <tr><th scope="col">Command</th><th scope="col">What it does</th><th scope="col">Who</th><th scope="col">Cooldown</th></tr>
+            </thead>
+            <tbody>{shown.map((c) => <Row key={c.name} c={c} />)}</tbody>
+          </table>
+        )}
+      {data.counters.length > 0 && (
+        <section className="cmds-counters" aria-labelledby="pub-counters">
+          <h2 id="pub-counters">Counters</h2>
+          <p className="muted small">Type a counter's command to see its count in chat.</p>
+          <table className="cmd-table counters">
+            <thead><tr><th scope="col">Command</th><th scope="col">Counter</th><th scope="col" className="num">Count</th></tr></thead>
+            <tbody>
+              {data.counters.map((c) => (
+                <tr key={c.name}>
+                  <th scope="row" className="cmd-name"><code>!{c.name}</code></th>
+                  <td className="cmd-text">{c.label}</td>
+                  <td className="num">{num(c.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
-        <div className="stack">
-          <section className="card" aria-labelledby="pub-roles">
-            <div className="card-head"><div><h2 id="pub-roles">For subscribers, VIPs and moderators</h2><p>These need a role in the channel.</p></div></div>
-            {roles.length === 0
-              ? <p className="empty">{q ? 'No command matches that.' : 'None.'}</p>
-              : <ul className="pub-items pub-cmds">{roles.map((c) => <Row key={c.name} c={c} />)}</ul>}
-          </section>
-          {data.counters.length > 0 && (
-            <section className="card" aria-labelledby="pub-counters">
-              <div className="card-head"><div><h2 id="pub-counters">Counters</h2><p>Type the name to see the count.</p></div></div>
-              <ul className="pub-top">
-                {data.counters.map((c) => (
-                  <li key={c.name}>
-                    <code className="pub-cmd">!{c.name}</code>
-                    <b>{c.label}</b>
-                    <span className="pub-cost">{num(c.value)}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      </div>
-    </>
+      )}
+    </div>
   );
 }

@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, type PublicStore } from './api';
+import { Board } from './board';
 import { Link } from './router';
 import { SiteFooter, SiteHeader } from './site';
 import { Icon, num, SkelRows } from './ui';
@@ -125,15 +126,7 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
             {data.top.length === 0
               ? <p className="empty">Nobody has any {pts} yet.</p>
               : (
-                <ol className="pub-top">
-                  {data.top.map((v) => (
-                    <li key={v.rank}>
-                      <span className="pub-num">{v.rank}</span>
-                      <b>{v.name}</b>
-                      <span className="pub-cost">{num(v.balance)}</span>
-                    </li>
-                  ))}
-                </ol>
+                <Board rows={data.top} unit={pts} mine={found && found.balance > 0 ? found.name : undefined} />
               )}
           </section>
         </div>

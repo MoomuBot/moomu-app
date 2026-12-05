@@ -41,16 +41,17 @@ impl ChannelDo {
     }
 
     pub(crate) fn ask_view(&self) -> Result<AskView> {
-        // A key that no longer opens shows as not saved, so the Commands
-        // page asks for it again.
-        let saved = self.has_ask_key()?;
+        // A key that no longer opens shows as not saved, and as lost, so the
+        // Commands page asks for it again and says why.
+        let found = self.saved_ask_key()?;
         Ok(AskView {
             settings: self.ask_settings()?,
-            key_hint: if saved {
+            key_hint: if matches!(found, SavedKey::Ok(_)) {
                 self.config(HINT)?.filter(|h| !h.is_empty())
             } else {
                 None
             },
+            key_lost: matches!(found, SavedKey::Unreadable),
         })
     }
 

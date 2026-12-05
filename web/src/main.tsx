@@ -9,6 +9,7 @@ import './polish.css';
 import './look.css';
 import './app.css';
 import './tip.css';
+import './site.css';
 
 watchTheme();
 

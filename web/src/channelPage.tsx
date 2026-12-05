@@ -7,6 +7,7 @@ import { clock, SONG_WHO, songLink, usePosition } from './songs';
 import { CommandsBody } from './commandsPage';
 import { Link, navigate } from './router';
 import { SiteFooter, SiteHeader } from './site';
+import { Board, Ranked, RankLookup } from './board';
 import { Avatar, Icon, num, SkelRows } from './ui';
 
 type Load<T> = T | null | 'missing' | 'failed';
@@ -56,15 +57,15 @@ function Hero({ login, name, avatar, banner, live, children }: {
 }) {
   const bg = banner.startsWith('https://') ? { backgroundImage: `url("${banner}")` } : undefined;
   return (
-    <header className="ch-hero">
-      <div className={bg ? 'ch-banner' : 'ch-banner empty'} style={bg} />
+    <header className={bg ? 'ch-hero' : 'ch-hero plain'}>
+      {bg && <div className="ch-banner" style={bg} />}
       <div className="ch-id">
         <Avatar name={name} url={avatar} large />
         <div className="ch-name">
           <h1>{name}</h1>
           <p>
             <a href={`https://twitch.tv/${login}`} target="_blank" rel="noreferrer">twitch.tv/{login}</a>
-            {live && <span className="ch-live">Live now</span>}
+            {live && <span className="ch-live"><span className="ch-dot" aria-hidden="true" />Live now</span>}
           </p>
         </div>
         {children && <div className="ch-actions">{children}</div>}
@@ -139,6 +140,7 @@ function ProfileTab({ p }: { p: PublicProfile }) {
 }
 
 function LeaderboardTab({ p }: { p: PublicProfile }) {
+  const [mine, setMine] = useState<string | null>(null);
   const store = useLoad<PublicStore | null>(() => (p.points ? api.publicStore(p.login) : Promise.resolve(null)), [p.login, p.points]);
   if (!p.points) {
     return <section className="card"><p className="empty">{p.name} has not turned on loyalty points, so there is no leaderboard yet.</p></section>;
@@ -149,14 +151,18 @@ function LeaderboardTab({ p }: { p: PublicProfile }) {
   }
   const pts = store.pointsName;
   return (
-    <section className="card" aria-labelledby="ch-top">
-      <div className="card-head">
-        <div><h2 id="ch-top">Top {pts}</h2><p>Earned by watching and chatting while {p.name} is live. Type <code>!{pts.replace(/ /g, '')}</code> in chat to see yours.</p></div>
-        <Link className="btn sm" href={`/s/${p.login}`}>Rewards</Link>
+    <section className="lb" aria-labelledby="ch-top">
+      <div className="lb-head">
+        <div>
+          <h2 id="ch-top">Top {pts}</h2>
+          <p>Earned by watching and chatting while {p.name} is live. Type <code>!{pts.replace(/ /g, '')}</code> in chat to see yours.</p>
+        </div>
+        <Link className="btn" href={`/s/${p.login}`}><Icon id="gift" />Rewards</Link>
       </div>
+      <RankLookup login={p.login} unit={pts} onFound={setMine} />
       {store.top.length === 0
         ? <p className="empty">Nobody has any {pts} yet.</p>
-        : <Ranked rows={store.top.map((v) => ({ key: String(v.rank), label: v.name, value: v.balance }))} />}
+        : <Board rows={store.top} unit={pts} mine={mine ?? undefined} />}
     </section>
   );
 }
@@ -219,24 +225,6 @@ function SongsTab({ p }: { p: PublicProfile }) {
   );
 }
 
-/** A ranked list with a bar sized against the first row. */
-function Ranked({ rows, unit }: { rows: { key: string; label: ReactNode; value: number; img?: string }[]; unit?: string }) {
-  const top = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <ol className="ch-rank">
-      {rows.map((r, i) => (
-        <li key={r.key}>
-          <span className="ch-n">{i + 1}</span>
-          {r.img && <img className="ch-emote" src={r.img} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-          <span className="ch-label">{r.label}</span>
-          <span className="ch-val">{num(r.value)}{unit && <span className="sr-only"> {unit}</span>}</span>
-          <span className="ch-bar" style={{ width: `${(r.value / top) * 100}%` }} aria-hidden="true" />
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 const EMOTES: { id: keyof ChatStats['emotes']; label: string }[] = [
   { id: 'twitch', label: 'Top Twitch emotes' },
   { id: '7tv', label: 'Top 7TV emotes' },
@@ -253,8 +241,8 @@ function rate(n: number | null): string {
 
 function List({ id, title, empty, children }: { id: string; title: string; empty: boolean; children: ReactNode }) {
   return (
-    <section className="card" aria-labelledby={id}>
-      <div className="card-head"><div><h2 id={id}>{title}</h2></div></div>
+    <section className="cs-list" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
       {empty ? <p className="empty">None counted yet.</p> : children}
     </section>
   );
@@ -265,8 +253,9 @@ function TopStreamers({ limit, current }: { limit: number; current?: string }) {
   const top = useLoad(() => api.chatTop(), []);
   const rows = typeof top === 'object' && top ? top.slice(0, limit) : [];
   return (
-    <section className="card ch-top" aria-labelledby="cs-top">
-      <div className="card-head"><div><h2 id="cs-top">Top streamers on Moomu</h2><p>By messages sent in their chat.</p></div></div>
+    <section className="cs-list ch-top" aria-labelledby="cs-top">
+      <h2 id="cs-top">Top streamers on Moomu</h2>
+      <p className="cs-sub">By messages sent in their chat.</p>
       {top === null
         ? <SkelRows n={4} tile={false} />
         : rows.length === 0

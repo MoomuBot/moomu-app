@@ -239,7 +239,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
                   <span className="cm-name mono">!{b.name}</span>
                 </button>
                 <button className="cm-open cm-reply" type="button" tabIndex={-1} onClick={() => setBuiltin(b.name)}>
-                  {over ? `Replaced by your own !${b.name}` : quotesOff ? 'Quotes are off in chat' : b.name === 'ask' && !view.ask.keyHint ? 'Waiting for an AI API key. Open it to add one.' : b.about}
+                  {over ? `Replaced by your own !${b.name}` : quotesOff ? 'Quotes are off in chat' : b.name === 'ask' && view.ask.keyLost ? 'Stopped: paste your AI API key again. Open it to add one.' : b.name === 'ask' && !view.ask.keyHint ? 'Waiting for an AI API key. Open it to add one.' : b.about}
                 </button>
                 <span className="muted">{levelOf(s.level).short}</span>
                 <span className="muted">{short(s.cooldown)}</span>
@@ -308,6 +308,7 @@ function AskCard({ ask, on, replaced, onOpen }: { ask: AskView; on: boolean; rep
   const ch = useChannel();
   const label = (PROVIDERS.find((x) => x.value === ask.settings.provider) ?? PROVIDERS[0]).label;
   const status = replaced ? 'Replaced by your own !ask command'
+    : ask.keyLost ? 'Stopped. Your saved API key can no longer be read, so paste it again'
     : !ask.keyHint ? 'Viewers ask a question and an AI answers in chat. It starts once an AI API key is added'
       : !on ? `Off. ${label} is set up with the key ending in ${ask.keyHint}`
         : `On. ${label} answers with the key ending in ${ask.keyHint}`;
@@ -321,7 +322,7 @@ function AskCard({ ask, on, replaced, onOpen }: { ask: AskView; on: boolean; rep
       </div>
       <div className="link-ctl">
         <button className={'btn sm' + (needsKey ? ' primary' : '')} type="button" onClick={onOpen}>
-          {needsKey ? 'Add API key' : ch.can.own ? 'Set up' : 'Open'}
+          {needsKey ? (ask.keyLost ? 'Paste key again' : 'Add API key') : ch.can.own ? 'Set up' : 'Open'}
         </button>
       </div>
     </div>
@@ -391,11 +392,12 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
       <div className="field">
         <label htmlFor="ask-key">API key</label>
         <input id="ask-key" className="input mono" type="password" autoComplete="off" spellCheck={false}
-          placeholder={ask.keyHint ? `Saved key ending in ${ask.keyHint}. Paste a new one to replace it` : 'Paste your key'}
+          placeholder={ask.keyHint ? `Saved key ending in ${ask.keyHint}. Paste a new one to replace it` : ask.keyLost ? 'Paste your key again' : 'Paste your key'}
           value={key} onChange={(e) => setKey(e.target.value)} />
+        {ask.keyLost && <p className="field-hint" role="status">Moomu's encryption key changed, so the key you saved before can no longer be read. Paste it again and press Save.</p>}
         <div className="chat-msg-foot">
           <a className="faint small" href={p.keys} target="_blank" rel="noreferrer">Get your {p.label} key</a>
-          {ask.keyHint && <button className="btn sm" type="button" disabled={busy} onClick={() => void send(true)}>Remove key</button>}
+          {(ask.keyHint || ask.keyLost) && <button className="btn sm" type="button" disabled={busy} onClick={() => void send(true)}>Remove key</button>}
         </div>
       </div>
       <div className="gr"><div className="gr-main"><div className="t1">Only while live</div><div className="t2">Stays quiet while you're offline, so your key isn't spent</div></div>

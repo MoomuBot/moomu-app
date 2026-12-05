@@ -143,8 +143,12 @@ pub struct AskUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct AskView {
     pub settings: AskSettings,
-    /// The last four characters of the saved key, if one is saved.
+    /// The last four characters of the saved key, if one is saved and can
+    /// still be read.
     pub key_hint: Option<String>,
+    /// A key is saved but can no longer be opened, such as after the
+    /// encryption key changed, so it has to be pasted again.
+    pub key_lost: bool,
 }
 
 impl AskUpdate {
