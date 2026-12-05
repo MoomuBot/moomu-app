@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { BASE } from './lib.mjs';
 import { startFakeTwitch } from './fake-twitch.mjs';
 
-const out = new URL('../shots/', import.meta.url).pathname;
+const out = new URL(`../shots/${process.env.SHOTS_SET || 'after'}/`, import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const fake = await startFakeTwitch();
 const browser = await chromium.launch();

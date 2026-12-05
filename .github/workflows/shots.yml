@@ -25,12 +25,19 @@ jobs:
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars
           npm run dev:test > dev.log 2>&1 &
-          for i in $(seq 1 120); do curl -sf localhost:8787/health && exit 0; sleep 2; done
+          for i in $(seq 1 150); do curl -sf localhost:8787/health && exit 0; sleep 2; done
           cat dev.log; exit 1
-      - run: node tools/shots.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shots
-          path: shots/
+      - run: SHOTS_SET=after node tools/shots.mjs
+      - name: Same panels with main's stylesheet
+        run: |
+          pkill -f wrangler || true; pkill -f workerd || true; sleep 3
+          git fetch -q origin main --depth=1
+          git show FETCH_HEAD:web/src/look.css > web/src/look.css
+          npm run dev:test > dev2.log 2>&1 &
+          for i in $(seq 1 150); do curl -sf localhost:8787/health && break; sleep 2; done
+          SHOTS_SET=before node tools/shots.mjs
+      - name: Print the pictures (the artifact store is out of reach for the reviewer)
+        if: always()
+        run: for f in shots/*/*.png; do echo "SHOT $(basename $(dirname $f))-$(basename $f) $(base64 -w0 $f)"; done
       - if: failure()
-        run: cat dev.log
+        run: cat dev.log dev2.log || true
