@@ -175,9 +175,8 @@ const BOT_COOKIE: &str = "moomu_bot";
 
 /// `GET /auth/twitch/bot`: the shared bot account approves Moomu to chat as
 /// it. Opened again by the current bot, it renews that approval. Opened by
-/// another Twitch account while whoever runs Moomu is signed in to Moomu in
-/// the same browser (Worker var `MOOMU_OPERATOR_IDS`), that account becomes
-/// the bot in every channel, with no deploy.
+/// the account the Worker var `MOOMU_BOT_NEXT_LOGIN` names, that account
+/// becomes the bot in every channel, once; every other account is refused.
 pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
     let state = random_hex(16)?;
     let url = moomu_core::auth::twitch_bot_authorize_url(
@@ -198,7 +197,7 @@ pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
 
 /// The end of [`bot_start`]: keep the bot's own token, sealed, so it can
 /// moderate every channel that makes it a moderator, and remember which
-/// account is the bot when an operator connected a new one.
+/// account is the bot when the one the deploy chose connects.
 async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
     let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
@@ -215,19 +214,28 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     };
-    crate::bot::load_bot(env).await;
+    // Read fresh, not from the per-minute cache: who may switch the bot
+    // depends on it, and a failed read refuses rather than guesses.
+    let stored = crate::bot::read_bot(env).await?;
+    crate::bot::remember_bot(stored.clone());
     let current = crate::bot::bot_account(env).map(|(id, _)| id);
+    // The bot renews its own approval: same Twitch user id, any login.
     let is_current = current.as_deref() == Some(who.user_id.as_str());
-    // Only whoever runs Moomu can make another account the bot, and never
-    // their own: that is the Twitch account they stream from.
+    // Never the operator's own account: that is the one they stream from.
     let own_account = !is_current && crate::grants::is_operator_id(env, &who.user_id);
+    // The bot changes only through the deploy: the Worker var
+    // MOOMU_BOT_NEXT_LOGIN names the account to become it, and signing in as
+    // that account switches it once. After that the bot is pinned to its
+    // Twitch user id until the var names a different account.
+    let next = env
+        .var("MOOMU_BOT_NEXT_LOGIN")
+        .map(|v| v.to_string().trim().to_ascii_lowercase())
+        .unwrap_or_default();
     let by_operator = !is_current
         && !own_account
-        && session(req, env).await?.is_some_and(|s| {
-            s.me.identities
-                .iter()
-                .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id))
-        });
+        && !next.is_empty()
+        && next == who.login.to_ascii_lowercase()
+        && stored.as_ref().and_then(|b| b.chosen.as_deref()) != Some(next.as_str());
     let mut saved = false;
     if ok && (is_current || by_operator) {
         let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
@@ -254,6 +262,11 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
             let identity = crate::account::BotIdentity {
                 id: who.user_id.clone(),
                 login: who.login.clone(),
+                chosen: if by_operator {
+                    Some(next.clone())
+                } else {
+                    stored.and_then(|b| b.chosen)
+                },
             };
             let res = post(&bot, "/bot", &identity).await?;
             saved = (200..300).contains(&res.status_code());
@@ -284,8 +297,8 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
         "<h1>Moomu could not save the bot's approval</h1><p>Try again in a minute.</p>".to_string()
     } else {
         format!(
-            "<h1>{login} is not Moomu's bot</h1><p>To make it the bot, sign in to Moomu as whoever runs it, \
-             then open this page again in the same browser while Twitch is signed in as {login}.</p>"
+            "<h1>{login} is not Moomu's bot</h1><p>Moomu's bot can only be changed in Moomu's settings, not from this page. \
+             If you are setting up the bot, sign in to Twitch as the bot account and try again.</p>"
         )
     };
     let html = format!(

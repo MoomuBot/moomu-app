@@ -161,7 +161,8 @@ pub(crate) async fn load_bot(env: &Env) {
     }
 }
 
-async fn read_bot(env: &Env) -> Result<Option<crate::account::BotIdentity>> {
+/// The bot connected at /auth/twitch/bot, read now from its account object.
+pub(crate) async fn read_bot(env: &Env) -> Result<Option<crate::account::BotIdentity>> {
     let stub = crate::auth::account(env, crate::grants::BOT_ACCOUNT)?;
     let mut res = stub
         .fetch_with_request(Request::new("https://account/bot", Method::Get)?)

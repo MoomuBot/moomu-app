@@ -73,12 +73,15 @@ TWITCH_CLIENT_ID = "t9z14i1qdp044der47bq7lpu5w0eru"
 TWITCH_AUTH_URL = "https://id.twitch.tv/oauth2"
 TWITCH_API_URL = "https://api.twitch.tv/helix"
 # The shared bot account that replies in every channel, used until a bot is
-# connected at /auth/twitch/bot. Connecting one there (an operator signed in
-# to Moomu, Twitch signed in as the bot) switches it live with no deploy, and
-# then these two are ignored. Empty means each streamer's own account replies.
-# These still name the old Sylva_Bot account (sylva_bot).
+# connected at /auth/twitch/bot, and then ignored. Empty means each
+# streamer's own account replies. These still name the old Sylva_Bot (sylva_bot).
 MOOMU_BOT_USER_ID = "1613810135"
 MOOMU_BOT_LOGIN = "sylva_bot"
+# The only way to change the bot. Signing in to Twitch as exactly this login
+# at /auth/twitch/bot makes it the bot once, live; then the bot is pinned to
+# that account's Twitch user id and the page refuses every other account.
+# To change the bot later, put another login here and deploy.
+MOOMU_BOT_NEXT_LOGIN = "moomubot"
 # Twitch ids of whoever runs Moomu (comma separated). Their Moderation page
 # shows how to set up MoomuBot when its sign in is missing.
 MOOMU_OPERATOR_IDS = "122720786"

@@ -1875,7 +1875,7 @@ if (!fake || !usesFake) {
   });
 
   // Last, because it changes who the bot is for every channel.
-  await check('only whoever runs Moomu can make another account the bot, live', async () => {
+  await check('only the account the deploy names becomes the bot, then it is pinned', async () => {
     const approveBot = async (as, session) => {
       fake.state.as = as;
       try {
@@ -1911,18 +1911,32 @@ if (!fake || !usesFake) {
     fake.state.as = null;
     assert.ok(runnerSession);
     assert.match(await approveBot(runner, runnerSession), /runner is your own account/);
+    // Not even whoever runs Moomu changes the bot from the web.
+    assert.match(await approveBot(newBot, runnerSession), /testbot is not Moomu's bot/);
     assert.equal((await getJson(somewhere)).sender.kind, 'streamer');
 
-    assert.match(await approveBot(newBot, runnerSession), /testbot is Moomu's bot now/);
+    // MOOMU_BOT_NEXT_LOGIN in wrangler.toml: only the account the deploy
+    // chose becomes the bot, on its own sign in, with no Moomu session.
+    const chosen = { id: '8902', login: 'moomubot', display_name: 'MoomuBot', profile_image_url: '' };
+    fake.state.users.set(chosen.login, chosen);
+    assert.match(await approveBot(chosen, null), /moomubot is Moomu's bot now/);
     let sender;
     for (let i = 0; i < 40; i++) {
       sender = (await getJson(somewhere)).sender;
       if (sender.kind === 'sylva') break;
       await sleep(2000);
     }
-    assert.deepEqual([sender.kind, sender.id, sender.login], ['sylva', '8901', 'testbot']);
+    assert.deepEqual([sender.kind, sender.id, sender.login], ['sylva', '8902', 'moomubot']);
     // The bot itself renews its approval with no Moomu sign in.
-    assert.match(await approveBot(newBot, null), /testbot is ready/);
+    assert.match(await approveBot(chosen, null), /moomubot is ready/);
+    // Then it is pinned to that Twitch user id: nobody else takes it over,
+    // not the operator and not another account that gets the same login.
+    assert.match(await approveBot(newBot, runnerSession), /testbot is not Moomu's bot/);
+    const impostor = { id: '8903', login: 'moomubot', display_name: 'MoomuBot', profile_image_url: '' };
+    fake.state.users.set(impostor.login, impostor);
+    assert.match(await approveBot(impostor, null), /moomubot is not Moomu's bot/);
+    fake.state.users.set(chosen.login, chosen);
+    assert.equal((await getJson(somewhere)).sender.id, '8902');
 
     // !clip is made by the bot and posted by the bot. A channel that does
     // not let the bot clip gets one from the streamer's own permission.
@@ -1938,18 +1952,19 @@ if (!fake || !usesFake) {
     const sentBefore = fake.state.chatSent.length;
     await sendEventSub(chatLine(cid, { text: '!clip what?????', id: '9301', name: 'Clipper' }));
     const reply = await until(() => fake.state.chatSent.slice(sentBefore).find((m) => m.broadcaster_id === cid));
-    assert.equal(reply.sender_id, '8901', 'the bot posts the link');
+    assert.equal(reply.sender_id, '8902', 'the bot posts the link');
     assert.match(reply.message, /FakeClipSlug/);
-    assert.deepEqual(fake.state.clips.at(-1), { broadcaster: cid, by: '8901', title: 'what?????' },
+    assert.deepEqual(fake.state.clips.at(-1), { broadcaster: cid, by: '8902', title: 'what?????' },
       'and the clip is the bot\'s, titled with what came after !clip');
 
-    fake.state.noClipping.push('8901');
+    fake.state.noClipping.push('8902');
     const sentNext = fake.state.chatSent.length;
     // A moderator, who skips !clip's cooldown.
     await sendEventSub(chatLine(cid, { text: '!clip', id: '9302', name: 'Clipper2', badges: ['moderator'] }));
     const fallback = await until(() => fake.state.chatSent.slice(sentNext).find((m) => m.broadcaster_id === cid));
-    assert.equal(fallback.sender_id, '8901');
+    assert.equal(fallback.sender_id, '8902');
     assert.match(fallback.message, /has not allowed this yet/, 'without the bot, the streamer\'s permission is asked');
+    fake.state.noClipping.length = 0;
   });
 }
 await fake?.close();
