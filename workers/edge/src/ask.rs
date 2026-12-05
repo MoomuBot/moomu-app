@@ -26,20 +26,30 @@ impl ChannelDo {
             .unwrap_or_default())
     }
 
-    /// Whether the streamer has saved an AI key, so `!ask` can answer.
-    pub(crate) fn has_ask_key(&self) -> Result<bool> {
+    /// Whether a sealed AI key is stored, readable or not.
+    fn key_stored(&self) -> Result<bool> {
         Ok(self.config(KEY)?.is_some_and(|k| !k.is_empty()))
     }
 
+    /// Whether the streamer has saved an AI key that still opens, so `!ask`
+    /// can answer.
+    pub(crate) fn has_ask_key(&self) -> Result<bool> {
+        Ok(self.ask_key()?.is_some())
+    }
+
     pub(crate) fn ask_view(&self) -> Result<AskView> {
-        let saved = self.has_ask_key()?;
+        let stored = self.key_stored()?;
+        let readable = stored && self.has_ask_key()?;
         Ok(AskView {
             settings: self.ask_settings()?,
-            key_hint: if saved {
+            key_hint: if readable {
                 self.config(HINT)?.filter(|h| !h.is_empty())
             } else {
                 None
             },
+            // A key sealed before MOOMU_TOKEN_KEY changed no longer opens;
+            // the dashboard asks for it again instead of showing it as saved.
+            key_lost: stored && !readable,
         })
     }
 
@@ -87,10 +97,12 @@ impl ChannelDo {
         let Some(key) = self.ask_key()? else {
             // Viewers in a channel without a key see nothing; the test chat
             // tells the streamer what is missing.
-            return Ok(if ask.dry {
-                "Add an AI API key under Ask on the Commands page to turn on !ask.".into()
-            } else {
+            return Ok(if !ask.dry {
                 String::new()
+            } else if self.key_stored()? {
+                "Moomu can no longer read your saved AI API key. Paste it again under Ask on the Commands page.".into()
+            } else {
+                "Add an AI API key under Ask on the Commands page to turn on !ask.".into()
             });
         };
         let settings = self.ask_settings()?;

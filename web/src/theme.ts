@@ -24,7 +24,7 @@ export function getTheme(): Theme {
 }
 
 /** Which part of Moomu is on screen; it decides the theme when none was chosen.
- * 'tip' is the public tip page, which wears the dashboard's neutral greys. */
+ * Every area but the landing page wears the dashboard's neutral greys. */
 export type Area = 'app' | 'site' | 'tip' | 'landing';
 // index.html works out the area before the page paints and leaves it here.
 const first = document.documentElement.dataset.area;
@@ -43,7 +43,7 @@ function apply() {
   const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing' && media().matches;
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  const bar = area === 'landing' ? '#0a0a0a' : area === 'app' || area === 'tip' ? (light ? '#ffffff' : '#141516') : light ? '#f3f0e8' : '#161213';
+  const bar = area === 'landing' ? '#0a0a0a' : light ? '#ffffff' : '#141516';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
 }
 
