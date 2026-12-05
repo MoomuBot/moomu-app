@@ -221,13 +221,27 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     // Only whoever runs Moomu can make another account the bot, and never
     // their own: that is the Twitch account they stream from.
     let own_account = !is_current && crate::grants::is_operator_id(env, &who.user_id);
+    // The account the Worker var MOOMU_BOT_NEXT_LOGIN names: whoever runs
+    // Moomu chose it in the deploy, so signing in as it is enough.
+    let chosen = !is_current
+        && !own_account
+        && env
+            .var("MOOMU_BOT_NEXT_LOGIN")
+            .map(|v| {
+                let v = v.to_string();
+                let v = v.trim();
+                !v.is_empty() && v.eq_ignore_ascii_case(&who.login)
+            })
+            .unwrap_or(false);
+    let signed_in = session(req, env).await?;
     let by_operator = !is_current
         && !own_account
-        && session(req, env).await?.is_some_and(|s| {
-            s.me.identities
-                .iter()
-                .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id))
-        });
+        && (chosen
+            || signed_in.as_ref().is_some_and(|s| {
+                s.me.identities
+                    .iter()
+                    .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id))
+            }));
     let mut saved = false;
     if ok && (is_current || by_operator) {
         let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
@@ -283,9 +297,20 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     } else if is_current || by_operator {
         "<h1>Moomu could not save the bot's approval</h1><p>Try again in a minute.</p>".to_string()
     } else {
+        // Say what this browser's Moomu sign-in was, so the fix is plain.
+        let seen = match signed_in.as_ref().and_then(|s| {
+            s.me.identities.iter().find(|i| i.platform == "twitch")
+        }) {
+            Some(i) => format!(
+                "This browser is signed in to Moomu as {} (Twitch id {}), which is not set to run Moomu.",
+                esc(&i.login),
+                esc(&i.id)
+            ),
+            None => "This browser is not signed in to Moomu.".to_string(),
+        };
         format!(
             "<h1>{login} is not Moomu's bot</h1><p>To make it the bot, sign in to Moomu as whoever runs it, \
-             then open this page again in the same browser while Twitch is signed in as {login}.</p>"
+             then open this page again in the same browser while Twitch is signed in as {login}.</p><p>{seen}</p>"
         )
     };
     let html = format!(

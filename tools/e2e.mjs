@@ -1899,8 +1899,12 @@ if (!fake || !usesFake) {
     const newBot = { id: '8901', login: 'testbot', display_name: 'TestBot', profile_image_url: '' };
     fake.state.users.set(newBot.login, newBot);
 
-    assert.match(await approveBot(newBot, null), /testbot is not Moomu's bot/);
-    assert.match(await approveBot(newBot, session), /is not Moomu's bot/, 'a streamer who does not run Moomu cannot');
+    const refused = await approveBot(newBot, null);
+    assert.match(refused, /testbot is not Moomu's bot/);
+    assert.match(refused, /This browser is not signed in to Moomu/);
+    const byStreamer = await approveBot(newBot, session);
+    assert.match(byStreamer, /is not Moomu's bot/, 'a streamer who does not run Moomu cannot');
+    assert.match(byStreamer, /signed in to Moomu as \w+ \(Twitch id \d+\)/, 'and the page says who this browser is');
     assert.equal((await getJson(somewhere)).sender.kind, 'streamer');
 
     // MOOMU_OPERATOR_IDS in wrangler.toml.
@@ -1950,6 +1954,20 @@ if (!fake || !usesFake) {
     const fallback = await until(() => fake.state.chatSent.slice(sentNext).find((m) => m.broadcaster_id === cid));
     assert.equal(fallback.sender_id, '8901');
     assert.match(fallback.message, /has not allowed this yet/, 'without the bot, the streamer\'s permission is asked');
+    fake.state.noClipping.length = 0;
+
+    // MOOMU_BOT_NEXT_LOGIN in wrangler.toml: the account chosen in the
+    // deploy becomes the bot on its own sign in, with no Moomu session.
+    const chosen = { id: '8902', login: 'moomubot', display_name: 'MoomuBot', profile_image_url: '' };
+    fake.state.users.set(chosen.login, chosen);
+    assert.match(await approveBot(chosen, null), /moomubot is Moomu's bot now/);
+    for (let i = 0; i < 40; i++) {
+      sender = (await getJson(somewhere)).sender;
+      if (sender.id === '8902') break;
+      await sleep(2000);
+    }
+    assert.deepEqual([sender.kind, sender.id, sender.login], ['sylva', '8902', 'moomubot']);
+    assert.match(await approveBot(chosen, null), /moomubot is ready/);
   });
 }
 await fake?.close();

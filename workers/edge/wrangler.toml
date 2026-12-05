@@ -79,6 +79,9 @@ TWITCH_API_URL = "https://api.twitch.tv/helix"
 # These still name the old Sylva_Bot account (sylva_bot).
 MOOMU_BOT_USER_ID = "1613810135"
 MOOMU_BOT_LOGIN = "sylva_bot"
+# The Twitch account chosen to become the bot. Signing in as it at
+# /auth/twitch/bot makes it the bot live, with no Moomu sign-in needed.
+MOOMU_BOT_NEXT_LOGIN = "moomubot"
 # Twitch ids of whoever runs Moomu (comma separated). Their Moderation page
 # shows how to set up MoomuBot when its sign in is missing.
 MOOMU_OPERATOR_IDS = "122720786"
