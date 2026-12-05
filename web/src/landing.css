@@ -72,7 +72,14 @@
 }
 html:has(.lp){scroll-behavior:smooth}
 @media (prefers-reduced-motion: reduce){html:has(.lp){scroll-behavior:auto}}
-@media (max-width: 760px){.lp .lp-blank-hero{height:220px !important}.lp .lp-blank-desk{height:240px !important}}
+@media (max-width: 760px){.lp .lp-blank-hero{height:220px !important}}
+
+/* The apps section: Moomu Chat stands behind Moomu Control, both as real windows */
+.lp-apps{position:relative;z-index:1;display:flex;justify-content:center;align-items:flex-start;max-width:520px;margin:0 auto;padding-bottom:32px}
+.lp-shot{margin:0;width:50%;border-radius:14px;overflow:hidden;background:#10100f;border:1px solid rgba(255,255,255,.1);box-shadow:0 30px 90px -30px rgba(0,0,0,.85)}
+.lp-shot img{display:block;width:100%;height:auto}
+.lp-shot-back{margin-top:32px;margin-right:-8%}
+.lp-shot-front{position:relative;box-shadow:0 30px 90px -30px rgba(0,0,0,.9),0 0 0 6px rgba(255,255,255,.025)}
 
 /* Nothing keeps moving while the tab is hidden */
 :root[data-hidden] .lp *, :root[data-hidden] .lp { animation-play-state: paused !important; }

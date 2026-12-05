@@ -13,7 +13,9 @@ const START = '/auth/twitch/start';
 
 /** Where the Moomu Control download buttons point: the latest GitHub
  * Release, which lists the installer for each system. */
-const DESKTOP_DOWNLOAD = 'https://github.com/SylvaBot/sylva-control/releases/latest';
+const DESKTOP_DOWNLOAD = 'https://github.com/MoomuBot/moomu-control/releases/latest';
+/** Moomu Chat's installers, the same way. */
+const CHAT_DOWNLOAD = 'https://github.com/MoomuBot/moomu-chat/releases/latest';
 
 export function Landing({ signedIn, error, notice, notFound }: {
   signedIn: boolean; error: string | null; notice: string | null; notFound: boolean;
@@ -251,13 +253,13 @@ export function Landing({ signedIn, error, notice, notFound }: {
             <a className="lp-btn lp-btn-sage" href={DESKTOP_DOWNLOAD}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>Download for Windows</a>
             <a className="lp-btn lp-btn-dark" href={DESKTOP_DOWNLOAD}>macOS and Linux</a>
           </div>
-          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Moomu Chat, a light Twitch chat app with mod tools built in, is coming soon.</p>
+          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Moomu Chat is out too: Twitch, Kick and YouTube chat in one light window, with mod tools built in. <a href={CHAT_DOWNLOAD}>Get Moomu Chat</a></p>
         </div>
         <div style={{ position: 'relative' }}>
           <div aria-hidden="true" className="lp-blob lp-b2" style={{ width: '520px', height: '360px', left: '50%', top: '50%', margin: '-180px 0 0 -260px', background: 'radial-gradient(closest-side, rgba(128,166,98,.35), rgba(128,166,98,0))' }}></div>
-          <div aria-label="Moomu Control preview, coming soon" style={{ position: 'relative', borderRadius: '14px', background: '#10100f', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 30px 90px -30px rgba(0,0,0,.85)', overflow: 'hidden', maxWidth: '440px', margin: '0 auto' }}>
-            <div style={{ height: '40px', borderBottom: '1px solid rgba(255,255,255,.07)' }}></div>
-            <div className="lp-blank-desk" style={{ height: '380px' }}></div>
+          <div className="lp-apps">
+            <figure className="lp-shot lp-shot-back"><img src="/apps/moomu-chat.webp" width={420} height={820} loading="lazy" decoding="async" alt="Moomu Chat with Twitch, YouTube and Kick chat in one list and a poll pinned on top" /></figure>
+            <figure className="lp-shot lp-shot-front"><img src="/apps/moomu-control.webp" width={420} height={760} loading="lazy" decoding="async" alt="Moomu Control with viewers on Twitch, Kick and YouTube, the next ad break and recent activity" /></figure>
           </div>
         </div>
       </div>

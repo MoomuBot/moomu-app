@@ -22,6 +22,8 @@ const FILES: &[&str] = &[
     "favicon.ico",
     "apple-touch-icon.png",
     "mod-badge.png",
+    "apps/moomu-chat.webp",
+    "apps/moomu-control.webp",
     "LICENSE-Phosphor.txt",
     "fonts/inter-latin-wght.woff2",
     "fonts/LICENSE-Inter.txt",
