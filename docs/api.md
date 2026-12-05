@@ -12,8 +12,8 @@ The flow follows OAuth's device authorization grant (RFC 8628).
    {
      "device_code": "64 hex characters, keep it private",
      "user_code": "BCDF-GHJK",
-     "verification_uri": "https://sylva-edge.haruxe.workers.dev/device",
-     "verification_uri_complete": "https://sylva-edge.haruxe.workers.dev/device?code=BCDF-GHJK",
+     "verification_uri": "https://moomu.live/device",
+     "verification_uri_complete": "https://moomu.live/device?code=BCDF-GHJK",
      "expires_in": 600,
      "interval": 5
    }

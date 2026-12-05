@@ -76,10 +76,7 @@ fn plural(n: usize, one: &str) -> String {
 async fn get_json(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Value)> {
     let h = Headers::new();
     h.set("Accept", "application/json")?;
-    h.set(
-        "User-Agent",
-        "Moomu import (+https://sylva-edge.haruxe.workers.dev)",
-    )?;
+    h.set("User-Agent", "Moomu import (+https://moomu.live)")?;
     for (k, v) in headers {
         h.set(k, v)?;
     }

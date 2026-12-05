@@ -149,6 +149,15 @@ impl ChannelDo {
         Ok(())
     }
 
+    /// The site's address for links in chat: moomu.live (`MOOMU_SITE`), or
+    /// the address the dashboard was last opened at when that is not set.
+    pub(crate) fn site(&self) -> Result<Option<String>> {
+        Ok(match crate::site::public(&self.env) {
+            Some(site) => Some(site),
+            None => self.config("site")?,
+        })
+    }
+
     fn save_store(&self, s: &StoreSettings) -> Result<()> {
         self.set_config("store", &serde_json::to_string(s)?)
     }
@@ -184,12 +193,10 @@ impl ChannelDo {
 
     /// The public page's link, when Moomu knows the site and the login.
     fn store_link(&self) -> Result<Option<String>> {
-        Ok(
-            match (self.config("site")?, self.config("channel_login")?) {
-                (Some(site), Some(login)) => Some(format!("{site}/s/{login}")),
-                _ => None,
-            },
-        )
+        Ok(match (self.site()?, self.config("channel_login")?) {
+            (Some(site), Some(login)) => Some(format!("{site}/s/{login}")),
+            _ => None,
+        })
     }
 
     fn list_line(&self, s: &StoreSettings, name: &str) -> Result<String> {

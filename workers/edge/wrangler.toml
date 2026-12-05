@@ -4,7 +4,13 @@ name = "sylva-edge"
 main = "build/index.js"
 compatibility_date = "2026-11-01"
 account_id = "4fe7b7aea8ef5f7e1246f21c717d56dd"
+# The workers.dev address stays on: overlays pasted into OBS, Twitch's
+# EventSub, Stripe's webhook and Moomu Control may still use it. Page visits
+# there move to moomu.live (see src/site.rs).
 workers_dev = true
+# Moomu's public address. moomu.live has to be a site on this Cloudflare
+# account (its nameservers pointed at Cloudflare) before this deploys.
+routes = [{ pattern = "moomu.live", custom_domain = true }]
 
 [build]
 # The dashboard is embedded in the Worker (see build.rs), so build it first.
@@ -58,6 +64,9 @@ binding = "AI"
 #   TIKTOK_CLIENT_SECRET    Moomu's TikTok app secret (TikTok profile link)
 
 [vars]
+# Moomu's public address, for links in chat and for moving page visits off the
+# workers.dev address. Empty in tests and local runs.
+MOOMU_SITE = "https://moomu.live"
 # Not secret: the public client id of the "sylva dev" Twitch application.
 TWITCH_CLIENT_ID = "t9z14i1qdp044der47bq7lpu5w0eru"
 # Twitch's addresses. The end to end tests point these at a local fake Twitch.

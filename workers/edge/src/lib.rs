@@ -65,6 +65,7 @@ mod overlays;
 mod platforms;
 mod polly;
 mod shoutout;
+mod site;
 mod songs;
 mod spotify;
 mod stats;
@@ -141,6 +142,12 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (req.method(), segs.as_slice()) {
         (Method::Get, ["health"]) => Response::ok("Moomu edge is running."),
+        // Signing in starts on the public address, so the session cookie is
+        // set there. Callbacks of sign ins already under way stay where they
+        // started.
+        (Method::Get, ["auth", "twitch", "start" | "bot"]) if site::moved(&req, &env).is_some() => {
+            Response::redirect_with_status(site::moved(&req, &env).unwrap(), 302)
+        }
         (Method::Get, ["auth", "twitch", "start"]) => auth::start(&req, &env).await,
         (Method::Get, ["auth", "twitch", "callback"]) => auth::callback(&req, &env).await,
         (Method::Get, ["auth", "twitch", "bot"]) => auth::bot_start(&req, &env).await,
@@ -389,6 +396,12 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     | "stripe"
             ) =>
         {
+            // Page visits on the old workers.dev address move to moomu.live.
+            if site::is_page(&path) {
+                if let Some(to) = site::moved(&req, &env) {
+                    return Response::redirect_with_status(to, 302);
+                }
+            }
             let versioned = req.url()?.query_pairs().any(|(k, _)| k == "v");
             web::serve(&path, versioned)
         }

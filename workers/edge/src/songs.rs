@@ -612,7 +612,7 @@ impl ChannelDo {
             }
             "songlist" => {
                 let requests = self.songs_view()?.requests;
-                let link = match (self.config("site")?, self.channel_login()?) {
+                let link = match (self.site()?, self.channel_login()?) {
                     (Some(site), Some(login)) => format!(" Full list: {site}/{login}/songs"),
                     _ => String::new(),
                 };

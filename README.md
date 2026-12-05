@@ -1,6 +1,6 @@
 # Moomu
 
-Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address, the `SYLVA_*` Worker variables and secrets, cookie and header names, and the GitHub organization.
+Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Its public address is now https://moomu.live. Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address (still answering, so old overlay, webhook and app links keep working), the `SYLVA_*` Worker variables and secrets, cookie and header names, and the GitHub organization.
 
 A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
 

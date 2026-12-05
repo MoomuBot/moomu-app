@@ -131,7 +131,7 @@ impl ChannelDo {
                 "text/plain, */*"
             },
         );
-        let agent = match self.config("site").ok().flatten() {
+        let agent = match self.site().ok().flatten() {
             Some(site) => format!("Moomu chat bot ({site})"),
             None => "Moomu chat bot".into(),
         };
@@ -252,23 +252,23 @@ impl ChannelDo {
     ) -> Result<String> {
         let channel = ask.channel;
         Ok(match name {
-            "tip" => match (self.config("site")?, self.channel_login()?) {
+            "tip" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) if self.tips_open()? => {
                     format!("Tip {channel} at {site}/tip/{login}")
                 }
                 _ => String::new(),
             },
-            "profile" => match (self.config("site")?, self.channel_login()?) {
+            "profile" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) => format!("{channel} on Moomu: {site}/{login}"),
                 _ => String::new(),
             },
-            "chatstats" => match (self.config("site")?, self.channel_login()?) {
+            "chatstats" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) => {
                     format!("Chat stats for {channel}: {site}/c/{login}")
                 }
                 _ => "Chat stats show up once the streamer opens their Moomu dashboard.".into(),
             },
-            "commands" => match (self.config("site")?, self.channel_login()?) {
+            "commands" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) => {
                     format!("The commands for {channel} are at {site}/{login}/commands")
                 }
@@ -712,10 +712,12 @@ impl ChannelDo {
     pub(crate) async fn commands_token(&self) -> Result<std::result::Result<String, String>> {
         Ok(match self.user_token("commands").await? {
             Token::Ok(t) => Ok(t),
-            Token::No(Permission::Expired) => Err(
-                "Twitch no longer accepts Moomu's permission. The streamer can allow it again on the Commands page at sylva-edge.haruxe.workers.dev/app/commands."
-                    .into(),
-            ),
+            Token::No(Permission::Expired) => Err(match self.site()? {
+                Some(site) => format!(
+                    "Twitch no longer accepts Moomu's permission. The streamer can allow it again on the Commands page at {site}/app/commands."
+                ),
+                None => "Twitch no longer accepts Moomu's permission. The streamer can allow it again on Moomu's Commands page.".into(),
+            }),
             Token::No(_) => Err(
                 "The streamer has not allowed this yet. They can on Moomu's Commands page.".into(),
             ),
