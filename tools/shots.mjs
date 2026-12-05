@@ -29,6 +29,15 @@ async function panel(page, path, name, open) {
     await page.waitForSelector('.drawer');
     await page.waitForTimeout(500);
     await page.locator('.drawer').screenshot({ path: `${out}${name}.png` });
+    const cover = await page.evaluate(() => {
+      const h = document.querySelector('.drawer-head h2, .drawer-head');
+      if (!h) return 'no head';
+      const r = h.getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+      return `head top ${Math.round(r.top)} scrollY ${scrollY} hit ${el ? el.className || el.tagName : 'none'} inDrawer ${!!el?.closest('.drawer')}`;
+    });
+    console.log(`HEAD ${name}: ${cover}`);
+    if (name.startsWith('reward') || name.startsWith('timer')) await page.screenshot({ path: `${out}${name}-viewport.png` });
     const wide = await page.evaluate(() => {
       const b = document.querySelector('.drawer-body');
       return b ? b.scrollWidth > b.clientWidth : false;
