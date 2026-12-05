@@ -108,7 +108,7 @@
 .cmd-who.all { color: var(--muted); font-weight: 400; }
 .cmd-who svg { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--ink-2); }
 .cmd-cd { width: 88px; white-space: nowrap; font: 400 14px/24px var(--mono); color: var(--ink-2); }
-.cmd-table thead .num { font: 500 13px/20px var(--sans); color: var(--muted); }
+.cmd-table thead .num { text-align: right; font: 500 13px/20px var(--sans); color: var(--muted); }
 .cmd-table tbody .num { text-align: right; font: 500 15px/24px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 .cmds-counters { margin-top: 32px; }
 .cmds-counters > p { margin: 4px 0 8px; }
