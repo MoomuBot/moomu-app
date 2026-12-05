@@ -431,6 +431,7 @@ impl DurableObject for ChannelDo {
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
+        crate::bot::load_bot(&self.env).await;
         let url = req.url()?;
         let path = url.path().to_string();
         let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
@@ -1118,6 +1119,7 @@ impl DurableObject for ChannelDo {
     }
 
     async fn alarm(&self) -> Result<Response> {
+        crate::bot::load_bot(&self.env).await;
         let now = Date::now().as_millis() as i64;
         if let Some(p) = self.playing()? {
             let started = p.started_at.unwrap_or(0.0) as i64;
@@ -1169,6 +1171,7 @@ impl DurableObject for ChannelDo {
         ws: WebSocket,
         message: WebSocketIncomingMessage,
     ) -> Result<()> {
+        crate::bot::load_bot(&self.env).await;
         let WebSocketIncomingMessage::String(text) = message else {
             return Ok(());
         };

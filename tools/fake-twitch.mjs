@@ -40,6 +40,10 @@ export function startFakeTwitch(port = FAKE_PORT) {
     revoked: [],
     // Chat lines Moomu's bot sent.
     chatSent: [],
+    // Clips made: { broadcaster, by } (the user whose token made it).
+    clips: [],
+    // User ids the channel does not let clip; Twitch answers 403.
+    noClipping: [],
     // Twitch shoutout cards Moomu sent: the query of each.
     shoutouts: [],
     // Scopes authorize may grant: what was asked for, limited to these.
@@ -373,6 +377,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
       }
       if (path === '/clips' && req.method === 'POST') {
         if (isApp || !state.userTokens.get(token).includes('clips:edit')) return json(res, 401, { message: 'missing scope' });
+        const clipper = (state.tokenUsers.get(token) || FAKE_USER).id;
+        if (state.noClipping?.includes(clipper)) return json(res, 403, { message: 'clipping is restricted' });
+        state.clips.push({ broadcaster: url.searchParams.get('broadcaster_id'), by: clipper, title: url.searchParams.get('title') });
         return json(res, 202, { data: [{ id: 'FakeClipSlug', edit_url: 'https://clips.twitch.tv/FakeClipSlug/edit' }] });
       }
       if (path === '/chat/emotes') return json(res, 200, { data: [{ name: 'mapleHi' }, { name: 'mapleGG' }] });

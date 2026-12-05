@@ -276,6 +276,13 @@ pub struct Grant {
     pub expires_at: i64,
 }
 
+/// The Twitch account that chats and moderates for Moomu in every channel.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BotIdentity {
+    pub id: String,
+    pub login: String,
+}
+
 #[derive(Deserialize)]
 struct GrantRow {
     scopes: String,
@@ -469,6 +476,30 @@ impl DurableObject for AccountDo {
                     }),
                     None => Response::error("No grant", 404),
                 }
+            }
+            // Which Twitch account is Moomu's shared bot, kept on the bot's
+            // own account object once an operator connects it.
+            (Method::Get, "/bot") => {
+                let row = self
+                    .sql
+                    .exec("SELECT value FROM meta WHERE key = 'bot'", None)?
+                    .to_array::<TextRow>()?
+                    .into_iter()
+                    .next()
+                    .and_then(|r| serde_json::from_str::<BotIdentity>(&r.value).ok());
+                match row {
+                    Some(b) => Response::from_json(&b),
+                    None => Response::error("No bot", 404),
+                }
+            }
+            (Method::Post, "/bot") => {
+                let b: BotIdentity = req.json().await?;
+                self.sql.exec(
+                    "INSERT INTO meta (key, value) VALUES ('bot', ?)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    vec![serde_json::to_string(&b)?.into()],
+                )?;
+                Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/grant/save") => {
                 let g: Grant = req.json().await?;

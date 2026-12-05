@@ -1873,6 +1873,84 @@ if (!fake || !usesFake) {
     assert.notEqual(again.accountId, me.accountId);
     assert.equal(again.channels[0].key, mine);
   });
+
+  // Last, because it changes who the bot is for every channel.
+  await check('only whoever runs Moomu can make another account the bot, live', async () => {
+    const approveBot = async (as, session) => {
+      fake.state.as = as;
+      try {
+        const start = await fetch(`${BASE}/auth/twitch/bot`, { redirect: 'manual' });
+        const state = cookieOf(start, 'moomu_oauth');
+        assert.equal(cookieOf(start, 'moomu_bot'), '1');
+        const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
+        const cookies = [`moomu_oauth=${state}`, 'moomu_bot=1', session && `moomu_session=${session}`];
+        const done = await fetch(approve.headers.get('location'), {
+          redirect: 'manual', headers: { Cookie: cookies.filter(Boolean).join('; ') },
+        });
+        assert.equal(done.status, 200);
+        return done.text();
+      } finally {
+        fake.state.as = null;
+      }
+    };
+    // The bot also asks for these two, which no streamer sign in needs.
+    fake.state.grant.push('user:write:chat', 'moderator:manage:shoutouts');
+    const somewhere = `/v1/channels/twitch:${randomChannelId()}/bot`;
+    const newBot = { id: '8901', login: 'testbot', display_name: 'TestBot', profile_image_url: '' };
+    fake.state.users.set(newBot.login, newBot);
+
+    assert.match(await approveBot(newBot, null), /testbot is not Moomu's bot/);
+    assert.match(await approveBot(newBot, session), /is not Moomu's bot/, 'a streamer who does not run Moomu cannot');
+    assert.equal((await getJson(somewhere)).sender.kind, 'streamer');
+
+    // MOOMU_OPERATOR_IDS in wrangler.toml.
+    const runner = { id: '122720786', login: 'runner', display_name: 'Runner', profile_image_url: '' };
+    fake.state.users.set(runner.login, runner);
+    fake.state.as = runner;
+    const runnerSession = cookieOf(await signIn(), 'moomu_session');
+    fake.state.as = null;
+    assert.ok(runnerSession);
+    assert.match(await approveBot(runner, runnerSession), /runner is your own account/);
+    assert.equal((await getJson(somewhere)).sender.kind, 'streamer');
+
+    assert.match(await approveBot(newBot, runnerSession), /testbot is Moomu's bot now/);
+    let sender;
+    for (let i = 0; i < 40; i++) {
+      sender = (await getJson(somewhere)).sender;
+      if (sender.kind === 'sylva') break;
+      await sleep(2000);
+    }
+    assert.deepEqual([sender.kind, sender.id, sender.login], ['sylva', '8901', 'testbot']);
+    // The bot itself renews its approval with no Moomu sign in.
+    assert.match(await approveBot(newBot, null), /testbot is ready/);
+
+    // !clip is made by the bot and posted by the bot. A channel that does
+    // not let the bot clip gets one from the streamer's own permission.
+    const cid = randomChannelId();
+    const botPath = `/v1/channels/twitch:${cid}/bot`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    await post(botPath, { ...(await getJson(botPath)).settings, enabled: true });
+    await streamState(cid, true);
+    await until(async () => (await getJson(botPath)).live);
+    const sentBefore = fake.state.chatSent.length;
+    await sendEventSub(chatLine(cid, { text: '!clip what?????', id: '9301', name: 'Clipper' }));
+    const reply = await until(() => fake.state.chatSent.slice(sentBefore).find((m) => m.broadcaster_id === cid));
+    assert.equal(reply.sender_id, '8901', 'the bot posts the link');
+    assert.match(reply.message, /FakeClipSlug/);
+    assert.deepEqual(fake.state.clips.at(-1), { broadcaster: cid, by: '8901', title: 'what?????' },
+      'and the clip is the bot\'s, titled with what came after !clip');
+
+    fake.state.noClipping.push('8901');
+    const sentNext = fake.state.chatSent.length;
+    // A moderator, who skips !clip's cooldown.
+    await sendEventSub(chatLine(cid, { text: '!clip', id: '9302', name: 'Clipper2', badges: ['moderator'] }));
+    const fallback = await until(() => fake.state.chatSent.slice(sentNext).find((m) => m.broadcaster_id === cid));
+    assert.equal(fallback.sender_id, '8901');
+    assert.match(fallback.message, /has not allowed this yet/, 'without the bot, the streamer\'s permission is asked');
+  });
 }
 await fake?.close();
 

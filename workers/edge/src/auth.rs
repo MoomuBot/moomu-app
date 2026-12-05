@@ -173,7 +173,11 @@ pub(crate) async fn post<T: serde::Serialize>(
 /// this is not a sign in.
 const BOT_COOKIE: &str = "moomu_bot";
 
-/// `GET /auth/twitch/bot`: the shared bot account approves Moomu to chat as it.
+/// `GET /auth/twitch/bot`: the shared bot account approves Moomu to chat as
+/// it. Opened again by the current bot, it renews that approval. Opened by
+/// another Twitch account while whoever runs Moomu is signed in to Moomu in
+/// the same browser (Worker var `MOOMU_OPERATOR_IDS`), that account becomes
+/// the bot in every channel, with no deploy.
 pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
     let state = random_hex(16)?;
     let url = moomu_core::auth::twitch_bot_authorize_url(
@@ -192,9 +196,9 @@ pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
     )
 }
 
-/// The end of [`bot_start`]: show the account's id to put in
-/// `MOOMU_BOT_USER_ID`. Nothing is stored: sending chat as the bot needs only
-/// Moomu's app token and this one approval.
+/// The end of [`bot_start`]: keep the bot's own token, sealed, so it can
+/// moderate every channel that makes it a moderator, and remember which
+/// account is the bot when an operator connected a new one.
 async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
     let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
@@ -211,19 +215,27 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     };
-    let bot_id = env
-        .var("MOOMU_BOT_USER_ID")
-        .map(|v| v.to_string().trim().to_string())
-        .unwrap_or_default();
+    crate::bot::load_bot(env).await;
+    let current = crate::bot::bot_account(env).map(|(id, _)| id);
+    let is_current = current.as_deref() == Some(who.user_id.as_str());
+    // Only whoever runs Moomu can make another account the bot, and never
+    // their own: that is the Twitch account they stream from.
+    let own_account = !is_current && crate::grants::is_operator_id(env, &who.user_id);
+    let by_operator = !is_current
+        && !own_account
+        && session(req, env).await?.is_some_and(|s| {
+            s.me.identities
+                .iter()
+                .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id))
+        });
     let mut saved = false;
-    if ok && who.user_id == bot_id {
-        // Keep the bot's own token, sealed, so it can moderate every channel
-        // that makes it a moderator.
+    if ok && (is_current || by_operator) {
         let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
             .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
         let now = Date::now().as_millis() as i64;
+        let bot = account(env, crate::grants::BOT_ACCOUNT)?;
         let res = post(
-            &account(env, crate::grants::BOT_ACCOUNT)?,
+            &bot,
             "/grant/save",
             &crate::account::Grant {
                 purpose: crate::grants::BOT_PURPOSE.into(),
@@ -237,24 +249,44 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
         )
         .await?;
         saved = (200..300).contains(&res.status_code());
+        if saved {
+            // Also keeps the login right after the bot is renamed on Twitch.
+            let identity = crate::account::BotIdentity {
+                id: who.user_id.clone(),
+                login: who.login.clone(),
+            };
+            let res = post(&bot, "/bot", &identity).await?;
+            saved = (200..300).contains(&res.status_code());
+            if saved {
+                crate::bot::remember_bot(Some(identity));
+            }
+        }
     }
-    let body = if ok && saved {
-        format!(
-            "<h1>{} is ready</h1><p>It chats and moderates for Moomu. Each streamer makes it a moderator with /mod {} in their chat.</p>",
-            esc(&who.login),
-            esc(&who.login)
-        )
-    } else if ok {
-        format!(
-            "<h1>{} can chat for Moomu</h1><p>To make it the bot in every channel, set these Worker variables and deploy:</p>\
-             <pre>MOOMU_BOT_USER_ID = \"{}\"\nMOOMU_BOT_LOGIN = \"{}\"</pre>",
-            esc(&who.login),
-            esc(&who.user_id),
-            esc(&who.login)
-        )
-    } else {
+    let login = esc(&who.login);
+    let body = if !ok {
         "<h1>Twitch did not grant chat access</h1><p>Try again and choose Authorize.</p>"
             .to_string()
+    } else if saved && by_operator {
+        format!(
+            "<h1>{login} is Moomu's bot now</h1><p>It takes over chat replies and moderation in every channel within a minute. \
+             Each streamer makes it a moderator with <code>/mod {login}</code> in their chat.</p>"
+        )
+    } else if saved {
+        format!(
+            "<h1>{login} is ready</h1><p>It chats and moderates for Moomu. Each streamer makes it a moderator with <code>/mod {login}</code> in their chat.</p>"
+        )
+    } else if own_account {
+        format!(
+            "<h1>{login} is your own account</h1><p>Twitch approved this as {login}. \
+             Sign out of Twitch, sign in as the bot account, then open this page again.</p>"
+        )
+    } else if is_current || by_operator {
+        "<h1>Moomu could not save the bot's approval</h1><p>Try again in a minute.</p>".to_string()
+    } else {
+        format!(
+            "<h1>{login} is not Moomu's bot</h1><p>To make it the bot, sign in to Moomu as whoever runs it, \
+             then open this page again in the same browser while Twitch is signed in as {login}.</p>"
+        )
     };
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
