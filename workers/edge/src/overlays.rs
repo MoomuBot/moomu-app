@@ -3,11 +3,14 @@
 //! kept in the channel's config as JSON and sent to overlay pages with the
 //! widget data, so an edit shows on stream at once.
 //!
-//! `alerts` and `chat` are the built-in overlays. They use Moomu's own widget
-//! code (put into the overlay page by the server), with the streamer's field
-//! values and sounds on top, and they always exist: the plain overlay link
-//! and `&widget=chat` show them, so links made before overlays existed keep
-//! working.
+//! `alerts` and `chat` are the built-in kinds. An overlay of either kind uses
+//! Moomu's own widget code (put into the overlay page by the server), with the
+//! streamer's field values and sounds on top; an alerts one can run the
+//! streamer's own code instead. A new channel starts with one of each, with
+//! the ids `alerts` and `chat`, which the plain overlay link and
+//! `&widget=chat` show, so links made before overlays existed keep working.
+//! Any overlay can be deleted, these two included, and made again from the
+//! dashboard's New overlay menu.
 
 use moomu_core::alerts::{
     default_for, AlertSettings, KindSettings, ALERT_KINDS, DEFAULT_DURATION_MS, MAX_DURATION_MS,
@@ -54,7 +57,8 @@ pub(crate) struct Overlay {
     /// Field values for a built-in overlay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Value>,
-    /// The widget code (html, css, js, fields, values, alerts) for the others.
+    /// The widget code (html, css, js, fields, values, alerts) for the others,
+    /// and for `alerts` when the streamer swapped Moomu's design for their own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<Value>,
     #[serde(default)]
@@ -66,7 +70,13 @@ pub(crate) struct Overlay {
     /// picture. `None` is 1080p: the widget fills the source as it always has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<u32>,
+    /// The streamer's own labels, to tell overlays apart and filter the list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
+
+const MAX_TAGS: usize = 8;
+const MAX_TAG_CHARS: usize = 24;
 
 /// Source heights an overlay can be made for, with 16:9 widths.
 pub(crate) const RESOLUTIONS: [u32; 4] = [720, 1080, 1440, 2160];
@@ -104,7 +114,18 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
             return Err("Each overlay needs its own id".into());
         }
         match o.builtin.as_deref() {
-            Some(b) if BUILTINS.contains(&b) && o.id == b => o.code = None,
+            // Alerts can run the streamer's own code in place of Moomu's
+            // design (a pasted StreamElements widget, say). It always plays
+            // alerts, since it is the alert overlay.
+            Some("alerts") => {
+                if let Some(code) = o.code.as_mut() {
+                    let Some(obj) = code.as_object_mut() else {
+                        return Err("Alerts code must be an object".into());
+                    };
+                    obj.insert("alerts".into(), Value::Bool(true));
+                }
+            }
+            Some("chat") => o.code = None,
             Some(_) => return Err("Unknown built-in overlay".into()),
             None if BUILTINS.contains(&o.id.as_str()) => {
                 return Err("That id belongs to a built-in overlay".into())
@@ -116,6 +137,18 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
                 o.values = None;
             }
         }
+        let mut tags: Vec<String> = Vec::new();
+        for t in &o.tags {
+            let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
+            let t: String = t.chars().take(MAX_TAG_CHARS).collect();
+            if !t.is_empty() && !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
+                tags.push(t);
+            }
+        }
+        if tags.len() > MAX_TAGS {
+            return Err(format!("Up to {MAX_TAGS} tags on one overlay"));
+        }
+        o.tags = tags;
         match o.resolution {
             None | Some(1080) => o.resolution = None,
             Some(r) if RESOLUTIONS.contains(&r) => {}
@@ -138,11 +171,6 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
             };
         }
     }
-    for b in BUILTINS.iter().rev() {
-        if !list.iter().any(|o| o.id == *b) {
-            list.insert(0, default_overlay(b));
-        }
-    }
     let bytes = serde_json::to_string(&list).map_or(usize::MAX, |s| s.len());
     if bytes > MAX_BYTES {
         return Err("Your overlays are too large. Remove some code or images.".into());
@@ -158,6 +186,7 @@ fn default_overlay(id: &str) -> Overlay {
         values: None,
         code: None,
         sounds: Vec::new(),
+        tags: Vec::new(),
         resolution: None,
     }
 }
@@ -439,14 +468,66 @@ mod tests {
             code: Some(serde_json::json!({ "html": "<p>hi</p>" })),
             sounds: vec![],
             resolution: None,
+            tags: vec![],
         }
     }
 
     #[test]
-    fn builtins_are_always_there() {
+    fn builtins_can_be_deleted_and_made_again() {
         let list = validated(vec![custom("a1")]).unwrap();
         let ids: Vec<_> = list.iter().map(|o| o.id.as_str()).collect();
-        assert_eq!(ids, ["alerts", "chat", "a1"]);
+        assert_eq!(ids, ["a1"]);
+        let mut again = custom("o2");
+        again.builtin = Some("alerts".into());
+        again.code = None;
+        assert!(validated(vec![again]).is_ok());
+        let mut odd = custom("o3");
+        odd.builtin = Some("ticker".into());
+        assert!(validated(vec![odd]).is_err());
+    }
+
+    #[test]
+    fn tags_are_tidied() {
+        let mut o = custom("a1");
+        o.tags = vec![
+            "  Just   chatting ".into(),
+            "just chatting".into(),
+            "".into(),
+            "x".repeat(40),
+        ];
+        let list = validated(vec![o]).unwrap();
+        assert_eq!(list[0].tags, ["Just chatting".to_string(), "x".repeat(24)]);
+        let mut many = custom("a2");
+        many.tags = (0..9).map(|i| format!("t{i}")).collect();
+        assert!(validated(vec![many]).is_err());
+    }
+
+    #[test]
+    fn alerts_can_run_own_code_but_chat_cannot() {
+        let builtin = |id: &str, code: Value| Overlay {
+            id: id.into(),
+            name: id.into(),
+            builtin: Some(id.into()),
+            values: None,
+            code: Some(code),
+            sounds: vec![],
+            resolution: None,
+            tags: vec![],
+        };
+        let list = validated(vec![
+            builtin(
+                "alerts",
+                serde_json::json!({ "html": "<p>hi</p>", "alerts": false }),
+            ),
+            builtin("chat", serde_json::json!({ "html": "<p>hi</p>" })),
+        ])
+        .unwrap();
+        let alerts = list.iter().find(|o| o.id == "alerts").unwrap();
+        let code = alerts.code.as_ref().unwrap();
+        assert_eq!(code["html"], "<p>hi</p>");
+        assert_eq!(code["alerts"], true);
+        assert!(list.iter().find(|o| o.id == "chat").unwrap().code.is_none());
+        assert!(validated(vec![builtin("alerts", serde_json::json!("x"))]).is_err());
     }
 
     #[test]
@@ -604,8 +685,8 @@ mod tests {
         let mut plain = custom("a2");
         plain.resolution = Some(1080);
         let list = validated(vec![sharp, plain]).unwrap();
-        assert_eq!(list[2].resolution, Some(1440));
-        assert_eq!(list[3].resolution, None, "1080p is the default");
+        assert_eq!(list[0].resolution, Some(1440));
+        assert_eq!(list[1].resolution, None, "1080p is the default");
         let old: Overlay =
             serde_json::from_str(r#"{"id":"alerts","name":"Alerts","builtin":"alerts"}"#).unwrap();
         assert_eq!(old.resolution, None, "saved lists without it still load");

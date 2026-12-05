@@ -1,0 +1,36 @@
+name: Overlay screenshots
+
+# Temporary: pictures and click-through checks of the overlay editor for
+# review. Removed before merge.
+on:
+  push:
+    branches: [claude/project-thread-lklryq]
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cargo install worker-build --version 0.9.0 --locked
+      - run: npm ci
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - name: Start the Worker locally, pointed at a fake Twitch
+        run: |
+          cp workers/edge/.dev.vars.example workers/edge/.dev.vars
+          npm run dev:test > dev.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf localhost:8787/health && exit 0; sleep 2; done
+          cat dev.log; exit 1
+      - run: node tools/shots.mjs
+      - name: Print the pictures (the artifact store is out of reach for the reviewer)
+        if: always()
+        run: for f in shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
+      - if: failure()
+        run: cat dev.log
