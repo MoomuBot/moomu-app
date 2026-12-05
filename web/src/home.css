@@ -75,7 +75,7 @@
 .home-plot .chart .hit { fill: transparent; }
 @media (prefers-reduced-motion: reduce) { .home-plot .chart .bar { transition: none; } }
 .home-plot-empty { position: absolute; inset: 0 0 32px 48px; display: flex; align-items: center; justify-content: center; margin: 0; padding: 16px; text-align: center; font-size: 14px; line-height: 20px; color: var(--muted); pointer-events: none; }
-.home-tip { position: absolute; width: 176px; pointer-events: none; z-index: 5; display: grid; gap: 4px; padding: 8px 16px; }
+.home-tip { position: absolute; transform: none; min-width: 0; white-space: normal; width: 176px; pointer-events: none; z-index: 5; display: grid; gap: 4px; padding: 8px 16px; }
 .home-tip-when { font-size: 12px; line-height: 16px; color: var(--muted); }
 .home-tip-row { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .home-tip-row b { color: var(--ink); }
@@ -154,3 +154,9 @@
 /* Range picker and dates button stay on one line */
 .home-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .home-overview, .home-chart, .home-plot { min-width: 0; }
+@media (max-width: 720px) {
+  .home-range { width: 100%; flex-wrap: nowrap; }
+  .home-range .seg { flex: 1; min-width: 0; }
+  .home-range .seg button { flex: 1; min-width: 0; padding-left: 8px; padding-right: 8px; }
+  .home-tag:not(.live) { display: none; }
+}

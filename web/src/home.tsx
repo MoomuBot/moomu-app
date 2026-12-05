@@ -337,7 +337,7 @@ function numbers(s: Stats, compare: Stats | null, p: Plan, range: Range): Nums {
 /** The change against the stretch before, in a few characters. */
 function change(n: Num): { dir: 'up' | 'down' | 'same' | null; text: string } {
   if (n.value === null || n.before === null) return { dir: null, text: '' };
-  if (!n.before) return n.value ? { dir: 'up', text: 'New' } : { dir: 'same', text: 'None before' };
+  if (!n.before) return n.value ? { dir: 'up', text: 'New' } : { dir: null, text: '' };
   const pct = Math.round(((n.value - n.before) / n.before) * 100);
   if (pct === 0) return { dir: 'same', text: 'Same' };
   return { dir: pct > 0 ? 'up' : 'down', text: `${num(Math.abs(pct))}%` };
@@ -540,7 +540,7 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
   const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / (phone ? 52 : 68)))));
   const y = (v: number) => pt + ih - (top ? (ih * v) / top : 0);
   const ticks: number[] = [];
-  for (let t = 0; t <= top + 1e-9; t += step) ticks.push(t);
+  for (let t = 0; t <= top + 1e-9; t += step) { ticks.push(t); if (empty) break; }
   const tick = (t: number) => (metric === 'tips' && t > 0 ? money(t, true).replace(/\d[\d.,\s]*/, short(t)) : short(t));
 
   // The period before as a stepped dashed line, flat across each bar.
@@ -555,7 +555,7 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
 
   const shown = hover !== null ? list[hover] : null;
   const tipLeft = shown ? Math.min(Math.max(pl + hover! * slot + slot / 2 - 88, 0), width - 176) : 0;
-  const tipTop = shown ? Math.max(0, y(Math.max(shown.value ?? 0, ghost ? shown.before ?? 0 : 0)) - 84) : 0;
+  const tipTop = shown ? Math.max(0, y(Math.max(shown.value ?? 0, ghost ? shown.before ?? 0 : 0)) - 112) : 0;
 
   return (
     <div ref={ref} className="home-plot" style={{ height: h }} onMouseLeave={() => setHover(null)}>
