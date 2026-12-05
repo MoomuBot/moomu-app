@@ -37,14 +37,14 @@ export const sampleEvent = (kind: string) => {
     }
   }
 };
-const SAMPLE_DATA = {
+export const SAMPLE_DATA = {
   recent: [sampleEvent('raid'), sampleEvent('cheer'), sampleEvent('subscriber'), sampleEvent('follow')],
   latest: ['follow', 'subscriber', 'communityGift', 'cheer', 'raid'].map(sampleEvent),
   top: [{ kind: 'cheer', name: 'Rowan', amount: 500 }],
   chat: [sampleEvent('chat')],
   goal: null,
 };
-const VIEW: Record<string, { label: string; name: string; detail: string }> = {
+export const VIEW: Record<string, { label: string; name: string; detail: string }> = {
   follow: { label: 'New follower', name: 'Maple', detail: '' },
   subscriber: { label: 'New subscriber', name: 'Juniper', detail: '3 months' },
   communityGift: { label: 'Gifted subs', name: 'Aspen', detail: 'gave 5 subs' },

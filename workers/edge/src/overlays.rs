@@ -9,6 +9,11 @@
 //! and `&widget=chat` show them, so links made before overlays existed keep
 //! working.
 
+use moomu_core::alerts::{
+    default_for, AlertSettings, KindSettings, ALERT_KINDS, DEFAULT_DURATION_MS, MAX_DURATION_MS,
+    MIN_DURATION_MS,
+};
+use moomu_core::event::EventKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use worker::*;
@@ -157,9 +162,242 @@ fn default_overlay(id: &str) -> Overlay {
     }
 }
 
+/// Marks a channel whose Alerts overlay settings were moved to the Alerts
+/// page (see [`merge_alert_overlay`]), so it happens once.
+pub(crate) const MERGED_KEY: &str = "alerts_merged_v1";
+
+/// Field values of the built-in Alerts overlay that only StreamElements had a
+/// use for. Moomu's queue has its own limit, and these events never reach it.
+const DROPPED: [&str; 7] = [
+    "testAlerts",
+    "maxQueue",
+    "enableHost",
+    "enableStore",
+    "enableMerch",
+    "enableCharity",
+    "enableOther",
+];
+
+/// The Alerts overlay's own switches and minimums, and the alert kind each
+/// one stands for.
+const SWITCHES: [(&str, EventKind); 7] = [
+    ("enableFollow", EventKind::Follow),
+    ("enableSub", EventKind::Subscriber),
+    ("enableGift", EventKind::CommunityGift),
+    ("enableTip", EventKind::Tip),
+    ("enableCheer", EventKind::Cheer),
+    ("enableRaid", EventKind::Raid),
+    ("enableChannelPoints", EventKind::Redemption),
+];
+const MINIMUMS: [(&str, EventKind, f64); 3] = [
+    ("minTip", EventKind::Tip, 0.0),
+    ("minCheer", EventKind::Cheer, 1.0),
+    ("minRaid", EventKind::Raid, 0.0),
+];
+
+/// The kinds a sound rule on the Alerts overlay rang for.
+fn rule_kinds(on: &str) -> Vec<EventKind> {
+    if on == "alert" || on == "any" {
+        return ALERT_KINDS.to_vec();
+    }
+    ALERT_KINDS
+        .into_iter()
+        .filter(|k| {
+            serde_json::to_value(k)
+                .ok()
+                .and_then(|v| v.as_str().map(|s| s == on))
+                == Some(true)
+        })
+        .collect()
+}
+
+/// The file id in a link to one of this channel's uploads
+/// (`.../media/{channel}/{id}`), if it is one.
+fn media_id(url: &str) -> Option<&str> {
+    let path = url.split(['?', '#']).next()?;
+    let (_, rest) = path.rsplit_once("/media/")?;
+    let id = rest.rsplit('/').next()?;
+    (!id.is_empty()).then_some(id)
+}
+
+/// Move what the built-in Alerts overlay used to decide on its own to the
+/// Alerts page, so each setting lives in one place: which events play and
+/// their smallest amounts, how long alerts stay up, whether viewers'
+/// messages show, and the overlay's sounds. `others` says another overlay
+/// plays alerts too; the Alerts page's switches and minimums apply to every
+/// overlay, so then the Alerts overlay keeps its own. `is_sound` says whether
+/// an id is one of the channel's uploaded sounds. Returns whether the overlay
+/// and the alert settings changed.
+pub(crate) fn merge_alert_overlay(
+    values: &mut serde_json::Map<String, Value>,
+    sounds: &mut Vec<Sound>,
+    settings: &mut AlertSettings,
+    others: bool,
+    is_sound: &dyn Fn(&str) -> bool,
+) -> (bool, bool) {
+    let before = (values.clone(), sounds.len());
+    let mut kinds = settings.clone().kinds;
+    let get = |kinds: &mut Vec<KindSettings>, kind: EventKind| -> usize {
+        if let Some(i) = kinds.iter().position(|k| k.kind == kind) {
+            return i;
+        }
+        kinds.push(default_for(kind));
+        kinds.len() - 1
+    };
+
+    for key in DROPPED {
+        values.remove(key);
+    }
+    if !others {
+        for (key, kind) in SWITCHES {
+            if values.remove(key) == Some(Value::Bool(false)) {
+                let i = get(&mut kinds, kind);
+                kinds[i].enabled = false;
+            }
+        }
+        for (key, kind, default) in MINIMUMS {
+            let Some(n) = values.remove(key).and_then(|v| v.as_f64()) else {
+                continue;
+            };
+            if n.is_finite() && n > default {
+                let i = get(&mut kinds, kind);
+                kinds[i].min_amount = kinds[i].min_amount.max(n.min(1_000_000.0));
+            }
+        }
+    }
+    if let Some(seconds) = values.remove("duration").and_then(|v| v.as_f64()) {
+        let ms = (seconds * 1000.0).round();
+        if ms.is_finite() && ms as u32 != DEFAULT_DURATION_MS {
+            let ms = ms.clamp(MIN_DURATION_MS as f64, MAX_DURATION_MS as f64) as u32;
+            for k in kinds
+                .iter_mut()
+                .filter(|k| k.duration_ms == DEFAULT_DURATION_MS)
+            {
+                k.duration_ms = ms;
+            }
+        }
+    }
+    if values.remove("showMessages") == Some(Value::Bool(false)) {
+        for k in &mut kinds {
+            k.show_message = false;
+        }
+    }
+
+    // The overlay's alert sound: an upload becomes the sound of each kind
+    // that has none. A link elsewhere stays, and the overlay plays it for
+    // the kinds without a sound of their own, as before.
+    let url = values
+        .get("alertSound")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let volume = values
+        .get("volume")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite())
+        .map_or(50, |v| v.clamp(0.0, 100.0).round() as u8);
+    let upload = media_id(&url).filter(|id| is_sound(id)).map(str::to_string);
+    if url.is_empty() || upload.is_some() {
+        values.remove("alertSound");
+        values.remove("volume");
+    }
+    if let Some(id) = upload {
+        for k in kinds.iter_mut().filter(|k| k.sound.is_none()) {
+            k.sound = Some(id.clone());
+            k.volume = volume;
+        }
+    }
+
+    // Its sound rules: one for alerts becomes the sound of those kinds.
+    sounds.retain(|rule| {
+        let targets = rule_kinds(&rule.on);
+        if targets.is_empty() {
+            return true;
+        }
+        if !is_sound(&rule.media) {
+            return false;
+        }
+        for kind in targets {
+            let i = get(&mut kinds, kind);
+            if kinds[i].sound.is_none() {
+                kinds[i].sound = Some(rule.media.clone());
+                kinds[i].volume = (rule.volume.clamp(0.0, 1.0) * 100.0).round() as u8;
+            }
+        }
+        false
+    });
+
+    let merged = AlertSettings { kinds };
+    let merged = merged.validated().unwrap_or_else(|_| settings.clone());
+    let settings_changed = merged != *settings;
+    *settings = merged;
+    (
+        *values != before.0 || sounds.len() != before.1,
+        settings_changed,
+    )
+}
+
 impl ChannelDo {
+    /// Once per channel: move the Alerts overlay's own event settings to the
+    /// Alerts page (see [`merge_alert_overlay`]).
+    pub(crate) fn merge_alerts_once(&self) -> Result<()> {
+        if self.config(MERGED_KEY)?.is_some() {
+            return Ok(());
+        }
+        let saved = self
+            .config(KEY)?
+            .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok());
+        if let Some(mut list) = saved {
+            let others = list.iter().any(|o| {
+                o.builtin.is_none()
+                    && o.code
+                        .as_ref()
+                        .and_then(|c| c.get("alerts"))
+                        .and_then(Value::as_bool)
+                        == Some(true)
+            });
+            let media = self.media_list()?;
+            let is_sound = |id: &str| {
+                moomu_core::media::valid_id(id)
+                    && moomu_core::media::is_sound(id)
+                    && media.iter().any(|m| m.id == id)
+            };
+            let mut settings = self.stored_alert_settings()?;
+            let mut overlay_changed = false;
+            let mut settings_changed = false;
+            if let Some(o) = list
+                .iter_mut()
+                .find(|o| o.builtin.as_deref() == Some("alerts"))
+            {
+                let mut values = match o.values.take() {
+                    Some(Value::Object(m)) => m,
+                    _ => serde_json::Map::new(),
+                };
+                let (a, b) = merge_alert_overlay(
+                    &mut values,
+                    &mut o.sounds,
+                    &mut settings,
+                    others,
+                    &is_sound,
+                );
+                overlay_changed = a;
+                settings_changed = b;
+                o.values = (!values.is_empty()).then_some(Value::Object(values));
+            }
+            if overlay_changed {
+                self.set_config(KEY, &serde_json::to_string(&list)?)?;
+            }
+            if settings_changed {
+                self.store_alert_settings(&settings)?;
+            }
+        }
+        self.set_config(MERGED_KEY, "1")
+    }
+
     /// The channel's overlays, the built-ins first when nothing is saved yet.
     pub(crate) fn overlays(&self) -> Result<Vec<Overlay>> {
+        self.merge_alerts_once()?;
         let saved = self
             .config(KEY)?
             .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok());
@@ -181,6 +419,7 @@ impl ChannelDo {
     /// For the widget data: `None` until the streamer saved something, so
     /// overlay pages keep their defaults.
     pub(crate) fn overlays_for_widgets(&self) -> Result<Option<Value>> {
+        self.merge_alerts_once()?;
         Ok(self
             .config(KEY)?
             .and_then(|v| serde_json::from_str(&v).ok()))
@@ -227,6 +466,135 @@ mod tests {
         let mut odd = custom("z");
         odd.resolution = Some(1200);
         assert!(validated(vec![odd]).is_err());
+    }
+
+    fn merged(
+        values: Value,
+        rules: Vec<Sound>,
+        others: bool,
+    ) -> (serde_json::Map<String, Value>, Vec<Sound>, AlertSettings) {
+        let mut values = values.as_object().cloned().unwrap();
+        let mut rules = rules;
+        let mut settings = AlertSettings::default();
+        let uploads = ["0123456789abcdef.mp3", "fedcba9876543210.ogg"];
+        merge_alert_overlay(&mut values, &mut rules, &mut settings, others, &|id| {
+            uploads.contains(&id)
+        });
+        (values, rules, settings)
+    }
+
+    #[test]
+    fn alert_overlay_settings_move_to_the_alerts_page() {
+        let (values, rules, s) = merged(
+            serde_json::json!({
+                "cardColor": "#112233", "enableFollow": false, "enableChannelPoints": false,
+                "enableHost": true, "minCheer": 100, "minTip": 0, "minRaid": 5, "duration": 8,
+                "showMessages": false, "maxQueue": 20, "testAlerts": "test",
+                "alertSound": "https://moomu.live/media/twitch%3A1/0123456789abcdef.mp3", "volume": 40
+            }),
+            vec![
+                Sound {
+                    on: "raid".into(),
+                    media: "fedcba9876543210.ogg".into(),
+                    volume: 0.5,
+                },
+                Sound {
+                    on: "chat".into(),
+                    media: "fedcba9876543210.ogg".into(),
+                    volume: 1.0,
+                },
+            ],
+            false,
+        );
+        let keys: Vec<_> = values.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["cardColor"], "only the look stays on the overlay");
+        assert_eq!(rules.len(), 1, "a chat sound is not an alert's");
+        assert_eq!(rules[0].on, "chat");
+        let follow = s.get(EventKind::Follow);
+        assert!(!follow.enabled);
+        assert!(!s.get(EventKind::Redemption).enabled);
+        assert!(s.get(EventKind::Subscriber).enabled);
+        assert_eq!(s.get(EventKind::Cheer).min_amount, 100.0);
+        assert_eq!(s.get(EventKind::Raid).min_amount, 5.0);
+        assert_eq!(s.get(EventKind::Tip).min_amount, 0.0);
+        assert_eq!(follow.duration_ms, 8000);
+        assert!(!follow.show_message);
+        // The overlay's sound plays for every kind, and the raid rule came first.
+        assert_eq!(follow.sound.as_deref(), Some("0123456789abcdef.mp3"));
+        assert_eq!(follow.volume, 40);
+        let raid = s.get(EventKind::Raid);
+        assert_eq!(raid.sound.as_deref(), Some("0123456789abcdef.mp3"));
+    }
+
+    #[test]
+    fn alert_page_settings_win_and_odd_values_are_kept_safe() {
+        let mut settings = AlertSettings::default();
+        let mut kinds = settings.kinds.clone();
+        kinds[0].duration_ms = 12_000;
+        kinds[0].sound = Some("fedcba9876543210.ogg".into());
+        settings.kinds = kinds;
+        let mut values =
+            serde_json::json!({ "duration": 60, "alertSound": "https://example.com/a.mp3" })
+                .as_object()
+                .cloned()
+                .unwrap();
+        let mut rules = vec![Sound {
+            on: "alert".into(),
+            media: "gone.mp3".into(),
+            volume: 1.0,
+        }];
+        merge_alert_overlay(&mut values, &mut rules, &mut settings, false, &|id| {
+            id == "fedcba9876543210.ogg"
+        });
+        assert_eq!(
+            settings.kinds[0].duration_ms, 12_000,
+            "the Alerts page's own length stays"
+        );
+        assert_eq!(
+            settings.kinds[1].duration_ms, MAX_DURATION_MS,
+            "too long is cut to the most"
+        );
+        assert_eq!(
+            settings.kinds[0].sound.as_deref(),
+            Some("fedcba9876543210.ogg")
+        );
+        assert_eq!(settings.kinds[1].sound, None, "a deleted file is not used");
+        assert!(rules.is_empty(), "a rule for a deleted file goes");
+        assert_eq!(
+            values.get("alertSound").and_then(Value::as_str),
+            Some("https://example.com/a.mp3"),
+            "a sound from elsewhere stays with the overlay"
+        );
+    }
+
+    #[test]
+    fn switches_stay_when_another_overlay_plays_alerts() {
+        let (values, _, s) = merged(
+            serde_json::json!({ "enableFollow": false, "minRaid": 9, "enableOther": false }),
+            vec![],
+            true,
+        );
+        assert!(
+            s.get(EventKind::Follow).enabled,
+            "other overlays still show follows"
+        );
+        assert_eq!(values.get("enableFollow"), Some(&Value::Bool(false)));
+        assert!(values.contains_key("minRaid"));
+        assert!(!values.contains_key("enableOther"));
+    }
+
+    #[test]
+    fn nothing_to_move() {
+        let mut values = serde_json::Map::new();
+        let mut rules = vec![];
+        let mut settings = AlertSettings::default();
+        let changed = merge_alert_overlay(&mut values, &mut rules, &mut settings, false, &|_| true);
+        assert_eq!(changed, (false, false));
+        assert_eq!(
+            media_id("https://x/media/twitch:1/a.mp3?v=2"),
+            Some("a.mp3")
+        );
+        assert_eq!(media_id("https://x/sounds/a.mp3"), None);
     }
 
     #[test]

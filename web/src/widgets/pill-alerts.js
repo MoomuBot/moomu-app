@@ -15,27 +15,36 @@ var showing = null;
 
 // In Moomu the overlay sends one alert at a time. Say when each one is on
 // screen, so its sound plays with it, and when it is fully gone, so the next
-// one comes only then.
+// one comes only then. Moomu has already decided whether the alert plays (the
+// dashboard's Alerts page), and its view says how long it stays up, whether
+// the viewer's message shows, and which image goes with it.
 var moomuApi = window.Moomu || window.Sylva;
 var moomu = moomuApi && typeof moomuApi.on === 'function' ? moomuApi : null;
 var moomuId = null;
-// How long Moomu wants the alert up, so a tip's message is read in full.
-var moomuMs = 0;
+var moomuView = null;
 if (moomu) {
   moomu.paced = true;
   moomu.on('alert', function (a) {
     moomuId = a.id;
-    moomuMs = num(a.view && a.view.tts ? a.view.durationMs : 0, 0);
+    moomuView = a.view || null;
     // An alert this widget has no look for never reaches onEventReceived:
     // hand it straight back so the queue does not wait on it.
     setTimeout(function () {
       if (moomuId === a.id) { moomuId = null; moomu.done(a.id); }
     }, 0);
   });
+  // New settings from the dashboard's editor: restyle what is on screen in
+  // place, so the alert being designed stays up.
+  moomu.on('fields', function (f) {
+    settings = f || {};
+    applyStyle().then(redraw);
+    redraw();
+  });
 }
 
 var stageEl = document.getElementById('stage');
 var alertEl = document.getElementById('alert');
+var artEl = document.getElementById('art');
 var pillEl = document.getElementById('pill');
 var rowEl = document.getElementById('row');
 var iconEl = document.getElementById('icon');
@@ -188,8 +197,14 @@ function useLook(kind) {
   return l;
 }
 
-// Load the font fully before any alert is measured, so text never gets cut off
+// Load the font fully before any alert is measured, so text never gets cut
+// off. Each font loads once, however often the settings change.
+var fonts = {};
 function loadFont(font) {
+  if (!fonts[font]) fonts[font] = fetchFont(font);
+  return fonts[font];
+}
+function fetchFont(font) {
   return new Promise(function (resolve) {
     var finished = false;
     function done() { if (!finished) { finished = true; resolve(); } }
@@ -246,8 +261,9 @@ window.addEventListener('onEventReceived', function (obj) {
     alert = null;
   }
   var fromMoomu = moomuId;
-  var holdMs = fromMoomu !== null ? moomuMs : 0;
+  var view = fromMoomu !== null ? moomuView : null;
   moomuId = null;
+  moomuView = null;
 
   // Ignore the same real event delivered twice within a few seconds
   var id = alert && (event.activityId || event._id);
@@ -262,7 +278,17 @@ window.addEventListener('onEventReceived', function (obj) {
     return;
   }
   alert.moomuId = fromMoomu;
-  alert.holdMs = holdMs;
+  alert.listener = listener;
+  alert.event = event;
+  if (view) {
+    // Moomu's own words for the message (empty when the streamer hid it),
+    // the time on screen, and the image picked for this kind of alert.
+    alert.holdMs = num(view.durationMs, 0);
+    alert.message = clean(view.message, '');
+    if (alert.kind === 'cheer') alert.message = clean(alert.message.replace(CHEERMOTES, ' '), '');
+    alert.image = typeof view.imageUrl === 'string' ? view.imageUrl : '';
+    alert.hasSound = !!view.soundUrl;
+  }
 
   var maxQueue = num(setting('maxQueue', 50), 50);
   if (queue.length >= maxQueue) queue.shift();
@@ -330,8 +356,15 @@ function humanize(listener) {
 
 /* ---------- Event to alert ---------- */
 
+// The streamer's own words for an alert kind, from the dashboard (Text).
+var SAY = { follow: 'textFollow', sub: 'textSub', gift: 'textGift', tip: 'textTip', cheer: 'textCheer', raid: 'textRaid', redemption: 'textRedemption' };
+
 function A(icon, name, action, target, badge, msg) {
-  return { icon: icon, kind: KIND_OF_ICON[icon] || 'other', name: name, action: action, target: target || '', badge: badge || '', message: msg || '' };
+  var kind = KIND_OF_ICON[icon] || 'other';
+  var own = SAY[kind] ? clean(setting(SAY[kind], ''), '') : '';
+  // A single gifted sub names who got it; the words are for gift bombs.
+  if (own && !(kind === 'gift' && target)) action = own;
+  return { icon: icon, kind: kind, name: name, action: action, target: target || '', badge: badge || '', message: msg || '' };
 }
 
 function buildAlert(listener, e) {
@@ -494,7 +527,8 @@ function fit() {
   var openEm = (rowBox.width / scale + 2) / MEASURE * 1.01;
   var circleEm = rowEl.offsetHeight / MEASURE;
   var msgW = msgEl.textContent ? msgEl.getBoundingClientRect().width / scale / MEASURE : 0;
-  var wEm = Math.max(msgW, openEm) + PAD * 2;
+  var artW = artEl && artEl.getAttribute('src') ? artEl.getBoundingClientRect().width / scale / MEASURE : 0;
+  var wEm = Math.max(msgW, openEm, artW) + PAD * 2;
   var hEm = alertBox.height / scale / MEASURE + PAD * 2;
   var size = Math.min(stageEl.clientWidth / wEm, stageEl.clientHeight / hEm) * cap;
   if (!(size > 0)) size = 26;
@@ -518,7 +552,22 @@ window.addEventListener('resize', function () {
 });
 
 function showAlert(a) {
-  var seconds = Math.max(1, num(setting('duration', 5), 5), (a.holdMs || 0) / 1000);
+  // Wait for the alert's image, so it is measured at its real size.
+  if (a.image && !a.imageReady) {
+    var img = new Image();
+    var go = function () {
+      if (a.imageReady) return;
+      a.imageReady = true;
+      if (!img.naturalWidth) a.image = '';
+      showAlert(a);
+    };
+    img.onload = go;
+    img.onerror = go;
+    setTimeout(go, 2500);
+    img.src = a.image;
+    return;
+  }
+  var seconds = a.holdMs > 0 ? a.holdMs / 1000 : Math.max(1, num(setting('duration', 5), 5));
   hiding = false;
   clearTimers();
   showing = a;
@@ -532,6 +581,7 @@ function showAlert(a) {
   badgeEl.textContent = a.badge;
   msgEl.textContent = a.message;
   msgEl.classList.remove('show');
+  setArt(a.image);
 
   // Reset to the hidden circle and measure the open size
   pillEl.style.transition = 'none';
@@ -544,8 +594,9 @@ function showAlert(a) {
   void pillEl.offsetWidth;
   pillEl.style.transition = '';
 
-  playSound();
+  if (!a.hasSound) playSound();
   if (moomu && a.moomuId !== null && a.moomuId !== undefined) moomu.shown(a.moomuId);
+  if (a.image) alertEl.classList.add('art-in');
 
   if (boxed) {
     // A card or banner comes in whole, then holds.
@@ -582,6 +633,7 @@ function hideAlert() {
   var collapse = l.layout === 'pill' && l.animOut === 'pop';
   var boxed = l.layout !== 'pill';
   if (!boxed) msgEl.classList.remove('show');
+  alertEl.classList.remove('art-in');
   pillEl.classList.add('closing');
   if (!boxed) pillEl.classList.remove('open');
 
@@ -598,6 +650,7 @@ function hideAlert() {
   later(textOut + shrink + ms(POP_OUT), function () {
     var gone = showing;
     showing = null;
+    setArt('');
     if (moomu && gone && gone.moomuId !== null && gone.moomuId !== undefined) moomu.done(gone.moomuId);
   });
   later(textOut + shrink + ms(POP_OUT) + GAP, function () {
@@ -605,6 +658,47 @@ function hideAlert() {
     hiding = false;
     playNext();
   });
+}
+
+function setArt(url) {
+  if (!artEl) return;
+  if (url) { artEl.setAttribute('src', url); alertEl.classList.add('has-art'); }
+  else { artEl.removeAttribute('src'); alertEl.classList.remove('has-art', 'art-in'); }
+}
+
+// Draw the alert on screen again, fully open and with no animation: after
+// new settings, so a change shows at once while the alert holds.
+function redraw() {
+  var a = showing;
+  if (!a || hiding || !ready) return;
+  if (a.listener) {
+    try {
+      var b = buildAlert(a.listener, a.event);
+      if (b) { a.icon = b.icon; a.kind = b.kind; a.name = b.name; a.action = b.action; a.target = b.target; a.badge = b.badge; }
+    } catch (err) {}
+  }
+  clearTimers();
+  a.look = useLook(a.kind);
+  var boxed = a.look.layout !== 'pill';
+  iconEl.innerHTML = svg(a.icon);
+  nameEl.textContent = a.name;
+  actionEl.textContent = a.action;
+  targetEl.textContent = a.target;
+  badgeEl.textContent = a.badge;
+  var parts = [pillEl, msgEl, artEl];
+  parts.forEach(function (el) { if (el) el.style.transition = 'none'; });
+  pillEl.className = 'pill' + (a.badge ? ' has-badge' : '');
+  var sizes = fit();
+  lastFit = sizes;
+  if (boxed) { pillEl.style.width = ''; rowEl.style.width = ''; }
+  else { rowEl.style.width = sizes.open + 'em'; pillEl.style.width = sizes.open + 'em'; }
+  pillEl.classList.add('pop', 'open');
+  if (a.message) msgEl.classList.add('show');
+  if (a.image) alertEl.classList.add('art-in');
+  void pillEl.offsetWidth;
+  parts.forEach(function (el) { if (el) el.style.transition = ''; });
+  var seconds = a.holdMs > 0 ? a.holdMs / 1000 : Math.max(1, num(setting('duration', 5), 5));
+  later(seconds * 1000, hideAlert);
 }
 
 function playSound() {

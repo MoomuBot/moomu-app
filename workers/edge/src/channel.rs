@@ -1885,6 +1885,25 @@ impl ChannelDo {
         if let Some(s) = self.alert_settings.borrow().as_ref() {
             return Ok(s.clone());
         }
+        self.merge_alerts_once()?;
+        let settings = self.stored_alert_settings()?;
+        self.alert_settings.replace(Some(settings.clone()));
+        Ok(settings)
+    }
+
+    /// Save alert settings that are already checked.
+    pub(crate) fn store_alert_settings(&self, settings: &AlertSettings) -> Result<()> {
+        self.sql.exec(
+            "INSERT INTO config (key, value) VALUES ('alert_settings', ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            vec![serde_json::to_string(settings)?.into()],
+        )?;
+        self.alert_settings.replace(Some(settings.clone()));
+        Ok(())
+    }
+
+    /// The saved alert settings, or the defaults.
+    pub(crate) fn stored_alert_settings(&self) -> Result<AlertSettings> {
         let rows = self
             .sql
             .exec(
@@ -1898,7 +1917,6 @@ impl ChannelDo {
             .and_then(|r| serde_json::from_str::<AlertSettings>(&r.value).ok())
             .and_then(|s| s.validated().ok())
             .unwrap_or_default();
-        self.alert_settings.replace(Some(settings.clone()));
         Ok(settings)
     }
 

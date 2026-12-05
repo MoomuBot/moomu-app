@@ -1,0 +1,149 @@
+/* The studio: Alerts and the overlay editor. A large live preview stays in
+ * view on the left while the settings scroll on the right. Under 1100px the
+ * columns stack, and the preview itself stays pinned under the top bar. */
+
+.studio { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px; align-items: start; }
+.studio-stage { position: sticky; top: 80px; display: grid; gap: 8px; min-width: 0; }
+.studio-panel { min-width: 0; }
+.studio-body { display: grid; gap: 24px; padding-top: 16px; min-width: 0; }
+.studio-body > .grp, .studio-body > fieldset, .studio-body > .sect { min-width: 0; }
+.studio-body > fieldset { display: grid; gap: 24px; border: 0; margin: 0; padding: 0; }
+.studio-sect .sect-head { margin-bottom: 0; }
+.studio-lead { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+
+/* The preview: 16:9, on a checkerboard, dark or light backdrop. */
+.stage-box { position: relative; aspect-ratio: 16 / 9; width: 100%; overflow: hidden; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--line); }
+.stage-box.bg-checker { background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 0 0 / 24px 24px; }
+.stage-box.bg-dark { background: #0b0b0c; }
+.stage-box.bg-light { background: #f2f2f2; }
+.stage-box .preview-canvas { overflow: hidden; }
+.stage-frame { position: absolute; inset: 0; }
+.stage-frame.pending { visibility: hidden; }
+
+/* Under the preview: what to play, then how to view it. */
+.stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.stage-bar .chip { height: 32px; padding: 0 16px; font: 500 13px/20px var(--sans); border-radius: 999px; }
+.stage-bar .chip[aria-pressed="true"], .chips-row .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.stage-foot { gap: 8px 16px; }
+.stage-foot .seg { margin-left: auto; }
+.stage-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; line-height: 20px; color: var(--ink-2); cursor: pointer; }
+.stage-note { font-size: 13px; line-height: 20px; color: var(--muted); }
+
+/* Tabs: underlined, scroll sideways when they don't fit. */
+.studio-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--line); }
+.studio-tabs::-webkit-scrollbar { display: none; }
+.studio-tabs [role="tab"] {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px;
+  border: 0; background: none; color: var(--muted); font: 500 14px/20px var(--sans); white-space: nowrap; cursor: pointer;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.studio-tabs [role="tab"]:hover { color: var(--ink); background: var(--bar); }
+.studio-tabs [role="tab"][aria-selected="true"] { color: var(--ink); }
+.studio-tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); }
+.studio-tabs [role="tab"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* The queue and the OBS link, above the studio. */
+.queue-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 24px; padding: 8px 8px 8px 16px; border-radius: var(--radius-md); background: var(--bar); min-height: 60px; }
+.queue-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--muted); }
+.queue-dot.on { background: var(--moss); }
+.queue-text { flex: 1 1 200px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--ink); }
+.queue-ctl { display: inline-flex; gap: 4px; }
+
+/* Settings rows in the studio: the control can take more room. */
+.srow .gr-ctl { max-width: 60%; flex-wrap: wrap; justify-content: flex-end; }
+.srow.wide .gr-ctl { max-width: 100%; }
+.srow .slider input[type="range"] { width: 160px; }
+.srow .input.words, .srow .input.name-field, .srow .input.text-field { width: 240px; max-width: 100%; height: 44px; }
+.srow .input.font-name { width: 200px; height: 44px; }
+.srow .media-pick { flex-wrap: wrap; justify-content: flex-end; }
+.srow .media-pick .select { max-width: 200px; }
+.srow .seg { flex-wrap: wrap; }
+
+/* Events: one row each that opens in place. */
+.ev-acc .ev-item + .ev-item { border-top: 1px solid var(--line); }
+.ev-item-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.ev-item-head .ev-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; width: 100%; padding: 0; border-radius: var(--radius-sm); }
+.ev-item-head .ev-open { flex-direction: row; }
+.ev-item-head .ev-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.ev-text { display: grid; min-width: 0; text-align: left; }
+.ev-text .t1, .ev-text .t2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-item-head .ev-open > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
+.ev-item.open .ev-open > svg { transform: rotate(180deg); }
+.ev-item-head:hover { background: var(--bar); box-shadow: -16px 0 0 var(--bar), 16px 0 0 var(--bar); }
+.ev-body { display: grid; gap: 16px; padding: 0 0 24px 56px; }
+.ev-body > fieldset { display: grid; gap: 16px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.ev-body .grp { padding: 0 16px; border-radius: var(--radius-md); background: var(--sunk); }
+.ev-body .grp .gr { min-height: 56px; }
+.ev-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
+/* Colour presets: a small chip of each, picked by look. */
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.preset { display: grid; gap: 8px; justify-items: start; padding: 8px; min-height: 44px; border: 0; border-radius: var(--radius-md); background: var(--bar); color: var(--ink); font: 500 13px/20px var(--sans); text-align: left; cursor: pointer; }
+.preset:hover { background: var(--bar-hover); }
+.preset[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+.preset:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.preset-chip { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
+.preset-dot { width: 16px; height: 16px; flex: none; border-radius: 50%; }
+.preset-line { height: 4px; flex: 1; border-radius: 2px; opacity: .85; }
+
+/* Swatch with its hex code you can type into. */
+.studio-color { padding: 0 8px; gap: 8px; cursor: default; }
+.studio-color .swatch-btn { position: relative; display: inline-flex; cursor: pointer; border-radius: var(--radius-sm); }
+.studio-color .hex { width: 80px; height: 32px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: 400 13px/20px var(--mono); text-transform: uppercase; }
+.studio-color .hex:focus { outline: none; background: var(--paper); }
+.studio-color:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Where in the source: a 3 by 3 grid. */
+.pos-grid { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 32px); gap: 4px; padding: 4px; border-radius: var(--radius-md); background: var(--bar); }
+.pos-grid button { display: grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; position: relative; }
+.pos-grid button::after { content: ""; position: absolute; inset: -4px -2px; }
+.pos-grid button span { width: 8px; height: 8px; border-radius: 50%; background: var(--edge); }
+.pos-grid button:hover { background: var(--bar-hover); }
+.pos-grid button[aria-pressed="true"] { background: var(--ink); }
+.pos-grid button[aria-pressed="true"] span { background: var(--paper); }
+.pos-grid button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 1; }
+.pos-grid button:disabled { cursor: default; opacity: .5; }
+
+.chips-row { display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; padding: 8px 0 16px; }
+.chips-row .chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 16px; border-radius: 999px; font: 500 13px/20px var(--sans); }
+.chips-row .chip svg { width: 16px; height: 16px; }
+
+/* Sounds an overlay plays. */
+.sound-rules { display: grid; gap: 16px; }
+.sound-list { list-style: none; margin: 0; padding: 0; }
+.sound-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 8px 0; min-height: 64px; }
+.sound-rule .select { width: 100%; }
+.sound-rule .slider input[type="range"] { width: 96px; }
+.sound-rule-end { display: inline-flex; gap: 4px; }
+.sound-add { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 1100px) {
+  .studio { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .studio-stage { display: contents; }
+  .stage-box { position: sticky; top: 72px; z-index: 5; outline: 8px solid var(--paper); }
+  .studio-panel { margin-top: 8px; }
+  .srow .gr-ctl { max-width: 100%; }
+}
+@media (min-width: 721px) and (max-width: 1100px) {
+  .stage-box { top: 72px; max-height: 50vh; }
+}
+@media (max-width: 720px) {
+  .stage-box { top: 72px; }
+  .queue-bar { padding: 8px 8px 8px 16px; }
+  .queue-bar .btn.primary { flex: 1 1 100%; }
+  .stage-bar:not(.stage-foot) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .stage-bar:not(.stage-foot)::-webkit-scrollbar { display: none; }
+  .stage-bar .chip { flex: none; }
+  .stage-foot .seg { margin-left: 0; }
+  .ev-item-head { gap: 8px 16px; }
+  .ev-item-head:hover { box-shadow: -8px 0 0 var(--bar), 8px 0 0 var(--bar); }
+  .ev-body { padding-left: 0; }
+  .ev-body .grp { padding: 0 8px; }
+  .srow .slider input[type="range"] { width: 120px; }
+  .srow .input.words, .srow .input.name-field, .srow .input.text-field, .srow .input.font-name { width: 100%; }
+  .srow.wide .gr-ctl, .srow:has(.input.words, .input.name-field, .input.text-field, .input.font-name) .gr-ctl { width: 100%; }
+  .sound-rule { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sound-rule .slider { grid-column: 1; }
+  .sound-rule-end { justify-self: end; }
+}
+@media (prefers-reduced-motion: reduce) { .ev-item.open .ev-open > svg { transition: none; } }

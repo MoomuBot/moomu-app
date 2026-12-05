@@ -8,7 +8,7 @@ import { Command } from 'cmdk';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './api';
 import { AlertsPage } from './alertsPage';
-import { AlertStylePage } from './alertStyle';
+import { AnnouncementsPage } from './announcements';
 import { ROLE_NAMES, useChannel } from './channel';
 import { CommandsPage } from './bot';
 import { GiveawaysPage } from './giveaways';
@@ -36,20 +36,20 @@ const PAGES: Page[] = [
   { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
   { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
   { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },
+  { path: '/app/announcements', label: 'Chat announcements', icon: 'message', view: AnnouncementsPage, group: 'Chat' },
   { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },
   { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
   { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community' },
 ];
 /** Pages that are not in the sidebar, shown under the page they belong to. */
-const SUBPAGES: Page[] = [
-  { path: '/app/alerts/style', label: 'Alert style', icon: 'palette', view: AlertStylePage, group: 'Stream', nav: '/app/alerts' },
-];
+const SUBPAGES: Page[] = [];
 /** Old addresses keep working: bookmarks, Moomu Control and older links. */
 const MOVED: Record<string, string> = {
   '/app/stats': '/app',
   '/app/overlay': '/app/overlays',
   '/app/bot': '/app/commands',
-  '/app/chat-alerts': '/app/alerts?tab=chat',
+  '/app/chat-alerts': '/app/announcements',
+  '/app/alerts/style': '/app/alerts?tab=look',
   '/app/loyalty': '/app/points',
   '/app/store': '/app/points',
 };
@@ -273,7 +273,8 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
-    { label: 'Edit alert style', icon: 'palette', when: true, run: () => go('/app/alerts/style') },
+    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?tab=look') },
+    { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },
     { label: 'Open Settings', icon: 'settings', when: true, run: () => { onClose(); openSettings('account'); } },

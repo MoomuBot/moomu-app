@@ -56,6 +56,24 @@ html, body {
 #stage.h-right .alert { align-items: flex-end; }
 #stage.v-bottom .alert { flex-direction: column-reverse; }
 
+/* The image or GIF picked for this kind of alert, over the alert (under it
+   at the bottom of the screen, where the stack is reversed) */
+.art {
+  display: none;
+  order: -1;
+  height: 3.6em;
+  width: auto;
+  max-width: 14em;
+  object-fit: contain;
+  margin-bottom: 0.35em;
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity calc(0.3s * var(--speed)) ease, transform calc(0.45s * var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+.alert.has-art .art { display: block; }
+.alert.art-in .art { opacity: 1; transform: none; }
+#stage.v-bottom .art { order: 1; margin-bottom: 0.35em; }
+
 /* The pill clips the row while it opens and closes */
 .pill {
   display: flex;

@@ -1,13 +1,7 @@
 {
-  "testAlerts": {
-    "type": "button",
-    "label": "Test all alert types",
-    "value": "test",
-    "group": "Testing"
-  },
   "position": {
     "type": "dropdown",
-    "label": "Position in the canvas (when there is room left over)",
+    "label": "Position in the canvas",
     "value": "middle-center",
     "options": {
       "top-left": "Top left",
@@ -143,139 +137,46 @@
     "value": "#000000",
     "group": "Style"
   },
-  "duration": {
-    "type": "number",
-    "label": "Time fully open (seconds)",
-    "value": 5,
-    "min": 1,
-    "max": 30,
-    "step": 1,
-    "group": "Behavior"
-  },
-  "showMessages": {
-    "type": "checkbox",
-    "label": "Show viewer messages",
-    "value": true,
-    "group": "Behavior"
-  },
-  "minTip": {
-    "type": "number",
-    "label": "Minimum tip / Super Chat to show",
-    "value": 0,
-    "min": 0,
-    "step": 1,
-    "group": "Behavior"
-  },
-  "minCheer": {
-    "type": "number",
-    "label": "Minimum bits / KICKs to show",
-    "value": 1,
-    "min": 1,
-    "step": 1,
-    "group": "Behavior"
-  },
-  "minRaid": {
-    "type": "number",
-    "label": "Minimum raid viewers to show",
-    "value": 0,
-    "min": 0,
-    "step": 1,
-    "group": "Behavior"
-  },
-  "maxQueue": {
-    "type": "number",
-    "label": "Max alerts waiting in line",
-    "value": 50,
-    "min": 1,
-    "max": 500,
-    "step": 1,
-    "group": "Behavior"
-  },
-  "enableFollow": {
-    "type": "checkbox",
-    "label": "Follows",
-    "value": true,
-    "group": "Events"
-  },
-  "enableSub": {
-    "type": "checkbox",
-    "label": "Subs, resubs and YouTube memberships",
-    "value": true,
-    "group": "Events"
-  },
-  "enableGift": {
-    "type": "checkbox",
-    "label": "Gift subs and gift bombs",
-    "value": true,
-    "group": "Events"
-  },
-  "enableTip": {
-    "type": "checkbox",
-    "label": "Tips and Super Chats",
-    "value": true,
-    "group": "Events"
-  },
-  "enableCheer": {
-    "type": "checkbox",
-    "label": "Bits and Kick KICKs",
-    "value": true,
-    "group": "Events"
-  },
-  "enableRaid": {
-    "type": "checkbox",
-    "label": "Raids",
-    "value": true,
-    "group": "Events"
-  },
-  "enableHost": {
-    "type": "checkbox",
-    "label": "Hosts",
-    "value": true,
-    "group": "Events"
-  },
-  "enableChannelPoints": {
-    "type": "checkbox",
-    "label": "Twitch channel point redemptions",
-    "value": true,
-    "group": "Events"
-  },
-  "enableStore": {
-    "type": "checkbox",
-    "label": "StreamElements store redemptions",
-    "value": true,
-    "group": "Events"
-  },
-  "enableMerch": {
-    "type": "checkbox",
-    "label": "Merch purchases",
-    "value": true,
-    "group": "Events"
-  },
-  "enableCharity": {
-    "type": "checkbox",
-    "label": "Charity donations",
-    "value": true,
-    "group": "Events"
-  },
-  "enableOther": {
-    "type": "checkbox",
-    "label": "Any other event type",
-    "value": true,
-    "group": "Events"
-  },
-  "alertSound": {
-    "type": "sound-input",
-    "label": "Alert sound (optional)",
+  "textFollow": {
+    "type": "text",
+    "label": "Follow words (empty: \"just followed\")",
     "value": "",
-    "group": "Sound"
+    "group": "Text"
   },
-  "volume": {
-    "type": "slider",
-    "label": "Volume",
-    "value": 50,
-    "min": 0,
-    "max": 100,
-    "step": 1,
-    "group": "Sound"
+  "textSub": {
+    "type": "text",
+    "label": "Sub words (empty: \"subscribed\")",
+    "value": "",
+    "group": "Text"
+  },
+  "textGift": {
+    "type": "text",
+    "label": "Gifted subs words (empty: \"gifted\")",
+    "value": "",
+    "group": "Text"
+  },
+  "textTip": {
+    "type": "text",
+    "label": "Tip words (empty: \"sent a tip\")",
+    "value": "",
+    "group": "Text"
+  },
+  "textCheer": {
+    "type": "text",
+    "label": "Bits words (empty: \"cheered\")",
+    "value": "",
+    "group": "Text"
+  },
+  "textRaid": {
+    "type": "text",
+    "label": "Raid words (empty: \"is raiding\")",
+    "value": "",
+    "group": "Text"
+  },
+  "textRedemption": {
+    "type": "text",
+    "label": "Redemption words (empty: \"redeemed\")",
+    "value": "",
+    "group": "Text"
   }
 }
