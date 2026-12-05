@@ -721,10 +721,14 @@
       mute: (m) => { if (w && w.mute) w.mute(m); },
     };
     const resolve = (list) => {
-      const o = (list || []).find((x) => x.id === id) || (builtin ? { id, builtin: id } : null);
+      // Until the streamer saves overlays, the plain link and &widget=chat
+      // show Moomu's defaults. After that, a deleted overlay stays deleted.
+      const o = list ? list.find((x) => x.id === id) : builtin ? { id, builtin: id } : null;
       if (!o) return null;
-      const base = o.builtin ? DEFAULTS[o.builtin] : null;
-      const code = base ? Object.assign({}, base, { values: Object.assign({}, base.values, o.values || {}) }) : o.code;
+      // Alerts can run the streamer's own code in place of Moomu's design.
+      const own = o.builtin === 'alerts' && o.code ? Object.assign({}, o.code, { alerts: true }) : null;
+      const base = o.builtin && !own ? DEFAULTS[o.builtin] : null;
+      const code = own || (base ? Object.assign({}, base, { values: Object.assign({}, base.values, o.values || {}) }) : o.code);
       return code ? { code, sounds: o.sounds || [], name: o.name, resolution: Number(o.resolution) || null } : null;
     };
     const show = (o) => {

@@ -32,8 +32,9 @@
 //                       moment it arrives.
 // An alert's view has soundUrl and imageUrl when the streamer picked an
 // uploaded sound or image for that alert type; the page plays the sound.
-// StreamElements widgets work too: onWidgetLoad, onEventReceived, SE_API
-// and {{field}} placeholders.
+// StreamElements widgets work too: onWidgetLoad, onEventReceived,
+// onSessionUpdate, SE_API and {{field}} placeholders, with the same field
+// JSON and the same event shapes, so a widget pastes in as it is.
 (() => {
   'use strict';
   const handlers = {};
@@ -66,7 +67,12 @@
   };
   window.SE_API = {
     resumeQueue() { resumes = true; window.Moomu.done(); },
-    store: { get: () => Promise.resolve(null), set() {} },
+    // Kept while the frame is open; nothing leaves the sandbox.
+    store: {
+      _v: {},
+      get(k) { return Promise.resolve(k in this._v ? this._v[k] : null); },
+      set(k, v) { this._v[k] = v; return Promise.resolve(); },
+    },
     counters: { get: () => Promise.resolve(null) },
     sanitize: (m) => Promise.resolve({ result: { message: (m && m.message) || '' }, skip: false }),
     cheerFilter: (m) => Promise.resolve(m),
@@ -154,8 +160,22 @@
   };
   // A Moomu event as StreamElements' onEventReceived has it.
   const seEvent = (e) => {
+    const s = seBase(e);
+    if (s && s.event && s.listener !== 'message') {
+      // What StreamElements puts on every event: ids (widgets skip repeats
+      // by them), the platform and the shown name.
+      const id = String(e.seq || '');
+      s.event = Object.assign({ _id: id, activityId: id, provider: e.platform || 'twitch', displayName: nameOf(e) }, s.event);
+    }
+    return s;
+  };
+  const seBase = (e) => {
     const name = nameOf(e);
     const tier = e.tier || '1000';
+    // YouTube's and Kick's own kinds have their own StreamElements listeners.
+    if (e.platform === 'youtube' && e.kind === 'tip') return { listener: 'superchat-latest', event: { name, amount: e.amount || 0, message: e.message || '', type: 'superchat' } };
+    if (e.platform === 'youtube' && e.kind === 'subscriber') return { listener: 'sponsor-latest', event: { name, amount: e.amount || 1, message: e.message || '', type: 'sponsor' } };
+    if (e.platform === 'kick' && e.kind === 'cheer') return { listener: 'kicks-latest', event: { name, amount: e.amount || 0, message: e.message || '', type: 'kicks' } };
     switch (e.kind) {
       case 'follow': return { listener: 'follower-latest', event: { name, type: 'follower' } };
       case 'subscriber': return { listener: 'subscriber-latest', event: { name, amount: e.amount || 1, tier, message: e.message || '', type: 'subscriber' } };
@@ -175,6 +195,18 @@
       case 'chat': return seChat(e, name);
       default: return null;
     }
+  };
+  const symbolOf = (code) => {
+    try {
+      const p = new Intl.NumberFormat('en', { style: 'currency', currency: code }).formatToParts(0).find((x) => x.type === 'currency');
+      return p ? p.value : '$';
+    } catch (e) { return '$'; }
+  };
+  // The tip currency: the channel's, or the latest tip's.
+  const currencyOf = (f) => {
+    const tip = ((f.data && f.data.latest) || []).find((e) => e.kind === 'tip' && e.currency);
+    const code = String(f.currency || (tip && tip.currency) || 'USD').toUpperCase();
+    return { code, symbol: symbolOf(code), name: code };
   };
   const seSession = (d) => {
     const data = {};
@@ -202,6 +234,7 @@
     if (f.type === 'data') {
       window.Moomu.data = f.data;
       emit('data', f.data);
+      dispatch('onSessionUpdate', { session: seSession(f.data).data });
     } else if (f.type === 'event') {
       const e = f.event;
       emit('event', e);
@@ -282,10 +315,10 @@
     }
     dispatch('onWidgetLoad', {
       fieldData: fields,
-      channel: { username: f.channel || '', id: '' },
+      channel: { username: f.channel || '', id: '', provider: f.platform || '' },
       session: seSession(f.data),
       recents: [],
-      currency: { code: 'USD', symbol: '$', name: 'U.S. Dollar' },
+      currency: currencyOf(f),
       overlay: { isEditorMode: !!f.preview, muted: false },
     });
     if (f.data) emit('data', f.data);

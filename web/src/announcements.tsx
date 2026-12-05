@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api, type ChatAlertGroup, type ChatAlertInfo, type ChatAlertSettings, type ChatAlertsView } from './api';
-import { AmountField } from './alertsPage';
+import { AmountField } from './alertEditor';
 import { useChannel } from './channel';
 import { PageHead } from './pages';
 import { Link } from './router';
@@ -112,7 +112,7 @@ export function AnnouncementsPage() {
       </div>
       {view && (
         <p className="sect-foot">
-          Sent by {view.sender.kind === 'sylva' ? 'MoomuBot' : 'your own account'}. What shows on stream is on <Link href="/app/alerts">Alerts</Link>.
+          Sent by {view.sender.kind === 'sylva' ? 'MoomuBot' : 'your own account'}. What shows on stream is on <Link href="/app/overlays?o=alerts">Overlays</Link>.
         </p>
       )}
     </div>
