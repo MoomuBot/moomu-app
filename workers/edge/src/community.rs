@@ -1,14 +1,14 @@
 //! Counters and quotes in the channel's Durable Object (see
-//! `sylva_core::community`): answering `!deaths`, `!quote` and friends in
+//! `moomu_core::community`): answering `!deaths`, `!quote` and friends in
 //! chat and in the test chat, and the dashboard's quote list.
 
-use serde::{Deserialize, Serialize};
-use sylva_core::alerts::Invalid;
-use sylva_core::bot::{BotSettings, UserLevel};
-use sylva_core::community::{
+use moomu_core::alerts::Invalid;
+use moomu_core::bot::{BotSettings, UserLevel};
+use moomu_core::community::{
     clean_quote, counter_action, quote_line, quote_lookup, CounterAction, Quote, QuoteLookup,
     MAX_QUOTES,
 };
+use serde::{Deserialize, Serialize};
 use worker::*;
 
 use crate::channel::ChannelDo;

@@ -200,7 +200,7 @@ export function HomePage() {
         </div>
       </PageHead>
 
-      {failed && !ready && <div className="notice danger" role="alert">Sylva could not load your numbers. Refresh to try again.</div>}
+      {failed && !ready && <div className="notice danger" role="alert">Moomu could not load your numbers. Refresh to try again.</div>}
 
       <div className="totals" role="group" aria-label="Totals">
         <Total label="Followers" value={now?.follows} before={before?.follows} vs={p.vs} fmt={num} />

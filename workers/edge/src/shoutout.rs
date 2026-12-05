@@ -1,15 +1,15 @@
 //! Shoutouts in the channel's Durable Object (the settings, the line and
-//! Twitch's limits are in `sylva_core::shoutout`).
+//! Twitch's limits are in `moomu_core::shoutout`).
 //!
 //! `!so @name` and the automatic shoutouts post a line in chat as the bot,
 //! with the streamer's last category from Twitch. While the stream is live,
 //! Twitch's own shoutout card goes out too, sent by whoever moderates for
-//! Sylva (Sylva_Bot), which needs `moderator:manage:shoutouts`. Without it
+//! Moomu (MoomuBot), which needs `moderator:manage:shoutouts`. Without it
 //! the chat line still posts, and the dashboard says what is missing.
 
+use moomu_core::shoutout::{self as core, line, native_due, ShoutoutSettings};
+use moomu_core::Event;
 use serde::Serialize;
-use sylva_core::shoutout::{self as core, line, native_due, ShoutoutSettings};
-use sylva_core::Event;
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -126,7 +126,7 @@ impl ChannelDo {
     }
 
     /// Twitch's own shoutout card. Twitch allows it only while live, once
-    /// every 2 minutes and to the same streamer once an hour, so Sylva
+    /// every 2 minutes and to the same streamer once an hour, so Moomu
     /// keeps to that and stays quiet otherwise.
     async fn native_shoutout(&self, to: &str, now: i64) -> Result<()> {
         let Some(from) = self.broadcaster_id() else {
@@ -155,7 +155,7 @@ impl ChannelDo {
             .await?;
         match status {
             200..=299 | 429 => {
-                // A 429 is Twitch's own wait: count it as sent so Sylva waits too.
+                // A 429 is Twitch's own wait: count it as sent so Moomu waits too.
                 self.mark_used("so:native", now)?;
                 self.mark_used(&one, now)?;
                 if status != 429 {

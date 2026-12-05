@@ -1,10 +1,10 @@
-//! Chat alerts in the channel's Durable Object (see `sylva_core::chat_alerts`):
+//! Chat alerts in the channel's Durable Object (see `moomu_core::chat_alerts`):
 //! the settings, the dashboard view, and posting the lines when Twitch
 //! events arrive. Lines are sent by the same account as the chat bot.
 
+use moomu_core::chat_alerts::{lines_for, ChatAlertSettings, Facts, Group, GROUPS};
+use moomu_core::{Event, Platform};
 use serde::Serialize;
-use sylva_core::chat_alerts::{lines_for, ChatAlertSettings, Facts, Group, GROUPS};
-use sylva_core::{Event, Platform};
 use worker::*;
 
 use crate::channel::ChannelDo;

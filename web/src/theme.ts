@@ -23,7 +23,7 @@ export function getTheme(): Theme {
   return chosen() ?? 'system';
 }
 
-/** Which part of Sylva is on screen; it decides the theme when none was chosen.
+/** Which part of Moomu is on screen; it decides the theme when none was chosen.
  * 'tip' is the public tip page, which wears the dashboard's neutral greys. */
 export type Area = 'app' | 'site' | 'tip' | 'landing';
 // index.html works out the area before the page paints and leaves it here.

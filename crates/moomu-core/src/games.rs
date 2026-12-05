@@ -628,7 +628,7 @@ fn settle(hand: Hand, natural_pays: u32, user: &str, name: &str) -> Play {
 }
 
 /// `!raffle`, as StreamElements runs it: a moderator starts it with an
-/// amount, viewers type `!join`, and one of them wins points that Sylva
+/// amount, viewers type `!join`, and one of them wins points that Moomu
 /// creates (nobody pays in).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

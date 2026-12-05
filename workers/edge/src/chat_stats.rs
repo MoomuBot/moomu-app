@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use worker::*;
 
 use crate::channel::ChannelDo;
-use sylva_core::StoredEvent;
+use moomu_core::StoredEvent;
 
 pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS chat_meta (
@@ -60,6 +60,7 @@ const BOTS: &[&str] = &[
     "nightbot",
     "fossabot",
     "moobot",
+    "moomubot",
     "sylva_bot",
     "wizebot",
     "streamlabs",
@@ -272,7 +273,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn se_snapshot(&self) -> Result<Option<sylva_core::import::SeChatStats>> {
+    fn se_snapshot(&self) -> Result<Option<moomu_core::import::SeChatStats>> {
         #[derive(Deserialize)]
         struct Row {
             body: String,
@@ -286,12 +287,12 @@ impl ChannelDo {
             .and_then(|r| serde_json::from_str(&r.body).ok()))
     }
 
-    /// StreamElements' all time stats become the starting point. What Sylva
+    /// StreamElements' all time stats become the starting point. What Moomu
     /// counted before is dropped, because StreamElements counted the same
     /// chat over that time.
     pub(crate) async fn import_chat_stats(
         &self,
-        se: &sylva_core::import::SeChatStats,
+        se: &moomu_core::import::SeChatStats,
     ) -> Result<()> {
         let now = Date::now().as_millis() as f64;
         self.sql.exec(
@@ -465,7 +466,7 @@ impl ChannelDo {
     /// The command a chat line used, by its main name, when it is one the bot
     /// knows: the streamer's own, a built-in, a counter or a points game.
     pub(crate) fn chat_command(&self, text: Option<&str>) -> Option<String> {
-        let (trigger, _) = sylva_core::bot::parse(text?)?;
+        let (trigger, _) = moomu_core::bot::parse(text?)?;
         let settings = self.bot_settings().ok()?;
         if let Some(i) = settings.find(&trigger) {
             return Some(settings.commands[i].name.clone());
@@ -474,7 +475,7 @@ impl ChannelDo {
             return Some(b.name.to_string());
         }
         if settings.counter(&trigger).is_some()
-            || sylva_core::games::TRIGGERS.contains(&trigger.as_str())
+            || moomu_core::games::TRIGGERS.contains(&trigger.as_str())
         {
             return Some(trigger);
         }

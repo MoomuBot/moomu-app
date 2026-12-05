@@ -1,17 +1,17 @@
-# The Sylva website
+# The Moomu website
 
-Sylva is a website, not a desktop window. It has two parts, served by the same Worker from one origin.
+Moomu is a website, not a desktop window. It has two parts, served by the same Worker from one origin.
 
 ![Landing page](site/landing.png)
 
 ## The landing page, `/`
 
-What Sylva is, what it does, and three steps to start, with Continue with Twitch at the top and bottom. If a sign in fails, the reason shows under the button. Signed in visitors see Open dashboard instead. Unknown pages show a short Page not found.
+What Moomu is, what it does, and three steps to start, with Continue with Twitch at the top and bottom. If a sign in fails, the reason shows under the button. Signed in visitors see Open dashboard instead. Unknown pages show a short Page not found.
 
 ## Other public pages
 
-* `/privacy`: what Sylva keeps, why, who can see it, where it is stored, and how to delete it. Linked from every public page's footer and from Delete account.
-* `/device`: where a streamer approves an app such as Sylva Control (see [api.md](api.md)).
+* `/privacy`: what Moomu keeps, why, who can see it, where it is stored, and how to delete it. Linked from every public page's footer and from Delete account.
+* `/device`: where a streamer approves an app such as Moomu Control (see [api.md](api.md)).
 
 ## Deleting an account
 
@@ -34,11 +34,11 @@ A slim icon rail with the pages (a label shows on hover) and Settings at the bot
 | Overlays | `/app/overlay` | Every overlay as a card with a live preview, Copy link and Edit. Each overlay is one element that fills its own OBS Browser Source; size and place it in OBS. Alerts (pill alerts) and Chat are built in and always there; New overlay adds a copy of either or your own code. Editing an overlay shows it at 1920 by 1080 with Try it buttons, its settings as a form grouped like the widget's fields, sounds (play an uploaded sound on every alert, a follow, a sub, a chat message and so on), and the code for your own overlays. Saved as you go. Each overlay has its own Resolution choice in its editor (720p, 1080p, 1440p, 4K), for the OBS canvas it goes on, and its card names it when it is not 1080p: at anything but 1080p the overlay page lays the overlay out at 1920 by 1080, as the preview shows it, and scales it to the Browser Source, so a 2560 by 1440 source draws it sharp instead of OBS stretching a 1080p picture. 1080p, the default, fills the source as before. Links: the plain overlay link is Alerts, `&widget=chat` is Chat, `&overlay=<id>` any other; links made earlier, including `&scene`, keep working. |
 | Chat bot | `/app/bot` | Turn the bot on, then tabs for your commands (with search and Show all past 12), built-in commands, games (!gamble, !roulette, !slots, !blackjack, !duel and !raffle, each with who can play, a cooldown per viewer and for everyone, smallest and largest bet, what it pays, and the average payback worked out from the odds), timers, counters, quotes and a test chat that shows what the bot would answer. The tab is kept in the address (`#timers`). |
 | Chat alerts | `/app/chat-alerts` | The bot announces subs, resubs, gifted and mass gifted subs, raids, bits, charity donations, ad breaks, hype trains, going live, game and title changes, predictions, polls, follows and watch streaks in chat. Each has a switch, a message of up to 500 characters with its `${variables}`, and minimums for raids, bits, charity and watch streaks. Everything starts off. YouTube and Kick tabs say coming soon. Charity, ads, hype trains, predictions and polls need Allow alerts (`/auth/twitch/start?scopes=alerts`). |
-| Moderation | `/app/moderation` | How strict chat rules are (Off, Relaxed, Standard, Strict or Custom), each rule with its limits, banned words and allowed sites, a box to try a message, and the log of what Sylva did with Lift timeout. |
+| Moderation | `/app/moderation` | How strict chat rules are (Off, Relaxed, Standard, Strict or Custom), each rule with its limits, banned words and allowed sites, a box to try a message, and the log of what Moomu did with Lift timeout. |
 | Loyalty | `/app/loyalty` | Turn points on, name them, set what each way of earning pays, the chat commands, a link to the games on the Chat bot page, and every viewer with their balance, history and a way to add or take away points. |
 | Store | `/app/store` | The queue of redemptions waiting (Done, Refund, and History with Not done), the rewards with their cost, stock, wait and message, opening the store, and the public page's link. |
 | Giveaways | `/app/giveaways` | Starting a giveaway (prize, chat word, who can enter, subscriber luck, entry cost), the current one with its entries, Close entries, Draw a winner, Draw another, Finish and Cancel, and past giveaways with the seed that proves each draw. |
-| Settings | `/app/settings` | The account and Sign out, the team (owner only), the theme (Dark, Light or System), connected apps, which Twitch events reach Sylva, and Delete account. |
+| Settings | `/app/settings` | The account and Sign out, the team (owner only), the theme (Dark, Light or System), connected apps, which Twitch events reach Moomu, and Delete account. |
 
 ![Overview](site/overview.png)
 ![Activity](site/activity.png)
@@ -50,7 +50,7 @@ A slim icon rail with the pages (a label shows on hover) and Settings at the bot
 
 ## Design
 
-The look matches Sylva Control: a near-black page with a warm glow at the top, translucent softly rounded card modules without hard borders, white pill buttons for the main action, grouped pill controls, and one color per kind of event used everywhere that kind appears. Inter with tabular numbers; numbers on the Stats tiles animate with NumberFlow, and page search uses cmdk. Dark is the default. The light theme uses the same tokens with lighter values, and the choice is applied before the page paints, so it never flashes.
+The look matches Moomu Control: a near-black page with a warm glow at the top, translucent softly rounded card modules without hard borders, white pill buttons for the main action, grouped pill controls, and one color per kind of event used everywhere that kind appears. Inter with tabular numbers; numbers on the Stats tiles animate with NumberFlow, and page search uses cmdk. Dark is the default. The light theme uses the same tokens with lighter values, and the choice is applied before the page paints, so it never flashes.
 
 ## How it was checked
 
@@ -59,7 +59,7 @@ The look matches Sylva Control: a near-black page with a warm glow at the top, t
 
 * Every page driven in Chromium with Playwright at 1440 px and at 390 px (phone), in both themes: sign in through the fake Twitch, live events, search, theme change, the phone drawer, and sign out. No page scrolls sideways on a phone.
 * `npm run test:e2e` adds a check for history search: names and messages match regardless of case, and `%` and `_` are taken literally.
-* It checks the chat bot against the fake Twitch: off by default, levels, cooldowns, moderators skipping them, aliases, counts a save cannot change, echoes ignored, the test chat sending nothing, moderation (permission missing, allowing it, refreshing an expired token, keeping it after a plain sign in, delete then timeout, who is skipped, spaced notices, lifting a timeout, and refusing to undo a removed message), counters and quotes (only moderators change them, values a save cannot reset, numbers never reused, Undo restoring a quote's number, the test chat changing nothing, quotes turned off), and timers (refused variables, waiting for chat lines and for going live, going live restarting them, Send now, the bot's own posts not counting as chat, and Send now refused while the bot is off), and loyalty points (one follow bonus however often someone follows, subs, gifts and cheers, watch and chat points paid only while live, viewers who only watch paid once the chat list is allowed, the streamer never paid, `!points`, `!top`, `!give` with too few points, `!addpoints` for moderators only and for viewers Sylva has not seen yet, balances stopping at zero, the dashboard's search, changes and history, and turning points off), and the points store (names chat would misread refused, `!store` with the public link, a reward that needs a message, the wait between buys, sold out, too few points, an unknown reward, done, not done and refund with the points and stock given back, the public page and its viewer lookup, the test chat, and closing the store), and giveaways (chat words Sylva already uses refused, one entry per viewer, the streamer kept out, subscriber luck, an entry cost with too few points said once, a draw anyone can repeat from the seed, no one winning twice, closing entries, and cancelling with the costs given back), and team roles (unknown names, the owner and the owner role refused, someone added before they sign in, an editor changing settings but not the team or the overlay link, a moderator limited to the live parts, a viewer only looking, role changes applying at once, removal taking the channel away even after signing in again, and teammates losing a deleted owner's channel). When a timer is due is covered by unit tests.
+* It checks the chat bot against the fake Twitch: off by default, levels, cooldowns, moderators skipping them, aliases, counts a save cannot change, echoes ignored, the test chat sending nothing, moderation (permission missing, allowing it, refreshing an expired token, keeping it after a plain sign in, delete then timeout, who is skipped, spaced notices, lifting a timeout, and refusing to undo a removed message), counters and quotes (only moderators change them, values a save cannot reset, numbers never reused, Undo restoring a quote's number, the test chat changing nothing, quotes turned off), and timers (refused variables, waiting for chat lines and for going live, going live restarting them, Send now, the bot's own posts not counting as chat, and Send now refused while the bot is off), and loyalty points (one follow bonus however often someone follows, subs, gifts and cheers, watch and chat points paid only while live, viewers who only watch paid once the chat list is allowed, the streamer never paid, `!points`, `!top`, `!give` with too few points, `!addpoints` for moderators only and for viewers Moomu has not seen yet, balances stopping at zero, the dashboard's search, changes and history, and turning points off), and the points store (names chat would misread refused, `!store` with the public link, a reward that needs a message, the wait between buys, sold out, too few points, an unknown reward, done, not done and refund with the points and stock given back, the public page and its viewer lookup, the test chat, and closing the store), and giveaways (chat words Moomu already uses refused, one entry per viewer, the streamer kept out, subscriber luck, an entry cost with too few points said once, a draw anyone can repeat from the seed, no one winning twice, closing entries, and cancelling with the costs given back), and team roles (unknown names, the owner and the owner role refused, someone added before they sign in, an editor changing settings but not the team or the overlay link, a moderator limited to the live parts, a viewer only looking, role changes applying at once, removal taking the channel away even after signing in again, and teammates losing a deleted owner's channel). When a timer is due is covered by unit tests.
 * It also checks the overlay editor (bad layouts are refused, drafts are tidied, publishing pushes the layout to overlays on screen, versions and restore work) and top labels (cheers add up per viewer and reach widgets live).
 
 ## Alert types
@@ -72,7 +72,7 @@ Each kind of alert (follows, subs, gifted subs, cheers, raids, tips, channel poi
 * **Label and message.** The message can use `{name}`, `{amount}` and, for channel points, `{reward}`.
 * **Show what the viewer wrote**, for cheers, subs and tips.
 
-The channel applies these on the server (`crates/sylva-core/src/alerts.rs`): it decides what goes into the queue, and every `play` frame carries the finished text and time on screen, so all overlays show the same thing and old overlay links need no change. A `duration` in an overlay link still overrides the time for that overlay. Test alerts follow the settings too, and the dashboard says when a test only went to Activity.
+The channel applies these on the server (`crates/moomu-core/src/alerts.rs`): it decides what goes into the queue, and every `play` frame carries the finished text and time on screen, so all overlays show the same thing and old overlay links need no change. A `duration` in an overlay link still overrides the time for that overlay. Test alerts follow the settings too, and the dashboard says when a test only went to Activity.
 
 ### Alert sounds and images
 
@@ -107,9 +107,9 @@ The draft and versions live in the channel's Durable Object (`GET /v1/channels/{
 
 ## The chat bot
 
-Off until the streamer turns it on. When a chat line starts with `!` and names a command, the channel's Durable Object checks who may use it and its cooldowns, counts it, writes the reply and sends it with Twitch's Send Chat Message API and Sylva's app token. The `user:bot` and `channel:bot` scopes granted at sign in are what Twitch needs for that, and the reply shows Twitch's Chat Bot badge.
+Off until the streamer turns it on. When a chat line starts with `!` and names a command, the channel's Durable Object checks who may use it and its cooldowns, counts it, writes the reply and sends it with Twitch's Send Chat Message API and Moomu's app token. The `user:bot` and `channel:bot` scopes granted at sign in are what Twitch needs for that, and the reply shows Twitch's Chat Bot badge.
 
-* **Who replies.** Sylva's shared bot account, `sylva_bot`, in every channel, with Twitch's Chat Bot badge. It needs no setup from the streamer: the `channel:bot` permission given at sign in lets it chat there without being a moderator, and its own lines are never read as commands. The account is set with `SYLVA_BOT_USER_ID` and `SYLVA_BOT_LOGIN` (sign in to it at `/auth/twitch/bot`, which asks only for `user:bot` and `user:write:chat`, the two Twitch requires of a sender, to see the two values). Left empty, as in the local tests, the streamer's own account replies instead.
+* **Who replies.** Moomu's shared bot account, MoomuBot (Twitch login in `SYLVA_BOT_LOGIN`), in every channel, with Twitch's Chat Bot badge. It needs no setup from the streamer: the `channel:bot` permission given at sign in lets it chat there without being a moderator, and its own lines are never read as commands. The account is set with `SYLVA_BOT_USER_ID` and `SYLVA_BOT_LOGIN` (sign in to it at `/auth/twitch/bot`, which asks only for `user:bot` and `user:write:chat`, the two Twitch requires of a sender, to see the two values). Left empty, as in the local tests, the streamer's own account replies instead.
 * **Commands.** Every channel starts with `!commands`, `!uptime`, `!lurk` and `!so` (moderators), which are ordinary commands to change or delete. A command has other names, a reply of up to 500 characters, who may use it (everyone, subscribers, VIPs, moderators, or only the streamer) and cooldowns for everyone and per viewer. Moderators skip cooldowns. Up to 100 commands.
 * **Variables** use StreamElements' style so imported commands keep working: `${user}`, `${touser}`, `${1}` to `${9}`, `${args}`, `${channel}`, `${count}`, `${uptime}`, `${random.1-100}` and `${commands}`. A reply with `${uptime}` while offline says the channel is offline. Unknown variables are refused when saving.
 * **Test chat** runs a line through the same code on the server without sending it, as a viewer, subscriber, VIP, moderator or the streamer. The editor's preview uses it too, with the unsaved command.
@@ -138,7 +138,7 @@ Messages the bot posts on a schedule, such as a follow reminder or a Discord lin
 
 ### Built-in commands
 
-Every channel has these without writing a reply (the list is `sylva_core::builtins::BUILTINS`). Each has its own switch, who may use it and a cooldown on the Bot page, and a command or counter of the streamer's with the same name replaces it.
+Every channel has these without writing a reply (the list is `moomu_core::builtins::BUILTINS`). Each has its own switch, who may use it and a cooldown on the Bot page, and a command or counter of the streamer's with the same name replaces it.
 
 * **Stream info:** `!commands` (links to the public page `/c/{login}`), `!uptime`, `!game`, `!title`, `!gamesplayed`, `!followage`, `!followsince`, `!accountage`, `!accountsince`, `!ping`.
 * **Fun:** `!8ball`, `!dadjoke`, `!fact`, `!dictionary`, `!urbandictionary` (off at first, its answers can be rude), `!emotes` (Twitch, 7TV, BetterTTV and FrankerFaceZ; moderators type `!emotes reload`).
@@ -151,15 +151,15 @@ Song request and media queue commands are left out on purpose. Settings saved be
 
 ### Moving from StreamElements
 
-Settings has **Move from StreamElements** for the owner: paste the StreamElements JWT token (Account, Channels, Show secrets) and pick commands, timers and loyalty points. Sylva calls StreamElements' API once with it and never stores it. Commands come over one at a time, so one Sylva cannot keep (an unknown variable, a name already used) is listed with the reason instead of stopping the rest; common variables such as `${user.name}` are renamed. A timer that rotates several messages becomes one timer per message. Points and watch time come over for the top 1000 viewers, each keeping whichever is higher, so running the import twice changes nothing. `!watchtime` answers from the watch time Sylva counts each time it pays watch points. Code: `sylva_core::import` and the Worker's `import`.
+Settings has **Move from StreamElements** for the owner: paste the StreamElements JWT token (Account, Channels, Show secrets) and pick commands, timers and loyalty points. Moomu calls StreamElements' API once with it and never stores it. Commands come over one at a time, so one Moomu cannot keep (an unknown variable, a name already used) is listed with the reason instead of stopping the rest; common variables such as `${user.name}` are renamed. A timer that rotates several messages becomes one timer per message. Points and watch time come over for the top 1000 viewers, each keeping whichever is higher, so running the import twice changes nothing. `!watchtime` answers from the watch time Moomu counts each time it pays watch points. Code: `moomu_core::import` and the Worker's `import`.
 
 ## Moderation
 
-Every delete, timeout and ban is done by Sylva_Bot, never by the streamer's
-account. The bot gives Sylva its moderator scopes once at `/auth/twitch/bot`
+Every delete, timeout and ban is done by MoomuBot, never by the streamer's
+account. The bot gives Moomu its moderator scopes once at `/auth/twitch/bot`
 (its sealed token is kept like a streamer's grant), and each streamer makes it
-a moderator with `/mod sylva_bot`. The Moderation page checks that and says
-so when the bot is not a moderator yet. Only a Sylva with no shared bot falls
+a moderator with `/mod` and the bot's login. The Moderation page checks that and says
+so when the bot is not a moderator yet. Only a Moomu with no shared bot falls
 back to the streamer's own permission.
 
 Off until the streamer picks a preset. Each chat line is checked in the channel's Durable Object before the bot sees it; a line that breaks a rule gets no bot answer.
@@ -198,16 +198,16 @@ Once points are on, viewers can bet them in chat. Every game starts on, and each
 - `!blackjack 100` (or `!bj`), then `!hit` or `!stand`. The bet is taken at the deal. Blackjack pays 3 to 2 and the dealer stands on 17. A hand left for 2 minutes stands on the viewer's next blackjack command.
 - `!duel @name 100`: the other viewer has 2 minutes to `!accept` or `!deny`. Both need the bet; the winner takes it.
 
-`!raffle` works like StreamElements': a moderator types `!raffle` (for the maximum amount) or `!raffle 1000`, viewers type `!join`, and when the time is up one of them wins points that Sylva creates. The Raffle card on the Loyalty page has its switch (on by default) and, under Edit, the duration (30 seconds), the maximum amount (3,000) and the start, running and end messages with `{points}`, `{pointsname}`, `{time}` and `{winner}`. The running message goes out halfway through raffles of 20 seconds or more. Its changes save by themselves. A giveaway open with the keyword `join` takes `!join` first, so new giveaways start with `enter`.
+`!raffle` works like StreamElements': a moderator types `!raffle` (for the maximum amount) or `!raffle 1000`, viewers type `!join`, and when the time is up one of them wins points that Moomu creates. The Raffle card on the Loyalty page has its switch (on by default) and, under Edit, the duration (30 seconds), the maximum amount (3,000) and the start, running and end messages with `{points}`, `{pointsname}`, `{time}` and `{winner}`. The running message goes out halfway through raffles of 20 seconds or more. Its changes save by themselves. A giveaway open with the keyword `join` takes `!join` first, so new giveaways start with `enter`.
 
-The game words count as Sylva's own, so a giveaway cannot use them. A custom command with the same name still wins.
+The game words count as Moomu's own, so a giveaway cannot use them. A custom command with the same name still wins.
 
 ## Points store
 
 Rewards viewers buy with loyalty points. Closed until the streamer opens it, and it needs points on.
 
 * **Rewards** have a name, a cost (1 to 10,000,000), an optional description, an optional limited stock, a wait per viewer between buys (none up to a week), and optionally a message the viewer must add, such as a song name. A reward can be hidden without deleting it. Names cannot start with a number, since chat reads that as a reward's place in the list.
-* **In chat**, `!store` (or `!rewards`) lists them with their numbers and the public page's link; `!redeem 2` or `!redeem song request` buys one, with the message after it. Sylva answers when the reward is sold out, the viewer must still wait, the message is missing, or the viewer has too few points, and otherwise takes the points and says so.
+* **In chat**, `!store` (or `!rewards`) lists them with their numbers and the public page's link; `!redeem 2` or `!redeem song request` buys one, with the message after it. Moomu answers when the reward is sold out, the viewer must still wait, the message is missing, or the viewer has too few points, and otherwise takes the points and says so.
 * **The queue** on the Store page lists what is waiting, oldest first, with the viewer's message. Done moves it to History (with Undo), and Refund gives the points back and returns a limited reward to the stock.
 * **The public page** at `/s/{twitch name}` shows the rewards, the top ten, and lets a viewer look up their points. It works for any channel with points on, and says so plainly otherwise.
 
@@ -220,10 +220,10 @@ Rewards viewers buy with loyalty points. Closed until the streamer opens it, and
 
 Viewers enter with a word in chat, and the streamer draws when ready. One giveaway runs at a time.
 
-* **Starting one** takes a prize, the chat word (such as `join`, so viewers type `!join`), who can enter (everyone, subscribers, VIPs or moderators), subscriber luck (subscribers, VIPs and moderators get up to 5 tickets instead of 1), and an entry cost in loyalty points (needs points on). Words Sylva already answers to, such as a command, a counter, `points` or `redeem`, are refused. Sylva posts the giveaway in chat when the bot is on.
+* **Starting one** takes a prize, the chat word (such as `join`, so viewers type `!join`), who can enter (everyone, subscribers, VIPs or moderators), subscriber luck (subscribers, VIPs and moderators get up to 5 tickets instead of 1), and an entry cost in loyalty points (needs points on). Words Moomu already answers to, such as a command, a counter, `points` or `redeem`, are refused. Moomu posts the giveaway in chat when the bot is on.
 * **Entries** are silent so chat stays readable: one per viewer, the streamer never enters, and a viewer short of points is told once. The page shows the newest 500 and refreshes every few seconds. Up to 50,000 entries are taken.
 * **Drawing** closes entries and posts the winner in chat. Draw another picks again, never someone who already won. Finish ends it. Cancel, before anyone wins, gives every entry cost back.
-* **Fair draws.** When a giveaway opens, Sylva picks a secret seed and shows its SHA-256 hash. The seed itself is shown after the first draw, so anyone can check it matches the hash and was fixed before anyone entered. Winner number N is found by hashing `seed:N` with SHA-256, reading the first 8 bytes as a number (big endian), taking it modulo the total tickets, and counting through the entries in the order they came in, skipping earlier winners.
+* **Fair draws.** When a giveaway opens, Moomu picks a secret seed and shows its SHA-256 hash. The seed itself is shown after the first draw, so anyone can check it matches the hash and was fixed before anyone entered. Winner number N is found by hashing `seed:N` with SHA-256, reading the first 8 bytes as a number (big endian), taking it modulo the total tickets, and counting through the entries in the order they came in, skipping earlier winners.
 * The last 50 giveaways are kept with their winners and seeds.
 
 `GET` and `POST /v1/channels/{key}/giveaways` read and start them, and `POST .../giveaways/{id}/close`, `.../draw`, `.../end` and `.../cancel` run the current one.
@@ -232,14 +232,14 @@ Viewers enter with a word in chat, and the streamer draws when ready. One giveaw
 
 ## Team
 
-The owner adds people who help run the channel. Each signs in to Sylva with their own Twitch account and finds the channel next to their own, in a channel picker at the bottom of the sidebar.
+The owner adds people who help run the channel. Each signs in to Moomu with their own Twitch account and finds the channel next to their own, in a channel picker at the bottom of the sidebar.
 
 ![The team card on Settings: an editor, a moderator and a viewer](site/team.png)
 
 * **Roles.** An **Editor** changes everything except the team and the overlay link (a new link would break the owner's OBS). A **Moderator** runs the live parts: the alert queue (pause, mute, skip, replay), lifting timeouts, adding and taking away points, the store queue, giveaways, quotes, counters and the test chats. Everything else is read only for them. A **Viewer** sees every page and changes nothing. Up to 25 people.
-* **Adding someone** takes their Twitch name and a role, on Settings. They can be added before they ever sign in to Sylva. Changing a role or removing someone applies on their next click, with no sign out needed.
+* **Adding someone** takes their Twitch name and a role, on Settings. They can be added before they ever sign in to Moomu. Changing a role or removing someone applies on their next click, with no sign out needed.
 * **What teammates see.** A line at the top of every page says what their role can do, settings they cannot change are greyed out, and the overlay page explains why its links stay with the owner and editors. Permissions that only the owner can give Twitch, such as Allow moderation, are left to the owner.
-* **The server decides.** Every channel request is checked against the role (`sylva_core::team::allows`), so hiding a button is a courtesy, not the protection.
+* **The server decides.** Every channel request is checked against the role (`moomu_core::team::allows`), so hiding a button is a courtesy, not the protection.
 
 The team is stored in the directory, keyed by Twitch user, and each teammate's account keeps a copy of its roles, refreshed at every sign in and on every change, so ordinary requests never ask the directory. `GET /v1/channels/{key}/team`, `POST .../team` (`{"login": "name", "role": "editor"}`) and `POST .../team/{id}/remove` manage it, for the owner only.
 
@@ -252,7 +252,7 @@ Every widget is the overlay page with `&widget=` added to the same private link,
 | Alert box | nothing | Alerts, one at a time, as set in Alerts. |
 | Event list | `&widget=feed` (`&limit=` 1 to 20, default 5) | The newest follows, subs, gifts, cheers, raids, tips and redemptions. |
 | Latest label | `&widget=latest&kind=follow` (or `subscriber`, `communityGift`, `cheer`, `raid`) | One line with the latest of that kind. |
-| Top label | `&widget=top&kind=cheer` (or `communityGift`) | The top cheerer or gifter since the stream went live (or the last 24 hours when Sylva has not seen it go live). |
+| Top label | `&widget=top&kind=cheer` (or `communityGift`) | The top cheerer or gifter since the stream went live (or the last 24 hours when Moomu has not seen it go live). |
 | Goal bar | `&widget=goal` | The goal set on the Overlay page: followers, subs (new, resubs and each gifted sub) or bits, counted from when it was started. |
 | Chat box | `&widget=chat` (`&limit=` 1 to 30, default 12) | Chat lines as they arrive. |
 
@@ -281,14 +281,14 @@ built-in widgets in the draft.
 
 The overlay editor's **Add widget > Custom code** places the streamer's own HTML, CSS and JavaScript on the canvas. It is plain web code, the same thing OBS's browser runs, so there is no build step and nothing extra to load. **Edit code** opens an editor with HTML, CSS, JavaScript and Fields tabs, a live preview at the widget's size, and buttons that send a test follow, sub, gift, cheer, raid or chat line.
 
-Each one runs in a sandboxed frame (`/overlay-frame`, served with `Content-Security-Policy: sandbox allow-scripts`), so its code has an origin of its own: it cannot read Sylva's cookies, the overlay link or the page around it, and a broken widget cannot break the rest of the overlay. It may load fonts, images and libraries from anywhere.
+Each one runs in a sandboxed frame (`/overlay-frame`, served with `Content-Security-Policy: sandbox allow-scripts`), so its code has an origin of its own: it cannot read Moomu's cookies, the overlay link or the page around it, and a broken widget cannot break the rest of the overlay. It may load fonts, images and libraries from anywhere.
 
-The code gets `Sylva`:
+The code gets `Moomu`:
 
-- `Sylva.fields`: the widget's settings, by key.
-- `Sylva.data`: what the overlay knows now (`recent`, `latest`, `top`, `chat`, `goal`).
-- `Sylva.on(type, fn)`: `'event'` for every live event, a kind such as `'follow'`, `'subscriber'`, `'communityGift'`, `'cheer'`, `'raid'`, `'tip'`, `'redemption'` or `'chat'`, and `'data'` and `'top'`.
-- In alert mode, `Sylva.on('alert', fn)` gets `{ id, event, view }` and `Sylva.done()` moves the queue on. A widget that plays alerts takes the alert box's place, so a scene has one or the other. If it never calls `done()`, the overlay moves on 15 seconds after the alert's time.
+- `Moomu.fields`: the widget's settings, by key.
+- `Moomu.data`: what the overlay knows now (`recent`, `latest`, `top`, `chat`, `goal`).
+- `Moomu.on(type, fn)`: `'event'` for every live event, a kind such as `'follow'`, `'subscriber'`, `'communityGift'`, `'cheer'`, `'raid'`, `'tip'`, `'redemption'` or `'chat'`, and `'data'` and `'top'`.
+- In alert mode, `Moomu.on('alert', fn)` gets `{ id, event, view }` and `Moomu.done()` moves the queue on. A widget that plays alerts takes the alert box's place, so a scene has one or the other. If it never calls `done()`, the overlay moves on 15 seconds after the alert's time.
 
 StreamElements custom widgets can be pasted in: the Fields tab takes their JSON as is, `{{field}}` placeholders are filled in HTML, CSS and JavaScript, and `onWidgetLoad`, `onEventReceived` (follower, subscriber, cheer, raid, tip and message listeners) and `SE_API.resumeQueue()` work. `SE_API.store` and counters answer with nothing.
 

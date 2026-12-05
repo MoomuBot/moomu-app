@@ -1,4 +1,4 @@
-//! Sylva's edge Worker.
+//! Moomu's edge Worker.
 //!
 //! Routes (any other GET is the dashboard, embedded from `web/dist`):
 //! * `GET  /auth/twitch/start`, `/auth/twitch/callback`, `POST /auth/sign-out`:
@@ -8,8 +8,8 @@
 //!   shards point here), checks the signature and hands each event to its
 //!   channel's Durable Object.
 //! * `/v1/channels/{key}/...`: the channel API, for the channel's owner and
-//!   team (each role's limits are `sylva_core::team::allows`):
-//!   * `GET ws` is the realtime socket (see `sylva_core::protocol`). An
+//!   team (each role's limits are `moomu_core::team::allows`):
+//!   * `GET ws` is the realtime socket (see `moomu_core::protocol`). An
 //!     overlay link's `?token=` also opens it, as an overlay only.
 //!   * `GET state`, `GET events?after=&limit=` (oldest first),
 //!     `GET history?before=&limit=&filter=alerts|chat|all` (newest first),
@@ -37,7 +37,7 @@
 //!
 //! Who may call the channel API: the signed in owner or a teammate (session
 //! cookie or an app's API token), as far as their role allows, or anyone with `Authorization: Bearer <SYLVA_ADMIN_TOKEN>` (tests and setup).
-//! Requests that change something with a cookie must come from Sylva's own
+//! Requests that change something with a cookie must come from Moomu's own
 //! pages (`Origin` check).
 
 mod account;
@@ -81,10 +81,10 @@ mod web;
 pub use account::{AccountDo, DirectoryDo};
 pub use channel::ChannelDo;
 use channel::{ACCESS_HEADER, CHANNEL_HEADER, TOKEN_HEADER};
+use moomu_core::team::{self as roles, Role};
+use moomu_core::twitch::{self, WebhookHeaders, WebhookMessage};
+use moomu_core::{Actor, Event, EventKind, Platform};
 use serde_json::json;
-use sylva_core::team::{self as roles, Role};
-use sylva_core::twitch::{self, WebhookHeaders, WebhookMessage};
-use sylva_core::{Actor, Event, EventKind, Platform};
 use worker::js_sys;
 use worker::*;
 
@@ -124,7 +124,7 @@ fn overlay_html() -> &'static str {
 #[derive(PartialEq)]
 enum Caller {
     Admin,
-    /// The owner or a teammate. `via_token` is an app such as Sylva Control with an
+    /// The owner or a teammate. `via_token` is an app such as Moomu Control with an
     /// API token, rather than a browser with the session cookie.
     Member {
         role: Role,
@@ -140,7 +140,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let path = req.path().replace("%3A", ":").replace("%3a", ":");
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (req.method(), segs.as_slice()) {
-        (Method::Get, ["health"]) => Response::ok("Sylva edge is running."),
+        (Method::Get, ["health"]) => Response::ok("Moomu edge is running."),
         (Method::Get, ["auth", "twitch", "start"]) => auth::start(&req, &env).await,
         (Method::Get, ["auth", "twitch", "callback"]) => auth::callback(&req, &env).await,
         (Method::Get, ["auth", "twitch", "bot"]) => auth::bot_start(&req, &env).await,
@@ -160,7 +160,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             // Approving apps and managing them needs the browser session:
             // an app cannot approve or list other apps.
             let Some(s) = auth::session(&req, &env).await? else {
-                return Response::error("Sign in to Sylva first", 401);
+                return Response::error("Sign in to Moomu first", 401);
             };
             if method != Method::Get && !auth::same_origin(&req) {
                 return Response::error("Forbidden", 403);
@@ -180,7 +180,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             }
             match auth::session(&req, &env).await? {
                 Some(s) => delete::delete_account(req, &env, s).await,
-                None => Response::error("Sign in to Sylva first", 401),
+                None => Response::error("Sign in to Moomu first", 401),
             }
         }
         (Method::Post, ["twitch", "eventsub"]) => eventsub(req, &env).await,
@@ -246,7 +246,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             chat_assets::chat_assets(&env, key).await
         }
         (Method::Get, ["media", key, id]) => {
-            if !valid_key(key) || !sylva_core::media::valid_id(id) {
+            if !valid_key(key) || !moomu_core::media::valid_id(id) {
                 return Response::error("Not found", 404);
             }
             stub(&env, key)?
@@ -319,7 +319,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     (Method::Get, ["ws"], Some(token)) => {
                         forward(req, &env, key, rest, Some(&token)).await
                     }
-                    _ => Response::error("Sign in to Sylva first", 401),
+                    _ => Response::error("Sign in to Moomu first", 401),
                 };
             }
             match (method, rest) {
@@ -500,8 +500,8 @@ async fn overlay_link(req: &Request, env: &Env, key: &str, rotate: bool) -> Resu
     }))?)
 }
 
-/// The channel key of a Sylva channel from its Twitch login, or the
-/// response to send when there is none. Only channels with a Sylva account
+/// The channel key of a Moomu channel from its Twitch login, or the
+/// response to send when there is none. Only channels with a Moomu account
 /// count, so a lookup never makes a new object.
 async fn public_key(env: &Env, login: &str) -> Result<std::result::Result<String, Response>> {
     Ok(public_channel(env, login).await?.map(|c| c.key))
@@ -512,7 +512,7 @@ async fn public_channel(
     env: &Env,
     login: &str,
 ) -> Result<std::result::Result<tips::PublicChannel, Response>> {
-    let Some(login) = sylva_core::loyalty::login_arg(login).filter(|l| l.len() <= 25) else {
+    let Some(login) = moomu_core::loyalty::login_arg(login).filter(|l| l.len() <= 25) else {
         return Ok(Err(Response::error("No such channel", 404)?));
     };
     let app = twitch_api::App::new(env).await?;
@@ -538,7 +538,7 @@ async fn public_channel(
     .await?;
     if known.status_code() != 200 {
         return Ok(Err(Response::error(
-            "This channel does not use Sylva",
+            "This channel does not use Moomu",
             404,
         )?));
     }
@@ -632,7 +632,7 @@ async fn platform_link(req: &Request, env: &Env, key: &str, p: Platform) -> Resu
     let mut out = no_store(Response::from_json(&json!({ "url": v["url"] }))?)?;
     out.headers_mut().append(
         "Set-Cookie",
-        &sylva_core::auth::set_cookie(
+        &moomu_core::auth::set_cookie(
             platforms::LINK_COOKIE,
             v["nonce"].as_str().unwrap_or_default(),
             "/auth",
@@ -649,7 +649,7 @@ async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
     let q: std::collections::HashMap<String, String> =
         req.url()?.query_pairs().into_owned().collect();
     let state = q.get("state").cloned().unwrap_or_default();
-    let nonce = sylva_core::auth::cookie(
+    let nonce = moomu_core::auth::cookie(
         &req.headers().get("Cookie")?.unwrap_or_default(),
         platforms::LINK_COOKIE,
     )
@@ -661,7 +661,7 @@ async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
         res.headers_mut().set("Cache-Control", "no-store")?;
         res.headers_mut().append(
             "Set-Cookie",
-            &sylva_core::auth::set_cookie(
+            &moomu_core::auth::set_cookie(
                 platforms::LINK_COOKIE,
                 "",
                 "/auth",
@@ -671,7 +671,7 @@ async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
         )?;
         Ok(res)
     };
-    let key = sylva_core::platforms::parse_link_state(&state).map(|(k, _)| k);
+    let key = moomu_core::platforms::parse_link_state(&state).map(|(k, _)| k);
     let (Some(code), Some(key)) = (q.get("code"), key.filter(|k| valid_key(k))) else {
         // The streamer said no on the platform's page, or the link is broken.
         let why = if q.contains_key("error") {
@@ -767,7 +767,7 @@ async fn kick_webhook(mut req: Request, env: &Env) -> Result<Response> {
     }
     let header =
         |name: &str| -> String { req.headers().get(name).ok().flatten().unwrap_or_default() };
-    let headers = sylva_core::kick::WebhookHeaders {
+    let headers = moomu_core::kick::WebhookHeaders {
         message_id: header("Kick-Event-Message-Id"),
         subscription_id: header("Kick-Event-Subscription-Id"),
         signature: header("Kick-Event-Signature"),
@@ -777,7 +777,7 @@ async fn kick_webhook(mut req: Request, env: &Env) -> Result<Response> {
     };
     let body = req.bytes().await?;
     let now = Date::now().as_millis() as i64;
-    let (message, signature) = match sylva_core::kick::signed_message(&headers, &body, now) {
+    let (message, signature) = match moomu_core::kick::signed_message(&headers, &body, now) {
         Ok(m) => m,
         Err(e) => {
             console_warn!("Kick webhook refused: {e}");
@@ -791,14 +791,14 @@ async fn kick_webhook(mut req: Request, env: &Env) -> Result<Response> {
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     // A channel that is no longer linked: say yes so Kick keeps the
     // webhook on for everyone else.
-    let Some(broadcaster) = sylva_core::kick::broadcaster_id(&v) else {
+    let Some(broadcaster) = moomu_core::kick::broadcaster_id(&v) else {
         return Response::ok("ok");
     };
     let Some(channel) = platform_channel(env, Platform::Kick, &broadcaster).await? else {
         return Response::ok("ok");
     };
     let received_at: String = js_sys::Date::new_0().to_iso_string().into();
-    if let Some(event) = sylva_core::kick::parse(
+    if let Some(event) = moomu_core::kick::parse(
         &headers.event_type,
         &v,
         &channel,
@@ -874,7 +874,7 @@ mod kick_verify {
             );
             return Ok(None);
         }
-        let Some(der) = sylva_core::kick::public_key_der(&res.text().await?) else {
+        let Some(der) = moomu_core::kick::public_key_der(&res.text().await?) else {
             console_error!("Kick's public key could not be read: not a PEM key");
             return Ok(None);
         };
@@ -947,7 +947,7 @@ async fn public_chat_stats(env: &Env, login: &str) -> Result<Response> {
     Ok(out)
 }
 
-/// `GET /v1/chatstats/top`: the streamers on Sylva with the most chat
+/// `GET /v1/chatstats/top`: the streamers on Moomu with the most chat
 /// messages, for /c.
 async fn chat_top(env: &Env) -> Result<Response> {
     let dir = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
@@ -1028,7 +1028,7 @@ async fn public_store(req: &Request, env: &Env, login: &str) -> Result<Response>
     let mut res = stub(env, &key)?
         .fetch_with_str(&format!(
             "https://channel/public?viewer={}",
-            sylva_core::auth::encode(&viewer)
+            moomu_core::auth::encode(&viewer)
         ))
         .await?;
     if res.status_code() != 200 {
@@ -1137,11 +1137,11 @@ async fn test_event(mut req: Request, env: &Env, key: &str) -> Result<Response> 
     let t: TestEvent = req.json().await.unwrap_or_default();
     let now = Date::now();
     let created_at = js_sys::Date::from(now.clone()).to_iso_string().into();
-    let name = t.name.unwrap_or_else(|| "Sylva".into());
+    let name = t.name.unwrap_or_else(|| "Moomu".into());
     let event = Event {
         id: format!("sylva:test:{}:{}", now.as_millis(), js_random()),
         channel: key.to_string(),
-        platform: Platform::Sylva,
+        platform: Platform::Moomu,
         kind: t.kind.unwrap_or(EventKind::Follow),
         raw_type: "sylva.test".into(),
         created_at,

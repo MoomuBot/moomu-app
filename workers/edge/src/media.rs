@@ -1,12 +1,12 @@
 //! Uploaded alert sounds and images, kept in the channel's own SQLite (see
-//! `sylva_core::media`). Members upload and delete them from the dashboard;
+//! `moomu_core::media`). Members upload and delete them from the dashboard;
 //! anyone with a file's id can load it, like any image on a web page.
 
-use serde::{Deserialize, Serialize};
-use sylva_core::media::{
+use moomu_core::media::{
     b64_decode, b64_encode, sniff, type_of, valid_id, CHUNK, MAX_FILE, MAX_FILES, MAX_NAME,
     MAX_TOTAL,
 };
+use serde::{Deserialize, Serialize};
 use worker::*;
 
 use crate::channel::ChannelDo;

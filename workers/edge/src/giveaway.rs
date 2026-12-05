@@ -1,4 +1,4 @@
-//! Giveaways in the channel's Durable Object (see `sylva_core::giveaway`):
+//! Giveaways in the channel's Durable Object (see `moomu_core::giveaway`):
 //! entering from chat, closing, drawing with a shown seed, and the history.
 //!
 //! One giveaway runs at a time. It is `open` (taking entries), `closed`
@@ -6,12 +6,12 @@
 //! Drawing works while open or closed and closes entries first. Each draw
 //! adds a winner; earlier winners cannot win again.
 
+use moomu_core::alerts::Invalid;
+use moomu_core::bot::UserLevel;
+use moomu_core::giveaway::{pick, seed_hash, GiveawaySettings};
+use moomu_core::loyalty::grouped;
+use moomu_core::Actor;
 use serde::{Deserialize, Serialize};
-use sylva_core::alerts::Invalid;
-use sylva_core::bot::UserLevel;
-use sylva_core::giveaway::{pick, seed_hash, GiveawaySettings};
-use sylva_core::loyalty::grouped;
-use sylva_core::Actor;
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -261,18 +261,18 @@ impl ChannelDo {
             )));
         }
         let points = self.loyalty_settings()?;
-        let taken = sylva_core::community::QUOTE_TRIGGERS
+        let taken = moomu_core::community::QUOTE_TRIGGERS
             .iter()
-            .chain(sylva_core::loyalty::TRIGGERS.iter())
-            .chain(sylva_core::store::TRIGGERS.iter())
-            .chain(sylva_core::games::TRIGGERS.iter())
+            .chain(moomu_core::loyalty::TRIGGERS.iter())
+            .chain(moomu_core::store::TRIGGERS.iter())
+            .chain(moomu_core::games::TRIGGERS.iter())
             .any(|t| *t == s.keyword)
             || s.keyword == points.name.replace(' ', "");
         if taken {
             return Ok(Err((
                 400,
                 format!(
-                    "!{} is one of Sylva's own chat words. Pick another word.",
+                    "!{} is one of Moomu's own chat words. Pick another word.",
                     s.keyword
                 ),
             )));

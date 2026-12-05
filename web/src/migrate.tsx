@@ -1,4 +1,4 @@
-// Settings > Import from another service: one place to move to Sylva from
+// Settings > Import from another service: one place to move to Moomu from
 // StreamElements, Streamlabs, Nightbot, Fossabot or any bot that exports a
 // spreadsheet. StreamElements keeps its own card (import.tsx). Nightbot and
 // Fossabot publish each channel's commands, so they need only the channel
@@ -21,22 +21,22 @@ const SERVICES: { value: Service; label: string }[] = [
   { value: 'other', label: 'Another bot (Moobot, Wizebot and others)' },
 ];
 
-// What each service lets Sylva read, said plainly.
+// What each service lets Moomu read, said plainly.
 const HONEST: Record<Exclude<Service, 'streamelements'>, { comes: string; stays: string }> = {
   streamlabs: {
     comes: 'Past tips, loyalty points and watch time, and commands, from CSV files you download from Streamlabs. Tips land in Stats; points and watch time go to each viewer.',
     stays: 'Streamlabs does not let other apps read your Cloudbot, so nothing comes over on its own. Cloudbot commands and timers have no export: add those by hand in Bot. Alerts, overlays and Prime perks stay with Streamlabs.',
   },
   nightbot: {
-    comes: 'Every command, with who can use it and its cooldown. All Sylva needs is your channel name, because Nightbot shows commands publicly.',
+    comes: 'Every command, with who can use it and its cooldown. All Moomu needs is your channel name, because Nightbot shows commands publicly.',
     stays: 'Timers, spam filters and song requests. Nightbot only shows those to you after you sign in there, and it has no loyalty points.',
   },
   fossabot: {
-    comes: 'Every custom command, with its aliases and who can use it. All Sylva needs is your channel name, because Fossabot shows commands publicly.',
+    comes: 'Every custom command, with its aliases and who can use it. All Moomu needs is your channel name, because Fossabot shows commands publicly.',
     stays: 'Cooldowns, timers and counters. Fossabot leaves those out of its public list, so set cooldowns again in Bot.',
   },
   other: {
-    comes: 'Anything your old bot can save as a CSV file: commands, loyalty points, watch time or tip history. Sylva reads the column names and works out the rest.',
+    comes: 'Anything your old bot can save as a CSV file: commands, loyalty points, watch time or tip history. Moomu reads the column names and works out the rest.',
     stays: 'Moobot, Wizebot and most other bots have no way for other apps to read your settings. If yours has no export, add commands by hand in Bot.',
   },
 };
@@ -172,7 +172,7 @@ export function MigrateCard() {
   const [service, setService] = useState<Service>('streamelements');
   return (
     <div className="stack">
-      <Sect title="Moving from" foot="Run an import as often as you like. Commands Sylva already has are left alone, and viewers keep whichever balance is higher, so nothing doubles.">
+      <Sect title="Moving from" foot="Run an import as often as you like. Commands Moomu already has are left alone, and viewers keep whichever balance is higher, so nothing doubles.">
         <Row title="Service" htmlFor="migrate-service">
           <Select id="migrate-service" label="Service" value={service} options={SERVICES} onChange={setService} />
         </Row>
@@ -198,7 +198,7 @@ function OtherImport({ service }: { service: Exclude<Service, 'streamelements'> 
     e.target.value = '';
     const read = await Promise.all(list.map(async (f) => ({ name: f.name, found: readFile(parseCsv(await f.text())) })));
     const bad = read.filter((r) => empty(r.found));
-    if (bad.length) toast(`Sylva found nothing it knows in ${bad.map((b) => b.name).join(', ')}. It needs columns such as Username and Points, Command and Response, or Name, Amount and Date.`, true);
+    if (bad.length) toast(`Moomu found nothing it knows in ${bad.map((b) => b.name).join(', ')}. It needs columns such as Username and Points, Command and Response, or Name, Amount and Date.`, true);
     setFiles((was) => [...was.filter((w) => !read.some((r) => r.name === w.name)), ...read.filter((r) => !empty(r.found))]);
     setDone(null);
   };
@@ -229,7 +229,7 @@ function OtherImport({ service }: { service: Exclude<Service, 'streamelements'> 
 
   return (
     <>
-      <Sect title={`What ${label} gives Sylva`}>
+      <Sect title={`What ${label} gives Moomu`}>
         <Row title="Comes over" desc={honest.comes} />
         <Row title="Stays behind" desc={honest.stays} />
       </Sect>
@@ -245,8 +245,8 @@ function OtherImport({ service }: { service: Exclude<Service, 'streamelements'> 
         <Sect
           title="Your exported files"
           foot={service === 'streamlabs'
-            ? 'Tip history: download it as CSV from your Streamlabs dashboard. Points and watch time: export them from Streamlabs Chatbot and save the sheet as CSV. Sylva reads the files here and sends only the rows it found.'
-            : 'Save each export as CSV. Sylva reads the files here and sends only the rows it found.'}
+            ? 'Tip history: download it as CSV from your Streamlabs dashboard. Points and watch time: export them from Streamlabs Chatbot and save the sheet as CSV. Moomu reads the files here and sends only the rows it found.'
+            : 'Save each export as CSV. Moomu reads the files here and sends only the rows it found.'}
         >
           <div className="gr">
             <div className="gr-main">

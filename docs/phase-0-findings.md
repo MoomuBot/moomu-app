@@ -10,7 +10,7 @@ All tests below ran on 25 Nov 2026 with workers-rs 0.9.0, wrangler 4.159.0 and R
 
 **Result: works.** `ChannelDo` (in `workers/edge/src/channel.rs`) uses all three features the plan depends on.
 
-| Feature | How Sylva uses it | Tested by |
+| Feature | How Moomu uses it | Tested by |
 | --- | --- | --- |
 | SQLite storage | Event log, alert queue and settings tables | Every e2e check |
 | Hibernating websockets | Overlay and feed sockets, with the role stored as a socket attachment so it survives hibernation | Replay, reload and live checks |
@@ -40,7 +40,7 @@ Startup time is the other limit (1 second to run the module's global scope). Clo
 
 ## 3. Twitch EventSub webhooks
 
-**Result: works, and real Twitch accepted it.** `crates/sylva-core/src/twitch.rs` holds the logic and 15 unit tests. `POST /twitch/eventsub` in the Worker calls it.
+**Result: works, and real Twitch accepted it.** `crates/moomu-core/src/twitch.rs` holds the logic and 15 unit tests. `POST /twitch/eventsub` in the Worker calls it.
 
 * All three message types: `webhook_callback_verification` (replies with the challenge as plain text), `notification`, and `revocation`.
 * HMAC-SHA256 signature over message id, timestamp and raw body, compared in constant time.
@@ -107,7 +107,7 @@ How to read this:
 * Our cloud test machine reached the Worker through a proxy, which adds some latency, so real Twitch latency should be a little better.
 * Locally under `wrangler dev` the same test reached about 640 events per second, with the local tooling as the limit.
 
-**What this means for Sylva:** a channel can take several hundred events per second before alerts slow down. Chat is the bulk of a raid's traffic. If a very large channel ever comes close, the first step is to give chat its own Durable Object per channel, so alerts never queue behind chat. The ingest path already accepts batches (`/ingest-batch` inside the object) for anything that can be grouped.
+**What this means for Moomu:** a channel can take several hundred events per second before alerts slow down. Chat is the bulk of a raid's traffic. If a very large channel ever comes close, the first step is to give chat its own Durable Object per channel, so alerts never queue behind chat. The ingest path already accepts batches (`/ingest-batch` inside the object) for anything that can be grouped.
 
 ## Bugs Phase 0 caught
 
@@ -125,7 +125,7 @@ How to read this:
 
 ## Not covered yet
 
-* Events that need the broadcaster's permission (follows, subs, cheers, chat). Those need the broadcaster to sign in to Sylva, which is Phase 1. Raids, stream online and offline, and channel updates need no permission and are wired up now.
+* Events that need the broadcaster's permission (follows, subs, cheers, chat). Those need the broadcaster to sign in to Moomu, which is Phase 1. Raids, stream online and offline, and channel updates need no permission and are wired up now.
 * Copying events to Postgres through Hyperdrive.
 
 ## Deployed

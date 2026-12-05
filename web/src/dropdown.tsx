@@ -1,4 +1,4 @@
-// Sylva's own dropdown, used everywhere instead of the browser's <select>.
+// Moomu's own dropdown, used everywhere instead of the browser's <select>.
 // A button shows the picked option; its list opens in a layer above the page
 // (so cards that clip their content never cut it off), lands on a spring, and
 // works with the mouse, touch and the keyboard: arrows, Home, End, Enter,

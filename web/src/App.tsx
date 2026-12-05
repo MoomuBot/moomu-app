@@ -1,5 +1,5 @@
 // Top level routing. "/" is the public landing page. "/app/..." is the
-// dashboard, which needs a Sylva session: without one it sends you to the
+// dashboard, which needs a Moomu session: without one it sends you to the
 // landing page, which offers Continue with Twitch.
 
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -19,7 +19,7 @@ import { Logo, PageSkel, Skel } from './ui';
 const SIGNIN_ERRORS: Record<string, string> = {
   denied: 'You cancelled on Twitch, so nothing changed. Sign in when you are ready.',
   expired: 'That sign in took too long or was opened twice. Try again.',
-  scopes: 'Twitch did not give Sylva every permission it needs. Try again and allow all of them.',
+  scopes: 'Twitch did not give Moomu every permission it needs. Try again and allow all of them.',
   failed: 'Twitch did not finish the sign in. Try again in a minute.',
 };
 
@@ -36,13 +36,13 @@ export function App() {
     const params = new URLSearchParams(location.search);
     const reason = params.get('signin');
     if (reason) setError(SIGNIN_ERRORS[reason] || SIGNIN_ERRORS.failed);
-    if (params.has('deleted')) setNotice('Your Sylva account and everything in it were deleted.');
+    if (params.has('deleted')) setNotice('Your Moomu account and everything in it were deleted.');
     if (reason || params.has('deleted')) history.replaceState(null, '', location.pathname);
     api.me()
       .then((m) => setMe(m.channels.length ? m : null))
       .catch((x) => {
         setMe(null);
-        if (!(x instanceof ApiError && x.status === 401)) setError('Sylva could not be reached. Refresh to try again.');
+        if (!(x instanceof ApiError && x.status === 401)) setError('Moomu could not be reached. Refresh to try again.');
       });
   }, []);
 
@@ -53,7 +53,7 @@ export function App() {
   }, [inApp, me]);
 
   useEffect(() => {
-    if (path === '/') document.title = 'Sylva: alerts, overlays and activity for Twitch';
+    if (path === '/') document.title = 'Moomu: alerts, overlays and activity for Twitch';
   }, [inApp, path]);
 
   const area = areaOf(path);
@@ -89,7 +89,7 @@ const TIP = /^\/tip\/([A-Za-z0-9_]{1,25})\/?$/;
 const STATS = /^\/c\/([A-Za-z0-9_]{1,25})\/?$/;
 const CHANNEL = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/;
 
-/** Which part of Sylva a path shows: the dashboard, a website page, the tip
+/** Which part of Moomu a path shows: the dashboard, a website page, the tip
  * page, or the landing page (which the not found page is too). index.html does the same
  * before the page paints. */
 function areaOf(path: string): Area {

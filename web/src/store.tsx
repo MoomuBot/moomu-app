@@ -23,8 +23,8 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
 
   useEffect(() => {
     api.publicStore(login)
-      .then((d) => { setData(d); document.title = `${d.channel}’s ${d.pointsName} · Sylva`; })
-      .catch((x) => { setData(x?.status === 404 ? 'missing' : 'failed'); document.title = 'Store · Sylva'; });
+      .then((d) => { setData(d); document.title = `${d.channel}’s ${d.pointsName} · Moomu`; })
+      .catch((x) => { setData(x?.status === 404 ? 'missing' : 'failed'); document.title = 'Store · Moomu'; });
   }, [login]);
 
   const look = async () => {
@@ -43,7 +43,7 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
   const header = (
     <SiteHeader>
       <span className="spacer" />
-      {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Sylva?</Link>}
+      {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Moomu?</Link>}
     </SiteHeader>
   );
 
@@ -58,8 +58,8 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
                 <h1>{data === 'missing' ? 'No points here' : 'Something went wrong'}</h1>
                 <p className="prose-lede">
                   {data === 'missing'
-                    ? `${login} does not have loyalty points on Sylva, or the link is mistyped.`
-                    : 'Sylva could not be reached. Refresh to try again.'}
+                    ? `${login} does not have loyalty points on Moomu, or the link is mistyped.`
+                    : 'Moomu could not be reached. Refresh to try again.'}
                 </p>
               </>}
         </main>

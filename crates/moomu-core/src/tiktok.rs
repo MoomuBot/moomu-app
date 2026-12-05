@@ -2,7 +2,7 @@
 //!
 //! TikTok's official API has no access to LIVE: no chat, gifts, follows
 //! during a live or live status (checked against developers.tiktok.com,
-//! December 2026). Sylva does not scrape TikTok's site to get them. So a
+//! December 2026). Moomu does not scrape TikTok's site to get them. So a
 //! linked TikTok account is a verified link on the streamer's pages, with
 //! their picture, handle and follower count.
 

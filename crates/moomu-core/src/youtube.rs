@@ -7,7 +7,7 @@
 //!   polls `liveChatMessages.list` (5 units each), waiting at least as long
 //!   as YouTube's `pollingIntervalMillis` says. A Google project gets 10,000
 //!   units a day by default, so [`poll_delay_ms`] keeps polling modest.
-//! * [`parse`] turns one `LiveChatMessage` into Sylva's [`Event`].
+//! * [`parse`] turns one `LiveChatMessage` into Moomu's [`Event`].
 //!
 //! YouTube has no follow (subscribe) or raid events in live chat, and no
 //! channel point rewards.
@@ -28,7 +28,7 @@ pub const MIN_POLL_MS: i64 = 15_000;
 /// How often to look for a new broadcast while the streamer is not live.
 pub const OFFLINE_CHECK_MS: i64 = 5 * 60_000;
 
-/// The Google page that asks the streamer to let Sylva use their YouTube.
+/// The Google page that asks the streamer to let Moomu use their YouTube.
 pub fn authorize_url(client_id: &str, redirect_uri: &str, state: &str, challenge: &str) -> String {
     format!(
         "{AUTH_URL}?{}",
@@ -139,7 +139,7 @@ fn micros(v: &Value) -> Option<f64> {
     Some((m / 10_000.0).round() / 100.0)
 }
 
-/// One `LiveChatMessage` as a Sylva event. `None` for messages Sylva does
+/// One `LiveChatMessage` as a Moomu event. `None` for messages Moomu does
 /// not keep, such as deleted ones.
 pub fn parse(item: &Value, channel: &str) -> Option<Event> {
     let s = &item["snippet"];

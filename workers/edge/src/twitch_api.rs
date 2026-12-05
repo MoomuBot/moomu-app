@@ -5,9 +5,9 @@
 
 use std::cell::RefCell;
 
+use moomu_core::twitch::{channel_subscriptions, Feature};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sylva_core::twitch::{channel_subscriptions, Feature};
 use worker::*;
 
 /// A Helix caller: the app's client id plus either the app token or a user token.
@@ -193,7 +193,7 @@ pub async fn exchange_code(env: &Env, code: &str, redirect_uri: &str) -> Result<
 }
 
 /// A fresh user token from a refresh token. `Ok(None)` when Twitch no longer
-/// accepts the refresh token (the streamer disconnected Sylva or changed their
+/// accepts the refresh token (the streamer disconnected Moomu or changed their
 /// password), which means they have to approve again.
 pub async fn refresh(env: &Env, refresh_token: &str) -> Result<Option<UserTokens>> {
     let client_id = env.var("TWITCH_CLIENT_ID")?.to_string();
@@ -313,7 +313,7 @@ async fn user_subscriptions(app: &App, user_id: &str) -> Result<Vec<Value>> {
     for _ in 0..5 {
         let mut path = format!("/eventsub/subscriptions?user_id={user_id}");
         if let Some(c) = &cursor {
-            path.push_str(&format!("&after={}", sylva_core::auth::encode(c)));
+            path.push_str(&format!("&after={}", moomu_core::auth::encode(c)));
         }
         let (status, v) = app.helix(Method::Get, &path, None).await?;
         if status != 200 {
@@ -383,14 +383,14 @@ pub async fn channel_status(app: &App, broadcaster_user_id: &str) -> Result<Vec<
 }
 
 /// Stop every EventSub subscription that names this user, so Twitch sends
-/// Sylva nothing more about them. Fails if Twitch did not confirm each one.
+/// Moomu nothing more about them. Fails if Twitch did not confirm each one.
 pub async fn unsubscribe_user(app: &App, user_id: &str) -> Result<usize> {
     let subs = user_subscriptions(app, user_id).await?;
     for s in &subs {
         let Some(id) = s["id"].as_str() else { continue };
         let path = format!(
             "/eventsub/subscriptions?id={}",
-            sylva_core::auth::encode(id)
+            moomu_core::auth::encode(id)
         );
         let (status, v) = app.helix(Method::Delete, &path, None).await?;
         // 404: it is already gone.

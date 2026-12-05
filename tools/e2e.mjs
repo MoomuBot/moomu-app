@@ -446,7 +446,7 @@ await check('the overlay editor saves drafts, publishes versions and pushes the 
   const frame = await fetch(`${BASE}/overlay-frame`);
   assert.equal(frame.status, 200);
   assert.match(frame.headers.get('content-security-policy'), /sandbox allow-scripts/);
-  assert.match(await frame.text(), /window\.Sylva = /);
+  assert.match(await frame.text(), /window\.Moomu = /);
   await post('', { items: [] });
 
   // A draft is tidied and kept, but overlays do not see it yet.
@@ -1056,7 +1056,7 @@ if (!fake || !usesFake) {
 
     assert.equal((await getJson(`${base}/giveaways`)).current, undefined);
     await post(`${base}/bot`, { ...(await getJson(`${base}/bot`)).settings, enabled: true });
-    assert.match(await (await post(`${base}/giveaways`, { prize: 'Key', keyword: 'quote' })).text(), /Sylva's own chat words/);
+    assert.match(await (await post(`${base}/giveaways`, { prize: 'Key', keyword: 'quote' })).text(), /Moomu's own chat words/);
     assert.match(await (await post(`${base}/giveaways`, { prize: '  ', keyword: 'join' })).text(), /Name the prize/);
     assert.match(await (await post(`${base}/giveaways`, { prize: 'Key', keyword: 'join', cost: 10 })).text(), /Turn loyalty points on/);
     const started = await (await post(`${base}/giveaways`, { prize: 'A game key', keyword: '!Join', subLuck: 2 })).json();
@@ -1285,7 +1285,7 @@ if (!fake || !usesFake) {
     assert.deepEqual((await me(await signInAs(helper))).channels.map((c) => c.key), ['twitch:8301']);
   });
 
-  await check('changes with a cookie must come from Sylva\'s own pages', async () => {
+  await check('changes with a cookie must come from Moomu\'s own pages', async () => {
     const path = `${BASE}/v1/channels/${ownKey}/alerts/pause`;
     assert.equal((await fetch(path, { method: 'POST', headers: asOwner() })).status, 403);
     assert.equal((await fetch(path, { method: 'POST', headers: asOwner({ Origin: 'https://evil.example' }) })).status, 403);
@@ -1392,7 +1392,7 @@ if (!fake || !usesFake) {
     assert.match(entries[0].detail, /Allow moderation/);
     assert.deepEqual(acts(), []);
 
-    // Allow moderation. The token is already expired, so Sylva must refresh it.
+    // Allow moderation. The token is already expired, so Moomu must refresh it.
     const start = await fetch(`${BASE}/auth/twitch/start?scopes=moderation&next=/app/moderation`, { redirect: 'manual' });
     assert.match(new URL(start.headers.get('location')).searchParams.get('scope'), / moderator:manage:chat_messages moderator:manage:banned_users$/);
     fake.state.tokenTtl = 0;
@@ -1616,7 +1616,7 @@ if (!fake || !usesFake) {
 
   const json = (body) => ({ 'Content-Type': 'application/json', ...body });
   const startDevice = async () => {
-    const res = await fetch(`${BASE}/v1/device/code`, { method: 'POST', headers: json({}), body: JSON.stringify({ clientName: 'Sylva Control' }) });
+    const res = await fetch(`${BASE}/v1/device/code`, { method: 'POST', headers: json({}), body: JSON.stringify({ clientName: 'Moomu Control' }) });
     assert.equal(res.status, 200);
     return res.json();
   };
@@ -1625,7 +1625,7 @@ if (!fake || !usesFake) {
     return { status: res.status, body: await res.json() };
   };
 
-  await check('sign in can return to the device page, and only to Sylva pages', async () => {
+  await check('sign in can return to the device page, and only to Moomu pages', async () => {
     const next = (n) => fetch(`${BASE}/auth/twitch/start?next=${encodeURIComponent(n)}`, { redirect: 'manual' });
     const ok = await next('/device?code=BCDF-GHJK');
     assert.equal(Buffer.from(cookieOf(ok, 'sylva_next'), 'hex').toString(), '/device?code=BCDF-GHJK');
@@ -1650,7 +1650,7 @@ if (!fake || !usesFake) {
     const lookup = `${BASE}/v1/device?code=${d.user_code.toLowerCase().replace('-', ' ')}`;
     assert.equal((await fetch(lookup)).status, 401, 'needs the browser session');
     const found = await (await fetch(lookup, { headers: asOwner() })).json();
-    assert.deepEqual(found, { userCode: d.user_code, appName: 'Sylva Control' });
+    assert.deepEqual(found, { userCode: d.user_code, appName: 'Moomu Control' });
     assert.equal((await fetch(`${BASE}/v1/device?code=NOPE`, { headers: asOwner() })).status, 400);
 
     const approve = (code, yes, origin = BASE) => fetch(`${BASE}/v1/device`, {
@@ -1706,7 +1706,7 @@ if (!fake || !usesFake) {
     // A local test database may hold apps from earlier runs: use the newest.
     const apps = await (await fetch(`${BASE}/v1/apps`, { headers: asOwner() })).json();
     const app = apps[0];
-    assert.equal(app.name, 'Sylva Control');
+    assert.equal(app.name, 'Moomu Control');
     assert.ok(app.lastUsedAt > 0, 'last use is recorded');
     assert.ok(!JSON.stringify(apps).includes(apiToken.split('.')[1]), 'the secret is never listed');
     const revoke = (origin) => fetch(`${BASE}/v1/apps/${app.id}/revoke`, { method: 'POST', headers: asOwner({ Origin: origin }) });
@@ -1745,7 +1745,7 @@ if (!fake || !usesFake) {
     assert.match(done.headers.get('location'), /link=done&platform=kick/);
     assert.equal(cookieOf(done, 'sylva_link'), '', 'the link cookie is cleared');
     assert.ok(k.verifiers.at(-1)?.length >= 43, 'PKCE verifier sent');
-    assert.equal(k.subscriptions.length, 8, 'Sylva asks Kick for its events');
+    assert.equal(k.subscriptions.length, 8, 'Moomu asks Kick for its events');
 
     const after = await (await fetch(`${ch}/platforms`, { headers: asOwner() })).json();
     const linked = after.find((p) => p.platform === 'kick').account;
@@ -1785,7 +1785,7 @@ if (!fake || !usesFake) {
       method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: true,
                              commands: [...bot.settings.commands.filter((c) => c.name !== 'kickhi'),
-                                        { name: 'kickhi', reply: 'Hi ${user} from Sylva', cooldown: 0 }] }),
+                                        { name: 'kickhi', reply: 'Hi ${user} from Moomu', cooldown: 0 }] }),
     });
     assert.equal(saved.status, 200);
     const line = { message_id: 'kmsg-1', replies_to: null, broadcaster, sender: viewer,
@@ -1801,7 +1801,7 @@ if (!fake || !usesFake) {
     assert.equal(chatLineEv.chat.color, '#31A2F2');
     assert.equal(chatLineEv.chat.emotes[0].url, 'https://files.kick.com/emotes/37226/fullsize');
     for (let i = 0; i < 20 && !k.chat.length; i++) await sleep(100);
-    assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Sylva');
+    assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Moomu');
     assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');
 
     // Webhooks for a Kick channel nobody linked are accepted and dropped.

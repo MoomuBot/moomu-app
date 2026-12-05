@@ -1,12 +1,12 @@
-# The Sylva API for apps such as Sylva Control
+# The Moomu API for apps such as Moomu Control
 
-Apps sign in to a streamer's Sylva with a device code, then call the same API the dashboard uses with an API token. All bodies are JSON.
+Apps sign in to a streamer's Moomu with a device code, then call the same API the dashboard uses with an API token. All bodies are JSON.
 
 ## Signing in (device code)
 
 The flow follows OAuth's device authorization grant (RFC 8628).
 
-1. **Start.** `POST /v1/device/code` with `{"clientName": "Sylva Control"}`. The reply:
+1. **Start.** `POST /v1/device/code` with `{"clientName": "Moomu Control"}`. The reply:
 
    ```json
    {
@@ -36,7 +36,7 @@ Send `Authorization: Bearer sylva_...` on every request. API tokens do not expir
 | Call | What it does |
 | --- | --- |
 | `GET /v1/me` | The account, its Twitch identity and its channels, each with `key`, `role` (`owner`, `editor`, `moderator` or `viewer`), `name`, `login` and `avatar`. The account's own channel comes first, such as `twitch:12826` in `channels[0].key`; channels it helps run follow. A role's limits are listed under Team in [site.md](site.md); a refused call gets 403 with the reason. |
-| `GET /v1/channels/{key}/team` | The owner only: the team, each with `id`, `login`, `name`, `avatar`, `role`, `addedAt` and `joined` (has signed in to Sylva), and `max`. |
+| `GET /v1/channels/{key}/team` | The owner only: the team, each with `id`, `login`, `name`, `avatar`, `role`, `addedAt` and `joined` (has signed in to Moomu), and `max`. |
 | `POST /v1/channels/{key}/team`, `.../team/{id}/remove` | The owner only. `{"login": "name", "role": "editor"}` adds someone by Twitch name or changes their role; 404 for an unknown name, 409 when the team is full. |
 | `GET /v1/channels/{key}/history?filter=alerts&limit=100&before=&q=` | Events, newest first. `filter` is `alerts`, `chat` or left out for both. `q` searches names and messages. |
 | `GET /v1/channels/{key}/summary?since=<ms>` | Counts by kind since a time, and bits. |
@@ -55,7 +55,7 @@ Send `Authorization: Bearer sylva_...` on every request. API tokens do not expir
 | `POST /v1/channels/{key}/bot/quotes/{id}` and `.../{id}/delete` | Edit or remove a quote. |
 | `GET` / `POST /v1/channels/{key}/moderation` | Moderation rules: `preset`, `rules`, `exempt`, `steps`, `words`, `allowedLinks`, `notice`. The answer adds `permission` (`ok`, `missing` or `expired`) and what each preset sets. |
 | `POST /v1/channels/{key}/moderation/try` | `{"message": "...", "level": "everyone", "settings": {...}}`. Which rule the message breaks, if any, without acting. `settings` is optional, to try unsaved rules. |
-| `GET /v1/channels/{key}/moderation/log?before=&limit=50` | What Sylva did, newest first. |
+| `GET /v1/channels/{key}/moderation/log?before=&limit=50` | What Moomu did, newest first. |
 | `POST /v1/channels/{key}/moderation/log/{id}/undo` | Lifts a timeout that is still running. 409 for a removed message, which Twitch cannot bring back. |
 | `GET` / `POST /v1/channels/{key}/loyalty` | Loyalty points: `enabled`, `name`, `watch`, `active`, `follow`, `sub`, `gift`, `cheer`, `give`. The answer adds `permission` for the chat list, `live`, `botOn`, `viewers` and `everyMinutes`. |
 | `GET /v1/channels/{key}/loyalty/viewers?q=&limit=50&offset=0` | Viewers with points, most first: `id`, `login`, `name`, `balance`, `earned`, and `total`. |
@@ -64,14 +64,14 @@ Send `Authorization: Bearer sylva_...` on every request. API tokens do not expir
 | `GET` / `POST /v1/channels/{key}/loyalty/store` | The points store: `enabled` and `items` (`id`, `name`, `description`, `cost`, `enabled`, `stock` or null, `cooldown` in minutes, `input`). Ids are the server's. The answer adds `pointsOn`, `pointsName`, `botOn`, `login` and `pending`. |
 | `GET /v1/channels/{key}/loyalty/redemptions?status=pending&before=&limit=50` | Redemptions: waiting ones oldest first, or `status=done` for done and refunded, newest first. |
 | `POST /v1/channels/{key}/loyalty/redemptions/{id}/done`, `.../reopen`, `.../refund` | Settle a redemption. A refund gives the points back and returns a limited reward to the stock. 409 when it is already in that state. |
-| `GET` / `POST /v1/channels/{key}/giveaways` | Giveaways: `current` (or null), its newest 500 `entries`, the last 20 `past`, and `pointsOn`, `pointsName`, `botOn`. A post starts one with `prize`, `keyword`, `level`, `cost` and `subLuck`; 409 when one is running, 400 for a chat word Sylva already uses. |
+| `GET` / `POST /v1/channels/{key}/giveaways` | Giveaways: `current` (or null), its newest 500 `entries`, the last 20 `past`, and `pointsOn`, `pointsName`, `botOn`. A post starts one with `prize`, `keyword`, `level`, `cost` and `subLuck`; 409 when one is running, 400 for a chat word Moomu already uses. |
 | `POST /v1/channels/{key}/giveaways/{id}/close`, `.../draw`, `.../end`, `.../cancel` | Run the current giveaway. A draw closes entries and adds a winner; cancel gives entry costs back and is refused once someone has won. Each giveaway has `seedHash` from the start and `seed` once a winner is drawn or it is over. |
 | `GET /v1/public/{login}?viewer=` | No sign in. A channel's rewards, its top ten and, with `viewer`, one viewer's points. 404 when the channel has no points. |
 | `GET /v1/channels/{key}/scene` | The overlay layout: `draft`, `published` (with `version`) and `versions`. |
 | `POST /v1/channels/{key}/scene`, `.../scene/publish`, `.../scene/restore/{version}` | Save the draft, publish it, or bring a version back into the draft. |
 | `GET /v1/channels/{key}/platforms` | Kick, YouTube and TikTok: each with `platform`, `label`, `ready` (this server has the platform's keys), `capabilities` and, once linked, `account` (`id`, `login`, `name`, `avatar`, `url`, `linkedAt`, `live`, `followers`, `needsRelink`). Never tokens. |
-| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/refresh`, `.../unlink` | The owner only. Refresh reads the account again and restarts its events; unlink revokes Sylva's access. Both return the list. Linking itself needs the streamer in the browser, on the Platforms page. |
-| `GET /v1/channels/{key}/ws` | The live socket. Send `{"type":"hello","role":"feed","lastSeq":N}` first; see `crates/sylva-core/src/protocol.rs`. |
+| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/refresh`, `.../unlink` | The owner only. Refresh reads the account again and restarts its events; unlink revokes Moomu's access. Both return the list. Linking itself needs the streamer in the browser, on the Platforms page. |
+| `GET /v1/channels/{key}/ws` | The live socket. Send `{"type":"hello","role":"feed","lastSeq":N}` first; see `crates/moomu-core/src/protocol.rs`. |
 
 An app cannot approve other apps or list or remove them; those need the streamer in the browser.
 
@@ -87,18 +87,18 @@ A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it 
 
 `GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
 
-What each platform's API allows, and so what Sylva does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok offers apps no LIVE access, so a TikTok link is a verified profile link only.
+What each platform's API allows, and so what Moomu does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok offers apps no LIVE access, so a TikTok link is a verified profile link only.
 
 ## Song requests
 
-Viewers add songs with `!sr`. Sylva finds the song on Spotify with the
+Viewers add songs with `!sr`. Moomu finds the song on Spotify with the
 streamer's own Spotify sign in and adds it straight to their Spotify queue
 (Spotify Premium), keeping its own row of who asked for what. A YouTube link is
 searched on Spotify by its title. Spotify can't take a song back out of its
-queue, so removing a request marks it and Sylva skips it when Spotify reaches
+queue, so removing a request marks it and Moomu skips it when Spotify reaches
 it. While requests wait or one plays, the channel reads what Spotify plays every
 few seconds and lines the requests up with it. Types are in
-`crates/sylva-core/src/songs.rs`.
+`crates/moomu-core/src/songs.rs`.
 
 | Route | Does |
 | --- | --- |

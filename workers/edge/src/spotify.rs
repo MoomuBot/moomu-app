@@ -2,7 +2,7 @@
 //!
 //! Song requests go straight into the streamer's own Spotify queue through
 //! Spotify's Web API. The streamer connects Spotify once on the Song
-//! requests page (OAuth with PKCE, so Sylva needs no Spotify client
+//! requests page (OAuth with PKCE, so Moomu needs no Spotify client
 //! secret). The refresh token is sealed with `SYLVA_TOKEN_KEY` and never
 //! leaves this Durable Object: searching, queueing, reading what plays and
 //! the playback commands all run here.
@@ -10,10 +10,10 @@
 //! `SPOTIFY_CLIENT_ID` names the Spotify app. Its redirect URI must be
 //! `{site}/auth/spotify/callback`.
 
+use moomu_core::auth::{open, parse_key, seal};
+use moomu_core::songs::{pkce_challenge, SpotifyLink};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sylva_core::auth::{open, parse_key, seal};
-use sylva_core::songs::{pkce_challenge, SpotifyLink};
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -120,7 +120,7 @@ impl ChannelDo {
         origin: &str,
     ) -> Result<std::result::Result<String, String>> {
         let Some(client_id) = self.spotify_client_id() else {
-            return Ok(Err("Spotify is not set up on this Sylva server yet.".into()));
+            return Ok(Err("Spotify is not set up on this Moomu server yet.".into()));
         };
         let Some(key) = self.key() else {
             return Ok(Err("Open the dashboard once more, then try again.".into()));
@@ -377,7 +377,7 @@ pub(crate) fn spotify_words(status: u16, v: &Value) -> String {
         (403, _) => "Spotify didn't allow that right now.".into(),
         (429, _) => "Spotify is busy. Try again in a minute.".into(),
         (401, _) => {
-            "Spotify signed Sylva out. Connect Spotify again on the Song requests page.".into()
+            "Spotify signed Moomu out. Connect Spotify again on the Song requests page.".into()
         }
         _ => "Spotify did not answer. Try again in a minute.".into(),
     }

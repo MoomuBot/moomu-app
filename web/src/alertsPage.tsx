@@ -1,7 +1,7 @@
 // The Alerts page: one row per event with what it does on stream and in
 // chat, the overlay link with the queue controls, and a side panel that
 // edits one event. Everything saves as you go, with Undo. The rules match
-// crates/sylva-core/src/alerts.rs and chat_alerts.rs, which check them again.
+// crates/moomu-core/src/alerts.rs and chat_alerts.rs, which check them again.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -16,7 +16,7 @@ import { Link } from './router';
 import { ArmedButton, Drawer, errorText, EventBox, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tile, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
-/** `ev` and `hue` are the event's icon and colour in the list (Sylva's design guide). */
+/** `ev` and `hue` are the event's icon and colour in the list (Moomu's design guide). */
 interface Meta { name: string; desc: string; icon: string; ev: string; hue: string; unit?: string; chat: string[]; smallest?: string }
 const META: Partial<Record<Kind, Meta>> = {
   follow: { name: 'Follow', desc: '', icon: 'heart', ev: 'ev-follow', hue: 'lilac', chat: ['follows'] },
@@ -106,7 +106,7 @@ export function AlertsPage() {
 
   return (
     <div className="page alerts-page">
-      <PageHead title="Alerts" desc="Pick what shows on stream and what Sylva says in chat.">
+      <PageHead title="Alerts" desc="Pick what shows on stream and what Moomu says in chat.">
         <SaveState saving={saving} savedAt={savedAt} canUndo={lastUndo.canUndo} onUndo={lastUndo.undo} />
       </PageHead>
 
@@ -119,7 +119,7 @@ export function AlertsPage() {
             {!ch.can.own
               ? `Some chat alerts need ${ch.name} to allow them on this page.`
               : chatView!.permission === 'expired'
-                ? 'Twitch no longer accepts Sylva’s permission to see charity, ad breaks, hype trains, predictions and polls. Allow it again so those alerts keep working.'
+                ? 'Twitch no longer accepts Moomu’s permission to see charity, ad breaks, hype trains, predictions and polls. Allow it again so those alerts keep working.'
                 : 'Charity, ad break, hype train, prediction and poll alerts need your permission on Twitch first.'}
           </span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow on Twitch</a>}
@@ -159,7 +159,7 @@ export function AlertsPage() {
       </div>
 
       <section className="sect" id="chat-more" ref={moreRef} aria-labelledby="chat-more-title">
-        <div className="sect-head"><div><h2 id="chat-more-title">More chat alerts</h2><p>Moments Sylva_Bot announces in chat, with nothing on stream.</p></div></div>
+        <div className="sect-head"><div><h2 id="chat-more-title">More chat alerts</h2><p>Moments MoomuBot announces in chat, with nothing on stream.</p></div></div>
         <div className="grp ev-list">
           {!chat.value
             ? Array.from({ length: 7 }, (_, i) => (
@@ -186,7 +186,7 @@ export function AlertsPage() {
         </div>
         {chatView && (
           <p className="sect-foot">
-            Chat alerts come from {chatView.sender.kind === 'sylva' ? 'Sylva_Bot' : 'your own account'}.
+            Chat alerts come from {chatView.sender.kind === 'sylva' ? 'MoomuBot' : 'your own account'}.
           </p>
         )}
       </section>

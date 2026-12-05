@@ -1,5 +1,5 @@
 //! `!translate` in the channel's Durable Object (the language list, the
-//! settings and the chat line are in `sylva_core::translate`).
+//! settings and the chat line are in `moomu_core::translate`).
 //!
 //! Translations come from Google Translate's free endpoint, which needs no
 //! key. A streamer can switch to the AI and key they set up for `!ask`;
@@ -8,9 +8,9 @@
 //! always get a translation. `SYLVA_LOOKUP_URL` points the free endpoint at
 //! the test server (`{base}/translate`).
 
+use moomu_core::bot::BotSettings;
+use moomu_core::translate::{self as core, AiAnswer, Engine, TranslateSettings};
 use serde::Serialize;
-use sylva_core::bot::BotSettings;
-use sylva_core::translate::{self as core, AiAnswer, Engine, TranslateSettings};
 use worker::*;
 
 use crate::builtins::Chatter;
@@ -62,7 +62,7 @@ impl ChannelDo {
         trigger: &'t str,
     ) -> Result<&'t str> {
         let t = trigger.to_lowercase();
-        if sylva_core::builtins::builtin(&t).is_some()
+        if moomu_core::builtins::builtin(&t).is_some()
             || settings.find(&t).is_some()
             || settings.counter(&t).is_some()
         {
@@ -147,7 +147,7 @@ impl ChannelDo {
                 core::line(speaker, core::name_of(&code), target, &t)
             }
         };
-        if sylva_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
+        if moomu_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
             return Ok("I can't post that translation here.".into());
         }
         Ok(line)

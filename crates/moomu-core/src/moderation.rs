@@ -28,13 +28,13 @@ pub const MAX_ALLOWED_LINKS: usize = 50;
 pub const MAX_TIMEOUT_S: u32 = 1_209_600;
 /// Strikes older than this are forgotten.
 pub const STRIKE_RESET_MS: i64 = 3_600_000;
-/// Messages Sylva has to have seen from a chatter before they count as a
+/// Messages Moomu has to have seen from a chatter before they count as a
 /// regular, unless the channel says otherwise.
 pub const REGULAR_MESSAGES: u32 = 50;
 pub const MAX_REGULAR_MESSAGES: u32 = 100_000;
 
 /// How far moderation trusts a chatter. A regular is a chatter without a
-/// badge whom Sylva has seen send enough messages in this chat. Moderators
+/// badge whom Moomu has seen send enough messages in this chat. Moderators
 /// and the streamer are never moderated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,7 +192,7 @@ pub struct ModSettings {
     /// the channel's settings.
     #[serde(default)]
     pub tuning: BTreeMap<Rule, Tuning>,
-    /// Messages Sylva has to have seen from a chatter before they count as a
+    /// Messages Moomu has to have seen from a chatter before they count as a
     /// regular.
     #[serde(default = "regular_messages")]
     pub regulars: u32,

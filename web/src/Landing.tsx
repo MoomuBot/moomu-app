@@ -1,4 +1,4 @@
-// The public home page: what Sylva is and how to start. The look follows
+// The public home page: what Moomu is and how to start. The look follows
 // the landing design doc: a near black page lit by a moving moss glow
 // (glow.ts), Geist type, mono section tags and blank product frames until
 // the dashboard is remade.
@@ -9,7 +9,7 @@ import './landing.css';
 
 const START = '/auth/twitch/start';
 
-/** Where the Sylva Control download buttons point: the latest GitHub
+/** Where the Moomu Control download buttons point: the latest GitHub
  * Release, which lists the installer for each system. */
 const DESKTOP_DOWNLOAD = 'https://github.com/SylvaBot/sylva-control/releases/latest';
 
@@ -27,15 +27,15 @@ export function Landing({ signedIn, error, notice, notFound }: {
   }, [notFound]);
 
   useEffect(() => {
-    document.title = notFound ? 'Page not found \u00b7 Sylva' : 'Sylva \u00b7 Alerts, chat bot and tips for Twitch';
+    document.title = notFound ? 'Page not found \u00b7 Moomu' : 'Moomu \u00b7 Alerts, chat bot and tips for Twitch';
   }, [notFound]);
 
   const header = (
     <header style={{ position: 'absolute', top: '0', left: '0', right: '0', zIndex: '5', paddingTop: '16px' }}>
         <div className="lp-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-          <a href="/" aria-label="Sylva home" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: '600', fontSize: '20px', letterSpacing: '-0.02em' }}>
+          <a href="/" aria-label="Moomu home" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: '600', fontSize: '20px', letterSpacing: '-0.02em' }}>
             <svg width="34" height="34" style={{ width: '34px', height: '34px' }} viewBox="17 10 30 42" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#121211" strokeWidth="2.6" strokeLinecap="round" fill="none"></path></svg>
-            Sylva
+            Moomu
           </a>
           <nav className="lp-hide-m" aria-label="Sections" style={{ display: 'flex', gap: '2px', padding: '5px', borderRadius: '999px', background: 'rgba(255,255,255,.045)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.07)', backdropFilter: 'blur(14px)' }}>
             <a className="lp-navlink" href="#features">Features</a>
@@ -86,7 +86,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
 
       <div className="lp-wrap" style={{ position: 'relative', zIndex: '2', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <h1 className="lp-h1" style={{ margin: '0', fontSize: '60px', lineHeight: '64px', fontWeight: '500', letterSpacing: '-0.035em', maxWidth: '760px' }}>Your alerts, bot and community in one place.</h1>
-        <p style={{ margin: '22px 0 0', fontSize: '18px', lineHeight: '28px', color: '#c9c9c4', maxWidth: '620px' }}>Sylva brings your alerts, overlays, chat bot and tips together, so you can stop juggling tools and get back to your stream.</p>
+        <p style={{ margin: '22px 0 0', fontSize: '18px', lineHeight: '28px', color: '#c9c9c4', maxWidth: '620px' }}>Moomu brings your alerts, overlays, chat bot and tips together, so you can stop juggling tools and get back to your stream.</p>
         <div className="lp-stack-m" style={{ marginTop: '32px', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'center' }}>
           <a className="lp-btn lp-btn-sage" href={home}>
             <svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"></path></svg>
@@ -94,7 +94,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
           </a>
           <a className="lp-btn lp-btn-dark" href="#desktop">
             <svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
-            Get Sylva Control
+            Get Moomu Control
           </a>
         </div>
         <p className="lp-faint" style={{ margin: '16px 0 0', fontSize: '13px' }}>Free, always. Sign in with Twitch to get started.</p>
@@ -107,11 +107,11 @@ export function Landing({ signedIn, error, notice, notFound }: {
         {/* dotted leaf */}
         <svg className="lp-shimmer lp-hide-m" aria-hidden="true" viewBox="17 10 30 42" style={{ position: 'absolute', right: '-40px', top: '-150px', width: '260px', height: '364px', zIndex: '0' }}>
           <defs>
-            <pattern id="sylvaDots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx=".65" cy=".65" r=".42" fill="#d6efc2"></circle></pattern>
-            <radialGradient id="sylvaFade" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#fff"></stop><stop offset="1" stopColor="#fff" stopOpacity=".15"></stop></radialGradient>
-            <mask id="sylvaLeaf"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="url(#sylvaFade)"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#000" strokeWidth="2.2" strokeLinecap="round" fill="none"></path></mask>
+            <pattern id="moomuDots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx=".65" cy=".65" r=".42" fill="#d6efc2"></circle></pattern>
+            <radialGradient id="moomuFade" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#fff"></stop><stop offset="1" stopColor="#fff" stopOpacity=".15"></stop></radialGradient>
+            <mask id="moomuLeaf"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="url(#moomuFade)"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#000" strokeWidth="2.2" strokeLinecap="round" fill="none"></path></mask>
           </defs>
-          <rect x="17" y="10" width="30" height="42" fill="url(#sylvaDots)" mask="url(#sylvaLeaf)"></rect>
+          <rect x="17" y="10" width="30" height="42" fill="url(#moomuDots)" mask="url(#moomuLeaf)"></rect>
         </svg>
 
         <div aria-label="Product preview, coming soon" style={{ position: 'relative', zIndex: '1', borderRadius: '16px', background: 'rgba(16,16,15,.9)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 40px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.025)', overflow: 'hidden' }}>
@@ -143,11 +143,11 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <div style={{ padding: '36px 32px 32px' }}>
             <div className="lp-card lp-mono" style={{ height: '230px', padding: '18px 20px', fontSize: '13px', lineHeight: '2', maxWidth: '400px', margin: '0 auto', background: 'rgba(0,0,0,.35)' }}>
               <div><span style={{ color: '#5b8def' }}>maple_tree</span><span className="lp-faint">:</span> !followage</div>
-              <div><span style={{ color: '#d6efc2' }}>Sylva_Bot</span><span className="lp-faint">:</span> maple_tree has followed for 2 years, 3 months</div>
+              <div><span style={{ color: '#d6efc2' }}>MoomuBot</span><span className="lp-faint">:</span> maple_tree has followed for 2 years, 3 months</div>
               <div><span style={{ color: '#ec5c9e' }}>hazelnut</span><span className="lp-faint">:</span> !uptime</div>
-              <div><span style={{ color: '#d6efc2' }}>Sylva_Bot</span><span className="lp-faint">:</span> Live for 1 hour 42 minutes</div>
+              <div><span style={{ color: '#d6efc2' }}>MoomuBot</span><span className="lp-faint">:</span> Live for 1 hour 42 minutes</div>
               <div><span style={{ color: '#2bbfae' }}>birch</span><span className="lp-faint">:</span> !discord</div>
-              <div><span style={{ color: '#d6efc2' }}>Sylva_Bot</span><span className="lp-faint">:</span> Join us at discord.gg/juniper</div>
+              <div><span style={{ color: '#d6efc2' }}>MoomuBot</span><span className="lp-faint">:</span> Join us at discord.gg/juniper</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '18px' }}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2"></rect><path d="M12 8V4H8M2 14h2M20 14h2M15 13v2M9 13v2"></path></svg><h3 style={{ margin: '0', fontSize: '18px', fontWeight: '500' }}>A chat bot from day one</h3></div><p className="lp-muted" style={{ margin: '8px 0 0 28px', fontSize: '15px', lineHeight: '23px', maxWidth: '420px' }}>Commands, timers and quotes your community already knows, ready the moment you sign in.</p>
           </div>
@@ -215,7 +215,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
       <div className="lp-wrap" style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <span className="lp-tag">/tips</span>
         <h2 className="lp-h2" style={{ margin: '18px 0 0', fontSize: '40px', lineHeight: '46px', fontWeight: '500', letterSpacing: '-0.03em' }}>Get tipped without the fine print.</h2>
-        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px', lineHeight: '27px', maxWidth: '600px' }}>Viewers tip from your own page and the money goes straight to your Stripe account. Sylva never takes a cut.</p>
+        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px', lineHeight: '27px', maxWidth: '600px' }}>Viewers tip from your own page and the money goes straight to your Stripe account. Moomu never takes a cut.</p>
       </div>
       <div className="lp-wrap lp-g2" style={{ marginTop: '56px', gap: '20px', alignItems: 'stretch' }}>
         {/* tip page mock */}
@@ -244,17 +244,17 @@ export function Landing({ signedIn, error, notice, notFound }: {
       <div className="lp-wrap lp-g2" style={{ gap: '56px', alignItems: 'center' }}>
         <div>
           <span className="lp-tag">/apps</span>
-          <h2 className="lp-h2" style={{ margin: '18px 0 0', fontSize: '40px', lineHeight: '46px', fontWeight: '500', letterSpacing: '-0.03em' }}>Sylva Control. A companion for when you are live.</h2>
-          <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px', lineHeight: '27px' }}>Sylva runs in your browser. Sylva Control is an optional companion that sits next to your game, so you can see who just showed up and handle alerts without alt tabbing.</p>
+          <h2 className="lp-h2" style={{ margin: '18px 0 0', fontSize: '40px', lineHeight: '46px', fontWeight: '500', letterSpacing: '-0.03em' }}>Moomu Control. A companion for when you are live.</h2>
+          <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px', lineHeight: '27px' }}>Moomu runs in your browser. Moomu Control is an optional companion that sits next to your game, so you can see who just showed up and handle alerts without alt tabbing.</p>
           <div className="lp-stack-m" style={{ display: 'flex', gap: '10px', marginTop: '32px' }}>
             <a className="lp-btn lp-btn-sage" href={DESKTOP_DOWNLOAD}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>Download for Windows</a>
             <a className="lp-btn lp-btn-dark" href={DESKTOP_DOWNLOAD}>macOS and Linux</a>
           </div>
-          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Sylva Chat, a light Twitch chat app with mod tools built in, is coming soon.</p>
+          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Moomu Chat, a light Twitch chat app with mod tools built in, is coming soon.</p>
         </div>
         <div style={{ position: 'relative' }}>
           <div aria-hidden="true" className="lp-blob lp-b2" style={{ width: '520px', height: '360px', left: '50%', top: '50%', margin: '-180px 0 0 -260px', background: 'radial-gradient(closest-side, rgba(128,166,98,.35), rgba(128,166,98,0))' }}></div>
-          <div aria-label="Sylva Control preview, coming soon" style={{ position: 'relative', borderRadius: '14px', background: '#10100f', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 30px 90px -30px rgba(0,0,0,.85)', overflow: 'hidden', maxWidth: '440px', margin: '0 auto' }}>
+          <div aria-label="Moomu Control preview, coming soon" style={{ position: 'relative', borderRadius: '14px', background: '#10100f', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 30px 90px -30px rgba(0,0,0,.85)', overflow: 'hidden', maxWidth: '440px', margin: '0 auto' }}>
             <div style={{ height: '40px', borderBottom: '1px solid rgba(255,255,255,.07)' }}></div>
             <div className="lp-blank-desk" style={{ height: '380px' }}></div>
           </div>
@@ -286,10 +286,10 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <h2 className="lp-h2" style={{ margin: '18px 0 0', fontSize: '40px', lineHeight: '46px', fontWeight: '500', letterSpacing: '-0.03em' }}>Questions, answered.</h2>
         </div>
         <div className="lp-faq" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <details className="lp-card" open><summary>Is Sylva free?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes, and it stays free.</p></details>
-          <details className="lp-card"><summary>Does Sylva take a cut of my tips?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Tips go straight to your Stripe account. Only Stripe's standard processing fees apply.</p></details>
-          <details className="lp-card"><summary>Do I need to download anything?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Sylva runs in your browser and works with OBS or any streaming software that supports browser sources. Sylva Control is optional.</p></details>
-          <details className="lp-card"><summary>Which platforms does Sylva support?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Twitch, with more on the way.</p></details>
+          <details className="lp-card" open><summary>Is Moomu free?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes, and it stays free.</p></details>
+          <details className="lp-card"><summary>Does Moomu take a cut of my tips?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Tips go straight to your Stripe account. Only Stripe's standard processing fees apply.</p></details>
+          <details className="lp-card"><summary>Do I need to download anything?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Moomu runs in your browser and works with OBS or any streaming software that supports browser sources. Moomu Control is optional.</p></details>
+          <details className="lp-card"><summary>Which platforms does Moomu support?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Twitch, with more on the way.</p></details>
           <details className="lp-card"><summary>Can my moderators help run things?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes. Invite them and choose what each person can see and change.</p></details>
           <details className="lp-card"><summary>Can I bring my StreamElements setup?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes. Commands, timers, loyalty points and stream history come over in one step.</p></details>
         </div>
@@ -303,10 +303,10 @@ export function Landing({ signedIn, error, notice, notFound }: {
         <div className="lp-blob lp-b1" style={{ width: '700px', height: '380px', left: '8%', bottom: '-120px', background: 'radial-gradient(closest-side, rgba(176,214,148,.4), rgba(176,214,148,0))' }}></div>
         <canvas className="lp-glow" data-base="#0a0a0a"></canvas>
       </div>
-      <div aria-hidden="true" className="lp-wordmark" style={{ position: 'absolute', left: '0', right: '0', top: '40px', textAlign: 'center', fontSize: '300px', lineHeight: '1', fontWeight: '600', letterSpacing: '-0.06em', color: 'rgba(255,255,255,.035)' }}>Sylva</div>
+      <div aria-hidden="true" className="lp-wordmark" style={{ position: 'absolute', left: '0', right: '0', top: '40px', textAlign: 'center', fontSize: '300px', lineHeight: '1', fontWeight: '600', letterSpacing: '-0.06em', color: 'rgba(255,255,255,.035)' }}>Moomu</div>
       <div className="lp-wrap" style={{ position: 'relative', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <h2 className="lp-h2" style={{ margin: '60px 0 0', fontSize: '44px', lineHeight: '50px', fontWeight: '500', letterSpacing: '-0.03em' }}>Your whole stream, in one calm place.</h2>
-        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px' }}>Sign in with Twitch and have Sylva running on your stream in minutes.</p>
+        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px' }}>Sign in with Twitch and have Moomu running on your stream in minutes.</p>
         <a className="lp-btn lp-btn-sage" href={home} style={{ marginTop: '28px' }}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"></path></svg>{signedIn ? 'Open dashboard' : 'Continue with Twitch'}</a>
       </div>
 
@@ -322,7 +322,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href={home} style={{ color: '#a3a39e' }}>Sign in</a><a href="/app" style={{ color: '#a3a39e' }}>Dashboard</a></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Legal</span><a href="/privacy" style={{ color: '#a3a39e' }}>Privacy</a></div>
           </div>
-          <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Sylva.</span><span>Not affiliated with Twitch.</span></div>
+          <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Moomu.</span><span>Not affiliated with Twitch.</span></div>
         </div>
       </footer>
     </section>

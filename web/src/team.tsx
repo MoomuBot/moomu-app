@@ -1,5 +1,5 @@
 // Team in Settings: the owner adds people by their Twitch name and
-// picks what each may do. The rules match crates/sylva-core/src/team.rs.
+// picks what each may do. The rules match crates/moomu-core/src/team.rs.
 
 import { useEffect, useState } from 'react';
 import { api, type TeamMember, type TeamView } from './api';
@@ -56,7 +56,7 @@ export function TeamCard() {
       <Sect title="Who can do what">
         {ROLES.map((r) => <Row key={r.id} title={ROLE_NAMES[r.id]} desc={r.what} />)}
       </Sect>
-      <Sect title="Your team" desc="Each person signs in to Sylva with their own Twitch account and sees your channel next to theirs.">
+      <Sect title="Your team" desc="Each person signs in to Moomu with their own Twitch account and sees your channel next to theirs.">
         {failed && !view && <Row title="Could not load your team" desc="Refresh to try again." />}
         {!view && !failed && <SkelRows n={1} />}
         {view && view.team.length === 0 && <Row title="Nobody yet" desc="Add a moderator or an editor below." />}
@@ -65,7 +65,7 @@ export function TeamCard() {
             <Avatar name={m.name} url={m.avatar} />
             <div className="gr-main">
               <div className="t1">{m.name}</div>
-              <div className="t2">twitch.tv/{m.login}{m.joined ? '' : ', has not signed in to Sylva yet'}</div>
+              <div className="t2">twitch.tv/{m.login}{m.joined ? '' : ', has not signed in to Moomu yet'}</div>
             </div>
             <div className="gr-ctl">
               <Select<TeamMember['role']>

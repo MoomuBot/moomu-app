@@ -8,7 +8,7 @@
 //! one-off bonuses.
 //!
 //! Viewers who watch without chatting can only be seen with Twitch's chatter
-//! list, which needs the `moderator:read:chatters` scope. Without it, Sylva
+//! list, which needs the `moderator:read:chatters` scope. Without it, Moomu
 //! counts the viewers who chatted.
 
 use serde::{Deserialize, Serialize};

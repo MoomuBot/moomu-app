@@ -1,8 +1,8 @@
 {
-  "name": "sylva",
+  "name": "moomu",
   "private": true,
   "type": "module",
-  "description": "Dev tooling and the web dashboard for Sylva. The backend is Rust in workers/edge; this pins wrangler, builds the dashboard in web/ and runs the test scripts.",
+  "description": "Dev tooling and the web dashboard for Moomu. The backend is Rust in workers/edge; this pins wrangler, builds the dashboard in web/ and runs the test scripts.",
   "engines": {
     "node": ">=22"
   },

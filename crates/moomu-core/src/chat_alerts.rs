@@ -2,7 +2,7 @@
 //! stream (a sub, a raid, a hype train, a prediction and so on).
 //!
 //! Each alert has an on/off switch and a message of at most [`MAX_MESSAGE`]
-//! characters. Messages use Sylva's variable syntax, `${user}`, and each
+//! characters. Messages use Moomu's variable syntax, `${user}`, and each
 //! alert lists the variables it fills. Everything starts off, so nothing is
 //! posted in a streamer's chat until they turn it on.
 //!
@@ -188,7 +188,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         id: "charity",
         title: "Twitch charity alerts",
-        desc: "Sylva works with Twitch's charity platform.",
+        desc: "Moomu works with Twitch's charity platform.",
         alerts: &[a(
             "charity",
             "Donation",
@@ -538,7 +538,7 @@ pub fn render(message: &str, vars: &[(&str, String)]) -> String {
 pub struct Facts {
     /// The streamer's display name.
     pub channel: String,
-    /// The category and title Sylva last saw, before this event.
+    /// The category and title Moomu last saw, before this event.
     pub game: Option<String>,
     pub title: Option<String>,
     /// The highest level already announced for the hype train in this event.
@@ -1311,7 +1311,7 @@ mod tests {
     #[test]
     fn test_alerts_never_reach_chat() {
         let mut e = ev("channel.follow", json!({}));
-        e.platform = Platform::Sylva;
+        e.platform = Platform::Moomu;
         assert!(lines_for(&all_on(), &e, &Facts::default()).is_empty());
     }
 }

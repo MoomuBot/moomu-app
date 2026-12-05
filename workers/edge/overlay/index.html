@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sylva overlay</title>
+<title>Moomu overlay</title>
 <style>
-  /* Sylva's overlay for OBS. One page, several widgets: the alert box (the
+  /* Moomu's overlay for OBS. One page, several widgets: the alert box (the
      default); with ?widget= an event list, a latest or top label, a goal bar
      or a chat box; and with ?scene every widget at once, placed the way the
      streamer published it in the editor. Flat surfaces, 1px borders, one
@@ -582,7 +582,7 @@
         heard = Date.now();
         let f;
         try { f = JSON.parse(m.data); } catch (x) { return; }
-        // Reload overlays (from Sylva Control or the dashboard): load the page again.
+        // Reload overlays (from Moomu Control or the dashboard): load the page again.
         if (f && f.type === 'reload') { location.reload(); return; }
         if (f && f.type !== 'pong') onFrame(f);
       };

@@ -1,4 +1,4 @@
-// Types and calls for Sylva's API. Shapes match crates/sylva-core (event.rs,
+// Types and calls for Moomu's API. Shapes match crates/moomu-core (event.rs,
 // protocol.rs) and workers/edge (account.rs, twitch_api.rs).
 
 import { modView } from './mod-shape';
@@ -9,7 +9,7 @@ export type Kind =
 
 export interface Actor { id: string; login: string; displayName: string }
 
-export interface SylvaEvent {
+export interface MoomuEvent {
   seq: number;
   receivedAt: number;
   id: string;
@@ -46,7 +46,7 @@ export interface ChatMeta {
   replyTo?: { messageId: string; userName: string; text: string };
 }
 
-/** What Sylva can do on a platform through its official API. */
+/** What Moomu can do on a platform through its official API. */
 export interface PlatformCaps {
   platform: LinkPlatform | 'twitch';
   chatRead: boolean; chatSend: boolean; follows: boolean; subs: boolean; tips: boolean;
@@ -59,7 +59,7 @@ export interface LinkedAccount {
 }
 export interface PlatformView {
   platform: LinkPlatform; label: string;
-  /** Whether this Sylva server has the platform's keys. */
+  /** Whether this Moomu server has the platform's keys. */
   ready: boolean;
   capabilities: PlatformCaps;
   account?: LinkedAccount;
@@ -203,7 +203,7 @@ export interface OverlaySound { on: SoundOn; media: string; volume: number }
 /** One overlay: a single element that fills its own OBS Browser Source. */
 export interface Overlay {
   id: string; name: string;
-  /** 'alerts' or 'chat' for the built-ins, which use Sylva's own code. */
+  /** 'alerts' or 'chat' for the built-ins, which use Moomu's own code. */
   builtin?: 'alerts' | 'chat';
   values?: Record<string, unknown>;
   code?: CustomCode;
@@ -243,7 +243,7 @@ export interface Builtin {
   level: UserLevel; min: UserLevel; cooldown: number; on: boolean; needs: 'nothing' | 'commands' | 'moderation';
 }
 export type Permission = 'ok' | 'missing' | 'expired';
-/** Moderation also knows whether Sylva_Bot is a moderator in the chat. */
+/** Moderation also knows whether MoomuBot is a moderator in the chat. */
 export type ModPermission = Permission | 'notMod' | 'botMissing';
 export interface Quote { id: number; text: string; by: string; game: string; at: number }
 export interface TimerStatus { id: string; nextAt?: number; waiting?: 'off' | 'bot' | 'live' | 'chat'; linesNeeded?: number }
@@ -289,13 +289,14 @@ export interface ModSettings {
   preset: ModPreset; rules: ModRules; exempt: ModTrust; steps: [number, number, number];
   words: string[]; allowedLinks: string[]; notice: boolean;
   tuning: Partial<Record<ModFilter, ModTuning>>;
-  /** Messages Sylva has to have seen from a chatter before they count as a regular. */
+  /** Messages Moomu has to have seen from a chatter before they count as a regular. */
   regulars: number;
 }
 export interface ModView {
   settings: ModSettings;
   permission: ModPermission;
   operator: boolean;
+  botLogin: string;
   presets: [ModPreset, { rules: ModRules; exempt: ModTrust; steps: [number, number, number]; tuning: ModSettings['tuning'] }][];
 }
 export interface ModEntry {
@@ -437,7 +438,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('Sylva could not be reached. Check your connection.', 0);
+    throw new ApiError('Moomu could not be reached. Check your connection.', 0);
   }
   const text = await res.text();
   let data: unknown = text;
@@ -459,7 +460,7 @@ export const api = {
     const p = new URLSearchParams({ filter, limit: String(limit) });
     if (before) p.set('before', String(before));
     if (q) p.set('q', q);
-    return request<{ headSeq: number; events: SylvaEvent[] }>('GET', `${ch(key)}/history?${p}`);
+    return request<{ headSeq: number; events: MoomuEvent[] }>('GET', `${ch(key)}/history?${p}`);
   },
   summary: (key: string, since: number) => request<Summary>('GET', `${ch(key)}/summary?since=${since}`),
   alert: (key: string, action: 'pause' | 'resume' | 'mute' | 'unmute' | 'skip') =>

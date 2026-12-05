@@ -18,7 +18,7 @@ export type SettingsSection = 'account' | 'team' | 'apps' | 'import' | 'appearan
 const SECTIONS: { id: SettingsSection; label: string; icon: string; owner?: boolean; words: string }[] = [
   { id: 'account', label: 'Account', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
   { id: 'team', label: 'Team', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
-  { id: 'apps', label: 'Connected apps', icon: 'plug', words: 'sylva control chat desktop device tokens remove' },
+  { id: 'apps', label: 'Connected apps', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
   { id: 'import', label: 'Import from another service', icon: 'import', owner: true, words: 'move migrate switch streamelements streamlabs nightbot fossabot moobot wizebot csv commands timers points watch time tips history jwt' },
   { id: 'appearance', label: 'Appearance', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
 ];
@@ -152,18 +152,18 @@ function TwitchEvents() {
   return (
     <Sect
       title="Twitch events"
-      desc={features ? (off.length ? `${off.length} not reaching Sylva` : 'Everything reaches Sylva') : failed ? 'Could not check with Twitch right now. Events still arrive.' : 'Checking with Twitch'}
+      desc={features ? (off.length ? `${off.length} not reaching Moomu` : 'Everything reaches Moomu') : failed ? 'Could not check with Twitch right now. Events still arrive.' : 'Checking with Twitch'}
       action={fix ? (needsSignIn && !ch.can.own ? null : needsSignIn
         ? <a className="btn sm primary" href="/auth/twitch/start"><Icon id="twitch" />Sign in again</a>
         : <button className="btn sm" type="button" disabled={busy} onClick={turnOn}>{busy ? 'Turning on' : 'Turn on again'}</button>) : undefined}
       foot={needsSignIn
         ? ch.can.own
-          ? 'Twitch says Sylva no longer has permission. Sign in again to turn these back on.'
-          : `Twitch says Sylva no longer has permission. ${ch.name} needs to sign in to Sylva again to turn these back on.`
+          ? 'Twitch says Moomu no longer has permission. Sign in again to turn these back on.'
+          : `Twitch says Moomu no longer has permission. ${ch.name} needs to sign in to Moomu again to turn these back on.`
         : (off.length > 0 || failed) && !ch.can.edit ? 'The owner or an editor can turn these back on here.' : undefined}
     >
       {!features && !failed && <SkelRows n={3} tile={false} />}
-      {failed && !features && <Row title="Unknown for now" desc="Sylva could not ask Twitch. Try again in a minute." />}
+      {failed && !features && <Row title="Unknown for now" desc="Moomu could not ask Twitch. Try again in a minute." />}
       {features?.map((f) => (
         <Row key={f.feature} title={FEATURE_LABELS[f.feature] || f.feature} desc={f.problems.join(' ') || undefined}>
           <span className={'state-text' + (f.on ? '' : ' off')}>{f.on ? 'On' : 'Off'}</span>
@@ -201,8 +201,8 @@ function DeleteAccount() {
     <Sect title="Delete account">
       {!open ? (
         <Row
-          title="Delete your Sylva account"
-          desc={<>Your activity, settings, overlay links and connected apps are deleted at once, and Twitch stops sending Sylva your events. This cannot be undone. <Link href="/privacy">What Sylva keeps</Link></>}
+          title="Delete your Moomu account"
+          desc={<>Your activity, settings, overlay links and connected apps are deleted at once, and Twitch stops sending Moomu your events. This cannot be undone. <Link href="/privacy">What Moomu keeps</Link></>}
         >
           <button className="btn sm danger" type="button" onClick={() => setOpen(true)}>Delete account</button>
         </Row>
@@ -250,7 +250,7 @@ function ConnectedApps() {
     try {
       await api.revokeApp(a.id);
       setApps((list) => (list || []).filter((x) => x.id !== a.id));
-      toast(`${a.name} can no longer use your Sylva`);
+      toast(`${a.name} can no longer use your Moomu`);
     } catch (x) {
       toast(errorText(x), true);
     }
@@ -258,8 +258,8 @@ function ConnectedApps() {
 
   return (
     <Sect
-      title="Apps you allowed to use your Sylva"
-      foot={<>To connect one, such as Sylva Control, sign in from the app and enter its code at <Link href="/device">{location.host}/device</Link>.</>}
+      title="Apps you allowed to use your Moomu"
+      foot={<>To connect one, such as Moomu Control, sign in from the app and enter its code at <Link href="/device">{location.host}/device</Link>.</>}
     >
       {apps === null && <SkelRows n={1} tile={false} />}
       {apps && apps.length === 0 && <Row title="No apps yet" desc="Apps you connect show up here, and you can remove them any time." />}

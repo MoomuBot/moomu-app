@@ -1,4 +1,4 @@
-// A small fake of the Twitch endpoints Sylva calls, for tests. Start the
+// A small fake of the Twitch endpoints Moomu calls, for tests. Start the
 // Worker with `npm run dev:test` so it talks to this instead of Twitch.
 //
 //   node tools/fake-twitch.mjs          # runs on :8788 until stopped
@@ -13,7 +13,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 export const FAKE_PORT = Number(process.env.FAKE_TWITCH_PORT || 8788);
 export const FAKE_USER = {
-  id: '424242', login: 'sylvatester', display_name: 'SylvaTester',
+  id: '424242', login: 'sylvatester', display_name: 'MoomuTester',
   profile_image_url: '',
 };
 const CLIENT_ID = 't9z14i1qdp044der47bq7lpu5w0eru';
@@ -38,9 +38,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
     // Set to a status (such as 503) to make deleting subscriptions fail.
     failDeletes: null,
     revoked: [],
-    // Chat lines Sylva's bot sent.
+    // Chat lines Moomu's bot sent.
     chatSent: [],
-    // Twitch shoutout cards Sylva sent: the query of each.
+    // Twitch shoutout cards Moomu sent: the query of each.
     shoutouts: [],
     // Scopes authorize may grant: what was asked for, limited to these.
     // Tests narrow it to check "scopes".
@@ -50,9 +50,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
     // user id -> followed_at, for !followage.
     follows: new Map(),
     refreshTokens: new Map(), // refresh token -> scopes
-    // Seconds new user tokens last. A test sets 0 to make Sylva refresh.
+    // Seconds new user tokens last. A test sets 0 to make Moomu refresh.
     tokenTtl: 14000,
-    // Deletes, timeouts and unbans, as Sylva asked for them.
+    // Deletes, timeouts and unbans, as Moomu asked for them.
     modActions: [],
     banned: new Set(),
     // Who is in each channel's chat: broadcaster id -> [{ user_id, user_login, user_name }].
@@ -307,7 +307,7 @@ export function startFakeTwitch(port = FAKE_PORT) {
         return res.end();
       }
       if (req.method === 'POST' && path === '/chat/messages') {
-        // Sent with the app token, as Sylva's bot does.
+        // Sent with the app token, as Moomu's bot does.
         if (!isApp) return json(res, 400, { message: 'expected the app token' });
         const m = JSON.parse(body);
         if (!m.broadcaster_id || !m.sender_id || !m.message) return json(res, 400, { message: 'missing fields' });

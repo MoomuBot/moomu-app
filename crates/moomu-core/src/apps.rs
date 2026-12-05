@@ -1,11 +1,11 @@
-//! Signing apps such as Sylva Control in to Sylva with a device code, and the API
+//! Signing apps such as Moomu Control in to Moomu with a device code, and the API
 //! tokens they get.
 //!
 //! The flow follows OAuth's device authorization grant (RFC 8628):
 //!
 //! 1. The app asks for a code (`POST /v1/device/code`) and shows the streamer
 //!    a short user code, such as `BCDF-GHJK`, and the page to enter it on.
-//! 2. The streamer, signed in to Sylva in a browser, enters the code on
+//! 2. The streamer, signed in to Moomu in a browser, enters the code on
 //!    `/device` and approves the app.
 //! 3. The app polls `POST /v1/device/token` with its private device code until
 //!    it gets an API token, then calls the API with
@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn app_names_are_cleaned() {
-        assert_eq!(clean_app_name(Some("  Sylva Control  ")), "Sylva Control");
+        assert_eq!(clean_app_name(Some("  Moomu Control  ")), "Moomu Control");
         assert_eq!(clean_app_name(Some("a\u{0}b")), "ab");
         assert_eq!(clean_app_name(None), "An app");
         assert_eq!(clean_app_name(Some(&"x".repeat(100))).len(), MAX_APP_NAME);

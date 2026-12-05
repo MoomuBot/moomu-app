@@ -1,7 +1,7 @@
-//! Shoutouts: `!so @name` and the ones Sylva gives by itself.
+//! Shoutouts: `!so @name` and the ones Moomu gives by itself.
 //!
 //! A shoutout is a line in chat about another streamer, with what they last
-//! played, and Twitch's own shoutout card when the stream is live. Sylva can
+//! played, and Twitch's own shoutout card when the stream is live. Moomu can
 //! also give one when someone raids, and when a streamer on the channel's
 //! list first chats in a stream.
 //!
@@ -22,7 +22,7 @@ pub const NATIVE_TARGET_GAP_MS: i64 = 60 * 60_000;
 /// The most raiders the "at least" setting can ask for.
 pub const MAX_MIN_RAIDERS: u32 = 10_000;
 
-/// The line Sylva posts unless the streamer writes their own.
+/// The line Moomu posts unless the streamer writes their own.
 pub const DEFAULT_MESSAGE: &str =
     "Go show ${name} some love at ${link}. They were last playing ${game}.";
 
@@ -185,7 +185,7 @@ fn sentences(text: &str) -> Vec<&str> {
 }
 
 /// Whether Twitch's own shoutout may be sent now, given when the channel
-/// last sent one and when it last sent one to this streamer. Sylva keeps to
+/// last sent one and when it last sent one to this streamer. Moomu keeps to
 /// Twitch's limits itself, so a busy raid never earns an error.
 pub fn native_due(now: i64, last_any: Option<i64>, last_target: Option<i64>) -> bool {
     last_any.is_none_or(|t| now - t >= NATIVE_GAP_MS)

@@ -2,8 +2,8 @@
 //! points, read with the streamer's own StreamElements JWT (it is used for
 //! the one import and never stored).
 //!
-//! StreamElements' API is not part of Sylva, so everything here reads it
-//! loosely: a missing field gets a sensible default, and anything Sylva
+//! StreamElements' API is not part of Moomu, so everything here reads it
+//! loosely: a missing field gets a sensible default, and anything Moomu
 //! cannot keep is skipped with a reason the dashboard shows.
 
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,7 @@ pub fn level(access: i64) -> UserLevel {
     }
 }
 
-/// StreamElements variables Sylva has under another name.
+/// StreamElements variables Moomu has under another name.
 pub fn translate(reply: &str) -> String {
     [
         ("${user.name}", "${user}"),
@@ -59,7 +59,7 @@ fn num(v: &Value) -> i64 {
 }
 
 /// Add StreamElements commands to `settings`, one at a time so a bad one
-/// is skipped rather than failing them all. Commands Sylva already has by
+/// is skipped rather than failing them all. Commands Moomu already has by
 /// that name are left as they are.
 pub fn add_commands(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Skipped>) {
     let mut added = 0;
@@ -78,7 +78,7 @@ pub fn add_commands(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
         if settings.find(&name).is_some() {
             skipped.push(Skipped {
                 what,
-                why: "Sylva already has a command with this name".into(),
+                why: "Moomu already has a command with this name".into(),
             });
             continue;
         }
@@ -120,7 +120,7 @@ pub fn add_commands(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
 }
 
 /// Add StreamElements timers. A StreamElements timer can rotate several
-/// messages; each becomes its own Sylva timer.
+/// messages; each becomes its own Moomu timer.
 pub fn add_timers(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Skipped>) {
     let mut added = 0;
     let mut skipped = Vec::new();
@@ -197,12 +197,12 @@ fn rows(page: &Value, field: &str) -> Vec<(String, i64)> {
 }
 
 /// One follow, sub, gift, cheer, raid or tip from StreamElements' activity
-/// history, kept so the Stats page can show streams from before Sylva.
+/// history, kept so the Stats page can show streams from before Moomu.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HistoryRow {
     /// `se:<activity id>`, so importing twice keeps one copy.
     pub id: String,
-    /// Sylva's event kind: `follow`, `subscriber`, `communityGift`,
+    /// Moomu's event kind: `follow`, `subscriber`, `communityGift`,
     /// `cheer`, `raid` or `tip`.
     pub kind: &'static str,
     /// Unix milliseconds.
@@ -544,7 +544,7 @@ mod tests {
         assert_eq!(
             d.aliases,
             vec!["dc".to_string()],
-            "an alias Sylva uses is dropped"
+            "an alias Moomu uses is dropped"
         );
         assert_eq!((d.cooldown, d.user_cooldown), (30, 60));
         let m = &s.commands[s.find("mods").unwrap()];
@@ -696,7 +696,7 @@ pub struct SeChatStats {
     pub unique: i64,
     /// (login, messages)
     pub chatters: Vec<(String, i64)>,
-    /// (provider, id, name, uses), provider as Sylva names it.
+    /// (provider, id, name, uses), provider as Moomu names it.
     pub emotes: Vec<(String, String, String, i64)>,
     /// (command without `!`, uses)
     pub commands: Vec<(String, i64)>,
@@ -759,8 +759,8 @@ pub fn se_chat_stats(v: &Value) -> SeChatStats {
     }
 }
 
-/// Add StreamElements counters (`GET /bot/{se}/counters`) as Sylva counters.
-/// A counter or command Sylva already has by that name is left alone.
+/// Add StreamElements counters (`GET /bot/{se}/counters`) as Moomu counters.
+/// A counter or command Moomu already has by that name is left alone.
 pub fn add_counters(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Skipped>) {
     let mut added = 0;
     let mut skipped = Vec::new();
@@ -779,7 +779,7 @@ pub fn add_counters(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
         if settings.counters.iter().any(|x| x.name == name) || settings.find(&name).is_some() {
             skipped.push(Skipped {
                 what: format!("Counter {raw}"),
-                why: "Sylva already has a counter or command by that name".into(),
+                why: "Moomu already has a counter or command by that name".into(),
             });
             continue;
         }
@@ -804,8 +804,8 @@ pub fn add_counters(settings: &mut BotSettings, list: &Value) -> (usize, Vec<Ski
     (added, skipped)
 }
 
-/// Sylva's points settings from StreamElements' (`GET /loyalty/{se}`).
-/// StreamElements pays `amount` every `interval` minutes; Sylva pays every 5.
+/// Moomu's points settings from StreamElements' (`GET /loyalty/{se}`).
+/// StreamElements pays `amount` every `interval` minutes; Moomu pays every 5.
 pub fn loyalty_from_se(
     v: &Value,
     mut s: crate::loyalty::LoyaltySettings,
@@ -830,7 +830,7 @@ pub fn loyalty_from_se(
 }
 
 /// Add StreamElements store items (`GET /store/{se}/items`) as rewards. An
-/// item Sylva already has by that name is left alone.
+/// item Moomu already has by that name is left alone.
 pub fn add_store_items(
     store: &mut crate::store::StoreSettings,
     list: &Value,
@@ -855,7 +855,7 @@ pub fn add_store_items(
         {
             skipped.push(Skipped {
                 what: format!("Reward {name}"),
-                why: "Sylva already has a reward by that name".into(),
+                why: "Moomu already has a reward by that name".into(),
             });
             continue;
         }

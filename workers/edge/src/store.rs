@@ -1,12 +1,12 @@
 //! The points store in the channel's Durable Object (see
-//! `sylva_core::store`): redeeming rewards from chat, the redemption queue
+//! `moomu_core::store`): redeeming rewards from chat, the redemption queue
 //! on the dashboard, and the public page viewers open to see the rewards.
 
+use moomu_core::alerts::Invalid;
+use moomu_core::loyalty::grouped;
+use moomu_core::store::{clean_input, StoreItem, StoreSettings, MAX_INPUT};
+use moomu_core::Actor;
 use serde::{Deserialize, Serialize};
-use sylva_core::alerts::Invalid;
-use sylva_core::loyalty::grouped;
-use sylva_core::store::{clean_input, StoreItem, StoreSettings, MAX_INPUT};
-use sylva_core::Actor;
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -182,7 +182,7 @@ impl ChannelDo {
         })
     }
 
-    /// The public page's link, when Sylva knows the site and the login.
+    /// The public page's link, when Moomu knows the site and the login.
     fn store_link(&self) -> Result<Option<String>> {
         Ok(
             match (self.config("site")?, self.config("channel_login")?) {
@@ -520,7 +520,7 @@ impl ChannelDo {
                 }
             })
             .collect();
-        let viewer = match viewer.and_then(sylva_core::loyalty::login_arg) {
+        let viewer = match viewer.and_then(moomu_core::loyalty::login_arg) {
             Some(login) => match self.viewer_by_login(&login)? {
                 Some(v) => Some(PublicViewer {
                     rank: self.rank(v.balance)?,

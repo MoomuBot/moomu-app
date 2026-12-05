@@ -1,12 +1,12 @@
 //! `!ask` in the channel's Durable Object: the streamer's AI key, sealed with
 //! `SYLVA_TOKEN_KEY`, and the call to their AI. The request and answer shapes
-//! are in `sylva_core::ask`. `SYLVA_LOOKUP_URL` points the AI at the test
+//! are in `moomu_core::ask`. `SYLVA_LOOKUP_URL` points the AI at the test
 //! server (`{base}/ai`) instead.
 
-use sylva_core::ask::{
+use moomu_core::ask::{
     self as core, answer_text, chat_line, error_line, key_hint, AskSettings, AskUpdate, AskView,
 };
-use sylva_core::auth::{open, parse_key, seal};
+use moomu_core::auth::{open, parse_key, seal};
 use worker::*;
 
 use crate::builtins::Chatter;
@@ -113,7 +113,7 @@ impl ChannelDo {
             Err(line) => return Ok(line),
         };
         let line = chat_line(who.name, &answer);
-        if sylva_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
+        if moomu_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
             return Ok(format!("@{} I can't answer that one here.", who.name));
         }
         Ok(line)

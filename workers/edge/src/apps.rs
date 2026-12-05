@@ -1,5 +1,5 @@
-//! Apps such as Sylva Control: the device code sign in and the API tokens it makes.
-//! See `sylva_core::apps` for the flow.
+//! Apps such as Moomu Control: the device code sign in and the API tokens it makes.
+//! See `moomu_core::apps` for the flow.
 //!
 //! * `POST /v1/device/code` (no auth) starts a sign in for an app.
 //! * `POST /v1/device/token` (no auth, the private device code) polls for it.
@@ -8,13 +8,13 @@
 //! * `GET /v1/apps` lists the account's API tokens; `POST /v1/apps/{id}/revoke`
 //!   revokes one (browser session).
 
-use serde::Deserialize;
-use serde_json::json;
-use sylva_core::apps::{
+use moomu_core::apps::{
     api_token, clean_app_name, normalize_user_code, user_code, DeviceCode, DeviceToken,
     DEVICE_CODE_SECS, POLL_SECS,
 };
-use sylva_core::auth::{hash_secret, open, parse_key, seal, SessionToken};
+use moomu_core::auth::{hash_secret, open, parse_key, seal, SessionToken};
+use serde::Deserialize;
+use serde_json::json;
 use worker::*;
 
 use crate::account::{
@@ -148,7 +148,7 @@ pub async fn device_lookup(req: &Request, env: &Env) -> Result<Response> {
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
     let Some(code) = normalize_user_code(&code) else {
-        return Response::error("That is not a Sylva code. Check it and try again.", 400);
+        return Response::error("That is not a Moomu code. Check it and try again.", 400);
     };
     let mut res = auth::post(
         &directory(env)?,
@@ -180,7 +180,7 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
         return Response::error("Send userCode and approve", 400);
     };
     let Some(code) = normalize_user_code(&d.user_code) else {
-        return Response::error("That is not a Sylva code. Check it and try again.", 400);
+        return Response::error("That is not a Moomu code. Check it and try again.", 400);
     };
     let dir = directory(env)?;
     if !d.approve {
@@ -260,7 +260,7 @@ pub async fn list(env: &Env, session: &Session) -> Result<Response> {
         .fetch_with_request(Request::new("https://account/tokens", Method::Get)?)
         .await?;
     // Copy into a fresh response: a Durable Object's reply has fixed headers.
-    let list: Vec<sylva_core::apps::AppToken> = res.json().await?;
+    let list: Vec<moomu_core::apps::AppToken> = res.json().await?;
     Response::from_json(&list)
 }
 

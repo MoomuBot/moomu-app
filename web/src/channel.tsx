@@ -6,7 +6,7 @@
 // remembered in this browser, and switching remounts everything below.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type AlertState, type ChannelRef, type Identity, type Me, type Role, type Summary, type SylvaEvent } from './api';
+import { api, type AlertState, type ChannelRef, type Identity, type Me, type Role, type Summary, type MoomuEvent } from './api';
 import { connect } from './realtime';
 import { errorText, useToast } from './ui';
 
@@ -15,7 +15,7 @@ const CHAT_MAX = 300;
 const DAY = 86_400_000;
 
 /** What the signed in person may do on the open channel. The server checks
- * the same rules (sylva_core::team::allows); this only hides what would fail. */
+ * the same rules (moomu_core::team::allows); this only hides what would fail. */
 export interface Can {
   /** Change settings: alerts, overlays, the bot, rules, rewards. */
   edit: boolean;
@@ -47,8 +47,8 @@ export interface Channel {
   /** Every channel this account can open. */
   channels: ChannelRef[];
   switchTo(key: string): void;
-  events: SylvaEvent[];
-  chat: SylvaEvent[];
+  events: MoomuEvent[];
+  chat: MoomuEvent[];
   summary: Summary | null;
   alerts: AlertState | null;
   setAlerts(s: AlertState): void;
@@ -59,7 +59,7 @@ export interface Channel {
   hasMore: boolean;
   loadingMore: boolean;
   loadMore(): Promise<void>;
-  replay(e: SylvaEvent): Promise<void>;
+  replay(e: MoomuEvent): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -105,8 +105,8 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
   const can = useMemo(() => permissions(role), [role]);
   const toast = useToast();
 
-  const [events, setEvents] = useState<SylvaEvent[]>([]);
-  const [chat, setChat] = useState<SylvaEvent[]>([]);
+  const [events, setEvents] = useState<MoomuEvent[]>([]);
+  const [chat, setChat] = useState<MoomuEvent[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [alerts, setAlerts] = useState<AlertState | null>(null);
   const [connected, setConnected] = useState(true);
@@ -179,7 +179,7 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
     if (!tests.length) return;
     // Live ones count from when they arrived here, so a clock that is off
     // does not hide them early; loaded ones from the server's time.
-    const left = (e: SylvaEvent) => {
+    const left = (e: MoomuEvent) => {
       const from = arrived.current.get(e.seq) ?? e.receivedAt;
       return Math.min(TEST_TTL, Math.max(0, from + TEST_TTL - Date.now()));
     };
@@ -205,7 +205,7 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
     }
   }, [key, toast]);
 
-  const replay = useCallback(async (e: SylvaEvent) => {
+  const replay = useCallback(async (e: MoomuEvent) => {
     try {
       setAlerts(await api.replay(key, e.seq));
       toast('Alert replays next');

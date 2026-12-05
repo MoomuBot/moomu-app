@@ -1,5 +1,5 @@
 // Counters and quotes on the Chat bot page. The rules match
-// crates/sylva-core/src/community.rs, which checks every save again.
+// crates/moomu-core/src/community.rs, which checks every save again.
 
 import { useEffect, useMemo, useState } from 'react';
 import { api, type BotCounter, type BotSettings, type BotView, type Quote } from './api';

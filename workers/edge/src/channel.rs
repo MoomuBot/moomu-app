@@ -8,7 +8,7 @@
 //!    the log does not have.
 //! 2. The alert queue, also in SQLite, so pause, mute, the alert on screen and
 //!    the queue length are readable state that survives restarts.
-//! 3. The realtime sockets (overlays, dashboard, Sylva Control), accepted with the
+//! 3. The realtime sockets (overlays, dashboard, Moomu Control), accepted with the
 //!    hibernation API so idle overlays cost nothing.
 //!
 //! An alarm guards the alert on screen: if no overlay acknowledges it within
@@ -19,17 +19,17 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
-use sylva_core::alerts::{AlertSettings, Invalid};
-use sylva_core::protocol::{
+use moomu_core::alerts::{AlertSettings, Invalid};
+use moomu_core::protocol::{
     AlertAction, AlertState, ClientFrame, Role, ServerFrame, PING, PONG, REPLAY_LIMIT,
 };
-use sylva_core::scene::{Published, Scene, SceneState, TopEntry, VersionInfo, KEPT_VERSIONS};
-use sylva_core::widgets::{
+use moomu_core::scene::{Published, Scene, SceneState, TopEntry, VersionInfo, KEPT_VERSIONS};
+use moomu_core::widgets::{
     GoalKind, GoalView, WidgetData, WidgetSettings, CHAT_LIMIT, LATEST_KINDS, LIST_KINDS,
     RECENT_LIMIT,
 };
-use sylva_core::{Event, StoredEvent};
+use moomu_core::{Event, StoredEvent};
+use serde::{Deserialize, Serialize};
 use worker::*;
 
 /// Test events from the "Try it" buttons leave activity lists after this
@@ -372,7 +372,7 @@ pub struct ChannelDo {
     pub(crate) sql: SqlStorage,
     pub(crate) env: Env,
     /// The bot settings, read once and kept while the object is awake.
-    pub(crate) bot: RefCell<Option<sylva_core::bot::BotSettings>>,
+    pub(crate) bot: RefCell<Option<moomu_core::bot::BotSettings>>,
     /// The streamer's tokens per grant and when to stop using each. Memory only.
     pub(crate) tokens: RefCell<std::collections::HashMap<String, (String, i64)>>,
     /// When the last moderation notice went to chat.
@@ -549,7 +549,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["tips", "held"]) => Response::from_json(&self.tips_held()?),
             (Method::Post, ["tips", "settings"]) => {
-                let s: sylva_core::tips::TipSettings = match req.json().await {
+                let s: moomu_core::tips::TipSettings = match req.json().await {
                     Ok(s) => s,
                     Err(_) => return Response::error("Those settings could not be read.", 400),
                 };
@@ -656,7 +656,7 @@ impl DurableObject for ChannelDo {
                 let code = q.get("code").cloned().unwrap_or_default();
                 let state = q.get("state").cloned().unwrap_or_default();
                 let location = self.spotify_callback(&code, &state).await?;
-                // The dashboard and Sylva Control show the new connection at once.
+                // The dashboard and Moomu Control show the new connection at once.
                 self.songs_changed()?;
                 Response::from_json(&serde_json::json!({ "location": location }))
             }
@@ -671,8 +671,8 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["platforms-link"]) => {
                 let p = q
                     .get("platform")
-                    .and_then(|p| sylva_core::Platform::parse(p))
-                    .filter(|p| sylva_core::Platform::LINKABLE.contains(p));
+                    .and_then(|p| moomu_core::Platform::parse(p))
+                    .filter(|p| moomu_core::Platform::LINKABLE.contains(p));
                 let origin = q.get("origin").cloned().unwrap_or_default();
                 match p {
                     Some(p) => match self.link_start(p, &origin)? {
@@ -695,7 +695,7 @@ impl DurableObject for ChannelDo {
                 None => Response::error("This channel's bot is off", 404),
             },
             (Method::Post, ["bot"]) => {
-                let Ok(body) = req.json::<sylva_core::bot::BotSettings>().await else {
+                let Ok(body) = req.json::<moomu_core::bot::BotSettings>().await else {
                     return Response::error("Those bot settings could not be read", 400);
                 };
                 match body.validated(&self.bot_settings()?) {
@@ -708,7 +708,7 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Post, ["bot", "ask"]) => {
-                let Ok(body) = req.json::<sylva_core::ask::AskUpdate>().await else {
+                let Ok(body) = req.json::<moomu_core::ask::AskUpdate>().await else {
                     return Response::error("Those !ask settings could not be read", 400);
                 };
                 match self.save_ask(body)? {
@@ -717,7 +717,7 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Post, ["bot", "shoutout"]) => {
-                let Ok(body) = req.json::<sylva_core::shoutout::ShoutoutSettings>().await else {
+                let Ok(body) = req.json::<moomu_core::shoutout::ShoutoutSettings>().await else {
                     return Response::error("Those shoutout settings could not be read", 400);
                 };
                 match self.save_shoutout(body)? {
@@ -726,7 +726,7 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Post, ["bot", "translate"]) => {
-                let Ok(body) = req.json::<sylva_core::translate::TranslateSettings>().await else {
+                let Ok(body) = req.json::<moomu_core::translate::TranslateSettings>().await else {
                     return Response::error("Those translate settings could not be read", 400);
                 };
                 match self.save_translate(body)? {
@@ -795,7 +795,7 @@ impl DurableObject for ChannelDo {
             (Method::Get, ["chat-alerts"]) => Response::from_json(&self.chat_alerts_view().await?),
             (Method::Post, ["chat-alerts"]) => {
                 let Ok(body) = req
-                    .json::<sylva_core::chat_alerts::ChatAlertSettings>()
+                    .json::<moomu_core::chat_alerts::ChatAlertSettings>()
                     .await
                 else {
                     return Response::error("Those chat alert settings could not be read", 400);
@@ -810,7 +810,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["moderation"]) => Response::from_json(&self.mod_view().await?),
             (Method::Post, ["moderation"]) => {
-                let Ok(body) = req.json::<sylva_core::moderation::ModSettings>().await else {
+                let Ok(body) = req.json::<moomu_core::moderation::ModSettings>().await else {
                     return Response::error("Those moderation settings could not be read", 400);
                 };
                 match body.validated() {
@@ -876,7 +876,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Post, ["loyalty", "store"]) => {
                 self.remember_site(&url)?;
-                let Ok(body) = req.json::<sylva_core::store::StoreSettings>().await else {
+                let Ok(body) = req.json::<moomu_core::store::StoreSettings>().await else {
                     return Response::error("Those store settings could not be read", 400);
                 };
                 match self.save_store_settings(body)? {
@@ -904,7 +904,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["giveaways"]) => Response::from_json(&self.giveaways_view()?),
             (Method::Post, ["giveaways"]) => {
-                let Ok(body) = req.json::<sylva_core::giveaway::GiveawaySettings>().await else {
+                let Ok(body) = req.json::<moomu_core::giveaway::GiveawaySettings>().await else {
                     return Response::error("That giveaway could not be read", 400);
                 };
                 match self.start_giveaway(body).await? {
@@ -1337,12 +1337,12 @@ impl ChannelDo {
         let stored_kind = event.kind;
         let stored_raw = event.raw_type.clone();
         let stored_platform = event.platform;
-        let is_chat = stored_kind == sylva_core::EventKind::Chat
+        let is_chat = stored_kind == moomu_core::EventKind::Chat
             && matches!(
                 stored_platform,
-                sylva_core::Platform::Twitch
-                    | sylva_core::Platform::Kick
-                    | sylva_core::Platform::Youtube
+                moomu_core::Platform::Twitch
+                    | moomu_core::Platform::Kick
+                    | moomu_core::Platform::Youtube
             );
         if let Err(e) = self.note_platform_live(&event) {
             console_error!("Live status could not be noted: {e}");
@@ -1362,7 +1362,7 @@ impl ChannelDo {
         // stream goes live.
         let tops_changed = matches!(
             stored_kind,
-            sylva_core::EventKind::Cheer | sylva_core::EventKind::CommunityGift
+            moomu_core::EventKind::Cheer | moomu_core::EventKind::CommunityGift
         ) || stored_raw == "stream.online";
         if tops_changed {
             let sockets = self.sockets(Role::Widget);
@@ -1411,7 +1411,7 @@ impl ChannelDo {
                 }
                 self.run_bot(&stored).await;
                 // Shoutouts are Twitch's own feature.
-                if stored_platform == sylva_core::Platform::Twitch {
+                if stored_platform == moomu_core::Platform::Twitch {
                     self.run_shoutouts(&stored.event).await;
                 }
                 let command = self.chat_command(stored.event.message.as_deref());
@@ -1528,7 +1528,7 @@ impl ChannelDo {
             .collect()
     }
 
-    /// Counts by kind since `since` (Unix ms, by when Sylva received them),
+    /// Counts by kind since `since` (Unix ms, by when Moomu received them),
     /// plus the bits cheered.
     fn summary(&self, since: i64) -> Result<Summary> {
         let rows = self
@@ -1607,7 +1607,7 @@ impl ChannelDo {
             .unwrap_or_default())
     }
 
-    fn kind_list(kinds: &[sylva_core::EventKind]) -> Result<String> {
+    fn kind_list(kinds: &[moomu_core::EventKind]) -> Result<String> {
         let names: Vec<String> = kinds
             .iter()
             .map(|k| {
@@ -1716,7 +1716,7 @@ impl ChannelDo {
     }
 
     /// The top cheerer and top gifter since the stream went live (the latest
-    /// `stream.online`), or in the last 24 hours when Sylva has not seen one.
+    /// `stream.online`), or in the last 24 hours when Moomu has not seen one.
     fn top(&self) -> Result<Vec<TopEntry>> {
         let online = self
             .sql
@@ -1733,7 +1733,7 @@ impl ChannelDo {
             Date::now().as_millis() as i64 - 24 * 3600 * 1000
         };
         let mut out = Vec::new();
-        for kind in sylva_core::scene::TOP_LABEL_KINDS {
+        for kind in moomu_core::scene::TOP_LABEL_KINDS {
             let rows = self
                 .sql
                 .exec(

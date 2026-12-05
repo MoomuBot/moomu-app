@@ -4,7 +4,7 @@
 //! exported from Streamlabs or anywhere else.
 //!
 //! Every source arrives here as the same `Incoming` command, so one set of
-//! rules decides what Sylva keeps and why it skips the rest.
+//! rules decides what Moomu keeps and why it skips the rest.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,7 +17,7 @@ pub const FOSSABOT_API: &str = "https://fossabot.com/api/v2/cached";
 /// The most rows one file import reads.
 pub const MAX_FILE_ROWS: usize = 5000;
 
-/// One command from another bot, already in Sylva's terms.
+/// One command from another bot, already in Moomu's terms.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Incoming {
@@ -42,7 +42,7 @@ fn yes() -> bool {
     true
 }
 
-/// Variables other bots use, as Sylva writes them. Nightbot and Fossabot
+/// Variables other bots use, as Moomu writes them. Nightbot and Fossabot
 /// use `$(user)`; Streamlabs Cloudbot uses `{user}`; Streamlabs Chatbot
 /// uses `$user`. Longer names come first so `$username` is not read as
 /// `$user` plus `name`.
@@ -83,8 +83,8 @@ const VARIABLES: [(&str, &str); 34] = [
     ("$count", "${count}"),
 ];
 
-/// A reply with other bots' variables written Sylva's way, in one pass so
-/// a variable already in Sylva's `${user}` form stays as it is.
+/// A reply with other bots' variables written Moomu's way, in one pass so
+/// a variable already in Moomu's `${user}` form stays as it is.
 pub fn translate(reply: &str) -> String {
     let mut out = String::with_capacity(reply.len());
     let mut i = 0;
@@ -105,7 +105,7 @@ pub fn translate(reply: &str) -> String {
     out
 }
 
-/// The first `$(...)` a reply still holds after `translate`, which Sylva
+/// The first `$(...)` a reply still holds after `translate`, which Moomu
 /// has nothing to match (Nightbot's `$(urlfetch ...)`, Fossabot's
 /// `$(count.increment ...)` and so on).
 pub fn unknown_variable(reply: &str) -> Option<String> {
@@ -210,7 +210,7 @@ pub fn fossabot_commands(v: &Value) -> Vec<Incoming> {
 }
 
 /// Add commands to `settings` one at a time, so a bad one is skipped with
-/// its reason rather than failing them all. Names Sylva already uses are
+/// its reason rather than failing them all. Names Moomu already uses are
 /// left as they are.
 pub fn add_commands(settings: &mut BotSettings, list: &[Incoming]) -> (usize, Vec<Skipped>) {
     let mut added = 0;
@@ -223,14 +223,14 @@ pub fn add_commands(settings: &mut BotSettings, list: &[Incoming]) -> (usize, Ve
         let what = format!("!{name}");
         let reply = translate(c.reply.trim());
         let why = if settings.find(&name).is_some() {
-            Some("Sylva already has a command with this name".to_string())
+            Some("Moomu already has a command with this name".to_string())
         } else if settings.commands.len() >= MAX_COMMANDS {
             Some(format!("A channel can have up to {MAX_COMMANDS} commands"))
         } else if reply.is_empty() {
             Some("It has no reply text".to_string())
         } else {
             unknown_variable(&reply)
-                .map(|v| format!("It uses {v}, which Sylva has no match for. Add it by hand."))
+                .map(|v| format!("It uses {v}, which Moomu has no match for. Add it by hand."))
         };
         if let Some(why) = why {
             skipped.push(Skipped { what, why });

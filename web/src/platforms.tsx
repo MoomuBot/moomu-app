@@ -1,6 +1,6 @@
 // The Platforms page: link Kick, YouTube and TikTok to the channel, and see
-// what Sylva can do on each. Linking runs through each platform's own sign
-// in; Sylva keeps the tokens in the channel and never shows them.
+// what Moomu can do on each. Linking runs through each platform's own sign
+// in; Moomu keeps the tokens in the channel and never shows them.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, PLATFORM_NAMES, type LinkPlatform, type PlatformCaps, type PlatformView } from './api';
@@ -28,15 +28,15 @@ const TWITCH: PlatformCaps = {
 
 /** One line on what linking each platform gives, and who answers there. */
 const ABOUT: Record<LinkPlatform, string> = {
-  kick: 'Kick chat, follows, subs and Kicks come into Sylva. Your commands, timers and moderation work in Kick chat too.',
-  youtube: 'Your live chat, memberships and Super Chats come into Sylva while you stream. Replies post as your YouTube channel.',
-  tiktok: 'TikTok gives apps no access to LIVE chat or gifts, so Sylva shows your TikTok on your channel page.',
+  kick: 'Kick chat, follows, subs and Kicks come into Moomu. Your commands, timers and moderation work in Kick chat too.',
+  youtube: 'Your live chat, memberships and Super Chats come into Moomu while you stream. Replies post as your YouTube channel.',
+  tiktok: 'TikTok gives apps no access to LIVE chat or gifts, so Moomu shows your TikTok on your channel page.',
 };
 
 const FAIL: Record<string, string> = {
-  off: 'is not set up on this Sylva server yet.',
+  off: 'is not set up on this Moomu server yet.',
   token: 'did not finish signing in. Try again.',
-  profile: 'signed in, but Sylva could not read the account. Try again.',
+  profile: 'signed in, but Moomu could not read the account. Try again.',
   channel: 'did not link because the channel was not found. Try again.',
   events: 'is linked, but its events did not start. Press Refresh to try again.',
 };
@@ -112,11 +112,11 @@ function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
   const a = v.account;
   const mine = busy === v.platform;
   let status: string;
-  if (a?.needsRelink) status = `${v.label} signed Sylva out. Link it again to keep it working.`;
+  if (a?.needsRelink) status = `${v.label} signed Moomu out. Link it again to keep it working.`;
   else if (a) {
     status = [a.login ? '@' + a.login : a.name, a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '']
       .filter(Boolean).join(' · ');
-  } else if (!v.ready) status = `Not set up on this Sylva server yet.`;
+  } else if (!v.ready) status = `Not set up on this Moomu server yet.`;
   else status = ABOUT[v.platform];
 
   return (
@@ -156,7 +156,7 @@ function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
 }
 
 /** What works where: the page's one honest table, read straight from each
- * platform's API as Sylva uses it. */
+ * platform's API as Moomu uses it. */
 function Matrix({ view }: { view: PlatformView[] }) {
   const cols: { id: string; label: string; caps: PlatformCaps }[] = [
     { id: 'twitch', label: 'Twitch', caps: TWITCH },

@@ -1,7 +1,7 @@
 /*
- * Sylva's look (2026-11-30), the dashboard and every public page but the landing
- * page. It follows the Sylva design system (the guide), the same look as Sylva
- * Control and Sylva Chat: one background, Stack Sans, keys that fill, and colour
+ * Moomu's look (2026-11-30), the dashboard and every public page but the landing
+ * page. It follows the Moomu design system (the guide), the same look as Moomu
+ * Control and Moomu Chat: one background, Stack Sans, keys that fill, and colour
  * that means something. Ember is only what is selected. Blue, lilac, sun and moss
  * tell areas and events apart. Lines are only for fields, switches, the focus ring
  * and the hairlines between rows. One steel band per view.
@@ -308,7 +308,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, text
 .search .input { padding-left: 44px; }
 .mono-input, .input.mono { font-family: var(--mono); font-size: 14px; }
 
-/* Dropdown triggers (native select and Sylva's own): a neutral key */
+/* Dropdown triggers (native select and Moomu's own): a neutral key */
 .select {
   appearance: none; height: 44px; padding: 0 44px 0 16px; border: 0; border-radius: var(--radius-sm);
   background-color: var(--bar); color: var(--ink); font: 400 16px/22px var(--sans); cursor: pointer;
@@ -1230,7 +1230,7 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
   .side, .shell.open .side { transition: none; }
 }
 
-/* ---------- Sylva's own dropdown (dropdown.tsx), in place of the browser's select ---------- */
+/* ---------- Moomu's own dropdown (dropdown.tsx), in place of the browser's select ---------- */
 .select.dd {
   display: inline-flex; align-items: center; min-width: 0; max-width: 100%; text-align: left; cursor: pointer; border: 0; padding-right: 44px;
 }

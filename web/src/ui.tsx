@@ -1,5 +1,5 @@
 // Small shared pieces: icons from the sprite, avatars, toasts and formatting.
-// Behavior matches Sylva Control's ui/app.js helpers.
+// Behavior matches Moomu Control's ui/app.js helpers.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MARK } from './wordmark';
@@ -143,7 +143,7 @@ export function PageSkel({ kpis = true }: { kpis?: boolean }) {
 
 /* ---------- The 2026-11-27 look: shared pieces every page uses ---------- */
 
-/** Sylva's leaf, in the text colour with its veins cut out. It is sized in em
+/** Moomu's leaf, in the text colour with its veins cut out. It is sized in em
  * to sit beside the wordmark: set the font size on the parent. */
 export function Leaf() {
   return (
@@ -154,12 +154,12 @@ export function Leaf() {
   );
 }
 
-/** The Blade wordmark, sized in em like the leaf. `small` has looser spacing
+/** The wordmark, sized in em like the leaf. `small` has looser spacing
  * for 24px and under. */
 export function Wordmark({ small }: { small?: boolean }) {
   const m = small ? MARK.small : MARK.display;
   return (
-    <svg className="wordmark" viewBox={`0 ${MARK.top} ${m.w} ${MARK.h}`} fill="currentColor" role="img" aria-label="Sylva"
+    <svg className="wordmark" viewBox={`0 ${MARK.top} ${m.w} ${MARK.h}`} fill="currentColor" role="img" aria-label="Moomu"
       style={{ width: m.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
       <path d={m.d} />
     </svg>

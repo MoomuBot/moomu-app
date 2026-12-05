@@ -1,6 +1,6 @@
 //! Giveaways: viewers enter with a chat word, the streamer draws a winner.
 //!
-//! The draw can be checked by anyone. When a giveaway opens, Sylva picks a
+//! The draw can be checked by anyone. When a giveaway opens, Moomu picks a
 //! secret seed and shows its SHA-256 hash. When it draws, it shows the seed
 //! itself, so everyone can see the seed was fixed before anyone entered.
 //! The winner is [`pick`] of the seed, the round and the entries in the

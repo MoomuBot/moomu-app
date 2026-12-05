@@ -1,17 +1,19 @@
-# Sylva
+# Moomu
 
-A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Sylva Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Desktop and Cortex) connects to Sylva with an API token. Sylva Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
+Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address, the `SYLVA_*` Worker variables and secrets, cookie and header names, and the GitHub organization.
 
-This repository is in **Phase 1**. Streamers sign in with Twitch, and Sylva picks up their follows, subs, cheers, raids and chat, plays alerts on an overlay for OBS, and shows everything on its website: a landing page at `/` and a dashboard at `/app`. Read [docs/phase-1.md](docs/phase-1.md), [docs/site.md](docs/site.md) and, for Sylva Control, [docs/api.md](docs/api.md) for what is built and what comes next, and [docs/phase-0-findings.md](docs/phase-0-findings.md) for the tests behind the architecture.
+A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
+
+This repository is in **Phase 1**. Streamers sign in with Twitch, and Moomu picks up their follows, subs, cheers, raids and chat, plays alerts on an overlay for OBS, and shows everything on its website: a landing page at `/` and a dashboard at `/app`. Read [docs/phase-1.md](docs/phase-1.md), [docs/site.md](docs/site.md) and, for Moomu Control, [docs/api.md](docs/api.md) for what is built and what comes next, and [docs/phase-0-findings.md](docs/phase-0-findings.md) for the tests behind the architecture.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `crates/sylva-core` | Plain Rust with no Cloudflare code: the normalized event model, Twitch EventSub verification and parsing, the realtime protocol, and sign in helpers (scopes, cookies, token encryption). Sylva Control can depend on it too. |
+| `crates/moomu-core` | Plain Rust with no Cloudflare code: the normalized event model, Twitch EventSub verification and parsing, the realtime protocol, and sign in helpers (scopes, cookies, token encryption). Moomu Control can depend on it too. |
 | `workers/edge` | The Cloudflare Worker (Rust compiled to WebAssembly with workers-rs). Twitch sign in and webhooks, the API, and three kinds of Durable Object: `ChannelDo` per channel, `AccountDo` per account, and one `DirectoryDo`. |
-| `workers/edge/overlay` | The alert overlay for OBS, styled like Sylva Control. |
-| `web` | The website: the landing page and the dashboard, in React and TypeScript, built with Vite. Its look takes Sylva Control's ideas (neutral grays, one color per kind of event, flat cards) and lays them out as a site. It is built into the Worker (`workers/edge/build.rs`), so one deploy carries everything. |
+| `workers/edge/overlay` | The alert overlay for OBS, styled like Moomu Control. |
+| `web` | The website: the landing page and the dashboard, in React and TypeScript, built with Vite. Its look takes Moomu Control's ideas (neutral grays, one color per kind of event, flat cards) and lays them out as a site. It is built into the Worker (`workers/edge/build.rs`), so one deploy carries everything. |
 | `tools` | Node scripts that test a running Worker the way Twitch, OBS and the dashboard would, plus a fake Twitch for sign in tests. |
 
 ## Run it locally
@@ -34,7 +36,7 @@ Open `http://localhost:8787` and press **Continue with Twitch**. The fake Twitch
 Tests, with the Worker running under `dev:test`:
 
 ```sh
-cargo test -p sylva-core     # unit tests
+cargo test -p moomu-core     # unit tests
 npm run test:e2e             # webhooks, alerts, overlay links and sign in (SKIP_SLOW=1 skips the 30 s check)
 npm run test:burst           # raid burst against one channel
 ```
@@ -52,7 +54,7 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 | `POST /auth/sign-out` | Sign out |
 | `GET /v1/me` | Who is signed in and which channels they manage |
 | `POST /twitch/eventsub` | Twitch EventSub webhook (the conduit's webhook shard points here) |
-| `GET /v1/channels/{key}/ws` | Realtime socket. Protocol in `crates/sylva-core/src/protocol.rs` |
+| `GET /v1/channels/{key}/ws` | Realtime socket. Protocol in `crates/moomu-core/src/protocol.rs` |
 | `GET /v1/channels/{key}/state` | Alert state: paused, muted, playing, queued, overlays connected |
 | `GET /v1/channels/{key}/events?after=&limit=` | The event log, oldest first |
 | `GET /v1/channels/{key}/history?before=&limit=&filter=` | The event log, newest first. `filter` is `alerts`, `chat` or `all` |
@@ -73,4 +75,4 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 
 `{key}` is a channel such as `twitch:12826` (the broadcaster's Twitch user id).
 
-Channel routes need the channel's signed in owner (the session cookie), or `Authorization: Bearer <SYLVA_ADMIN_TOKEN>` for tests and setup. Changes made with the cookie must come from Sylva's own pages. An overlay link's token opens the socket as an overlay and nothing else: it cannot read the log or chat.
+Channel routes need the channel's signed in owner (the session cookie), or `Authorization: Bearer <SYLVA_ADMIN_TOKEN>` for tests and setup. Changes made with the cookie must come from Moomu's own pages. An overlay link's token opens the socket as an overlay and nothing else: it cannot read the log or chat.

@@ -1,7 +1,7 @@
 //! `/v1/channels/{key}/team`: the owner adds people to help run the channel.
 //!
 //! The team lives in the directory (see `account`), keyed by Twitch user, so
-//! someone can be added before they ever sign in to Sylva. Each change is
+//! someone can be added before they ever sign in to Moomu. Each change is
 //! copied into the teammate's own account at once when they have one, and
 //! again at every sign in, so ordinary requests never ask the directory.
 
@@ -54,7 +54,7 @@ pub async fn list(env: &Env, key: &str) -> Result<Response> {
     let team: Vec<TeamMember> = res.json().await?;
     let mut out = Response::from_json(&json!({
         "team": team,
-        "max": sylva_core::team::MAX_TEAM,
+        "max": moomu_core::team::MAX_TEAM,
     }))?;
     out.headers_mut().set("Cache-Control", "no-store")?;
     Ok(out)
@@ -93,7 +93,7 @@ pub async fn add(mut req: Request, env: &Env, key: &str) -> Result<Response> {
         return Response::error("Send a Twitch name and a role", 400);
     };
     let Some(login) =
-        sylva_core::loyalty::login_arg(&body.login).filter(|l| l.len() <= 25 && l.is_ascii())
+        moomu_core::loyalty::login_arg(&body.login).filter(|l| l.len() <= 25 && l.is_ascii())
     else {
         return Response::error("Type their Twitch name", 400);
     };

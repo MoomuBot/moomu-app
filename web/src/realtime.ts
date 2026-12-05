@@ -1,12 +1,12 @@
 // The dashboard's live connection to its channel. It connects as a feed,
 // asks for everything after the last event it has seen, and reconnects on its
-// own with backoff. Like Sylva Control, it never interrupts the streamer for a
+// own with backoff. Like Moomu Control, it never interrupts the streamer for a
 // reconnect: the dashboard only shows a quiet line while it is down.
 
-import { api, type AlertState, type SylvaEvent } from './api';
+import { api, type AlertState, type MoomuEvent } from './api';
 
 export interface Handlers {
-  event(e: SylvaEvent): void;
+  event(e: MoomuEvent): void;
   state(s: AlertState): void;
   connected(up: boolean): void;
 }
@@ -27,7 +27,7 @@ export function connect(key: string, lastSeq: number, on: Handlers): () => void 
       if (f.type === 'event') {
         if (f.seq <= seen) return;
         seen = f.seq;
-        on.event(f as SylvaEvent);
+        on.event(f as MoomuEvent);
       } else if (f.type === 'ready') {
         backoff = 500;
         on.connected(true);

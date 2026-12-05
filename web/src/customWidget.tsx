@@ -12,7 +12,7 @@ export const STARTER: CustomCode = {
   name: 'My widget',
   html: '<div class="box">\n  <span class="label">Latest follower</span>\n  <b id="who">Nobody yet</b>\n</div>',
   css: '.box {\n  display: flex; flex-direction: column; justify-content: center; height: 100vh;\n  padding: 0 24px; box-sizing: border-box; border-radius: 12px;\n  font: 600 28px/1.3 Inter, system-ui, sans-serif; color: #fff;\n  background: {{background}};\n}\n.label { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: {{accent}}; }\n.pop { animation: pop .5s cubic-bezier(.2, .8, .2, 1); }\n@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } }',
-  js: "// Sylva.on('follow', fn) runs for each new follower. Also 'subscriber',\n// 'cheer', 'raid', 'chat', 'event' (all of them) and 'data'.\nconst who = document.getElementById('who');\nconst show = (name) => {\n  who.textContent = name;\n  who.classList.remove('pop');\n  void who.offsetWidth;\n  who.classList.add('pop');\n};\nSylva.on('data', (d) => {\n  const f = d.latest.find((e) => e.kind === 'follow');\n  if (f) who.textContent = f.actor.displayName;\n});\nSylva.on('follow', (e) => show(e.actor.displayName));",
+  js: "// Moomu.on('follow', fn) runs for each new follower. Also 'subscriber',\n// 'cheer', 'raid', 'chat', 'event' (all of them) and 'data'.\nconst who = document.getElementById('who');\nconst show = (name) => {\n  who.textContent = name;\n  who.classList.remove('pop');\n  void who.offsetWidth;\n  who.classList.add('pop');\n};\nMoomu.on('data', (d) => {\n  const f = d.latest.find((e) => e.kind === 'follow');\n  if (f) who.textContent = f.actor.displayName;\n});\nMoomu.on('follow', (e) => show(e.actor.displayName));",
   fields: '{\n  "accent": { "type": "colorpicker", "label": "Accent", "value": "#3ecf74" },\n  "background": { "type": "colorpicker", "label": "Background", "value": "rgba(22, 22, 24, 0.85)" }\n}',
   values: {},
   alerts: false,
@@ -202,7 +202,7 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
             />
             <p className={'field-hint' + (error || tooBig ? ' bad-text' : '')}>
               {error ?? (tooBig ? `This widget is ${Math.round(bytes / 1000)} KB; the most is 100 KB.` : tab === 'fields'
-                ? 'The settings form, in StreamElements’ format. Use a field in your code as {{name}}, or read Sylva.fields.name.'
+                ? 'The settings form, in StreamElements’ format. Use a field in your code as {{name}}, or read Moomu.fields.name.'
                 : 'Plain HTML, CSS and JavaScript, the way OBS runs them. Animate transform and opacity for the smoothest motion.')}
             </p>
           </div>
@@ -222,7 +222,7 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
               <span>
                 Plays alerts in place of the alert box
                 <small>{canPlayAlerts || code.alerts
-                  ? 'Use Sylva.on(\'alert\', fn) and call Sylva.done() when each one ends. StreamElements code can call SE_API.resumeQueue().'
+                  ? 'Use Moomu.on(\'alert\', fn) and call Moomu.done() when each one ends. StreamElements code can call SE_API.resumeQueue().'
                   : 'The canvas already has an alert box or another widget that plays alerts.'}</small>
               </span>
               <Switch label="Plays alerts in place of the alert box" on={code.alerts} disabled={!canPlayAlerts && !code.alerts} onChange={(v) => setCode({ ...code, alerts: v })} />

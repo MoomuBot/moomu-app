@@ -1,8 +1,8 @@
 //! Tips through each streamer's own Stripe account (Stripe Connect with
 //! direct charges: the payment is made on the streamer's account, so money
-//! never passes through Sylva, and Stripe handles payouts and taxes).
+//! never passes through Moomu, and Stripe handles payouts and taxes).
 //!
-//! The rules (limits, holds, blocklist decisions) are in `sylva_core::tips`.
+//! The rules (limits, holds, blocklist decisions) are in `moomu_core::tips`.
 //! Here is everything that talks to Stripe, Workers AI and storage:
 //! * Worker routes: the public tip page's data (`GET/POST /v1/public/{login}/tip`),
 //!   a tip's status, Stripe's webhook (`POST /stripe/webhook`), the spoken
@@ -11,15 +11,15 @@
 //!   connecting Stripe, checking and charging a tip, holding or releasing it
 //!   into the alert queue, refunds, blocklists and dispute evidence.
 //!
-//! Secrets (set by whoever runs Sylva, never in the repository):
+//! Secrets (set by whoever runs Moomu, never in the repository):
 //! `STRIPE_SECRET_KEY` (the platform's secret key), `STRIPE_PUBLISHABLE_KEY`
 //! and `STRIPE_WEBHOOK_SECRET` (the signing secret of the Connect webhook).
 
+use moomu_core::protocol::{Role, ServerFrame};
+use moomu_core::tips::{self as rules, Form, HoldMode, TipSettings};
+use moomu_core::{Actor, Event, EventKind, Platform};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sylva_core::protocol::{Role, ServerFrame};
-use sylva_core::tips::{self as rules, Form, HoldMode, TipSettings};
-use sylva_core::{Actor, Event, EventKind, Platform};
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -101,8 +101,8 @@ fn now() -> i64 {
     Date::now().as_millis() as i64
 }
 
-/// Whether whoever runs Sylva has set up the Stripe platform account.
-/// Sylva runs on Stripe test keys (a sandbox): every tip is a test.
+/// Whether whoever runs Moomu has set up the Stripe platform account.
+/// Moomu runs on Stripe test keys (a sandbox): every tip is a test.
 pub(crate) fn test_mode(env: &Env) -> bool {
     env.secret("STRIPE_SECRET_KEY").is_ok_and(|v| {
         let k = v.to_string();
@@ -198,7 +198,7 @@ fn header(req: &Request, name: &str) -> String {
 
 /* ---------------- Worker routes ---------------- */
 
-/// A Sylva channel from its Twitch login, with the streamer's name and picture.
+/// A Moomu channel from its Twitch login, with the streamer's name and picture.
 pub(crate) struct PublicChannel {
     pub key: String,
     pub login: String,
@@ -216,7 +216,7 @@ pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -
     let mut res = crate::stub(env, &ch.key)?
         .fetch_with_str(&format!(
             "https://channel/public/tips?country={}",
-            sylva_core::auth::encode(&country)
+            moomu_core::auth::encode(&country)
         ))
         .await?;
     let mut v: Value = res.json().await?;
@@ -277,7 +277,7 @@ pub(crate) async fn webhook(mut req: Request, env: &Env) -> Result<Response> {
     }
     let event: Value = serde_json::from_slice(&body)?;
     let Some(account) = event["account"].as_str() else {
-        // An event on Sylva's own account: nothing to do.
+        // An event on Moomu's own account: nothing to do.
         return Response::ok("ignored");
     };
     let dir = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
@@ -408,7 +408,7 @@ pub(crate) struct TipRow {
     event_seq: Option<f64>,
 }
 
-/// A tip as the dashboard and Sylva Control see it. No IP address or email.
+/// A tip as the dashboard and Moomu Control see it. No IP address or email.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TipView {
@@ -534,7 +534,7 @@ struct ConnectBody {
     country: String,
 }
 
-/// The streamer's Stripe account, as Sylva last saw it.
+/// The streamer's Stripe account, as Moomu last saw it.
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct AccountState {
@@ -664,7 +664,7 @@ impl ChannelDo {
         )
     }
 
-    /// Tell the dashboard and Sylva Control the held tips changed.
+    /// Tell the dashboard and Moomu Control the held tips changed.
     fn tips_changed(&self) -> Result<()> {
         let text = serde_json::to_string(&ServerFrame::Tips {
             held: self.held_count()?,
@@ -876,7 +876,7 @@ impl ChannelDo {
             vec![((now - 10 * 60_000) as f64).into(), ip_hash.as_str().into(), email_hash.as_str().into()],
         )?
         };
-        // Only real declines count, not payments Sylva or Stripe could not start.
+        // Only real declines count, not payments Moomu or Stripe could not start.
         let recent_failures = if testing {
             0
         } else {
@@ -1438,10 +1438,10 @@ impl ChannelDo {
     }
 
     fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
-        let ms = sylva_core::speech::mp3_ms(audio)
+        let ms = moomu_core::speech::mp3_ms(audio)
             .unwrap_or(text.chars().count() as u32 * 65 + 800)
             .min(60_000) as i64;
-        let audio = sylva_core::media::b64_encode(audio);
+        let audio = moomu_core::media::b64_encode(audio);
         let now = now();
         self.sql.exec(
             "DELETE FROM tts WHERE created_at < ?",
@@ -1496,7 +1496,7 @@ impl ChannelDo {
         let Some(row) = rows.first() else {
             return error("Not found", 404);
         };
-        let bytes = sylva_core::media::b64_decode(&row.audio).unwrap_or_default();
+        let bytes = moomu_core::media::b64_decode(&row.audio).unwrap_or_default();
         let mut res = Response::from_bytes(bytes)?;
         let h = res.headers_mut();
         h.set("Content-Type", "audio/mpeg")?;
@@ -1572,7 +1572,7 @@ impl ChannelDo {
         )
     }
 
-    /// Send Stripe everything Sylva knows about a disputed tip.
+    /// Send Stripe everything Moomu knows about a disputed tip.
     async fn send_evidence(&self, id: &str, dispute: &str) -> Result<()> {
         let (Some(t), Some(a)) = (self.tip(id)?, self.stripe_account()?) else {
             return Ok(());
@@ -1596,7 +1596,7 @@ impl ChannelDo {
             format!("the Twitch channel {channel} (https://twitch.tv/{login})")
         };
         let mut lines = vec![
-            format!("This was a voluntary tip of {amount} to {stream}, paid on the streamer's own tip page on Sylva."),
+            format!("This was a voluntary tip of {amount} to {stream}, paid on the streamer's own tip page on Moomu."),
             format!("Tip id: {}. Paid at {paid}.", t.id),
             format!("Payment method: {}.", t.method.clone().unwrap_or_default()),
             format!(
@@ -1862,11 +1862,11 @@ impl ChannelDo {
         }))
     }
 
-    /// Asks Stripe whether each tip saved before Sylva kept `livemode` was
+    /// Asks Stripe whether each tip saved before Moomu kept `livemode` was
     /// real money or a test. Stripe answers with the payment itself, or, when
     /// the platform's key is for the other mode, with an error that names the
     /// mode the payment lives in. With no answer, the tip goes by the keys
-    /// Sylva runs on now. A test tip's event takes the test id, so stats and
+    /// Moomu runs on now. A test tip's event takes the test id, so stats and
     /// stream summaries stop counting it. Runs a few at a time and only while
     /// such tips are left; a failed call is tried again next time.
     pub(crate) async fn check_tip_modes(&self) {
@@ -2000,7 +2000,7 @@ impl ChannelDo {
     /// and give the link to Stripe's own setup pages.
     pub(crate) async fn tips_connect(&self, mut req: Request, origin: &str) -> Result<Response> {
         if !platform_ready(&self.env) {
-            return error("Sylva's Stripe setup is not finished yet.", 503);
+            return error("Moomu's Stripe setup is not finished yet.", 503);
         }
         let body: ConnectBody = req.json().await.unwrap_or_default();
         let account = match self.stripe_account()? {

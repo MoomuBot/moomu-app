@@ -1,7 +1,7 @@
 // The Games tab on the Chat bot page: !gamble, !roulette, !slots,
 // !blackjack, !duel and !raffle, each with who can play, cooldowns, bets
 // and what it pays. Points themselves stay on the Loyalty page. The rules
-// match crates/sylva-core/src/games.rs, which checks every save again.
+// match crates/moomu-core/src/games.rs, which checks every save again.
 
 import { useEffect, useRef, useState } from 'react';
 import { api, type GameOdds, type GameRule, type GameSettings, type LoyaltyView, type RaffleSettings, type UserLevel } from './api';
