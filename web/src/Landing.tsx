@@ -5,6 +5,8 @@
 
 import { useEffect, useRef } from 'react';
 import { startGlow } from './glow';
+import { Logo, Wordmark } from './ui';
+import { MARK64 } from './wordmark';
 import './landing.css';
 
 const START = '/auth/twitch/start';
@@ -33,9 +35,8 @@ export function Landing({ signedIn, error, notice, notFound }: {
   const header = (
     <header style={{ position: 'absolute', top: '0', left: '0', right: '0', zIndex: '5', paddingTop: '16px' }}>
         <div className="lp-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
-          <a href="/" aria-label="Moomu home" style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: '600', fontSize: '20px', letterSpacing: '-0.02em' }}>
-            <svg width="34" height="34" style={{ width: '34px', height: '34px' }} viewBox="17 10 30 42" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#121211" strokeWidth="2.6" strokeLinecap="round" fill="none"></path></svg>
-            Moomu
+          <a href="/" aria-label="Moomu home" style={{ display: 'flex', alignItems: 'center', color: '#fff', fontSize: '30px', minHeight: '44px' }}>
+            <Logo />
           </a>
           <nav className="lp-hide-m" aria-label="Sections" style={{ display: 'flex', gap: '2px', padding: '5px', borderRadius: '999px', background: 'rgba(255,255,255,.045)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.07)', backdropFilter: 'blur(14px)' }}>
             <a className="lp-navlink" href="#features">Features</a>
@@ -104,14 +105,14 @@ export function Landing({ signedIn, error, notice, notFound }: {
 
       {/* Dashboard mockup */}
       <div className="lp-wrap" style={{ position: 'relative', zIndex: '2', marginTop: '64px', maxWidth: '1180px' }}>
-        {/* dotted leaf */}
-        <svg className="lp-shimmer lp-hide-m" aria-hidden="true" viewBox="17 10 30 42" style={{ position: 'absolute', right: '-40px', top: '-150px', width: '260px', height: '364px', zIndex: '0' }}>
+        {/* dotted snout */}
+        <svg className="lp-shimmer lp-hide-m" aria-hidden="true" viewBox="4 7.76 56 48.48" style={{ position: 'absolute', right: '-40px', top: '-150px', width: '340px', height: '294px', zIndex: '0' }}>
           <defs>
-            <pattern id="moomuDots" width="1.3" height="1.3" patternUnits="userSpaceOnUse"><circle cx=".65" cy=".65" r=".42" fill="#d6efc2"></circle></pattern>
+            <pattern id="moomuDots" width="2.1" height="2.1" patternUnits="userSpaceOnUse"><circle cx="1.05" cy="1.05" r=".68" fill="#d6efc2"></circle></pattern>
             <radialGradient id="moomuFade" cx="40%" cy="35%" r="70%"><stop offset="0" stopColor="#fff"></stop><stop offset="1" stopColor="#fff" stopOpacity=".15"></stop></radialGradient>
-            <mask id="moomuLeaf"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="url(#moomuFade)"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#000" strokeWidth="2.2" strokeLinecap="round" fill="none"></path></mask>
+            <mask id="moomuMark"><path d={MARK64.display} fill="url(#moomuFade)"></path></mask>
           </defs>
-          <rect x="17" y="10" width="30" height="42" fill="url(#moomuDots)" mask="url(#moomuLeaf)"></rect>
+          <rect x="4" y="7.76" width="56" height="48.48" fill="url(#moomuDots)" mask="url(#moomuMark)"></rect>
         </svg>
 
         <div aria-label="Product preview, coming soon" style={{ position: 'relative', zIndex: '1', borderRadius: '16px', background: 'rgba(16,16,15,.9)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 40px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.025)', overflow: 'hidden' }}>
@@ -169,11 +170,11 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <div style={{ padding: '36px 32px 32px' }}>
             <div style={{ height: '230px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px' }}>
               <div style={{ display: 'flex', gap: '10px' }}>
-                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="34" height="34" style={{ width: '34px', height: '34px' }} viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#1d2a17" strokeWidth="3" strokeLinecap="round" fill="none"></path></svg></span>
-                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="34" height="34" style={{ width: '34px', height: '34px' }} viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#1d2a17" strokeWidth="3" strokeLinecap="round" fill="none"></path></svg></span>
-                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="34" height="34" style={{ width: '34px', height: '34px' }} viewBox="0 0 64 64" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#1d2a17" strokeWidth="3" strokeLinecap="round" fill="none"></path></svg></span>
+                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="40" height="40" style={{ width: '40px', height: '40px' }} viewBox="0 0 64 64" aria-hidden="true"><path d={MARK64.display} fill="#d6efc2"></path></svg></span>
+                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="40" height="40" style={{ width: '40px', height: '40px' }} viewBox="0 0 64 64" aria-hidden="true"><path d={MARK64.display} fill="#d6efc2"></path></svg></span>
+                <span className="lp-card" style={{ width: '76px', height: '92px', display: 'grid', placeItems: 'center', background: 'rgba(214,239,194,.08)', borderColor: 'rgba(214,239,194,.3)' }}><svg width="40" height="40" style={{ width: '40px', height: '40px' }} viewBox="0 0 64 64" aria-hidden="true"><path d={MARK64.display} fill="#d6efc2"></path></svg></span>
               </div>
-              <div className="lp-mono" style={{ fontSize: '13px', textAlign: 'center' }}><span className="lp-faint">birch played !slots 200.</span> <span style={{ color: '#d6efc2' }}>Three leaves, +1,000 points</span></div>
+              <div className="lp-mono" style={{ fontSize: '13px', textAlign: 'center' }}><span className="lp-faint">birch played !slots 200.</span> <span style={{ color: '#d6efc2' }}>Three of a kind, +1,000 points</span></div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'center' }}>
                 <span className="lp-mono lp-faint" style={{ fontSize: '11.5px', padding: '4px 9px', borderRadius: '6px', border: '1px solid rgba(255,255,255,.1)' }}>!gamble</span>
                 <span className="lp-mono lp-faint" style={{ fontSize: '11.5px', padding: '4px 9px', borderRadius: '6px', border: '1px solid rgba(255,255,255,.1)' }}>!roulette</span>
@@ -303,7 +304,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
         <div className="lp-blob lp-b1" style={{ width: '700px', height: '380px', left: '8%', bottom: '-120px', background: 'radial-gradient(closest-side, rgba(176,214,148,.4), rgba(176,214,148,0))' }}></div>
         <canvas className="lp-glow" data-base="#0a0a0a"></canvas>
       </div>
-      <div aria-hidden="true" className="lp-wordmark" style={{ position: 'absolute', left: '0', right: '0', top: '40px', textAlign: 'center', fontSize: '300px', lineHeight: '1', fontWeight: '600', letterSpacing: '-0.06em', color: 'rgba(255,255,255,.035)' }}>Moomu</div>
+      <div aria-hidden="true" className="lp-wordmark" style={{ position: 'absolute', left: '0', right: '0', top: '40px', display: 'flex', justifyContent: 'center', fontSize: '300px', color: 'rgba(255,255,255,.035)' }}><Wordmark /></div>
       <div className="lp-wrap" style={{ position: 'relative', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <h2 className="lp-h2" style={{ margin: '60px 0 0', fontSize: '44px', lineHeight: '50px', fontWeight: '500', letterSpacing: '-0.03em' }}>Your whole stream, in one calm place.</h2>
         <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px' }}>Sign in with Twitch and have Moomu running on your stream in minutes.</p>
@@ -315,7 +316,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
         <div style={{ borderRadius: '16px', background: 'rgba(12,12,11,.82)', border: '1px solid rgba(255,255,255,.08)', backdropFilter: 'blur(16px)', padding: '32px' }}>
           <div className="lp-g4" style={{ gap: '32px' }}>
             <div>
-              <svg width="30" height="30" style={{ width: '30px', height: '30px' }} viewBox="17 10 30 42" aria-hidden="true"><path d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" fill="#d6efc2"></path><path d="M32 22v30M32 38l-7-6M32 44l7-6" stroke="#0c0c0b" strokeWidth="2.6" strokeLinecap="round" fill="none"></path></svg>
+              <div style={{ display: 'flex', alignItems: 'center', color: '#fff', fontSize: '26px' }}><Logo /></div>
               <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '14px', lineHeight: '22px', maxWidth: '240px' }}>The streamer toolkit for Twitch, on the web and on your desktop.</p>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Product</span><a href="#features" style={{ color: '#a3a39e' }}>Features</a><a href="#tips" style={{ color: '#a3a39e' }}>Tips</a><a href="#desktop" style={{ color: '#a3a39e' }}>Apps</a><a href="#switching" style={{ color: '#a3a39e' }}>Switching</a></div>

@@ -62,6 +62,21 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "image/svg+xml",
             "public, max-age=86400",
         ),
+        "/favicon.svg" => (
+            web_file!("favicon.svg"),
+            "image/svg+xml",
+            "public, max-age=86400",
+        ),
+        "/favicon.ico" => (
+            web_file!("favicon.ico"),
+            "image/x-icon",
+            "public, max-age=86400",
+        ),
+        "/apple-touch-icon.png" => (
+            web_file!("apple-touch-icon.png"),
+            "image/png",
+            "public, max-age=86400",
+        ),
         "/mod-badge.png" => (
             web_file!("mod-badge.png"),
             "image/png",
