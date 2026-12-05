@@ -33,7 +33,7 @@
 .studio-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--line); }
 .studio-tabs::-webkit-scrollbar { display: none; }
 .studio-tabs [role="tab"] {
-  position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px;
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px;
   border: 0; background: none; color: var(--muted); font: 500 14px/20px var(--sans); white-space: nowrap; cursor: pointer;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 }
@@ -212,3 +212,7 @@
   .tag-filter::-webkit-scrollbar { display: none; }
   .tag-filter .chip { flex: none; }
 }
+
+/* Tags make some cards taller: keep every card's buttons on one line. */
+.overlay-card .overlay-meta { flex: 1 0 auto; }
+.card-tags { justify-content: center; }
