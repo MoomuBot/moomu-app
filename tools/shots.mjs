@@ -65,11 +65,11 @@ function api(url) {
   const p = new URL(url).pathname;
   if (p === '/v1/me') return [401, { error: 'signed out' }];
   if (p.endsWith('/profile')) return [200, profile];
-  if (p.endsWith('/store')) return [200, url.includes('viewer=') ? { ...store, viewer: { name: 'Quill', rank: 5, balance: 47237 } } : store];
   if (p.endsWith('/commands')) return [200, commands];
   if (p.endsWith('/chatstats')) return [200, stats];
   if (p.endsWith('/songs')) return [200, songs];
   if (p === '/v1/chatstats/top') return [200, top];
+  if (/^\/v1\/public\/[^/]+$/.test(p)) return [200, url.includes('viewer=') ? { ...store, viewer: { name: 'Quill', rank: 5, balance: 47237 } } : store];
   return [404, { error: 'none' }];
 }
 
