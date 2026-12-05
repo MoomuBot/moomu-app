@@ -6,7 +6,7 @@
  * (html[data-area="app"]) and the public tip page (tip.css); the website's pages and the landing page keep the
  * guide's warm paper. The idea the rest supports: one hairline frame. The
  * sidebar and the top bar meet on a single 1px line, the page is white inside
- * it, and the leaf is the only colour in the frame.
+ * it, and colour is kept for status and data; the logo is in the text colour.
  */
 
 /* ---------- Tokens: light ---------- */
@@ -135,7 +135,7 @@
 @media (min-width: 721px) {
   .shell.shrunk .side { align-items: center; overflow: visible; }
   .shell.shrunk .side-top { flex-direction: column; height: auto; padding: 8px 0 0; gap: 4px; }
-  .shell.shrunk .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; }
+  .shell.shrunk .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; font-size: 25px; }
   .shell.shrunk .side-brand > span, .shell.shrunk .si > span:not(.count), .shell.shrunk .side-label,
   .shell.shrunk .side-me-name, .shell.shrunk .side-channel { display: none; }
   .shell.shrunk .side-items[hidden] { display: flex; }
@@ -148,7 +148,7 @@
   [data-area="app"] .shell { grid-template-columns: 76px minmax(0, 1fr); }
   .shell .side { align-items: center; overflow: visible; }
   .shell .side-top { flex-direction: column; height: auto; padding: 8px 0 0; gap: 4px; }
-  .shell .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; }
+  .shell .side-top .side-brand { width: 44px; flex: none; padding: 0; justify-content: center; font-size: 25px; }
   .side-rail { display: none; }
   .shell .side-label { display: none; }
   .shell .side .si { width: 44px; padding: 0; justify-content: center; }

@@ -14,7 +14,7 @@ import { PrivacyPage } from './site';
 import { PublicStorePage } from './store';
 import { PublicTipPage } from './tips';
 import { setArea, type Area } from './theme';
-import { Leaf, PageSkel, Skel } from './ui';
+import { Logo, PageSkel, Skel } from './ui';
 
 const SIGNIN_ERRORS: Record<string, string> = {
   denied: 'You cancelled on Twitch, so nothing changed. Sign in when you are ready.',
@@ -108,11 +108,11 @@ function BootSkeleton({ numbers }: { numbers: boolean }) {
   return (
     <div className="shell boot" role="status" aria-label="Loading your channel">
       <aside className="side" aria-hidden="true">
-        <div className="side-top"><span className="side-brand"><Leaf size={22} /><span>Sylva</span></span></div>
+        <div className="side-top"><span className="side-brand"><Logo small /></span></div>
         <div className="side-nav">{Array.from({ length: 10 }, (_, i) => <Skel key={i} />)}</div>
       </aside>
       <div className="frame">
-        <header className="topbar"><span className="side-brand top-brand"><Leaf size={22} /><span>Sylva</span></span></header>
+        <header className="topbar"><span className="side-brand top-brand"><Logo small /></span></header>
         <main className="main">
           <PageSkel kpis={numbers} />
         </main>

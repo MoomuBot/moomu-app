@@ -552,13 +552,11 @@ a.tag:hover { background: var(--bar-hover); color: var(--ink); }
 }
 .side-brand {
   display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; margin-bottom: 16px; flex: none;
-  color: var(--ink); font: 600 19px/24px var(--notch); letter-spacing: 0; text-decoration: none;
+  color: var(--ink); font: 600 19px/24px var(--notch); letter-spacing: 0; text-decoration: none; gap: .2em;
 }
 .side-brand:hover { color: var(--ink); }
-.side-brand .leaf { width: 15px; height: 22px; }
-.leaf { flex: none; display: block; }
-.leaf .leaf-body { fill: #ff5c1a; }
-.leaf .leaf-vein { stroke: #1a1617; }
+.leaf, .wordmark { flex: none; display: block; }
+.wm { display: flex; }
 .side-search {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 44px; padding: 0 8px 0 16px; flex: none;
   border: 1px solid var(--edge); border-radius: var(--radius-sm); background: var(--paper); color: var(--muted);
@@ -1263,9 +1261,8 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
   height: 76px; padding: 16px max(16px, calc((100% - 1120px) / 2)); border: 0;
   background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--ink); text-decoration: none; }
-.brand .leaf { width: 22px; height: 32px; }
-.brand span { font: 600 28px/32px var(--notch); letter-spacing: 0; color: var(--ink); }
+.brand { display: inline-flex; align-items: center; gap: .2em; min-height: 44px; color: var(--ink); text-decoration: none; font-size: 28px; line-height: 32px; }
+.brand .wm { font-size: inherit; }
 .brand:hover { color: var(--ink); }
 .site-links { display: flex; gap: 4px; margin-left: 8px; }
 .site-links a { display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: var(--radius-sm); color: var(--ink); font: 400 16px/20px var(--head); white-space: nowrap; }
@@ -1317,8 +1314,7 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
   .site-nav { height: 64px; padding: 8px 16px; gap: 8px; }
   .site-links { margin-left: 0; }
   .site-links a { padding: 0 8px; }
-  .brand .leaf { width: 15px; height: 22px; }
-  .brand span { font-size: 19px; line-height: 24px; }
+  .brand { font-size: 20px; line-height: 24px; }
   .wrap { padding: 0 16px; }
   .site-footer { padding: 24px 16px; }
   .prose h1 { font-size: 28px; line-height: 36px; }
