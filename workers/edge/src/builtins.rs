@@ -443,7 +443,7 @@ impl ChannelDo {
             "quote" | "addquote" | "editquote" | "deletequote" => {
                 self.quote_command(name, args, ask)?
             }
-            "clip" => self.clip(ask).await?,
+            "clip" => self.clip(args, ask).await?,
             "settitle" => {
                 let title = args.join(" ").trim().to_string();
                 if title.is_empty() {
@@ -795,43 +795,74 @@ impl ChannelDo {
         })
     }
 
-    async fn clip(&self, ask: &Ask<'_>) -> Result<String> {
+    /// `!clip`, or `!clip` and a title: everything after the command, as
+    /// typed, becomes the clip's title on Twitch.
+    async fn clip(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
         if self.uptime_ms()?.is_none() {
             return Ok("Clips can only be made while the stream is live.".into());
         }
+        let title: String = args.join(" ").trim().chars().take(CLIP_TITLE_MAX).collect();
         if ask.dry {
-            return Ok("A clip would be made now. The test chat does not make real clips.".into());
+            return Ok(if title.is_empty() {
+                "A clip would be made now. The test chat does not make real clips.".into()
+            } else {
+                format!("A clip called \"{title}\" would be made now. The test chat does not make real clips.")
+            });
         }
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok("Moomu has not heard from this channel yet.".into());
         };
+        // MoomuBot makes the clip, so Twitch credits it and not the streamer.
+        // A channel that limits who can clip (followers or subscribers only)
+        // refuses the bot; the streamer's own permission makes it then.
+        if let Some(token) = self.bot_clip_token().await? {
+            let made = self.request_clip(&token, &broadcaster, &title).await?;
+            if made.status == 401 {
+                self.forget_token("clips");
+            }
+            if made.id.is_some() || made.status == 404 {
+                return Ok(made.words());
+            }
+            console_log!(
+                "The bot could not clip ({}), trying the streamer's permission",
+                made.status
+            );
+        }
         let token = match self.commands_token().await? {
             Ok(t) => t,
             Err(m) => return Ok(m),
         };
-        let (status, v) = App::user(&self.env, &token)?
-            .helix(
-                Method::Post,
-                &format!("/clips?broadcaster_id={broadcaster}"),
-                None,
-            )
-            .await?;
-        if status == 401 {
+        let made = self.request_clip(&token, &broadcaster, &title).await?;
+        if made.status == 401 {
             self.forget_token("commands");
         }
-        Ok(
-            match v["data"][0]["id"]
-                .as_str()
-                .filter(|_| status == 202 || status == 200)
-            {
-                Some(id) => format!("Clip made: https://clips.twitch.tv/{id}"),
-                None if status == 404 => "Clips can only be made while the stream is live.".into(),
-                None => format!(
-                    "Twitch did not make the clip: {}",
-                    v["message"].as_str().unwrap_or("no reason given")
-                ),
-            },
-        )
+        Ok(made.words())
+    }
+
+    /// Ask Twitch for a clip, titled when `title` is not empty. A title that
+    /// Twitch refuses (its AutoMod checks titles) still gets the clip, with
+    /// Twitch's default title.
+    async fn request_clip(&self, token: &str, broadcaster: &str, title: &str) -> Result<Clip> {
+        let user = App::user(&self.env, token)?;
+        let mut path = format!("/clips?broadcaster_id={broadcaster}");
+        if !title.is_empty() {
+            path.push_str(&format!("&title={}", moomu_core::auth::encode(title)));
+        }
+        let (status, v) = user.helix(Method::Post, &path, None).await?;
+        let made = Clip::from(status, &v);
+        if status == 400 && !title.is_empty() {
+            let (status, v) = user
+                .helix(
+                    Method::Post,
+                    &format!("/clips?broadcaster_id={broadcaster}"),
+                    None,
+                )
+                .await?;
+            let mut again = Clip::from(status, &v);
+            again.title_refused = again.id.is_some();
+            return Ok(if again.id.is_some() { again } else { made });
+        }
+        Ok(made)
     }
 
     async fn emotes(&self, reload: bool, ask: &Ask<'_>) -> Result<String> {
@@ -1414,5 +1445,45 @@ impl ChannelDo {
                 .filter(|c| c.enabled)
                 .collect(),
         }))
+    }
+}
+
+/// Twitch's longest clip title.
+const CLIP_TITLE_MAX: usize = 100;
+
+/// What Twitch said to a Create Clip request.
+struct Clip {
+    status: u16,
+    id: Option<String>,
+    message: String,
+    /// Made, but with Twitch's default title: Twitch refused the one asked.
+    title_refused: bool,
+}
+
+impl Clip {
+    fn from(status: u16, v: &Value) -> Self {
+        Clip {
+            status,
+            id: v["data"][0]["id"]
+                .as_str()
+                .filter(|_| status == 202 || status == 200)
+                .map(String::from),
+            message: v["message"]
+                .as_str()
+                .unwrap_or("no reason given")
+                .to_string(),
+            title_refused: false,
+        }
+    }
+
+    fn words(&self) -> String {
+        match &self.id {
+            Some(id) if self.title_refused => format!(
+                "Clip made: https://clips.twitch.tv/{id} (Twitch did not accept that title, so it has the default one)"
+            ),
+            Some(id) => format!("Clip made: https://clips.twitch.tv/{id}"),
+            None if self.status == 404 => "Clips can only be made while the stream is live.".into(),
+            None => format!("Twitch did not make the clip: {}", self.message),
+        }
     }
 }

@@ -7,9 +7,11 @@
 //! `channel:bot` at sign in, which is what Twitch asks for to show the Chat
 //! Bot badge.
 //!
-//! Who the reply comes from: the shared Moomu bot account when
-//! `MOOMU_BOT_USER_ID` is set (that account must have approved Moomu once at
-//! `/auth/twitch/bot`), otherwise the streamer's own account.
+//! Who the reply comes from: the shared Moomu bot account, otherwise the
+//! streamer's own account. The bot is the account an operator last connected
+//! at `/auth/twitch/bot` (kept on the bot's account object, see
+//! [`load_bot`]), or else the Worker vars `MOOMU_BOT_USER_ID` and
+//! `MOOMU_BOT_LOGIN`.
 
 use moomu_core::bot::{self, BotSettings, ReplyContext, Skip, UserLevel};
 use moomu_core::StoredEvent;
@@ -131,18 +133,73 @@ struct AtRow {
     at: f64,
 }
 
-pub fn sender(env: &Env, broadcaster_id: &str) -> Sender {
+/// How long a Worker trusts the bot account it last read before asking the
+/// bot's account object again. Switching the bot reaches every channel within
+/// this time.
+const BOT_CHECK_MS: f64 = 60_000.0;
+
+thread_local! {
+    /// The connected bot account and when it was last read (0 = never).
+    static CONNECTED_BOT: std::cell::RefCell<(f64, Option<crate::account::BotIdentity>)> =
+        const { std::cell::RefCell::new((0.0, None)) };
+}
+
+/// Read which account an operator connected as the bot, at most once a
+/// minute. A failed read keeps what was known, so chat never stops over it.
+pub(crate) async fn load_bot(env: &Env) {
+    let now = Date::now().as_millis() as f64;
+    let checked = CONNECTED_BOT.with(|b| b.borrow().0);
+    if checked > 0.0 && now - checked < BOT_CHECK_MS {
+        return;
+    }
+    match read_bot(env).await {
+        Ok(found) => remember_bot(found),
+        Err(e) => {
+            console_error!("Could not read the bot account: {e}");
+            CONNECTED_BOT.with(|b| b.borrow_mut().0 = now);
+        }
+    }
+}
+
+async fn read_bot(env: &Env) -> Result<Option<crate::account::BotIdentity>> {
+    let stub = crate::auth::account(env, crate::grants::BOT_ACCOUNT)?;
+    let mut res = stub
+        .fetch_with_request(Request::new("https://account/bot", Method::Get)?)
+        .await?;
+    match res.status_code() {
+        200 => Ok(Some(res.json().await?)),
+        404 => Ok(None),
+        n => Err(Error::RustError(format!("bot account answered {n}"))),
+    }
+}
+
+/// Use `bot` from now on in this Worker, as after an operator connects it.
+pub(crate) fn remember_bot(bot: Option<crate::account::BotIdentity>) {
+    let now = Date::now().as_millis() as f64;
+    CONNECTED_BOT.with(|b| *b.borrow_mut() = (now, bot));
+}
+
+/// The shared bot account: the connected one, else the Worker vars. `None`
+/// when Moomu has none, so each streamer's own account replies.
+pub(crate) fn bot_account(env: &Env) -> Option<(String, Option<String>)> {
+    if let Some(b) = CONNECTED_BOT.with(|b| b.borrow().1.clone()) {
+        return Some((b.id, Some(b.login).filter(|l| !l.is_empty())));
+    }
     let var = |n: &str| {
         env.var(n)
             .map(|v| v.to_string().trim().to_string())
             .ok()
             .filter(|v| !v.is_empty())
     };
-    match var("MOOMU_BOT_USER_ID") {
-        Some(id) if id != broadcaster_id => Sender {
+    var("MOOMU_BOT_USER_ID").map(|id| (id, var("MOOMU_BOT_LOGIN")))
+}
+
+pub fn sender(env: &Env, broadcaster_id: &str) -> Sender {
+    match bot_account(env) {
+        Some((id, login)) if id != broadcaster_id => Sender {
             kind: "sylva",
             id,
-            login: var("MOOMU_BOT_LOGIN"),
+            login,
             platform: moomu_core::Platform::Twitch,
         },
         _ => Sender {

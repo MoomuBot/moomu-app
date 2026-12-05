@@ -575,8 +575,8 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "clip",
             Stream,
-            "Makes a clip of the live stream and posts the link",
-            "!clip",
+            "Makes a clip of the live stream and posts the link. Words after it become its title",
+            "!clip or !clip what a play",
             Everyone,
             30,
         )

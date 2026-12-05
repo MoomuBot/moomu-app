@@ -3,7 +3,7 @@
 //! owner's account, opens the sealed grant, refreshes it when it runs out and
 //! saves the refreshed one back, sealed. Plain tokens live only in memory.
 
-use moomu_core::auth::{can_moderate, has_grant};
+use moomu_core::auth::{can_moderate, has_grant, CLIP_SCOPE};
 use serde::Serialize;
 use worker::*;
 
@@ -32,6 +32,16 @@ pub(crate) const BOT_ACCOUNT: &str = "moomu-bot";
 pub(crate) const BOT_PURPOSE: &str = "bot";
 /// The cache name for whichever token moderates this channel.
 const MOD_CACHE: &str = "moderation";
+
+/// Whether this Twitch id runs Moomu: one of the Worker var
+/// `MOOMU_OPERATOR_IDS` (comma separated).
+pub(crate) fn is_operator_id(env: &Env, twitch_id: &str) -> bool {
+    !twitch_id.is_empty()
+        && env
+            .var("MOOMU_OPERATOR_IDS")
+            .map(|v| v.to_string().split(',').any(|id| id.trim() == twitch_id))
+            .unwrap_or(false)
+}
 
 pub(crate) enum Token {
     Ok(String),
@@ -108,17 +118,12 @@ impl ChannelDo {
     /// Whether this channel belongs to whoever runs Moomu: the Twitch ids in
     /// the Worker var `MOOMU_OPERATOR_IDS` (comma separated).
     pub(crate) fn is_operator(&self) -> bool {
-        let Some(me) = self.broadcaster_id() else {
-            return false;
-        };
-        self.env
-            .var("MOOMU_OPERATOR_IDS")
-            .map(|v| v.to_string().split(',').any(|id| id.trim() == me))
-            .unwrap_or(false)
+        self.broadcaster_id()
+            .is_some_and(|me| is_operator_id(&self.env, &me))
     }
 
-    /// The Twitch login of the shared bot, for "/mod <login>" hints. Set by the
-    /// Worker var MOOMU_BOT_LOGIN; MoomuBot's name when that is empty.
+    /// The Twitch login of the shared bot, for "/mod <login>" hints: the
+    /// connected bot's, else the Worker var MOOMU_BOT_LOGIN, else MoomuBot's.
     pub(crate) fn bot_login(&self) -> String {
         let broadcaster = self.broadcaster_id().unwrap_or_default();
         crate::bot::sender(&self.env, &broadcaster)
@@ -138,7 +143,10 @@ impl ChannelDo {
         let Some(bot) = self.bot_moderates() else {
             return self.user_token(MOD_CACHE).await;
         };
-        if let Some(t) = self.cached_token(MOD_CACHE) {
+        // Cached per bot account, so switching the bot never acts with the
+        // old one's token.
+        let cache = format!("{MOD_CACHE}:{bot}");
+        if let Some(t) = self.cached_token(&cache) {
             return Ok(Token::Ok(t));
         }
         let account = crate::auth::account(&self.env, BOT_ACCOUNT)?;
@@ -151,14 +159,44 @@ impl ChannelDo {
             refresh_token: String::new(),
             expires_at: 0,
         };
-        self.sealed_token(
-            MOD_CACHE,
-            &account,
-            key,
-            can_moderate,
-            Permission::BotMissing,
-        )
-        .await
+        self.sealed_token(&cache, &account, key, can_moderate, Permission::BotMissing)
+            .await
+    }
+
+    /// MoomuBot's token for making clips, when the bot approved `clips:edit`.
+    /// `None` without a shared bot or that approval: the streamer's own
+    /// permission makes the clip then.
+    pub(crate) async fn bot_clip_token(&self) -> Result<Option<String>> {
+        let Some(bot) = self.bot_moderates() else {
+            return Ok(None);
+        };
+        let cache = format!("clips:{bot}");
+        if let Some(t) = self.cached_token(&cache) {
+            return Ok(Some(t));
+        }
+        let account = crate::auth::account(&self.env, BOT_ACCOUNT)?;
+        let key = Grant {
+            purpose: BOT_PURPOSE.into(),
+            platform: "twitch".into(),
+            platform_user_id: bot,
+            scopes: Vec::new(),
+            access_token: String::new(),
+            refresh_token: String::new(),
+            expires_at: 0,
+        };
+        let token = self
+            .sealed_token(
+                &cache,
+                &account,
+                key,
+                |s| s.iter().any(|x| x == CLIP_SCOPE),
+                Permission::BotMissing,
+            )
+            .await?;
+        Ok(match token {
+            Token::Ok(t) => Some(t),
+            Token::No(_) => None,
+        })
     }
 
     /// Whether moderation works here, for the dashboard. With MoomuBot that
@@ -283,7 +321,10 @@ impl ChannelDo {
 
     /// Drop a cached token, such as after Twitch refused it.
     pub(crate) fn forget_token(&self, purpose: &str) {
-        self.tokens.borrow_mut().remove(purpose);
+        let bot_cache = format!("{purpose}:");
+        self.tokens
+            .borrow_mut()
+            .retain(|k, _| k != purpose && !k.starts_with(&bot_cache));
     }
 }
 

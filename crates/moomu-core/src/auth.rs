@@ -185,6 +185,8 @@ pub fn twitch_bot_authorize_url(
 /// bans are done by the bot and never by the streamer. It also sends
 /// Twitch's own shoutout card for `!so` ([`SHOUTOUT_SCOPE`]); a bot approved
 /// before that still moderates and chats, and approves again for shoutouts.
+/// `!clip` makes clips as the bot with [`CLIP_SCOPE`], so Twitch credits the
+/// bot and not the streamer; without it the streamer's permission clips.
 pub const BOT_SCOPES: &[&str] = &[
     "user:bot",
     "user:write:chat",
@@ -192,7 +194,11 @@ pub const BOT_SCOPES: &[&str] = &[
     "moderator:manage:banned_users",
     "moderator:read:chatters",
     SHOUTOUT_SCOPE,
+    CLIP_SCOPE,
 ];
+
+/// What Twitch asks of whoever makes a clip.
+pub const CLIP_SCOPE: &str = "clips:edit";
 
 /// What Twitch asks of whoever sends its own shoutout card.
 pub const SHOUTOUT_SCOPE: &str = "moderator:manage:shoutouts";
