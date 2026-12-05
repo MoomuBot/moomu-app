@@ -197,6 +197,7 @@ export function HomePage() {
         desc={<>{p.label}{p.vs && <span className="home-vs">, compared with {p.vs}</span>}{ch.role !== 'owner' && <span className="home-vs"> on {ch.name}'s channel</span>}</>}
         big
       >
+        <div className="home-range">
         <Seg
           label="Date range"
           options={RANGES.map((r) => ({ id: r.id, label: <><span className="wide-only">{r.label}</span><span className="phone-only">{r.short}</span></> }))}
@@ -217,6 +218,7 @@ export function HomePage() {
               />
             </Floating>
           )}
+        </div>
         </div>
       </PageHead>
 
@@ -559,8 +561,7 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
     <div ref={ref} className="home-plot" style={{ height: h }} onMouseLeave={() => setHover(null)}>
       <svg
         className="chart"
-        width={width}
-        height={h}
+        style={{ width: '100%', height: h }}
         viewBox={`0 0 ${width} ${h}`}
         role="img"
         aria-label={`${title}. ${best ? `Highest ${best.long} with ${fmt(best.value ?? 0)}.` : 'Nothing yet.'} Use Show as table for every number.`}
@@ -640,7 +641,7 @@ function Streams({ stats }: { stats: Stats | null }) {
               <thead>
                 <tr>
                   <th scope="col">Stream</th>
-                  <th scope="col" className="n">Length</th>
+                  <th scope="col" className="n opt">Length</th>
                   <th scope="col" className="n">Avg viewers</th>
                   <th scope="col" className="n opt">Peak</th>
                   <th scope="col" className="n">Followers</th>
@@ -658,7 +659,7 @@ function Streams({ stats }: { stats: Stats | null }) {
                         {r.endedAt === null && <span className="home-tag live">Live</span>}
                         {r === best && <span className="home-tag">Best</span>}
                       </th>
-                      <td className="n">{length((r.endedAt ?? Date.now()) - r.startedAt)}</td>
+                      <td className="n opt">{length((r.endedAt ?? Date.now()) - r.startedAt)}</td>
                       <td className="n">{dash(r.avgViewers)}</td>
                       <td className="n opt">{dash(r.peakViewers)}</td>
                       <td className="n">{num(r.follows)}</td>

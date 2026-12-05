@@ -148,3 +148,8 @@
   .heat-row { grid-template-columns: 32px repeat(24, minmax(0, 1fr)); gap: 1px; }
   .heat-cell { height: 12px; }
 }
+
+/* Range picker and dates button stay on one line */
+.home-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.home-overview, .home-chart, .home-plot { min-width: 0; }
+.home-plot { overflow: hidden; }
