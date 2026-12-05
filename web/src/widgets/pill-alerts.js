@@ -499,6 +499,9 @@ function playNext() {
 // widths in em.
 var MEASURE = 100;
 var PAD = 0.5; // #stage padding, in em
+// Type never grows past this, however tall the source: the size alerts have
+// always had on stream. A shorter source shrinks the alert to fit.
+var MAX_SIZE = 100;
 function fit() {
   var boxed = stageEl.classList.contains('boxed');
   var banner = stageEl.classList.contains('banner');
@@ -512,7 +515,7 @@ function fit() {
     var bw = box.width / sc / MEASURE + PAD * 2;
     var bh = box.height / sc / MEASURE + PAD * 2;
     if (banner) stageEl.classList.add('banner');
-    var fitted = Math.min(stageEl.clientWidth / bw, stageEl.clientHeight / bh) * cap;
+    var fitted = Math.min(stageEl.clientWidth / bw, stageEl.clientHeight / bh, MAX_SIZE) * cap;
     if (!(fitted > 0)) fitted = 26;
     document.documentElement.style.setProperty('--size', Math.max(4, fitted) + 'px');
     return { open: 0, circle: 0 };
@@ -530,7 +533,7 @@ function fit() {
   var artW = artEl && artEl.getAttribute('src') ? artEl.getBoundingClientRect().width / scale / MEASURE : 0;
   var wEm = Math.max(msgW, openEm, artW) + PAD * 2;
   var hEm = alertBox.height / scale / MEASURE + PAD * 2;
-  var size = Math.min(stageEl.clientWidth / wEm, stageEl.clientHeight / hEm) * cap;
+  var size = Math.min(stageEl.clientWidth / wEm, stageEl.clientHeight / hEm, MAX_SIZE) * cap;
   if (!(size > 0)) size = 26;
   pillEl.style.transform = '';
   document.documentElement.style.setProperty('--size', Math.max(4, size) + 'px');

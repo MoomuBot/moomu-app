@@ -402,7 +402,7 @@ function EventItem({ k, meta, open, money, currency, media, words, onWords, onTo
                 <Slider label="Time on screen" value={Math.round(k.durationMs / 1000)} min={2} max={20} unit="s" onChange={(s) => set({ durationMs: s * 1000 })} />
               </SRow>
               {words !== null && meta.words && (
-                <SRow title="Words" htmlFor={'words-' + k.kind} desc={`After the name. Empty says “${meta.said}”.`}>
+                <SRow title="Words" htmlFor={'words-' + k.kind} desc="Shown after the name">
                   <WordsField id={'words-' + k.kind} value={words} placeholder={meta.said!} onChange={onWords} />
                 </SRow>
               )}

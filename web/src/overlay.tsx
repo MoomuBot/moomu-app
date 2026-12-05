@@ -280,7 +280,8 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
 }) {
   const toast = useToast();
   const { media, upload } = useMedia();
-  const [bg, setBg] = useStageBg();
+  // Chat is light text made for game footage, so it previews on dark.
+  const [bg, setBg] = useStageBg(o.builtin === 'chat' ? 'chat' : '', o.builtin === 'chat' ? 'dark' : 'checker');
   const [codeOpen, setCodeOpen] = useState(false);
   const code = codeOf(o);
   const { fields, error } = parseFields(code.fields);

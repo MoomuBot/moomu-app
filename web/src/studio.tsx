@@ -22,14 +22,15 @@ const BG_KEY = 'moomu.stageBg';
 const BGS: { id: StageBg; label: string }[] = [{ id: 'checker', label: 'Clear' }, { id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }];
 
 /** What the preview sits on, kept in this browser. */
-export function useStageBg() {
+export function useStageBg(kind = '', fallback: StageBg = 'checker') {
+  const key = BG_KEY + (kind ? '.' + kind : '');
   const [bg, setBg] = useState<StageBg>(() => {
-    try { const v = localStorage.getItem(BG_KEY); return v === 'dark' || v === 'light' ? v : 'checker'; } catch { return 'checker'; }
+    try { const v = localStorage.getItem(key); return v === 'dark' || v === 'light' || v === 'checker' ? v : fallback; } catch { return fallback; }
   });
   const set = useCallback((v: StageBg) => {
     setBg(v);
-    try { localStorage.setItem(BG_KEY, v); } catch { /* private window */ }
-  }, []);
+    try { localStorage.setItem(key, v); } catch { /* private window */ }
+  }, [key]);
   return [bg, set] as const;
 }
 
@@ -361,21 +362,25 @@ export function FontRow({ id = 'look-font', font, disabled, onChange }: { id?: s
   );
 }
 
+/** How far the second text sits from the text toward the background: the
+ * defaults, white on #161616, give #A3A3A3. */
+const MUTED_MIX = 0.395;
+
 export function ColorsPanel({ v, put, disabled }: { v: Values; put: Put; disabled?: boolean }) {
   const card = str(v, 'cardColor');
   const text = str(v, 'textColor');
   const accent = str(v, 'accentColor');
-  const autoMuted = mix(text, card, 0.36);
+  const autoMuted = mix(text, card, MUTED_MIX);
   const autoBadge = onColor(accent);
-  const muted = str(v, 'mutedColor');
-  const badge = str(v, 'badgeTextColor');
+  const muted = str(v, 'mutedColor').toUpperCase();
+  const badge = str(v, 'badgeTextColor').toUpperCase();
   const preset = PRESETS.find((p) => p.card === card.toUpperCase() && p.text === text.toUpperCase() && p.accent === accent.toUpperCase());
   return (
     <>
       <div className="presets" role="group" aria-label="Color presets">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" className="preset" aria-pressed={preset?.id === p.id} disabled={disabled}
-            onClick={() => put({ cardColor: p.card, textColor: p.text, accentColor: p.accent, mutedColor: mix(p.text, p.card, 0.36), badgeTextColor: onColor(p.accent) }, true)}>
+            onClick={() => put({ cardColor: p.card, textColor: p.text, accentColor: p.accent, mutedColor: mix(p.text, p.card, MUTED_MIX), badgeTextColor: onColor(p.accent) }, true)}>
             <span className="preset-chip" style={{ background: p.card, color: p.text }}>
               <span className="preset-dot" style={{ background: p.accent }} />
               <span className="preset-line" style={{ background: p.text }} />
@@ -386,10 +391,10 @@ export function ColorsPanel({ v, put, disabled }: { v: Values; put: Put; disable
       </div>
       <div className="grp">
         <SRow title="Background">
-          <ColorPick label="Background" value={card} disabled={disabled} onChange={(c) => put({ cardColor: c, mutedColor: muted === autoMuted ? mix(text, c, 0.36) : muted })} />
+          <ColorPick label="Background" value={card} disabled={disabled} onChange={(c) => put({ cardColor: c, mutedColor: muted === autoMuted ? mix(text, c, MUTED_MIX) : muted })} />
         </SRow>
         <SRow title="Text">
-          <ColorPick label="Text" value={text} disabled={disabled} onChange={(c) => put({ textColor: c, mutedColor: muted === autoMuted ? mix(c, card, 0.36) : muted })} />
+          <ColorPick label="Text" value={text} disabled={disabled} onChange={(c) => put({ textColor: c, mutedColor: muted === autoMuted ? mix(c, card, MUTED_MIX) : muted })} />
         </SRow>
         <SRow title="Accent" desc="The icon and the amount">
           <ColorPick label="Accent" value={accent} disabled={disabled} onChange={(c) => put({ accentColor: c, badgeTextColor: badge === autoBadge ? onColor(c) : badge })} />
