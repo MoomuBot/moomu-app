@@ -7,7 +7,6 @@
 import { Command } from 'cmdk';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './api';
-import { AlertsPage } from './alertsPage';
 import { AnnouncementsPage } from './announcements';
 import { ROLE_NAMES, useChannel } from './channel';
 import { CommandsPage } from './bot';
@@ -30,7 +29,6 @@ interface Page { path: string; label: string; icon: string; view: ComponentType;
 const PAGES: Page[] = [
   { path: '/app', label: 'Home', icon: 'home', view: HomePage, group: '' },
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
-  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
   { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
   { path: '/app/platforms', label: 'Platforms', icon: 'link', view: PlatformsPage, group: 'Stream' },
   { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
@@ -49,10 +47,24 @@ const MOVED: Record<string, string> = {
   '/app/overlay': '/app/overlays',
   '/app/bot': '/app/commands',
   '/app/chat-alerts': '/app/announcements',
-  '/app/alerts/style': '/app/alerts?tab=look',
   '/app/loyalty': '/app/points',
   '/app/store': '/app/points',
 };
+
+/**
+ * Alerts was its own page until alerts became ordinary overlays. Its links
+ * open the first alert overlay, on the same tab; its old Chat tab is Chat
+ * announcements.
+ */
+function alertsMoved(path: string): string | null {
+  if (path !== '/app/alerts' && path !== '/app/alerts/style') return null;
+  const q = new URLSearchParams(location.search);
+  const tab = path === '/app/alerts/style' ? 'look' : q.get('tab');
+  if (tab === 'chat') return '/app/announcements';
+  const next = new URLSearchParams({ o: 'alerts' });
+  if (tab) next.set('tab', tab === 'canvas' ? 'overlay' : tab);
+  return '/app/overlays?' + next.toString();
+}
 
 // Which groups are folded and whether the sidebar is shrunk to its icons are
 // kept in this browser.
@@ -84,7 +96,7 @@ export function Shell({ path }: { path: string }) {
 
   // Old page addresses move to where that page lives now.
   useEffect(() => {
-    const to = MOVED[clean];
+    const to = MOVED[clean] ?? alertsMoved(clean);
     if (to) navigate(to + (to.includes('?') ? '' : location.search) + location.hash, true);
   }, [clean]);
 
@@ -273,7 +285,7 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
-    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?tab=look') },
+    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/overlays?o=alerts&tab=look') },
     { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },

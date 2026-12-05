@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomCode } from './api';
 import { Icon, Switch } from './ui';
 import { Select } from './dropdown';
+import { ImportDialog, MAX_WIDGET_BYTES } from './seImport';
 
 export const STARTER: CustomCode = {
   name: 'My widget',
@@ -120,25 +121,35 @@ export function parseFields(text: string): { fields: Record<string, Field>; erro
   }
 }
 
-const TABS = ['html', 'css', 'js', 'fields'] as const;
+const TABS = ['html', 'css', 'js', 'fields', 'data'] as const;
 type Tab = typeof TABS[number];
-const TAB_NAMES: Record<Tab, string> = { html: 'HTML', css: 'CSS', js: 'JavaScript', fields: 'Fields' };
+const TAB_NAMES: Record<Tab, string> = { html: 'HTML', css: 'CSS', js: 'JavaScript', fields: 'Fields', data: 'Data' };
+const dataOf = (v: Record<string, unknown>) => JSON.stringify(v, null, 2);
 const TESTS = ['follow', 'subscriber', 'communityGift', 'cheer', 'raid', 'chat'] as const;
 const TEST_NAMES: Record<string, string> = { follow: 'Follow', subscriber: 'Sub', communityGift: 'Gift', cheer: 'Cheer', raid: 'Raid', chat: 'Chat' };
 
-/** The code editor: tabs for each part, the settings form, a live preview. */
-export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onClose }: {
-  initial: CustomCode; width: number; height: number; canPlayAlerts: boolean;
+/**
+ * The code editor: tabs for each part (StreamElements' five: HTML, CSS,
+ * JavaScript, Fields and Data), the settings form, a live preview. With
+ * `alertsOnly` the code is an alert overlay's, so it always plays alerts.
+ */
+export function CodeDialog({ initial, width, height, canPlayAlerts, alertsOnly, onSave, onClose }: {
+  initial: CustomCode; width: number; height: number; canPlayAlerts: boolean; alertsOnly?: boolean;
   onSave: (c: CustomCode) => void; onClose: () => void;
 }) {
-  const [code, setCode] = useState<CustomCode>(initial);
+  const [code, setCode] = useState<CustomCode>(() => (alertsOnly ? { ...initial, alerts: true } : initial));
   const [tab, setTab] = useState<Tab>('html');
-  const [shown, setShown] = useState<CustomCode>(initial);
+  const [shown, setShown] = useState<CustomCode>(code);
+  const [importing, setImporting] = useState(false);
+  // Data is the settings' values as JSON; kept as typed until it parses.
+  const [dataText, setDataText] = useState(() => dataOf(initial.values));
+  const [dataError, setDataError] = useState<string | null>(null);
   const send = useRef<Send | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const { fields, error } = parseFields(code.fields);
+  const { fields, error: fieldsError } = parseFields(code.fields);
+  const error = fieldsError ?? dataError;
   const bytes = new Blob([code.html, code.css, code.js, code.fields, JSON.stringify(code.values)]).size;
-  const tooBig = bytes > 100_000;
+  const tooBig = bytes > MAX_WIDGET_BYTES;
 
   // The preview catches up a moment after typing stops.
   useEffect(() => {
@@ -148,10 +159,21 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
 
   useEffect(() => {
     dialog.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !importing) onClose(); };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, importing]);
+
+  const setData = (text: string) => {
+    setDataText(text);
+    if (!text.trim()) { setDataError(null); setCode((c) => ({ ...c, values: {} })); return; }
+    try {
+      const v = JSON.parse(text);
+      if (!v || typeof v !== 'object' || Array.isArray(v)) { setDataError('Data must be a JSON object, like {"fontSize": 32}.'); return; }
+      setDataError(null);
+      setCode((c) => ({ ...c, values: v as Record<string, unknown> }));
+    } catch (x) { setDataError(`Data is not valid JSON: ${(x as Error).message}`); }
+  };
 
   // Tab types a tab; Shift+Tab still leaves the box.
   const onCodeKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -160,11 +182,16 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
     const t = e.currentTarget;
     const { selectionStart: a, selectionEnd: b, value } = t;
     const next = value.slice(0, a) + '  ' + value.slice(b);
-    setCode((c) => ({ ...c, [tab]: next }));
+    if (tab === 'data') setData(next); else setCode((c) => ({ ...c, [tab]: next }));
     requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = a + 2; });
   };
 
-  const setValue = (k: string, v: unknown) => setCode((c) => ({ ...c, values: { ...c.values, [k]: v } }));
+  const setValue = (k: string, v: unknown) => setCode((c) => {
+    const values = { ...c.values, [k]: v };
+    setDataText(dataOf(values));
+    setDataError(null);
+    return { ...c, values };
+  });
   const valueOf = (k: string, f: Field) => (k in code.values ? code.values[k] : f.value);
   const scale = Math.min(1, 520 / width, 300 / height);
 
@@ -177,6 +204,7 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
             <input id="code-name" className="input" maxLength={40} value={code.name} onChange={(e) => setCode({ ...code, name: e.target.value })} />
           </label>
           <div className="code-head-actions">
+            <button className="btn sm" type="button" onClick={() => setImporting(true)}><Icon id="import" />Import from StreamElements</button>
             <button className="btn ghost sm" type="button" onClick={onClose}>Cancel</button>
             <button className="btn primary sm" type="button" disabled={!!error || tooBig} onClick={() => onSave(code)}>Apply</button>
           </div>
@@ -196,14 +224,15 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
               spellCheck={false}
               autoCapitalize="off"
               autoComplete="off"
-              value={code[tab]}
-              onChange={(e) => setCode({ ...code, [tab]: e.target.value })}
+              value={tab === 'data' ? dataText : code[tab]}
+              onChange={(e) => (tab === 'data' ? setData(e.target.value) : setCode({ ...code, [tab]: e.target.value }))}
               onKeyDown={onCodeKey}
             />
             <p className={'field-hint' + (error || tooBig ? ' bad-text' : '')}>
-              {error ?? (tooBig ? `This widget is ${Math.round(bytes / 1000)} KB; the most is 100 KB.` : tab === 'fields'
+              {error ?? (tooBig ? `This widget is ${Math.round(bytes / 1000)} KB; the most is ${MAX_WIDGET_BYTES / 1000} KB.` : tab === 'fields'
                 ? 'The settings form, in StreamElements’ format. Use a field in your code as {{name}}, or read Moomu.fields.name.'
-                : 'Plain HTML, CSS and JavaScript, the way OBS runs them. Animate transform and opacity for the smoothest motion.')}
+                : tab === 'data' ? 'The settings’ values, as JSON. The form beside the preview changes them too.'
+                  : 'Plain HTML, CSS and JavaScript, the way OBS runs them. StreamElements widgets work as they are.')}
             </p>
           </div>
           <div className="code-side">
@@ -218,7 +247,7 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
               ))}
               <button className="btn ghost sm" type="button" onClick={() => setShown({ ...code })}><Icon id="refresh" />Reload</button>
             </div>
-            <label className={'field inline code-alerts' + (!canPlayAlerts && !code.alerts ? ' off' : '')}>
+            {!alertsOnly && <label className={'field inline code-alerts' + (!canPlayAlerts && !code.alerts ? ' off' : '')}>
               <span>
                 Plays alerts in place of the alert box
                 <small>{canPlayAlerts || code.alerts
@@ -226,11 +255,11 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
                   : 'The canvas already has an alert box or another widget that plays alerts.'}</small>
               </span>
               <Switch label="Plays alerts in place of the alert box" on={code.alerts} disabled={!canPlayAlerts && !code.alerts} onChange={(v) => setCode({ ...code, alerts: v })} />
-            </label>
+            </label>}
             {Object.keys(fields).length > 0 && (
               <div className="code-fields">
                 <h4>Settings</h4>
-                {Object.entries(fields).map(([k, f], n, all) => (
+                {Object.entries(fields).filter(([, f]) => f.type !== 'hidden').map(([k, f], n, all) => (
                   <div key={k} className="code-field">
                     {f.group && f.group !== all[n - 1]?.[1].group && <h5>{f.group}</h5>}
                     <FieldInput
@@ -247,6 +276,21 @@ export function CodeDialog({ initial, width, height, canPlayAlerts, onSave, onCl
           </div>
         </div>
       </div>
+      {importing && (
+        <ImportDialog
+          prefer={alertsOnly || code.alerts ? 'alert' : undefined}
+          alerts={alertsOnly || code.alerts}
+          onClose={() => setImporting(false)}
+          onUse={(c) => {
+            setImporting(false);
+            setCode(c);
+            setShown(c);
+            setDataText(dataOf(c.values));
+            setDataError(null);
+            setTab('html');
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -304,11 +348,14 @@ export function FieldInput({ id, f, value, onChange, onPress }: {
         </label>
       );
     }
+    case 'hidden':
+      return null;
     default:
       return (
         <label className="field" htmlFor={htmlId}>
           <span>{label}</span>
-          <input id={htmlId} className="input" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+          <input id={htmlId} className="input" value={String(value ?? '')} placeholder={/-input$/.test(f.type ?? '') ? 'A link to the file' : undefined}
+            onChange={(e) => onChange(e.target.value)} />
         </label>
       );
   }

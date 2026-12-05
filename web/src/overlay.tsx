@@ -1,42 +1,38 @@
 // The Overlays page. Each overlay is one element that fills its own OBS
 // Browser Source; the streamer sizes and places it in OBS, not here. Alerts
-// and Chat are built in: Alerts is edited on the Alerts page, where its
-// events are, and every other overlay opens in the editor below, the same
-// studio layout with a live preview that stays in view. Saved as you go
+// and Chat are overlays like any other: Moomu makes one of each for a new
+// channel, and the streamer can rename, tag, delete or add more. An alert
+// overlay opens in the alert studio (alertEditor.tsx), where its events are;
+// every other overlay opens in the editor below, the same studio layout with
+// a live preview that stays in view. Saved as you go
 // (workers/edge/src/overlays.rs).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CustomCode, type Overlay } from './api';
+import { AlertEditor, QueueBar } from './alertEditor';
 import { useChannel } from './channel';
 import { useWidth } from './charts';
-import { CodeDialog, CustomFrame, parseFields, sampleEvent, STARTER, testEvent, VIEW, type Field, type Send } from './customWidget';
-import { Floating, Select } from './dropdown';
+import { CodeDialog, CustomFrame, parseFields, sampleEvent, STARTER, testEvent, VIEW, type Send } from './customWidget';
+import { Floating } from './dropdown';
 import { SoundRules, useMedia } from './mediaPick';
-import { Card, PageHead, remember } from './pages';
-import { Link, navigate } from './router';
+import { codeOf, FieldGroups, FieldRow, groupsOf, isAlertOverlay, NameField, PILL_GROUPS, PILL_KEYS, TagsField } from './overlayParts';
+import { Card, PageHead, remember, sendTest, TESTS } from './pages';
+import { ImportDialog } from './seImport';
 import {
-  BgPick, CanvasPanel, ColorPick, ColorsPanel, FontRow, LookPanel, MotionPanel, ResetRow, SRow, Slider, Stage, StudioTabs, useStageBg, useTab,
+  BgPick, CanvasPanel, ColorsPanel, LookPanel, MotionPanel, ResetRow, SRow, Stage, StudioTabs, useStageBg, useTab,
   type TabDef, type Values,
 } from './studio';
-import { ArmedButton, errorText, Icon, num, SaveState, Skel, Switch, useAutosave, useToast } from './ui';
-import { PILL_ALERTS, TWITCH_CHAT } from './widgets';
+import { ArmedButton, errorText, Icon, num, SaveState, Skel, useAutosave, useToast } from './ui';
 
-const BUILTIN: Record<'alerts' | 'chat', CustomCode> = { alerts: PILL_ALERTS, chat: TWITCH_CHAT };
+export { codeOf } from './overlayParts';
+
 const MAX = 24;
 const HOLD_MS = 3_600_000;
-
-/** The code an overlay runs: Moomu's for the built-ins, with the streamer's values. */
-export function codeOf(o: Overlay): CustomCode {
-  if (o.builtin) {
-    const base = BUILTIN[o.builtin];
-    return { ...base, values: { ...base.values, ...(o.values ?? {}) } };
-  }
-  return o.code ?? STARTER;
-}
 
 const newId = () => 'o' + Math.random().toString(36).slice(2, 9);
 const resOf = (o: Overlay) => o.resolution || 1080;
 const resName = (h: number) => (h === 2160 ? '4K' : `${h}p`);
+const knownTags = (list: Overlay[], skip?: string) => [...new Set(list.flatMap((x) => (x.id === skip ? [] : x.tags ?? [])))];
 
 export function OverlayPage() {
   const ch = useChannel();
@@ -44,14 +40,36 @@ export function OverlayPage() {
   return (
     <div className="page">
       <PageHead title="Overlays" desc="What shows on stream." />
+      <QueueBar />
       <Card id="overlay-locked" title="Only the owner and editors change overlays">
         <div className="card-body">
           <p className="card-text">
             Overlay links show this channel&apos;s alerts to anyone who has them, so they stay with the owner and editors.
-            You can still pause, mute, skip and test alerts from <Link href="/app/alerts">Alerts</Link>.
+            You can still pause, mute and skip alerts above, and send a test alert to OBS.
           </p>
+          {ch.can.moderate && <TestAlerts />}
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** Send a test event, which plays in OBS like a real one. */
+function TestAlerts() {
+  const ch = useChannel();
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <div className="stage-bar test-row" role="group" aria-label="Send a test alert to OBS">
+      {TESTS.map((t) => (
+        <button key={t.kind} className="chip" type="button" disabled={busy === t.kind} onClick={async () => {
+          setBusy(t.kind);
+          try {
+            const r = await sendTest(ch.key, t);
+            toast(r.alert ? `Test ${t.label.toLowerCase()} sent to OBS` : `Test ${t.label.toLowerCase()} added to Activity. Its alert is off, so OBS shows nothing.`);
+          } catch (x) { toast(errorText(x), true); } finally { setBusy(null); }
+        }}>{t.label}</button>
+      ))}
     </div>
   );
 }
@@ -64,12 +82,11 @@ function Overlays() {
   const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('o'));
   const [armed, setArmed] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [tag, setTag] = useState<string | null>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
   const closeAdding = useCallback(() => setAdding(false), []);
   const disarm = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  // Alerts are edited where their events are.
-  useEffect(() => { if (open === 'alerts') navigate('/app/alerts', true); }, [open]);
 
   useEffect(() => {
     api.overlay(ch.key).then((r) => setUrl(r.url)).catch((x) => toast('Could not load your overlay links: ' + errorText(x), true));
@@ -78,14 +95,18 @@ function Overlays() {
   }, [ch.key, toast]);
   useEffect(() => () => clearTimeout(disarm.current), []);
 
+  // The open overlay. Older links ask for "alerts": they open the first alert overlay.
+  const items = list.value;
+  const current = items ? items.find((o) => o.id === open) ?? (open === 'alerts' ? items.find(isAlertOverlay) : undefined) : undefined;
+
   // Keep the open overlay in the address, so a reload comes back to it.
   useEffect(() => {
-    if (open === 'alerts') return;
+    if (!items) return;
     const u = new URL(location.href);
-    if (open) u.searchParams.set('o', open);
+    if (current) u.searchParams.set('o', current.id);
     else { u.searchParams.delete('o'); u.searchParams.delete('tab'); }
     history.replaceState(history.state, '', u.pathname + u.search);
-  }, [open]);
+  }, [items, current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const linkOf = (o: Overlay) => (url ? (o.id === 'alerts' ? url : o.id === 'chat' ? url + '&widget=chat' : `${url}&overlay=${o.id}`) : null);
   const copy = async (o: Overlay) => {
@@ -93,23 +114,37 @@ function Overlays() {
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      if (o.id === 'alerts') remember('moomu.overlayCopied');
+      if (isAlertOverlay(o)) remember('moomu.overlayCopied');
       toast(`${o.name} link copied. Paste it into a Browser Source in OBS.`);
     } catch {
       toast('Your browser blocked copying. Use Open and copy its address instead.', true);
     }
   };
-  const add = (code: CustomCode, name: string) => {
-    if (!list.value) return;
-    const o: Overlay = { id: newId(), name, code: { ...code, values: { ...code.values } }, sounds: [] };
+  /** A name no other overlay has: "Alerts", then "Alerts 2". */
+  const nameFor = (base: string) => {
+    const taken = new Set((items ?? []).map((o) => o.name.toLowerCase()));
+    if (!taken.has(base.toLowerCase())) return base;
+    let n = 2;
+    while (taken.has(`${base} ${n}`.toLowerCase())) n++;
+    return `${base} ${n}`;
+  };
+  /** Moomu's own Alerts and Chat take back their first ids when free, so the oldest OBS links work again. */
+  const idFor = (kind?: 'alerts' | 'chat') => (kind && !(items ?? []).some((o) => o.id === kind) ? kind : newId());
+  const addOverlay = (o: Overlay) => {
     list.set((l) => [...l, o], true);
     setAdding(false);
+    setImporting(false);
+    setTag(null);
     setOpen(o.id);
   };
+  const addBuiltin = (kind: 'alerts' | 'chat') =>
+    addOverlay({ id: idFor(kind), builtin: kind, name: nameFor(kind === 'alerts' ? 'Alerts' : 'Chat'), sounds: [] });
+  const addCode = (code: CustomCode, name: string) =>
+    addOverlay({ id: newId(), name: nameFor(name), code: { ...code, values: { ...code.values } }, sounds: [] });
   const remove = (o: Overlay) => {
     list.set((l) => l.filter((x) => x.id !== o.id), true);
-    if (open === o.id) setOpen(null);
-    toast(`${o.name} deleted`);
+    if (current?.id === o.id) setOpen(null);
+    toast(`${o.name} deleted. Make another from New overlay.`);
   };
   const replace = async () => {
     if (!armed) {
@@ -126,29 +161,28 @@ function Overlays() {
       toast(errorText(x), true);
     }
   };
-  const edit = (o: Overlay) => (o.builtin === 'alerts' ? navigate('/app/alerts') : setOpen(o.id));
 
-  const current = list.value?.find((o) => o.id === open && o.builtin !== 'alerts');
-  if (list.value && current) {
-    return (
-      <OverlayEditor
-        key={current.id}
-        o={current}
-        link={linkOf(current)}
-        saving={list.saving}
-        savedAt={list.savedAt}
-        canUndo={list.canUndo}
-        onUndo={list.undo}
-        onBack={() => setOpen(null)}
-        onCopy={() => void copy(current)}
-        onChange={(next, now) => list.set((l) => l.map((x) => (x.id === next.id ? next : x)), now)}
-        onDelete={() => remove(current)}
-      />
-    );
+  if (items && current) {
+    const props = {
+      o: current,
+      others: items,
+      link: linkOf(current),
+      saving: list.saving,
+      savedAt: list.savedAt,
+      canUndo: list.canUndo,
+      onUndo: list.undo,
+      onBack: () => setOpen(null),
+      onCopy: () => void copy(current),
+      onChange: (next: Overlay, now?: boolean) => list.set((l) => l.map((x) => (x.id === next.id ? next : x)), now),
+      onDelete: () => remove(current),
+    };
+    return isAlertOverlay(current) ? <AlertEditor key={current.id} {...props} /> : <OverlayEditor key={current.id} {...props} />;
   }
 
   const connected = ch.alerts?.overlaysConnected ?? 0;
-  const items = list.value;
+  const tags = items ? knownTags(items) : [];
+  const shownTag = tag && tags.includes(tag) ? tag : null;
+  const shown = items?.filter((o) => !shownTag || (o.tags ?? []).includes(shownTag));
   return (
     <div className="page">
       <PageHead
@@ -167,35 +201,60 @@ function Overlays() {
           {adding && (
             <Floating anchor={addBtn} onClose={closeAdding}>
               <div className="filter-pop add-pop">
-                <button className="filter-opt" type="button" onClick={() => add(PILL_ALERTS, 'Alerts copy')}><Icon id="bell" />Alerts<span className="count">A second design</span></button>
-                <button className="filter-opt" type="button" onClick={() => add(TWITCH_CHAT, 'Chat copy')}><Icon id="message" />Chat<span className="count">Twitch style</span></button>
-                <button className="filter-opt" type="button" onClick={() => add(STARTER, 'My overlay')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>
+                <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Alerts<span className="count">Moomu’s design</span></button>
+                <button className="filter-opt" type="button" onClick={() => addBuiltin('chat')}><Icon id="message" />Chat<span className="count">Twitch style</span></button>
+                <button className="filter-opt" type="button" onClick={() => { setAdding(false); setImporting(true); }}><Icon id="import" />Import<span className="count">StreamElements widget</span></button>
+                <button className="filter-opt" type="button" onClick={() => addCode(STARTER, 'My overlay')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>
               </div>
             </Floating>
           )}
         </div>
       </PageHead>
 
+      <QueueBar />
+
+      {tags.length > 0 && (
+        <div className="tag-filter" role="group" aria-label="Show overlays with a tag">
+          <button className="chip" type="button" aria-pressed={!shownTag} onClick={() => setTag(null)}>All<span className="chip-count">{items!.length}</span></button>
+          {tags.map((t) => (
+            <button key={t} className="chip" type="button" aria-pressed={shownTag === t} onClick={() => setTag(shownTag === t ? null : t)}>
+              {t}<span className="chip-count">{items!.filter((o) => (o.tags ?? []).includes(t)).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {!items && <div className="overlay-grid">{[0, 1, 2].map((i) => <div key={i} className="grp overlay-card"><div className="checker overlay-thumb" /><div className="overlay-meta"><Skel w={90} h={16} /><Skel w={160} h={12} /></div><div className="overlay-actions"><Skel w="100%" h={30} round /></div></div>)}</div>}
-      {items && (
+      {items && items.length === 0 && (
+        <div className="grp empty-overlays">
+          <p className="t1">No overlays yet</p>
+          <p className="t2">Make one from New overlay: Moomu’s alerts or chat, a StreamElements widget, or your own code.</p>
+        </div>
+      )}
+      {shown && shown.length > 0 && (
         <div className="overlay-grid">
-          {items.map((o) => (
+          {shown.map((o) => (
             <article key={o.id} className="grp overlay-card">
-              <button className="checker overlay-thumb" type="button" onClick={() => edit(o)} aria-label={`Edit ${o.name}`}>
+              <button className="checker overlay-thumb" type="button" onClick={() => setOpen(o.id)} aria-label={`Edit ${o.name}`}>
                 <Preview code={codeOf(o)} />
               </button>
               <div className="overlay-meta">
                 <h2 className="t1">{o.name}</h2>
                 <p className="t2">
-                  {o.builtin === 'alerts' ? 'Every alert. Its events and design are on Alerts' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : codeOf(o).alerts ? 'Plays alerts in its own design' : 'Your own code'}
+                  {o.builtin === 'alerts' && !o.code ? 'Alerts in Moomu’s design' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : isAlertOverlay(o) ? 'Alerts in your own code' : 'Your own code'}
                   {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
                   {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
                 </p>
+                {(o.tags ?? []).length > 0 && (
+                  <ul className="tag-list card-tags" aria-label="Tags">
+                    {o.tags!.map((t) => <li key={t} className="alias tag">{t}</li>)}
+                  </ul>
+                )}
               </div>
               <div className="overlay-actions">
                 <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy(o)}><Icon id="copy" />Copy OBS link</button>
-                <button className="btn sm" type="button" onClick={() => edit(o)}><Icon id="edit" />Edit</button>
-                <MoreMenu link={linkOf(o)} name={o.name} onDelete={o.builtin ? undefined : () => remove(o)} />
+                <button className="btn sm" type="button" onClick={() => setOpen(o.id)}><Icon id="edit" />Edit</button>
+                <MoreMenu link={linkOf(o)} name={o.name} onDelete={() => remove(o)} />
               </div>
             </article>
           ))}
@@ -210,6 +269,10 @@ function Overlays() {
         </ol>
         <p className="sect-foot">Links work without signing in, so keep them private. If one leaks, use New links at the top of this page.</p>
       </section>
+
+      {importing && (
+        <ImportDialog prefer="alert" alerts={false} askAlerts onClose={() => setImporting(false)} onUse={(c) => addCode(c, c.name || 'Imported widget')} />
+      )}
     </div>
   );
 }
@@ -267,22 +330,21 @@ const ALERT_TESTS = [
   { kind: 'follow', label: 'Follow' }, { kind: 'subscriber', label: 'Sub' }, { kind: 'communityGift', label: 'Gift' },
   { kind: 'cheer', label: 'Bits' }, { kind: 'raid', label: 'Raid' }, { kind: 'tip', label: 'Tip' },
 ];
-/** The fields that make an overlay a copy of Moomu's alerts, edited with the Alerts panels. */
-const PILL_KEYS = ['layout', 'cardColor', 'animIn'];
-/** The Alerts field groups the panels cover. */
-const PILL_GROUPS = new Set(['Look', 'Style', 'Animation', 'Position']);
 
 const slug = (s: string) => 'f-' + s.toLowerCase().replace(/\W+/g, '-');
 
-function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete }: {
-  o: Overlay; link: string | null; saving: boolean; savedAt: number | null; canUndo: boolean; onUndo(): void;
+/** The studio for an overlay that doesn't play alerts: chat, or anything else from code. */
+function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete }: {
+  o: Overlay; others: Overlay[]; link: string | null; saving: boolean; savedAt: number | null; canUndo: boolean; onUndo(): void;
   onBack(): void; onCopy(): void; onChange(o: Overlay, now?: boolean): void; onDelete(): void;
 }) {
   const toast = useToast();
-  const { media, upload } = useMedia();
+  const { media, upload, remove } = useMedia();
+  const kit = { files: media, upload, remove };
   // Chat is light text made for game footage, so it previews on dark.
   const [bg, setBg] = useStageBg(o.builtin === 'chat' ? 'chat' : '', o.builtin === 'chat' ? 'dark' : 'checker');
   const [codeOpen, setCodeOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
   const code = codeOf(o);
   const { fields, error } = parseFields(code.fields);
   const values: Values = code.values;
@@ -292,21 +354,15 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
   const shownId = useRef<number | null>(null);
   const lastKind = useRef('subscriber');
 
-  const buttons = Object.entries(fields).filter(([, f]) => f.type === 'button');
-  const groups = useMemo(() => {
-    const g = new Map<string, [string, Field][]>();
-    for (const [k, f] of Object.entries(fields)) {
-      if (f.type === 'button') continue;
-      const name = f.group || 'Settings';
-      if (pill && PILL_GROUPS.has(name)) continue;
-      g.set(name, [...(g.get(name) ?? []), [k, f]]);
-    }
-    return [...g];
-  }, [fields, pill]);
+  const buttons = Object.entries(fields).filter(([, f]) => f && f.type === 'button');
+  const skip = pill ? PILL_GROUPS : undefined;
+  const groups = useMemo(() => groupsOf(fields, skip), [fields, skip]);
+  // A few groups get a tab each; a widget with many gets one Settings tab with its own picker.
+  const oneTab = groups.length > 3;
 
   const tabs: TabDef<string>[] = [
     ...(pill ? [{ id: 'look', label: 'Look' }, { id: 'colors', label: 'Colors' }, { id: 'motion', label: 'Motion' }] : []),
-    ...groups.map(([g]) => ({ id: slug(g), label: g === 'Text' && pill ? 'Words' : g })),
+    ...(oneTab ? [{ id: 'settings', label: 'Settings' }] : groups.map(([g]) => ({ id: slug(g), label: g }))),
     { id: 'sounds', label: 'Sounds', count: o.sounds.length || undefined },
     { id: 'overlay', label: 'Overlay' },
   ];
@@ -318,9 +374,8 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
     if (o.builtin) onChange({ ...o, values: { ...(o.values ?? {}), ...patch } }, now);
     else onChange({ ...o, code: { ...code, values: { ...code.values, ...patch } } }, now);
   }, [o, code, onChange]);
-  const valueOf = (k: string, f: Field) => (k in values ? values[k] : f.value);
 
-  /** Play a sample on the preview. Alerts stay on screen until the next one. */
+  /** Play a sample on the preview. */
   const fire = useCallback((kind: string) => {
     const s = send.current;
     if (!s) return;
@@ -336,14 +391,13 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
   const onActive = useCallback((s: Send) => {
     send.current = s;
     shownId.current = null;
-    setTimeout(() => {
-      if (code.alerts) fire(lastKind.current);
-      else for (let i = 0; i < 4; i++) testEvent(s, 'chat', false);
-    }, 250);
-  }, [code.alerts, fire]);
+    s({ type: 'mute', muted: true });
+    setTimeout(() => { for (let i = 0; i < 4; i++) testEvent(s, 'chat', false); }, 250);
+  }, []);
 
-  const tests = code.alerts ? ALERT_TESTS : isChat ? [] : [...ALERT_TESTS, { kind: 'chat', label: 'Chat' }];
+  const tests = isChat ? [] : [...ALERT_TESTS, { kind: 'chat', label: 'Chat' }];
   const quiet = useMemo(() => ({ ...code, values: { ...code.values, alertSound: '' } }), [code]);
+  const known = knownTags(others, o.id);
 
   return (
     <div className="page page-wide studio-page">
@@ -368,7 +422,6 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
             </div>
           )}
           <div className="stage-bar stage-foot">
-            {code.alerts && <button className="btn sm" type="button" onClick={() => fire(lastKind.current)}><Icon id="replay" />Play again</button>}
             <span className="stage-note">The whole Browser Source, {resOf(o) === 1080 ? '1920 by 1080' : `drawn at 1920 by 1080 for ${resName(resOf(o))}`}</span>
             <BgPick value={bg} onChange={setBg} />
           </div>
@@ -381,9 +434,10 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
             {shownTab === 'look' && <LookPanel v={values} put={put} />}
             {shownTab === 'colors' && <ColorsPanel v={values} put={put} />}
             {shownTab === 'motion' && <MotionPanel v={values} put={put} onReplay={() => fire(lastKind.current)} />}
-            {groups.map(([g, items]) => shownTab === slug(g) && (
+            {shownTab === 'settings' && <FieldGroups fields={fields} values={values} media={kit} skip={skip} put={put} />}
+            {!oneTab && groups.map(([g, items]) => shownTab === slug(g) && (
               <div className="grp" key={g}>
-                {items.map(([k, f]) => <FieldRow key={k} k={k} f={f} value={valueOf(k, f)} onChange={(v, now) => put({ [k]: v }, now)} />)}
+                {items.map(([k, f]) => <FieldRow key={k} k={k} f={f} value={k in values ? values[k] : f.value} media={kit} onChange={(v, now) => put({ [k]: v }, now)} />)}
               </div>
             ))}
             {shownTab === 'sounds' && (
@@ -391,7 +445,7 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
                 <p className="studio-lead">
                   Sounds this overlay plays in OBS when something happens, each with its own volume. They stay quiet while alerts are muted.
                 </p>
-                <SoundRules sounds={o.sounds} alerts={!!code.alerts} files={media} onUpload={upload} onChange={(s) => onChange({ ...o, sounds: s }, true)} />
+                <SoundRules sounds={o.sounds} alerts={false} files={media} onUpload={upload} onChange={(s) => onChange({ ...o, sounds: s }, true)} />
               </>
             )}
             {shownTab === 'overlay' && (
@@ -400,28 +454,32 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
                   <SRow title="Name" htmlFor="ov-name">
                     <NameField value={o.name} onChange={(name) => onChange({ ...o, name })} />
                   </SRow>
+                  <SRow title="Tags" htmlFor="ov-tags" desc="To tell your overlays apart on the list" wide>
+                    <TagsField tags={o.tags ?? []} known={known} onChange={(tags) => onChange({ ...o, tags }, true)} />
+                  </SRow>
                 </div>
                 <CanvasPanel
                   resolution={resOf(o)}
                   onResolution={(h) => onChange({ ...o, resolution: h === 1080 ? undefined : h }, true)}
-                  position={pill ? String(values.position || 'middle-center') : undefined}
-                  onPosition={pill ? (p) => put({ position: p }, true) : undefined}
                   link={link}
                   onCopy={onCopy}
                 >
                   {o.builtin ? (
-                    <ResetRow title="Start over" desc="Every setting goes back to Moomu's. Its sounds and link stay." label="Reset settings"
+                    <ResetRow title="Start over" desc="Every setting goes back to Moomu's. Its sounds, tags and link stay." label="Reset settings"
                       onReset={() => { onChange({ ...o, values: {} }, true); toast(`${o.name} is back to the default`); }} />
                   ) : (
                     <>
-                      <SRow title="Code" desc="HTML, CSS, JavaScript and fields. It runs in a sandbox, so it can't reach your Moomu account.">
+                      <SRow title="Code" desc="HTML, CSS, JavaScript, fields and data. It runs in a sandbox, so it can't reach your Moomu account.">
                         <button className="btn sm" type="button" onClick={() => setCodeOpen(true)}><Icon id="code" />Edit code</button>
                       </SRow>
-                      <SRow title="Delete this overlay" desc="Its link stops working in OBS">
-                        <ArmedButton className="sm danger" armedText="Click again to delete" icon="trash" onConfirm={onDelete}>Delete</ArmedButton>
+                      <SRow title="Import a StreamElements widget" desc="Replaces this code with the widget’s">
+                        <button className="btn sm" type="button" onClick={() => setImporting(true)}><Icon id="import" />Import</button>
                       </SRow>
                     </>
                   )}
+                  <SRow title="Delete this overlay" desc="Its link stops working in OBS. Make another from New overlay on Overlays.">
+                    <ArmedButton className="sm danger" armedText="Click again to delete" icon="trash" onConfirm={onDelete}>Delete</ArmedButton>
+                  </SRow>
                 </CanvasPanel>
               </>
             )}
@@ -439,85 +497,10 @@ function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCo
           onSave={(c) => { onChange({ ...o, code: c }, true); setCodeOpen(false); }}
         />
       )}
+      {importing && (
+        <ImportDialog alerts={false} askAlerts onClose={() => setImporting(false)}
+          onUse={(c) => { setImporting(false); onChange({ ...o, code: c }, true); toast(`${o.name} now runs ${c.name}`); }} />
+      )}
     </div>
-  );
-}
-
-function NameField({ value, onChange }: { value: string; onChange(v: string): void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const commit = () => {
-    const t = text.trim().slice(0, 60);
-    if (!t) setText(value);
-    else if (t !== value) onChange(t);
-  };
-  return (
-    <input id="ov-name" className="input name-field" value={text} maxLength={60}
-      onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
-  );
-}
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** One field of an overlay's settings, as a row with the right control. */
-function FieldRow({ k, f, value, onChange }: { k: string; f: Field; value: unknown; onChange(v: unknown, now?: boolean): void }) {
-  const full = f.label || k;
-  const m = full.match(/^(.*?)\s*\((.+)\)$/);
-  const title = m ? m[1] : full;
-  const desc = m ? cap(m[2]) : undefined;
-  const id = 'field-' + k;
-  switch (f.type) {
-    case 'checkbox':
-      return <SRow title={title} desc={desc}><Switch label={title} on={!!value} onChange={(v) => onChange(v, true)} /></SRow>;
-    case 'dropdown':
-      return (
-        <SRow title={title} desc={desc} htmlFor={id}>
-          <Select id={id} className="sm" value={String(value ?? '')} onChange={(v) => onChange(v, true)}
-            options={Object.entries(f.options ?? {}).map(([v, name]) => ({ value: v, label: String(name) }))} />
-        </SRow>
-      );
-    case 'slider':
-      return (
-        <SRow title={title} desc={desc}>
-          <Slider label={title} value={Number(value ?? 0)} min={f.min ?? 0} max={f.max ?? 100} step={f.step ?? 1} unit="" onChange={(n) => onChange(n)} />
-        </SRow>
-      );
-    case 'number':
-      return <SRow title={title} desc={desc} htmlFor={id}><NumberField id={id} value={Number(value ?? 0)} min={f.min} max={f.max} step={f.step} onChange={(n) => onChange(n)} /></SRow>;
-    case 'colorpicker':
-      return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
-        ? <SRow title={title} desc={desc}><ColorPick label={title} value={value} onChange={(c) => onChange(c)} /></SRow>
-        : <SRow title={title} desc={desc} htmlFor={id}><input id={id} className="input" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} /></SRow>;
-    case 'googleFont':
-      return <FontRow id={id} font={String(value || 'Inter')} onChange={(v) => onChange(v, true)} />;
-    default:
-      return (
-        <SRow title={title} desc={desc} htmlFor={id}>
-          <input id={id} className="input text-field" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
-        </SRow>
-      );
-  }
-}
-
-/** A number box that keeps what you type and saves it once it's a number in range. */
-function NumberField({ id, value, min, max, step, onChange }: { id: string; value: number; min?: number; max?: number; step?: number; onChange(n: number): void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n));
-  const commit = () => {
-    const n = Number(text);
-    if (text.trim() === '' || !Number.isFinite(n)) { setText(String(value)); return; }
-    const v = clamp(n);
-    setText(String(v));
-    if (v !== value) onChange(v);
-  };
-  return (
-    <input id={id} className="input amount" type="number" inputMode="decimal" min={min} max={max} step={step} value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value.trim() !== '' && Number.isFinite(n) && n === clamp(n) && n !== value) onChange(n);
-      }}
-      onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
   );
 }

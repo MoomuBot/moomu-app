@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type LoyaltySettings, type LoyaltyView, type PointsEntry, type PointsViewer, type StoreItem, type StoreSettings, type StoreView } from './api';
-import { AmountField } from './alertsPage';
+import { AmountField } from './alertEditor';
 import { useChannel } from './channel';
 import { GamesTab } from './games';
 import { PageHead } from './pages';

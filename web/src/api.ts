@@ -203,10 +203,15 @@ export interface OverlaySound { on: SoundOn; media: string; volume: number }
 /** One overlay: a single element that fills its own OBS Browser Source. */
 export interface Overlay {
   id: string; name: string;
-  /** 'alerts' or 'chat' for the built-ins, which use Moomu's own code. */
+  /**
+   * 'alerts' or 'chat' for Moomu's own kinds, which use Moomu's code with the
+   * streamer's values. An alerts one with `code` runs that code instead.
+   */
   builtin?: 'alerts' | 'chat';
   values?: Record<string, unknown>;
   code?: CustomCode;
+  /** The streamer's own labels, up to 8. */
+  tags?: string[];
   sounds: OverlaySound[];
   /**
    * The OBS Browser Source's height when it is not 1080p: 720, 1440 or 2160.
