@@ -38,14 +38,83 @@ pub fn authorize_url(client_id: &str, redirect_uri: &str, state: &str, challenge
             ("response_type", "code"),
             ("scope", SCOPE),
             ("access_type", "offline"),
-            // Always ask, so Google sends a refresh token every time.
-            ("prompt", "consent"),
+            // Always ask, so Google sends a refresh token every time, and
+            // always show the account picker, so a streamer whose channel
+            // sits on a Brand Account can pick it.
+            ("prompt", "consent select_account"),
             ("include_granted_scopes", "true"),
             ("state", state),
             ("code_challenge", challenge),
             ("code_challenge_method", "S256"),
         ])
     )
+}
+
+/// Whether Google granted Moomu's [`SCOPE`] (or the full `youtube` scope,
+/// which covers it). `granted` is the token answer's space separated
+/// `scope`; an empty one says nothing, so it passes.
+pub fn scope_granted(granted: &str) -> bool {
+    granted.trim().is_empty()
+        || granted
+            .split_whitespace()
+            .any(|s| s == SCOPE || s == "https://www.googleapis.com/auth/youtube")
+}
+
+/// Why `channels.list?mine=true` gave Moomu no channel, as the code the
+/// dashboard explains:
+///
+/// * `yt_api_off`: the YouTube Data API v3 is not turned on in the Google
+///   Cloud project that owns Moomu's OAuth client.
+/// * `yt_scope`: the streamer did not let Moomu manage their YouTube.
+/// * `yt_quota`: the project's daily YouTube quota is spent.
+/// * `yt_no_channel`: the Google account has no YouTube channel (or the
+///   channel is on a Brand Account that was not picked).
+/// * `profile`: anything else.
+pub fn profile_problem(status: u16, body: &Value) -> &'static str {
+    if status == 200 {
+        let has = body["items"].as_array().is_some_and(|i| {
+            i.iter()
+                .any(|c| c["id"].as_str().is_some_and(|i| !i.is_empty()))
+        });
+        return if has { "profile" } else { "yt_no_channel" };
+    }
+    let reasons = error_reasons(body);
+    let any = |names: &[&str]| reasons.iter().any(|r| names.contains(&r.as_str()));
+    if any(&["accessNotConfigured", "SERVICE_DISABLED"]) {
+        "yt_api_off"
+    } else if any(&["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]) {
+        "yt_scope"
+    } else if any(&[
+        "quotaExceeded",
+        "dailyLimitExceeded",
+        "rateLimitExceeded",
+        "RATE_LIMIT_EXCEEDED",
+    ]) {
+        "yt_quota"
+    } else if any(&["youtubeSignupRequired", "channelNotFound"]) {
+        "yt_no_channel"
+    } else {
+        "profile"
+    }
+}
+
+/// Every reason code in a Google API error answer, old style
+/// (`error.errors[].reason`) and new (`error.details[].reason`), then
+/// `error.status`.
+pub fn error_reasons(body: &Value) -> Vec<String> {
+    let e = &body["error"];
+    let mut out: Vec<String> = Vec::new();
+    for list in [&e["errors"], &e["details"]] {
+        for item in list.as_array().into_iter().flatten() {
+            if let Some(r) = item["reason"].as_str().filter(|r| !r.is_empty()) {
+                out.push(r.to_string());
+            }
+        }
+    }
+    if let Some(s) = e["status"].as_str().filter(|s| !s.is_empty()) {
+        out.push(s.to_string());
+    }
+    out
 }
 
 /// How long to wait before reading chat again: YouTube's own interval, but
@@ -228,6 +297,60 @@ pub fn parse(item: &Value, channel: &str) -> Option<Event> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn profile_problems_name_the_cause() {
+        let off = json!({ "error": { "code": 403, "message": "YouTube Data API v3 has not been used in project 1 before or it is disabled.",
+            "errors": [{ "domain": "usageLimits", "reason": "accessNotConfigured" }], "status": "PERMISSION_DENIED",
+            "details": [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "SERVICE_DISABLED" }] } });
+        assert_eq!(profile_problem(403, &off), "yt_api_off");
+        let scope = json!({ "error": { "code": 403, "errors": [{ "reason": "insufficientPermissions" }],
+            "details": [{ "reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }], "status": "PERMISSION_DENIED" } });
+        assert_eq!(profile_problem(403, &scope), "yt_scope");
+        let quota = json!({ "error": { "code": 403, "errors": [{ "reason": "quotaExceeded" }] } });
+        assert_eq!(profile_problem(403, &quota), "yt_quota");
+        let signup =
+            json!({ "error": { "code": 401, "errors": [{ "reason": "youtubeSignupRequired" }] } });
+        assert_eq!(profile_problem(401, &signup), "yt_no_channel");
+        assert_eq!(
+            profile_problem(
+                200,
+                &json!({ "kind": "youtube#channelListResponse", "pageInfo": { "totalResults": 0 } })
+            ),
+            "yt_no_channel"
+        );
+        assert_eq!(
+            profile_problem(200, &json!({ "items": [] })),
+            "yt_no_channel"
+        );
+        assert_eq!(profile_problem(500, &Value::Null), "profile");
+        assert_eq!(
+            profile_problem(401, &json!({ "error": { "status": "UNAUTHENTICATED" } })),
+            "profile"
+        );
+        assert_eq!(
+            error_reasons(&off),
+            [
+                "accessNotConfigured",
+                "SERVICE_DISABLED",
+                "PERMISSION_DENIED"
+            ]
+        );
+    }
+
+    #[test]
+    fn scope_check() {
+        assert!(scope_granted(""));
+        assert!(scope_granted(
+            "openid https://www.googleapis.com/auth/youtube.force-ssl"
+        ));
+        assert!(scope_granted("https://www.googleapis.com/auth/youtube"));
+        assert!(!scope_granted("openid email"));
+        assert!(
+            authorize_url("id", "r", "s", "c").contains("prompt=consent%20select_account")
+                || authorize_url("id", "r", "s", "c").contains("prompt=consent+select_account")
+        );
+    }
 
     fn author() -> Value {
         json!({ "channelId": "UCmaple", "displayName": "@Maple Leaf",

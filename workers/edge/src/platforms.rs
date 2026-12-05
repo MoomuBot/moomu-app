@@ -352,6 +352,20 @@ impl ChannelDo {
                 p.as_str()
             )
         };
+        // Google's reason code for a failure the dashboard has no words for,
+        // kept to letters, digits and `_` so the link can carry nothing else.
+        let fail_with = |why: &str, detail: &str| {
+            let detail: String = detail
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .take(40)
+                .collect();
+            if detail.is_empty() {
+                fail(why)
+            } else {
+                format!("{}&detail={detail}", fail(why))
+            }
+        };
         let Some(client) = self.platform_client(p) else {
             return Ok(fail("off"));
         };
@@ -375,8 +389,16 @@ impl ChannelDo {
         let Some(tokens) = self.token_request(p, body, None).await? else {
             return Ok(fail("token"));
         };
-        let Some(mut account) = self.read_profile(p, &tokens.access).await? else {
-            return Ok(fail("profile"));
+        if p == Platform::Youtube && !youtube::scope_granted(&tokens.scope) {
+            console_error!(
+                "YouTube link: Google granted only \"{}\", not the YouTube scope",
+                tokens.scope
+            );
+            return Ok(fail("yt_scope"));
+        }
+        let mut account = match self.read_profile(p, &tokens.access).await? {
+            Ok(a) => a,
+            Err((why, detail)) => return Ok(fail_with(why, &detail)),
         };
         let Some(key) = self.key() else {
             return Ok(fail("channel"));
@@ -528,7 +550,14 @@ impl ChannelDo {
     }
 
     /// The account behind a new token.
-    async fn read_profile(&self, p: Platform, token: &str) -> Result<Option<LinkedAccount>> {
+    /// The signed in account, or why it could not be read: a code the
+    /// dashboard explains and, for `profile`, the platform's own reason.
+    async fn read_profile(
+        &self,
+        p: Platform,
+        token: &str,
+    ) -> Result<std::result::Result<LinkedAccount, (&'static str, String)>> {
+        let unread = || Ok(Err(("profile", String::new())));
         let empty = |id: String| LinkedAccount {
             platform: p,
             id,
@@ -548,7 +577,7 @@ impl ChannelDo {
                 let Some((200, users)) =
                     call(Method::Get, &format!("{api}/users"), token, None).await
                 else {
-                    return Ok(None);
+                    return unread();
                 };
                 let u = &users["data"][0];
                 let Some(id) = u["user_id"]
@@ -556,7 +585,7 @@ impl ChannelDo {
                     .map(|n| n.to_string())
                     .or_else(|| u["user_id"].as_str().map(String::from))
                 else {
-                    return Ok(None);
+                    return unread();
                 };
                 let mut a = empty(id);
                 a.name = s(&u["name"]);
@@ -578,12 +607,21 @@ impl ChannelDo {
                     "{}/channels?part=snippet,statistics&mine=true",
                     self.youtube_api()
                 );
-                let Some((200, v)) = call(Method::Get, &url, token, None).await else {
-                    return Ok(None);
+                let Some((status, v)) = call(Method::Get, &url, token, None).await else {
+                    console_error!("YouTube channels.list did not answer");
+                    return unread();
                 };
                 let c = &v["items"][0];
-                let Some(id) = c["id"].as_str().filter(|i| !i.is_empty()) else {
-                    return Ok(None);
+                let id = c["id"].as_str().filter(|i| !i.is_empty());
+                let (200, Some(id)) = (status, id) else {
+                    let why = youtube::profile_problem(status, &v);
+                    let reasons = youtube::error_reasons(&v);
+                    console_error!(
+                        "YouTube channels.list failed ({status}, {why}): {} {}",
+                        reasons.join(","),
+                        v["error"]["message"].as_str().unwrap_or("")
+                    );
+                    return Ok(Err((why, reasons.into_iter().next().unwrap_or_default())));
                 };
                 let mut a = empty(id.into());
                 a.name = s(&c["snippet"]["title"]);
@@ -601,10 +639,10 @@ impl ChannelDo {
             _ => {
                 let url = format!("{}?fields={}", tiktok::USER_URL, tiktok::USER_FIELDS);
                 let Some((200, v)) = call(Method::Get, &url, token, None).await else {
-                    return Ok(None);
+                    return unread();
                 };
                 let Some(t) = tiktok::profile(&v) else {
-                    return Ok(None);
+                    return unread();
                 };
                 let mut a = empty(t.open_id);
                 a.login = t.username;
@@ -616,7 +654,7 @@ impl ChannelDo {
         };
         let mut account = account;
         account.url = profile_url(p, &account.id, &account.login);
-        Ok(Some(account))
+        Ok(Ok(account))
     }
 
     /// Read the profile again (name, picture, followers, live) and, on Kick,
@@ -634,7 +672,7 @@ impl ChannelDo {
                 p.label()
             )));
         };
-        let Some(mut a) = self.read_profile(p, &token).await? else {
+        let Ok(mut a) = self.read_profile(p, &token).await? else {
             return Ok(Err(format!(
                 "{} did not answer. Try again in a minute.",
                 p.label()
