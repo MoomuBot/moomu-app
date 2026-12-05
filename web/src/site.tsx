@@ -140,7 +140,7 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>Cookies and browser storage</h2>
         <p>
-          Moomu sets one cookie to keep you signed in (<code>sylva_session</code>, for up to 30 days) and two
+          Moomu sets one cookie to keep you signed in (<code>moomu_session</code>, for up to 30 days) and two
           short lived cookies while you sign in with Twitch, which protect the sign in and remember the page to
           return to. Your theme, your Activity filters and which setup steps you finished are kept in this
           browser's storage.

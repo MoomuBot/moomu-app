@@ -6,7 +6,7 @@
 //! and timeouts need the `moderation` grant. A few read public services:
 //! icanhazdadjoke.com, uselessfacts.jsph.pl, dictionaryapi.dev,
 //! urbandictionary.com, 7tv.io, betterttv.net and frankerfacez.com.
-//! `SYLVA_LOOKUP_URL` points all of those at one test server instead.
+//! `MOOMU_LOOKUP_URL` points all of those at one test server instead.
 
 use moomu_core::bot::{BotSettings, Skip, UserLevel};
 use moomu_core::builtins::{
@@ -113,7 +113,7 @@ impl ChannelDo {
 
     /// The address of a public service, or the test server's stand-in.
     fn lookup_url(&self, test_path: &str, real: String) -> String {
-        match self.var("SYLVA_LOOKUP_URL") {
+        match self.var("MOOMU_LOOKUP_URL") {
             Some(base) => format!("{base}/{test_path}"),
             None => real,
         }

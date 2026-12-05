@@ -29,8 +29,8 @@ fn directory(env: &Env) -> Result<Stub> {
 }
 
 fn key(env: &Env) -> Result<[u8; 32]> {
-    parse_key(&env.secret("SYLVA_TOKEN_KEY")?.to_string())
-        .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))
+    parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+        .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))
 }
 
 fn oauth_error(status: u16, error: &str, description: &str) -> Result<Response> {

@@ -130,10 +130,10 @@ impl ChannelDo {
     }
 
     /// How often watch points are paid. Tests shorten it with
-    /// `SYLVA_LOYALTY_TICK_MS`.
+    /// `MOOMU_LOYALTY_TICK_MS`.
     fn tick_ms(&self) -> i64 {
         self.env
-            .var("SYLVA_LOYALTY_TICK_MS")
+            .var("MOOMU_LOYALTY_TICK_MS")
             .ok()
             .and_then(|v| v.to_string().trim().parse::<i64>().ok())
             .filter(|v| *v >= 1_000)

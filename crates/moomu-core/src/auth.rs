@@ -97,9 +97,9 @@ pub fn can_moderate(granted: &[String]) -> bool {
 /// How long a web session lasts.
 pub const SESSION_DAYS: i64 = 30;
 /// Name of the session cookie.
-pub const SESSION_COOKIE: &str = "sylva_session";
+pub const SESSION_COOKIE: &str = "moomu_session";
 /// Name of the short lived cookie that holds the OAuth `state`.
-pub const STATE_COOKIE: &str = "sylva_oauth";
+pub const STATE_COOKIE: &str = "moomu_oauth";
 
 /// The space separated scope string Twitch expects, without duplicates.
 pub fn scope_string() -> String {
@@ -376,11 +376,11 @@ mod tests {
 
     #[test]
     fn cookies_are_found_by_exact_name() {
-        let h = "a=1; sylva_session_old=x; sylva_session=abc.def;b=2";
-        assert_eq!(cookie(h, "sylva_session"), Some("abc.def"));
+        let h = "a=1; moomu_session_old=x; moomu_session=abc.def;b=2";
+        assert_eq!(cookie(h, "moomu_session"), Some("abc.def"));
         assert_eq!(cookie(h, "b"), Some("2"));
         assert_eq!(cookie(h, "missing"), None);
-        assert_eq!(cookie("sylva_session=", "sylva_session"), None);
+        assert_eq!(cookie("moomu_session=", "moomu_session"), None);
     }
 
     #[test]

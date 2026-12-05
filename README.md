@@ -1,6 +1,6 @@
 # Moomu
 
-Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Its public address is now https://moomu.live. Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address (still answering, so old overlay, webhook and app links keep working), the `SYLVA_*` Worker variables and secrets, cookie and header names, and the GitHub organization.
+Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Its public address is now https://moomu.live. Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address (still answering, so old overlay, webhook and app links keep working; renaming the Worker would start its stored data over), the bot's Twitch login `sylva_bot` until that account is renamed, the `sylva` platform value Moomu Control reads, and the GitHub organization. Secrets are read as `MOOMU_*` and fall back to the old `SYLVA_*` names until those are re-added, and app tokens from before the rename (`sylva_...`) still work.
 
 A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
 
@@ -29,7 +29,7 @@ npm run dev:test       # Worker and dashboard on http://localhost:8787, using a 
 npm run fake-twitch    # in another terminal, to sign in from a browser
 ```
 
-Open `http://localhost:8787` and press **Continue with Twitch**. The fake Twitch signs you in as `sylvatester` at once. To sign in with real Twitch locally, run `npm run dev` instead and put the app's real secret in `.dev.vars` (the app needs `http://localhost:8787/auth/twitch/callback` as a redirect URL).
+Open `http://localhost:8787` and press **Continue with Twitch**. The fake Twitch signs you in as `moomutester` at once. To sign in with real Twitch locally, run `npm run dev` instead and put the app's real secret in `.dev.vars` (the app needs `http://localhost:8787/auth/twitch/callback` as a redirect URL).
 
 `npm run dev` and `dev:test` build the dashboard into the Worker, and rebuild when you save a Rust file. While working on the dashboard, `npm run dev:web` serves it with hot reload on `http://localhost:5173` and passes API calls to the Worker.
 
@@ -75,4 +75,4 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 
 `{key}` is a channel such as `twitch:12826` (the broadcaster's Twitch user id).
 
-Channel routes need the channel's signed in owner (the session cookie), or `Authorization: Bearer <SYLVA_ADMIN_TOKEN>` for tests and setup. Changes made with the cookie must come from Moomu's own pages. An overlay link's token opens the socket as an overlay and nothing else: it cannot read the log or chat.
+Channel routes need the channel's signed in owner (the session cookie), or `Authorization: Bearer <MOOMU_ADMIN_TOKEN>` for tests and setup. Changes made with the cookie must come from Moomu's own pages. An overlay link's token opens the socket as an overlay and nothing else: it cannot read the log or chat.

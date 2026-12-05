@@ -36,7 +36,7 @@
 //! `{key}` is the channel's Durable Object name, such as `twitch:12826`.
 //!
 //! Who may call the channel API: the signed in owner or a teammate (session
-//! cookie or an app's API token), as far as their role allows, or anyone with `Authorization: Bearer <SYLVA_ADMIN_TOKEN>` (tests and setup).
+//! cookie or an app's API token), as far as their role allows, or anyone with `Authorization: Bearer <MOOMU_ADMIN_TOKEN>` (tests and setup).
 //! Requests that change something with a cookie must come from Moomu's own
 //! pages (`Origin` check).
 
@@ -117,7 +117,7 @@ fn overlay_html() -> &'static str {
         });
         // Inside a script tag, "</" could end the script early.
         let json = defaults.to_string().replace("</", "<\\/");
-        OVERLAY_HTML.replacen("/*SYLVA_DEFAULTS*/null", &json, 1)
+        OVERLAY_HTML.replacen("/*MOOMU_DEFAULTS*/null", &json, 1)
     })
 }
 
@@ -429,7 +429,7 @@ fn valid_key(key: &str) -> bool {
 }
 
 fn authorized(req: &Request, env: &Env) -> bool {
-    let Ok(token) = env.secret("SYLVA_ADMIN_TOKEN") else {
+    let Ok(token) = crate::util::secret(env, "MOOMU_ADMIN_TOKEN") else {
         return false;
     };
     let expected = format!("Bearer {token}");

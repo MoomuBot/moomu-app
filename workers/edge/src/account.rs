@@ -259,7 +259,7 @@ pub struct TokenDelete {
 /// Tokens kept for one purpose, such as `moderation`, separate from the sign
 /// in tokens. A later sign in that asks for fewer scopes replaces the sign in
 /// tokens but leaves these alone, so moderation keeps working. Tokens are
-/// sealed with `SYLVA_TOKEN_KEY`.
+/// sealed with `MOOMU_TOKEN_KEY`.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Grant {

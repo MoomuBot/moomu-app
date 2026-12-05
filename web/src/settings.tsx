@@ -284,7 +284,7 @@ function Appearance() {
   const [theme, set] = useState<Theme>(getTheme);
   const [density, setD] = useState<Density>(getDensity);
   const [clock, setClock] = useState<'12' | '24'>(() => {
-    try { return localStorage.getItem('sylva.clock') === '24' ? '24' : '12'; } catch { return '12'; }
+    try { return localStorage.getItem('moomu.clock') === '24' ? '24' : '12'; } catch { return '12'; }
   });
   const motionNow = () => document.documentElement.dataset.motion === 'reduce';
   const [reduce, setReduce] = useState(motionNow);
@@ -302,7 +302,7 @@ function Appearance() {
       <Part title="Time">
         <Row title="Clock" desc="For times in Activity and the logs">
           <Seg label="Clock" options={[{ id: '12', label: '12 hour' }, { id: '24', label: '24 hour' }] as const} value={clock} onChange={(c) => {
-            try { localStorage.setItem('sylva.clock', c); } catch { /* private window */ }
+            try { localStorage.setItem('moomu.clock', c); } catch { /* private window */ }
             setClock(c);
           }} />
         </Row>

@@ -65,9 +65,9 @@ export function CustomFrame({ code, bind, interactive }: { code: CustomCode; bin
     const frame = ref.current;
     if (!frame) return;
     let ready = false;
-    const send: Send = (m) => frame.contentWindow?.postMessage({ sylva: true, ...m }, '*');
+    const send: Send = (m) => frame.contentWindow?.postMessage({ moomu: true, ...m }, '*');
     const onMessage = (m: MessageEvent) => {
-      if (m.source !== frame.contentWindow || !m.data || m.data.sylvaFrame !== true) return;
+      if (m.source !== frame.contentWindow || !m.data || m.data.moomuFrame !== true) return;
       if (m.data.type === 'ready' && !ready) {
         ready = true;
         send({

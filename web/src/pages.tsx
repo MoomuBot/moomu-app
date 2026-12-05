@@ -63,7 +63,7 @@ export function sendTest(key: string, t: (typeof TESTS)[number]) {
 
 /* ---------------------------------------------------------------- Activity */
 
-const SHOW_KEY = 'sylva.activityShow';
+const SHOW_KEY = 'moomu.activityShow';
 const CHIPS = [{ id: 'all', label: 'All' }, ...GROUPS.filter((g) => g.id !== 'other').map((g) => ({ id: g.id, label: g.label }))];
 
 function savedShow(): string {

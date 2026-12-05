@@ -8,7 +8,7 @@
 //! Bot badge.
 //!
 //! Who the reply comes from: the shared Moomu bot account when
-//! `SYLVA_BOT_USER_ID` is set (that account must have approved Moomu once at
+//! `MOOMU_BOT_USER_ID` is set (that account must have approved Moomu once at
 //! `/auth/twitch/bot`), otherwise the streamer's own account.
 
 use moomu_core::bot::{self, BotSettings, ReplyContext, Skip, UserLevel};
@@ -138,11 +138,11 @@ pub fn sender(env: &Env, broadcaster_id: &str) -> Sender {
             .ok()
             .filter(|v| !v.is_empty())
     };
-    match var("SYLVA_BOT_USER_ID") {
+    match var("MOOMU_BOT_USER_ID") {
         Some(id) if id != broadcaster_id => Sender {
             kind: "sylva",
             id,
-            login: var("SYLVA_BOT_LOGIN"),
+            login: var("MOOMU_BOT_LOGIN"),
             platform: moomu_core::Platform::Twitch,
         },
         _ => Sender {

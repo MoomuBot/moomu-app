@@ -48,7 +48,7 @@ pub struct ModView {
     pub settings: ModSettings,
     pub permission: Permission,
     /// True on a channel of whoever runs Moomu (Worker var
-    /// SYLVA_OPERATOR_IDS), who can fix a missing MoomuBot sign in.
+    /// MOOMU_OPERATOR_IDS), who can fix a missing MoomuBot sign in.
     pub operator: bool,
     /// The shared bot's Twitch login, for the "/mod <login>" hint.
     pub bot_login: String,

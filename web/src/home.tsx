@@ -91,7 +91,7 @@ const sumOf = (list: StatTotals[]): StatTotals => list.reduce((a, d) => {
   return a;
 }, { follows: 0, subs: 0, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 0, chat: 0, chatters: 0 });
 
-const SAVED = 'sylva.homeRange';
+const SAVED = 'moomu.homeRange';
 function savedRange(): Range {
   try {
     const v = localStorage.getItem(SAVED);

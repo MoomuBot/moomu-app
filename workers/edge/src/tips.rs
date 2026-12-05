@@ -249,8 +249,8 @@ pub(crate) async fn public_create(mut req: Request, env: &Env, key: &str) -> Res
         return Response::error("Too long", 413);
     }
     let headers = Headers::new();
-    headers.set("X-Sylva-Ip", &ip)?;
-    headers.set("X-Sylva-Country", &country)?;
+    headers.set("X-Moomu-Ip", &ip)?;
+    headers.set("X-Moomu-Country", &country)?;
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
         .with_headers(headers)
@@ -579,7 +579,7 @@ impl ChannelDo {
     }
 
     fn pepper(&self) -> Result<String> {
-        Ok(self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
+        Ok(crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
     }
 
     fn tip(&self, id: &str) -> Result<Option<TipRow>> {
@@ -768,8 +768,8 @@ impl ChannelDo {
 
     /// A viewer's tip: check it, then charge it on the streamer's account.
     pub(crate) async fn tips_create(&self, mut req: Request) -> Result<Response> {
-        let ip = header(&req, "X-Sylva-Ip");
-        let ip_country = header(&req, "X-Sylva-Country");
+        let ip = header(&req, "X-Moomu-Ip");
+        let ip_country = header(&req, "X-Moomu-Country");
         let t: NewTip = match req.json().await {
             Ok(t) => t,
             Err(_) => {
@@ -956,8 +956,8 @@ impl ChannelDo {
                 "any",
             )
             .add("description", format!("Tip to {channel}"))
-            .add("metadata[sylva_tip]", &id)
-            .add("metadata[sylva_channel]", self.key().unwrap_or_default());
+            .add("metadata[moomu_tip]", &id)
+            .add("metadata[moomu_channel]", self.key().unwrap_or_default());
         if let Some(e) = &email {
             form.push("receipt_email", e);
         }
@@ -1178,7 +1178,10 @@ impl ChannelDo {
         if status != 200 {
             return Ok(None);
         }
-        let Some(id) = pi["metadata"]["sylva_tip"].as_str() else {
+        let Some(id) = pi["metadata"]["moomu_tip"]
+            .as_str()
+            .or(pi["metadata"]["sylva_tip"].as_str())
+        else {
             return Ok(None);
         };
         let t = self.tip(id)?;
@@ -2021,7 +2024,7 @@ impl ChannelDo {
                     "defaults": {
                         "responsibilities": { "fees_collector": "stripe", "losses_collector": "stripe" }
                     },
-                    "metadata": { "sylva_channel": self.key().unwrap_or_default() },
+                    "metadata": { "moomu_channel": self.key().unwrap_or_default() },
                     "include": ["configuration.merchant", "identity"],
                 });
                 let (status, v) =

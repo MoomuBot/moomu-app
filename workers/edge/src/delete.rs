@@ -119,8 +119,7 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
     }
 
     // 5. Twitch forgets Moomu's tokens (best effort: they may have expired).
-    let key = env
-        .secret("SYLVA_TOKEN_KEY")
+    let key = crate::util::secret(env, "MOOMU_TOKEN_KEY")
         .ok()
         .and_then(|k| parse_key(&k.to_string()));
     if let Some(key) = key {

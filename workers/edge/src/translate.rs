@@ -5,7 +5,7 @@
 //! key. A streamer can switch to the AI and key they set up for `!ask`;
 //! while that is missing, or while they are offline with `!ask` set to
 //! answer only while live, the free endpoint answers instead, so viewers
-//! always get a translation. `SYLVA_LOOKUP_URL` points the free endpoint at
+//! always get a translation. `MOOMU_LOOKUP_URL` points the free endpoint at
 //! the test server (`{base}/translate`).
 
 use moomu_core::bot::BotSettings;
@@ -133,7 +133,7 @@ impl ChannelDo {
                 }
             }
             None => {
-                let url = core::free_url(&text, target, self.var("SYLVA_LOOKUP_URL").as_deref());
+                let url = core::free_url(&text, target, self.var("MOOMU_LOOKUP_URL").as_deref());
                 let Some((t, code)) = self
                     .lookup_json(&url)
                     .await

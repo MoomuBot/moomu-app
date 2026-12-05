@@ -473,7 +473,7 @@ impl ChannelDo {
     /// A YouTube video's title, from YouTube's official oEmbed endpoint.
     async fn youtube_title(&self, id: &str) -> Option<String> {
         let base = self
-            .var("SYLVA_LOOKUP_URL")
+            .var("MOOMU_LOOKUP_URL")
             .filter(|b| !b.is_empty())
             .map(|b| format!("{b}/youtube"))
             .unwrap_or_else(|| "https://www.youtube.com".into());

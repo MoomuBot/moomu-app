@@ -124,7 +124,7 @@ function Overlays() {
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      if (o.id === 'alerts') remember('sylva.overlayCopied');
+      if (o.id === 'alerts') remember('moomu.overlayCopied');
       toast(`${o.name} link copied. Paste it into a Browser Source in OBS.`);
     } catch {
       toast('Your browser blocked copying. Open the overlay and copy its address instead.', true);

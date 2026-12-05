@@ -247,12 +247,12 @@ CREATE INDEX IF NOT EXISTS events_received ON events(received_at);
 
 /// Set by the Worker on every request it forwards (it strips any copy a
 /// client sent). `owner` means the channel's signed in owner or the admin
-/// token; `token` means the client only showed `X-Sylva-Token`, which must be
+/// token; `token` means the client only showed `X-Moomu-Token`, which must be
 /// the channel's overlay token.
-pub const ACCESS_HEADER: &str = "X-Sylva-Access";
-pub const TOKEN_HEADER: &str = "X-Sylva-Token";
+pub const ACCESS_HEADER: &str = "X-Moomu-Access";
+pub const TOKEN_HEADER: &str = "X-Moomu-Token";
 /// Set by the Worker to the channel key, so the object knows whose it is.
-pub const CHANNEL_HEADER: &str = "X-Sylva-Channel";
+pub const CHANNEL_HEADER: &str = "X-Moomu-Channel";
 
 /// What a request or socket may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

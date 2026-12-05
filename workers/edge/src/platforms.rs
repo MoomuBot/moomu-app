@@ -3,7 +3,7 @@
 //!
 //! The streamer links each account from the dashboard's Platforms page
 //! (OAuth, with PKCE where the platform has it). Tokens are sealed with
-//! `SYLVA_TOKEN_KEY` and never leave this object. What each link brings:
+//! `MOOMU_TOKEN_KEY` and never leave this object. What each link brings:
 //!
 //! * Kick: chat, follows, subs, gifted subs, Kicks, reward redemptions and
 //!   live status arrive as webhooks at `/kick/webhook` (see `lib.rs`). The
@@ -40,7 +40,7 @@ const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
 const KICK_MAX_CHARS: usize = 500;
 
 /// The cookie that ties a link to the browser that started it.
-pub const LINK_COOKIE: &str = "sylva_link";
+pub const LINK_COOKIE: &str = "moomu_link";
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
@@ -214,8 +214,8 @@ impl ChannelDo {
     }
 
     fn link_seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY is not a 64 character hex key".into()))
+        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
     }
 
     /// The linked account on a platform, if any.

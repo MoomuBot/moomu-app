@@ -249,7 +249,7 @@ export function Tile({ icon, size }: { icon: string; size?: 'sm' | 'lg' }) {
 
 /** Times follow the 12 or 24 hour clock chosen in Settings. */
 export function clock24(): boolean {
-  try { return localStorage.getItem('sylva.clock') === '24'; } catch { return false; }
+  try { return localStorage.getItem('moomu.clock') === '24'; } catch { return false; }
 }
 export function timeOf(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: !clock24() });

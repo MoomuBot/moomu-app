@@ -1,6 +1,6 @@
 //! `!ask` in the channel's Durable Object: the streamer's AI key, sealed with
-//! `SYLVA_TOKEN_KEY`, and the call to their AI. The request and answer shapes
-//! are in `moomu_core::ask`. `SYLVA_LOOKUP_URL` points the AI at the test
+//! `MOOMU_TOKEN_KEY`, and the call to their AI. The request and answer shapes
+//! are in `moomu_core::ask`. `MOOMU_LOOKUP_URL` points the AI at the test
 //! server (`{base}/ai`) instead.
 
 use moomu_core::ask::{
@@ -44,8 +44,8 @@ impl ChannelDo {
     }
 
     fn seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY is not a 64 character hex key".into()))
+        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
     }
 
     /// Save the streamer's `!ask` choices. A new key is sealed before it is
@@ -128,7 +128,7 @@ impl ChannelDo {
         system: &str,
         user: &str,
     ) -> Result<std::result::Result<String, String>> {
-        let base = self.var("SYLVA_LOOKUP_URL").map(|b| format!("{b}/ai"));
+        let base = self.var("MOOMU_LOOKUP_URL").map(|b| format!("{b}/ai"));
         let req = core::request(settings, key, system, user, base.as_deref());
         let headers = Headers::new();
         headers.set("Content-Type", "application/json")?;

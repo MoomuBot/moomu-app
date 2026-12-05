@@ -29,7 +29,7 @@ pub enum Permission {
 }
 
 /// Where MoomuBot's own permission is kept, sealed like a streamer's grant.
-pub(crate) const BOT_ACCOUNT: &str = "sylva-bot";
+pub(crate) const BOT_ACCOUNT: &str = "moomu-bot";
 pub(crate) const BOT_PURPOSE: &str = "bot";
 /// The cache name for whichever token moderates this channel.
 const MOD_CACHE: &str = "moderation";
@@ -107,19 +107,19 @@ impl ChannelDo {
     }
 
     /// Whether this channel belongs to whoever runs Moomu: the Twitch ids in
-    /// the Worker var `SYLVA_OPERATOR_IDS` (comma separated).
+    /// the Worker var `MOOMU_OPERATOR_IDS` (comma separated).
     pub(crate) fn is_operator(&self) -> bool {
         let Some(me) = self.broadcaster_id() else {
             return false;
         };
         self.env
-            .var("SYLVA_OPERATOR_IDS")
+            .var("MOOMU_OPERATOR_IDS")
             .map(|v| v.to_string().split(',').any(|id| id.trim() == me))
             .unwrap_or(false)
     }
 
     /// The Twitch login of the shared bot, for "/mod <login>" hints. Set by the
-    /// Worker var SYLVA_BOT_LOGIN; MoomuBot's name when that is empty.
+    /// Worker var MOOMU_BOT_LOGIN; MoomuBot's name when that is empty.
     pub(crate) fn bot_login(&self) -> String {
         let broadcaster = self.broadcaster_id().unwrap_or_default();
         crate::bot::sender(&self.env, &broadcaster)
@@ -218,8 +218,10 @@ impl ChannelDo {
         if !enough(&grant.scopes) {
             return Ok(Token::No(missing));
         }
-        let seal_key = parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+        let seal_key = parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| {
+            Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into())
+        })?;
         // A minute of margin, so a call never starts with a token about to lapse.
         if grant.expires_at > now + 60_000 {
             if let Some(token) = open(&seal_key, &grant.access_token) {

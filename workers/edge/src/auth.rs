@@ -20,7 +20,7 @@
 //! does not take the feature away.
 //!
 //! Apps such as Moomu Control authenticate with an API token instead of the cookie
-//! (`Authorization: Bearer sylva_...`, see `moomu_core::apps`).
+//! (`Authorization: Bearer moomu_...`, see `moomu_core::apps`).
 
 use moomu_core::auth::{
     cookie, hash_secret, missing_scopes, parse_key, seal, set_cookie, twitch_authorize_url,
@@ -43,7 +43,7 @@ pub struct Session {
     pub via_token: bool,
 }
 
-const NEXT_COOKIE: &str = "sylva_next";
+const NEXT_COOKIE: &str = "moomu_next";
 
 /// Where a sign in may return to: Moomu's own dashboard or device page.
 fn safe_next(next: &str) -> Option<&str> {
@@ -171,7 +171,7 @@ pub(crate) async fn post<T: serde::Serialize>(
 
 /// Set while the shared bot account approves Moomu, so the callback knows
 /// this is not a sign in.
-const BOT_COOKIE: &str = "sylva_bot";
+const BOT_COOKIE: &str = "moomu_bot";
 
 /// `GET /auth/twitch/bot`: the shared bot account approves Moomu to chat as it.
 pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
@@ -193,7 +193,7 @@ pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
 }
 
 /// The end of [`bot_start`]: show the account's id to put in
-/// `SYLVA_BOT_USER_ID`. Nothing is stored: sending chat as the bot needs only
+/// `MOOMU_BOT_USER_ID`. Nothing is stored: sending chat as the bot needs only
 /// Moomu's app token and this one approval.
 async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
@@ -212,15 +212,15 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
             .replace('"', "&quot;")
     };
     let bot_id = env
-        .var("SYLVA_BOT_USER_ID")
+        .var("MOOMU_BOT_USER_ID")
         .map(|v| v.to_string().trim().to_string())
         .unwrap_or_default();
     let mut saved = false;
     if ok && who.user_id == bot_id {
         // Keep the bot's own token, sealed, so it can moderate every channel
         // that makes it a moderator.
-        let key = parse_key(&env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+        let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
         let now = Date::now().as_millis() as i64;
         let res = post(
             &account(env, crate::grants::BOT_ACCOUNT)?,
@@ -247,7 +247,7 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     } else if ok {
         format!(
             "<h1>{} can chat for Moomu</h1><p>To make it the bot in every channel, set these Worker variables and deploy:</p>\
-             <pre>SYLVA_BOT_USER_ID = \"{}\"\nSYLVA_BOT_LOGIN = \"{}\"</pre>",
+             <pre>MOOMU_BOT_USER_ID = \"{}\"\nMOOMU_BOT_LOGIN = \"{}\"</pre>",
             esc(&who.login),
             esc(&who.user_id),
             esc(&who.login)
@@ -395,8 +395,8 @@ enum SignIn {
 }
 
 async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> {
-    let key = parse_key(&env.secret("SYLVA_TOKEN_KEY")?.to_string())
-        .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+    let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+        .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
     let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
     let who = twitch_api::validate(env, &tokens.access_token).await?;

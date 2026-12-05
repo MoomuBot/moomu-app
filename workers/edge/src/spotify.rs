@@ -3,7 +3,7 @@
 //! Song requests go straight into the streamer's own Spotify queue through
 //! Spotify's Web API. The streamer connects Spotify once on the Song
 //! requests page (OAuth with PKCE, so Moomu needs no Spotify client
-//! secret). The refresh token is sealed with `SYLVA_TOKEN_KEY` and never
+//! secret). The refresh token is sealed with `MOOMU_TOKEN_KEY` and never
 //! leaves this Durable Object: searching, queueing, reading what plays and
 //! the playback commands all run here.
 //!
@@ -69,8 +69,8 @@ impl ChannelDo {
     }
 
     fn spotify_seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY is not a 64 character hex key".into()))
+        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
     }
 
     fn sealed(&self, key: &str) -> Result<Option<String>> {

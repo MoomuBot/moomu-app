@@ -13,7 +13,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 export const FAKE_PORT = Number(process.env.FAKE_TWITCH_PORT || 8788);
 export const FAKE_USER = {
-  id: '424242', login: 'sylvatester', display_name: 'MoomuTester',
+  id: '424242', login: 'moomutester', display_name: 'MoomuTester',
   profile_image_url: '',
 };
 const CLIENT_ID = 't9z14i1qdp044der47bq7lpu5w0eru';

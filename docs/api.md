@@ -24,14 +24,14 @@ The flow follows OAuth's device authorization grant (RFC 8628).
 3. **Poll.** Every `interval` seconds, `POST /v1/device/token` with `{"deviceCode": "..."}`. Until the streamer answers, the reply is a 400 with `{"error": "authorization_pending"}`. Other errors: `slow_down` (wait longer between polls), `access_denied` (the streamer pressed Deny), `expired_token` (the code expired, or the token was already handed out: start again). On success:
 
    ```json
-   { "access_token": "sylva_<account id>.<secret>", "token_type": "Bearer", "account_id": "..." }
+   { "access_token": "moomu_<account id>.<secret>", "token_type": "Bearer", "account_id": "..." }
    ```
 
    The token is handed out once. Store it like a password (on Windows, in Credential Manager).
 
 ## Calling the API
 
-Send `Authorization: Bearer sylva_...` on every request. API tokens do not expire on their own; the streamer can remove an app in Settings, after which calls get 401 and the app should sign in again.
+Send `Authorization: Bearer moomu_...` on every request. API tokens do not expire on their own; the streamer can remove an app in Settings, after which calls get 401 and the app should sign in again.
 
 | Call | What it does |
 | --- | --- |

@@ -74,7 +74,7 @@ export function useChannel(): Channel {
   return c;
 }
 
-const CHOICE = 'sylva.channel';
+const CHOICE = 'moomu.channel';
 
 function remembered(me: Me): ChannelRef {
   let key: string | null = null;

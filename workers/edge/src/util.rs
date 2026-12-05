@@ -35,3 +35,14 @@ pub fn random_hex(len: usize) -> Result<String> {
 fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// A Worker secret by its Moomu name, such as `MOOMU_TOKEN_KEY`. Until the
+/// secret is added under that name, the one set before the rename
+/// (`SYLVA_TOKEN_KEY`) is used, so deploys never wait on the dashboard.
+pub fn secret(env: &Env, name: &str) -> Result<Secret> {
+    env.secret(name)
+        .or_else(|e| match name.strip_prefix("MOOMU_") {
+            Some(rest) => env.secret(&format!("SYLVA_{rest}")),
+            None => Err(e),
+        })
+}

@@ -214,7 +214,7 @@ await check('channel reads need the owner or the admin token', async () => {
     assert.equal(res.status, 401, path);
   }
   // A client cannot claim access by sending the Worker's internal header.
-  const spoof = await fetch(`${BASE}/v1/channels/${key}/state`, { headers: { 'X-Sylva-Access': 'owner' } });
+  const spoof = await fetch(`${BASE}/v1/channels/${key}/state`, { headers: { 'X-Moomu-Access': 'owner' } });
   assert.equal(spoof.status, 401);
 });
 
@@ -557,13 +557,13 @@ if (!fake || !usesFake) {
   /** The browser's trip: start, Twitch approves, callback. Returns the callback response. */
   async function signIn() {
     const start = await fetch(`${BASE}/auth/twitch/start`, { redirect: 'manual' });
-    const state = cookieOf(start, 'sylva_oauth');
+    const state = cookieOf(start, 'moomu_oauth');
     const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
-    return fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `sylva_oauth=${state}` } });
+    return fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${state}` } });
   }
 
   let session;
-  const asOwner = (extra = {}) => ({ Cookie: `sylva_session=${session}`, ...extra });
+  const asOwner = (extra = {}) => ({ Cookie: `moomu_session=${session}`, ...extra });
 
   await check('sign in starts on Twitch with the right scopes and a state cookie', async () => {
     const res = await fetch(`${BASE}/auth/twitch/start`, { redirect: 'manual' });
@@ -574,7 +574,7 @@ if (!fake || !usesFake) {
     assert.equal(loc.searchParams.get('redirect_uri'), `${BASE}/auth/twitch/callback`);
     assert.equal(loc.searchParams.get('scope'),
       'moderator:read:followers channel:read:subscriptions bits:read user:read:chat user:bot channel:bot');
-    const state = cookieOf(res, 'sylva_oauth');
+    const state = cookieOf(res, 'moomu_oauth');
     assert.match(state, /^[0-9a-f]{32}$/);
     assert.equal(loc.searchParams.get('state'), state);
     assert.match(res.headers.getSetCookie()[0], /HttpOnly; SameSite=Lax/);
@@ -582,7 +582,7 @@ if (!fake || !usesFake) {
 
   await check('a callback with the wrong state or a cancel goes back with a reason', async () => {
     const wrong = await fetch(`${BASE}/auth/twitch/callback?code=x&state=abc`,
-      { redirect: 'manual', headers: { Cookie: 'sylva_oauth=def' } });
+      { redirect: 'manual', headers: { Cookie: 'moomu_oauth=def' } });
     assert.equal(wrong.headers.get('location'), '/?signin=expired');
     const none = await fetch(`${BASE}/auth/twitch/callback?code=x&state=abc`, { redirect: 'manual' });
     assert.equal(none.headers.get('location'), '/?signin=expired');
@@ -1174,9 +1174,9 @@ if (!fake || !usesFake) {
     const res = await signIn();
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('location'), '/app');
-    session = cookieOf(res, 'sylva_session');
+    session = cookieOf(res, 'moomu_session');
     assert.match(session, /^[0-9a-f]{32}\.[0-9a-f]{64}$/);
-    assert.equal(cookieOf(res, 'sylva_oauth'), '', 'the state cookie is cleared');
+    assert.equal(cookieOf(res, 'moomu_oauth'), '', 'the state cookie is cleared');
     const exchange = fake.state.tokenRequests.find((r) => r.grant_type === 'authorization_code');
     assert.equal(exchange.redirect_uri, `${BASE}/auth/twitch/callback`);
 
@@ -1203,7 +1203,7 @@ if (!fake || !usesFake) {
     assert.ok(!JSON.stringify(me).includes('user-'), 'tokens never leave the account');
     assert.equal((await fetch(`${BASE}/v1/me`)).status, 401);
     const forged = session.split('.')[0] + '.' + 'a'.repeat(64);
-    assert.equal((await fetch(`${BASE}/v1/me`, { headers: { Cookie: `sylva_session=${forged}` } })).status, 401);
+    assert.equal((await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${forged}` } })).status, 401);
   });
 
   await check('the owner can use their channel and no one else\'s', async () => {
@@ -1219,14 +1219,14 @@ if (!fake || !usesFake) {
     fake.state.users.set(watcher.login, watcher);
     const ch = `${BASE}/v1/channels/${ownKey}`;
     const as = (cookie) => (path, body) => fetch(`${ch}/${path}`, body === undefined
-      ? { headers: { Cookie: `sylva_session=${cookie}` } }
-      : { method: 'POST', headers: { Cookie: `sylva_session=${cookie}`, Origin: BASE, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      ? { headers: { Cookie: `moomu_session=${cookie}` } }
+      : { method: 'POST', headers: { Cookie: `moomu_session=${cookie}`, Origin: BASE, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const owner = as(session);
     const signInAs = async (user) => {
       fake.state.as = user;
-      try { return cookieOf(await signIn(), 'sylva_session'); } finally { fake.state.as = null; }
+      try { return cookieOf(await signIn(), 'moomu_session'); } finally { fake.state.as = null; }
     };
-    const me = async (cookie) => (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `sylva_session=${cookie}` } })).json();
+    const me = async (cookie) => (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${cookie}` } })).json();
 
     // Start from no team, whatever an earlier run left.
     for (const m of (await (await owner('team')).json()).team) await owner(`team/${m.id}/remove`, {});
@@ -1252,7 +1252,7 @@ if (!fake || !usesFake) {
     assert.equal((await asHelper('overlay/rotate', {})).status, 403);
     assert.equal((await asHelper('team')).status, 403);
     assert.equal((await asHelper('team', { login: 'watcher', role: 'editor' })).status, 403);
-    assert.equal((await fetch(`${BASE}/v1/channels/twitch:8301/state`, { headers: { Cookie: `sylva_session=${session}` } })).status, 403,
+    assert.equal((await fetch(`${BASE}/v1/channels/twitch:8301/state`, { headers: { Cookie: `moomu_session=${session}` } })).status, 403,
       'the owner cannot open the helper\'s own channel');
 
     // A moderator runs the live parts only, and the change applies at once.
@@ -1337,7 +1337,7 @@ if (!fake || !usesFake) {
 
   await check('signing in again keeps the same account', async () => {
     const res = await signIn();
-    const again = cookieOf(res, 'sylva_session');
+    const again = cookieOf(res, 'moomu_session');
     assert.equal(again.split('.')[0], accountId);
     assert.notEqual(again, session);
     assert.equal(fake.state.subscriptions.length, 11, 'subscriptions are made again');
@@ -1349,7 +1349,7 @@ if (!fake || !usesFake) {
     try {
       const res = await signIn();
       assert.equal(res.headers.get('location'), '/?signin=scopes');
-      assert.equal(cookieOf(res, 'sylva_session'), null);
+      assert.equal(cookieOf(res, 'moomu_session'), null);
     } finally {
       fake.state.grant = all;
     }
@@ -1399,7 +1399,7 @@ if (!fake || !usesFake) {
     let done;
     try {
       const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
-      done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `sylva_oauth=${cookieOf(start, 'sylva_oauth')}; sylva_next=${cookieOf(start, 'sylva_next')}` } });
+      done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${cookieOf(start, 'moomu_oauth')}; moomu_next=${cookieOf(start, 'moomu_next')}` } });
     } finally {
       fake.state.tokenTtl = 14000;
     }
@@ -1497,7 +1497,7 @@ if (!fake || !usesFake) {
     const start = await fetch(`${BASE}/auth/twitch/start?scopes=loyalty&next=/app/loyalty`, { redirect: 'manual' });
     assert.ok(new URL(start.headers.get('location')).searchParams.get('scope').endsWith(` ${LOYALTY_SCOPES[0]}`));
     const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
-    const done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `sylva_oauth=${cookieOf(start, 'sylva_oauth')}; sylva_next=${cookieOf(start, 'sylva_next')}` } });
+    const done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${cookieOf(start, 'moomu_oauth')}; moomu_next=${cookieOf(start, 'moomu_next')}` } });
     assert.equal(done.headers.get('location'), '/app/loyalty');
     assert.equal((await getJson(path)).permission, 'ok');
     assert.equal((await getJson(`/v1/channels/twitch:${tid}/moderation`)).permission, 'ok', 'moderation is still allowed');
@@ -1628,9 +1628,9 @@ if (!fake || !usesFake) {
   await check('sign in can return to the device page, and only to Moomu pages', async () => {
     const next = (n) => fetch(`${BASE}/auth/twitch/start?next=${encodeURIComponent(n)}`, { redirect: 'manual' });
     const ok = await next('/device?code=BCDF-GHJK');
-    assert.equal(Buffer.from(cookieOf(ok, 'sylva_next'), 'hex').toString(), '/device?code=BCDF-GHJK');
+    assert.equal(Buffer.from(cookieOf(ok, 'moomu_next'), 'hex').toString(), '/device?code=BCDF-GHJK');
     for (const bad of ['https://evil.example', '//evil.example', '/auth/sign-out', '/device<script>']) {
-      assert.equal(cookieOf(await next(bad), 'sylva_next'), null, bad);
+      assert.equal(cookieOf(await next(bad), 'moomu_next'), null, bad);
     }
   });
 
@@ -1663,7 +1663,7 @@ if (!fake || !usesFake) {
 
     const got = await poll(d.device_code);
     assert.equal(got.status, 200);
-    assert.match(got.body.access_token, /^sylva_[0-9a-f]{32}\.[0-9a-f]{64}$/);
+    assert.match(got.body.access_token, /^moomu_[0-9a-f]{32}\.[0-9a-f]{64}$/);
     assert.equal(got.body.token_type, 'Bearer');
     assert.equal(got.body.account_id, accountId);
     apiToken = got.body.access_token;
@@ -1737,13 +1737,13 @@ if (!fake || !usesFake) {
 
     const res = await start();
     assert.equal(res.status, 200);
-    const nonce = cookieOf(res, 'sylva_link');
+    const nonce = cookieOf(res, 'moomu_link');
     assert.ok(nonce, 'a link cookie is set');
     const back = await approve(res);
     assert.match(back.headers.get('location'), /^http:\/\/localhost:8787\/auth\/kick\/callback\?/);
-    const done = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `sylva_link=${nonce}` } });
+    const done = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_link=${nonce}` } });
     assert.match(done.headers.get('location'), /link=done&platform=kick/);
-    assert.equal(cookieOf(done, 'sylva_link'), '', 'the link cookie is cleared');
+    assert.equal(cookieOf(done, 'moomu_link'), '', 'the link cookie is cleared');
     assert.ok(k.verifiers.at(-1)?.length >= 43, 'PKCE verifier sent');
     assert.equal(k.subscriptions.length, 8, 'Moomu asks Kick for its events');
 
@@ -1820,12 +1820,12 @@ if (!fake || !usesFake) {
     assert.equal((await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner() })).status, 403);
     const res = await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
     assert.equal(res.status, 200);
-    assert.equal(cookieOf(res, 'sylva_session'), '');
+    assert.equal(cookieOf(res, 'moomu_session'), '');
     assert.equal((await fetch(`${BASE}/v1/me`, { headers: asOwner() })).status, 401);
   });
 
   await check('deleting the account erases it everywhere, and only when confirmed', async () => {
-    session = cookieOf(await signIn(), 'sylva_session');
+    session = cookieOf(await signIn(), 'moomu_session');
     const me = await (await fetch(`${BASE}/v1/me`, { headers: asOwner() })).json();
     const mine = me.channels[0].key;
     const chUrl = `${BASE}/v1/channels/${encodeURIComponent(mine)}`;
@@ -1837,7 +1837,7 @@ if (!fake || !usesFake) {
     const d = await startDevice();
     await fetch(`${BASE}/v1/device`, { method: 'POST', headers: asOwner(json({ Origin: BASE })), body: JSON.stringify({ userCode: d.user_code, approve: true }) });
     const app = (await poll(d.device_code)).body.access_token;
-    assert.match(app, /^sylva_/);
+    assert.match(app, /^moomu_/);
 
     const del = (headers, confirm = FAKE_USER.login) => fetch(`${BASE}/v1/account/delete`, {
       method: 'POST', headers: json(headers), body: JSON.stringify({ confirm }),
@@ -1855,7 +1855,7 @@ if (!fake || !usesFake) {
     const before = fake.state.revoked.length;
     const res = await del(asOwner({ Origin: BASE }), FAKE_USER.login.toUpperCase());
     assert.equal(res.status, 200);
-    assert.equal(cookieOf(res, 'sylva_session'), '');
+    assert.equal(cookieOf(res, 'moomu_session'), '');
     assert.equal((await fetch(`${BASE}/v1/me`, { headers: asOwner() })).status, 401);
     assert.equal((await fetch(`${BASE}/v1/me`, { headers: { Authorization: `Bearer ${app}` } })).status, 401);
     assert.deepEqual(fake.state.subscriptions.filter((x) => Object.values(x.condition).includes(FAKE_USER.id)), []);
@@ -1863,12 +1863,12 @@ if (!fake || !usesFake) {
     const hist = await fetch(`${chUrl}/history?filter=alerts`, { headers: { Authorization: `Bearer ${ADMIN}` } });
     assert.deepEqual((await hist.json()).events, []);
     assert.deepEqual((await getJson(`/v1/channels/${encodeURIComponent(mine)}/moderation/log`)).entries, [], 'the moderation log is erased');
-    const watcherMe = await (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `sylva_session=${watcherSession}` } })).json();
+    const watcherMe = await (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${watcherSession}` } })).json();
     assert.deepEqual(watcherMe.channels.map((c) => c.key), ['twitch:8302'], 'teammates lose the deleted channel');
     assert.deepEqual((await getJson(`/v1/channels/${encodeURIComponent(mine)}/team`)).team, [], 'and the team is gone');
 
     // Signing in again starts a new, empty account.
-    session = cookieOf(await signIn(), 'sylva_session');
+    session = cookieOf(await signIn(), 'moomu_session');
     const again = await (await fetch(`${BASE}/v1/me`, { headers: asOwner() })).json();
     assert.notEqual(again.accountId, me.accountId);
     assert.equal(again.channels[0].key, mine);

@@ -38,7 +38,7 @@
   let loaded = false;
   let resumes = false;
   const waiting = [];
-  const send = (m) => parent.postMessage(Object.assign({ sylvaFrame: true }, m), '*');
+  const send = (m) => parent.postMessage(Object.assign({ moomuFrame: true }, m), '*');
   const emit = (type, arg) => (handlers[type] || []).slice().forEach((fn) => {
     try { fn(arg); } catch (e) { console.error(e); }
   });
@@ -277,7 +277,7 @@
   addEventListener('message', (m) => {
     if (m.source !== parent) return;
     const f = m.data;
-    if (!f || f.sylva !== true) return;
+    if (!f || f.moomu !== true) return;
     if (f.type === 'assets') {
       if (f.assets && typeof f.assets === 'object') assets = { badges: f.assets.badges || {}, emotes: f.assets.emotes || {} };
     } else if (f.type === 'load') {

@@ -56,8 +56,8 @@ const MOVED: Record<string, string> = {
 
 // Which groups are folded and whether the sidebar is shrunk to its icons are
 // kept in this browser.
-const FOLD_KEY = 'sylva.nav.folded';
-const RAIL_KEY = 'sylva.nav.rail';
+const FOLD_KEY = 'moomu.nav.folded';
+const RAIL_KEY = 'moomu.nav.rail';
 function readStore(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }

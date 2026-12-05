@@ -12,7 +12,7 @@ const browser = await chromium.launch();
 
 async function session(theme, viewport, signIn = true) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme });
-  await ctx.addInitScript((t) => { try { localStorage.setItem('sylva.theme', t); } catch {} }, theme);
+  await ctx.addInitScript((t) => { try { localStorage.setItem('moomu.theme', t); } catch {} }, theme);
   const page = await ctx.newPage();
   if (signIn) {
     await page.goto(`${BASE}/auth/twitch/start`);

@@ -87,7 +87,7 @@ impl ChannelDo {
     async fn se_get(&self, token: &str, path: &str) -> Result<(u16, Value)> {
         let base = self
             .env
-            .var("SYLVA_SE_URL")
+            .var("MOOMU_SE_URL")
             .map(|v| v.to_string().trim().trim_end_matches('/').to_string())
             .ok()
             .filter(|v| !v.is_empty())
