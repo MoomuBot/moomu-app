@@ -1,6 +1,6 @@
 // The public tip page (/tip/{login}), where viewers pay, and helpers the
 // dashboard's Tips page (tipsAdmin.tsx) shares. Money goes straight to the
-// streamer's Stripe account; the rules live in crates/sylva-core/src/tips.rs.
+// streamer's Stripe account; the rules live in crates/moomu-core/src/tips.rs.
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api, mediaUrl, type PublicTipPage, type TipCurrency } from './api';
@@ -55,7 +55,7 @@ function cssVar(name: string, fallback: string) {
 }
 
 /** Stripe's payment form in the dashboard's neutral greys for the theme on
- * screen: fields with the same edge as Sylva's, a raised fill and a 2px bar
+ * screen: fields with the same edge as Moomu's, a raised fill and a 2px bar
  * while typing, and the picked method filled with ink, like the amount keys. */
 function stripeAppearance() {
   const light = document.documentElement.dataset.theme === 'light';
@@ -97,7 +97,7 @@ function stripeAppearance() {
   };
 }
 
-/** Sylva's text face for Stripe's form, which runs in its own frame. */
+/** Moomu's text face for Stripe's form, which runs in its own frame. */
 function stripeFonts() {
   return [400, 500].map((w) => ({ family: 'Stack Sans Text', weight: String(w), src: `url(${location.origin}/fonts/stack-sans-text-${w}.woff2)` }));
 }
@@ -179,9 +179,9 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
         setPage(p);
         setCurrency(p.currency);
         setAmountText(pickFor(p.currencies.find((x) => x.code === p.currency)));
-        document.title = `Tip ${p.name} · Sylva`;
+        document.title = `Tip ${p.name} · Moomu`;
       })
-      .catch((x) => { setPage(x?.status === 404 ? 'missing' : 'failed'); document.title = 'Tip · Sylva'; });
+      .catch((x) => { setPage(x?.status === 404 ? 'missing' : 'failed'); document.title = 'Tip · Moomu'; });
   }, [login]);
 
   const cur = typeof page === 'object' && page ? page.currencies.find((c) => c.code === currency) : undefined;
@@ -312,8 +312,8 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
             <div className="tip-pay-inner tip-done">
               <span className="tip-done-icon quiet"><Icon id={page === 'failed' ? 'warning' : 'tip'} /></span>
               <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
-              <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${who} is not taking tips right now, or the link is mistyped.`}</p>
-              <p className="tip-fine"><Link className="tip-brand" href="/" aria-label="Sylva"><Logo small /></Link></p>
+              <p>{page === 'failed' ? 'Moomu could not be reached. Refresh to try again.' : `${who} is not taking tips right now, or the link is mistyped.`}</p>
+              <p className="tip-fine"><Link className="tip-brand" href="/" aria-label="Moomu"><Logo small /></Link></p>
             </div>
           )}
         </main>
@@ -449,7 +449,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
                 <Icon id="lock" />
                 {busy ? 'Working' : minor > 0 ? `Tip ${short(amount, currency)}` : 'Tip'}
               </button>
-              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link className="tip-brand" href="/" aria-label="Sylva"><Logo small /></Link></span></p>
+              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link className="tip-brand" href="/" aria-label="Moomu"><Logo small /></Link></span></p>
             </form>
           )}
         </div>

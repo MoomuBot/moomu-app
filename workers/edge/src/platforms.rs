@@ -1,9 +1,9 @@
-//! Kick, YouTube and TikTok accounts linked to a Sylva channel, in the
+//! Kick, YouTube and TikTok accounts linked to a Moomu channel, in the
 //! channel's Durable Object.
 //!
 //! The streamer links each account from the dashboard's Platforms page
 //! (OAuth, with PKCE where the platform has it). Tokens are sealed with
-//! `SYLVA_TOKEN_KEY` and never leave this object. What each link brings:
+//! `MOOMU_TOKEN_KEY` and never leave this object. What each link brings:
 //!
 //! * Kick: chat, follows, subs, gifted subs, Kicks, reward redemptions and
 //!   live status arrive as webhooks at `/kick/webhook` (see `lib.rs`). The
@@ -20,12 +20,12 @@
 //! `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`. Redirect URIs are
 //! `{site}/auth/{kick|youtube|tiktok}/callback`.
 
+use moomu_core::auth::{open, parse_key, seal};
+use moomu_core::platforms::{capabilities, form, profile_url, LinkedAccount};
+use moomu_core::songs::pkce_challenge;
+use moomu_core::{kick, tiktok, youtube, Event, Platform};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sylva_core::auth::{open, parse_key, seal};
-use sylva_core::platforms::{capabilities, form, profile_url, LinkedAccount};
-use sylva_core::songs::pkce_challenge;
-use sylva_core::{kick, tiktok, youtube, Event, Platform};
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -40,7 +40,7 @@ const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
 const KICK_MAX_CHARS: usize = 500;
 
 /// The cookie that ties a link to the browser that started it.
-pub const LINK_COOKIE: &str = "sylva_link";
+pub const LINK_COOKIE: &str = "moomu_link";
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
@@ -80,22 +80,22 @@ struct YoutubeState {
     next_at: i64,
 }
 
-/// The platform's OAuth client, when this Sylva server has one.
+/// The platform's OAuth client, when this Moomu server has one.
 struct Client {
     id: String,
     secret: String,
 }
 
-/// `GET /platforms`: every platform Sylva can link, what it can do and the
+/// `GET /platforms`: every platform Moomu can link, what it can do and the
 /// linked account.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformView {
     pub platform: Platform,
     pub label: &'static str,
-    /// Whether this Sylva server has the platform's keys, so it can be linked.
+    /// Whether this Moomu server has the platform's keys, so it can be linked.
     pub ready: bool,
-    pub capabilities: sylva_core::platforms::Capabilities,
+    pub capabilities: moomu_core::platforms::Capabilities,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<LinkedAccount>,
 }
@@ -214,8 +214,8 @@ impl ChannelDo {
     }
 
     fn link_seal_key(&self) -> Result<[u8; 32]> {
-        parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY is not a 64 character hex key".into()))
+        parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY is not a 64 character hex key".into()))
     }
 
     /// The linked account on a platform, if any.
@@ -257,7 +257,7 @@ impl ChannelDo {
         self.set_config("link_youtube_state", &serde_json::to_string(s)?)
     }
 
-    /// Every platform Sylva links to, for the dashboard and apps.
+    /// Every platform Moomu links to, for the dashboard and apps.
     pub(crate) fn platforms_view(&self) -> Result<Vec<PlatformView>> {
         Platform::LINKABLE
             .iter()
@@ -300,7 +300,7 @@ impl ChannelDo {
     ) -> Result<std::result::Result<(String, String), String>> {
         let Some(client) = self.platform_client(p) else {
             return Ok(Err(format!(
-                "{} is not switched on for Sylva yet.",
+                "{} is not switched on for Moomu yet.",
                 p.label()
             )));
         };
@@ -310,7 +310,7 @@ impl ChannelDo {
         let pending = Pending {
             platform: p,
             verifier: random_hex(32)?,
-            state: sylva_core::platforms::link_state(&key, p, &random_hex(16)?),
+            state: moomu_core::platforms::link_state(&key, p, &random_hex(16)?),
             redirect: format!("{origin}/auth/{}/callback", p.as_str()),
             nonce: random_hex(16)?,
             at: now(),
@@ -627,7 +627,7 @@ impl ChannelDo {
     }
 
     /// Read the profile again (name, picture, followers, live) and, on Kick,
-    /// make sure Sylva still gets the channel's events.
+    /// make sure Moomu still gets the channel's events.
     pub(crate) async fn link_refresh(
         &self,
         p: Platform,
@@ -637,7 +637,7 @@ impl ChannelDo {
         };
         let Some(token) = self.platform_access(p, false).await? else {
             return Ok(Err(format!(
-                "{} signed Sylva out. Link it again.",
+                "{} signed Moomu out. Link it again.",
                 p.label()
             )));
         };
@@ -666,7 +666,7 @@ impl ChannelDo {
         Ok(Ok(()))
     }
 
-    /// Unlink: revoke Sylva's tokens where the platform allows it and forget
+    /// Unlink: revoke Moomu's tokens where the platform allows it and forget
     /// them.
     pub(crate) async fn unlink(&self, p: Platform) -> Result<()> {
         let account = self.linked(p)?;
@@ -694,7 +694,7 @@ impl ChannelDo {
                         if !ids.is_empty() {
                             let q = ids
                                 .iter()
-                                .map(|i| format!("id={}", sylva_core::auth::encode(i)))
+                                .map(|i| format!("id={}", moomu_core::auth::encode(i)))
                                 .collect::<Vec<_>>()
                                 .join("&");
                             let _ = call(
@@ -753,7 +753,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Ask Kick to send this channel's events to Sylva's webhook.
+    /// Ask Kick to send this channel's events to Moomu's webhook.
     async fn kick_subscribe(&self, token: &str) -> std::result::Result<(), String> {
         let url = format!("{}/events/subscriptions", self.kick_api());
         // Relinking or refreshing must not subscribe twice: Kick would send
@@ -833,8 +833,8 @@ impl ChannelDo {
             Platform::Kick => {
                 let mut body = json!({
                     "content": clip(text, KICK_MAX_CHARS),
-                    // `bot` posts as the Kick account that owns Sylva's Kick
-                    // app, like Sylva_Bot on Twitch.
+                    // `bot` posts as the Kick account that owns Moomu's Kick
+                    // app, like MoomuBot on Twitch.
                     "type": if shared_bot { "bot" } else { "user" },
                 });
                 if let Ok(id) = account.id.parse::<u64>() {
@@ -897,7 +897,7 @@ impl ChannelDo {
                 let api = self.kick_api();
                 match action {
                     ModAction::Delete => {
-                        let url = format!("{api}/chat/{}", sylva_core::auth::encode(&message_id));
+                        let url = format!("{api}/chat/{}", moomu_core::auth::encode(&message_id));
                         self.platform_api(p, Method::Delete, &url, None).await?
                     }
                     ModAction::Timeout(_) | ModAction::Ban => {
@@ -923,7 +923,7 @@ impl ChannelDo {
                     ModAction::Delete => {
                         let url = format!(
                             "{api}/liveChat/messages?id={}",
-                            sylva_core::auth::encode(&message_id)
+                            moomu_core::auth::encode(&message_id)
                         );
                         self.platform_api(p, Method::Delete, &url, None).await?
                     }
@@ -941,7 +941,7 @@ impl ChannelDo {
                     }
                 }
             }
-            _ => return Ok(Err("Sylva cannot moderate there.".into())),
+            _ => return Ok(Err("Moomu cannot moderate there.".into())),
         };
         Ok(match got {
             Some((200..=299, _)) => Ok(()),
@@ -1013,13 +1013,13 @@ impl ChannelDo {
         // Five units a read.
         let mut url = format!(
             "{api}/liveChat/messages?part=id,snippet,authorDetails&maxResults=200&liveChatId={}",
-            sylva_core::auth::encode(&s.live_chat_id)
+            moomu_core::auth::encode(&s.live_chat_id)
         );
         let first = s.page_token.is_empty();
         if !first {
             url.push_str(&format!(
                 "&pageToken={}",
-                sylva_core::auth::encode(&s.page_token)
+                moomu_core::auth::encode(&s.page_token)
             ));
         }
         let got = self
@@ -1042,7 +1042,7 @@ impl ChannelDo {
                 }
                 self.save_youtube_state(&s)?;
                 // The first read only finds where chat is now: what was said
-                // before Sylva looked has had its answers already.
+                // before Moomu looked has had its answers already.
                 if !first {
                     if let Some(key) = self.key() {
                         for item in v["items"].as_array().into_iter().flatten() {
@@ -1102,7 +1102,7 @@ impl ChannelDo {
             id: format!("youtube:stream:{state}:{}", now()),
             channel: key,
             platform: Platform::Youtube,
-            kind: sylva_core::EventKind::Other,
+            kind: moomu_core::EventKind::Other,
             raw_type: format!("youtube.stream.{state}"),
             created_at: iso_now(),
             actor: None,

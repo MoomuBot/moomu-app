@@ -207,7 +207,7 @@ impl ChannelDo {
                 totals: Totals::default(),
             })
             .collect();
-        // Activity brought over from StreamElements, from before Sylva.
+        // Activity brought over from StreamElements, from before Moomu.
         let history: Vec<KindRow> = self
             .sql
             .exec(

@@ -1,10 +1,10 @@
-//! Streaming platforms besides Twitch that a streamer links to their Sylva
+//! Streaming platforms besides Twitch that a streamer links to their Moomu
 //! channel: Kick, YouTube and TikTok.
 //!
-//! A Sylva channel stays the one the streamer signed in with (`twitch:<id>`).
+//! A Moomu channel stays the one the streamer signed in with (`twitch:<id>`).
 //! Each linked account feeds the same channel: its chat, alerts, commands,
 //! points and overlays. This module says what each platform's official API
-//! lets Sylva do ([`capabilities`]) and how a linked account is shown
+//! lets Moomu do ([`capabilities`]) and how a linked account is shown
 //! ([`LinkedAccount`]). The per-platform details live in `kick`, `youtube`
 //! and `tiktok`.
 
@@ -12,14 +12,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::Platform;
 
-/// What Sylva can do on a platform through its official API.
+/// What Moomu can do on a platform through its official API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub platform: Platform,
     /// Chat lines reach the feed, overlays, moderation and commands.
     pub chat_read: bool,
-    /// Sylva can answer in chat (commands, timers, `!ask`).
+    /// Moomu can answer in chat (commands, timers, `!ask`).
     pub chat_send: bool,
     pub follows: bool,
     /// Subs or memberships, including gifted ones.
@@ -30,7 +30,7 @@ pub struct Capabilities {
     pub redemptions: bool,
     /// Deleting lines and timing chatters out.
     pub moderation: bool,
-    /// Sylva can tell when the streamer goes live there.
+    /// Moomu can tell when the streamer goes live there.
     pub live_status: bool,
 }
 
@@ -77,7 +77,7 @@ pub fn capabilities(p: Platform) -> Capabilities {
         },
         // YouTube's live chat carries Super Chats, Super Stickers, gifts and
         // memberships. It has no follow (subscribe) or raid events, and no
-        // channel point rewards. Bans cost a lot of quota, so Sylva times
+        // channel point rewards. Bans cost a lot of quota, so Moomu times
         // out and deletes there too but sparingly.
         Platform::Youtube => Capabilities {
             chat_read: true,
@@ -116,13 +116,13 @@ pub struct LinkedAccount {
     /// Unix ms.
     #[serde(default)]
     pub linked_at: i64,
-    /// Whether Sylva last saw the streamer live there.
+    /// Whether Moomu last saw the streamer live there.
     #[serde(default)]
     pub live: bool,
     /// Followers or subscribers, when the platform shares it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub followers: Option<u64>,
-    /// Set when the platform stopped accepting Sylva's tokens: the streamer
+    /// Set when the platform stopped accepting Moomu's tokens: the streamer
     /// should link the account again.
     #[serde(default)]
     pub needs_relink: bool,

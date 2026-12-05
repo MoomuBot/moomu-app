@@ -2,7 +2,7 @@
 //!
 //! * Twitch sign in uses the authorization code flow with a confidential
 //!   client: the client secret stays on the server. [`TWITCH_SCOPES`] lists
-//!   what Sylva asks for and why, in plain words the sign in page shows.
+//!   what Moomu asks for and why, in plain words the sign in page shows.
 //! * A web session is a cookie holding `<account id>.<secret>`. The account
 //!   stores only [`hash_secret`] of the secret, so a leaked database cannot be
 //!   turned into working cookies, and signing out deletes the hash.
@@ -13,7 +13,7 @@ use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use sha2::{Digest, Sha256};
 
-/// Twitch scopes Sylva asks for at sign in, each with the reason shown to the
+/// Twitch scopes Moomu asks for at sign in, each with the reason shown to the
 /// streamer. Phase 1 needs exactly these for follows, subs, cheers and chat.
 pub const TWITCH_SCOPES: &[(&str, &str)] = &[
     ("moderator:read:followers", "See new followers"),
@@ -24,7 +24,7 @@ pub const TWITCH_SCOPES: &[(&str, &str)] = &[
     ("bits:read", "See cheers"),
     ("user:read:chat", "Read your chat"),
     // Reading chat with an app token also needs these two. They show Twitch
-    // that Sylva reads chat on the channel's behalf.
+    // that Moomu reads chat on the channel's behalf.
     ("user:bot", "Read your chat"),
     ("channel:bot", "Read your chat"),
 ];
@@ -97,9 +97,9 @@ pub fn can_moderate(granted: &[String]) -> bool {
 /// How long a web session lasts.
 pub const SESSION_DAYS: i64 = 30;
 /// Name of the session cookie.
-pub const SESSION_COOKIE: &str = "sylva_session";
+pub const SESSION_COOKIE: &str = "moomu_session";
 /// Name of the short lived cookie that holds the OAuth `state`.
-pub const STATE_COOKIE: &str = "sylva_oauth";
+pub const STATE_COOKIE: &str = "moomu_oauth";
 
 /// The space separated scope string Twitch expects, without duplicates.
 pub fn scope_string() -> String {
@@ -136,7 +136,7 @@ pub fn encode(value: &str) -> String {
     out
 }
 
-/// The Twitch page that asks the streamer to approve Sylva.
+/// The Twitch page that asks the streamer to approve Moomu.
 /// `auth_base` is `https://id.twitch.tv/oauth2` in production. `extra`
 /// names [`GRANTS`] to ask for as well, such as `moderation`.
 pub fn twitch_authorize_url(
@@ -376,11 +376,11 @@ mod tests {
 
     #[test]
     fn cookies_are_found_by_exact_name() {
-        let h = "a=1; sylva_session_old=x; sylva_session=abc.def;b=2";
-        assert_eq!(cookie(h, "sylva_session"), Some("abc.def"));
+        let h = "a=1; moomu_session_old=x; moomu_session=abc.def;b=2";
+        assert_eq!(cookie(h, "moomu_session"), Some("abc.def"));
         assert_eq!(cookie(h, "b"), Some("2"));
         assert_eq!(cookie(h, "missing"), None);
-        assert_eq!(cookie("sylva_session=", "sylva_session"), None);
+        assert_eq!(cookie("moomu_session=", "moomu_session"), None);
     }
 
     #[test]

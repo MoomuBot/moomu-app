@@ -7,7 +7,7 @@
 //
 //   node tools/burst.mjs [total=5000] [concurrency=50]
 //
-// Against `npm run dev` this measures workerd on your machine. Point SYLVA_URL
+// Against `npm run dev` this measures workerd on your machine. Point MOOMU_URL
 // at a deployed Worker to measure Cloudflare itself.
 import { randomUUID } from 'node:crypto';
 import { chat, Client, follow, getJson, randomChannelId, sendEventSub } from './lib.mjs';
@@ -65,7 +65,7 @@ await feed.close();
 latencies.sort((a, b) => a - b);
 const pct = (p) => latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * p))].toFixed(1);
 const result = {
-  target: process.env.SYLVA_URL || 'local wrangler dev',
+  target: process.env.MOOMU_URL || 'local wrangler dev',
   requests: messages.length,
   uniqueEvents: unique,
   retries: messages.length - unique,

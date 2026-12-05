@@ -1,29 +1,29 @@
 //! Song requests in the channel's Durable Object (the rules are in
-//! `sylva_core::songs`).
+//! `moomu_core::songs`).
 //!
 //! `!sr` finds the song on Spotify and adds it straight to the streamer's
 //! Spotify queue, then keeps a row here saying who asked for it, because
 //! Spotify's queue doesn't. Spotify can't take a song back out of its queue,
-//! so removing a request marks it, and Sylva skips it when it comes up.
+//! so removing a request marks it, and Moomu skips it when it comes up.
 //!
 //! While requests are waiting or one is playing, the alarm reads what
 //! Spotify plays every few seconds ([`ChannelDo::run_songs`]) and lines the
 //! requests up with it (`core::reconcile`). It reads less often while
-//! Sylva Control or the dashboard is open with nothing requested, so they
+//! Moomu Control or the dashboard is open with nothing requested, so they
 //! can show what plays, and not at all otherwise.
 //!
 //! The lists are kept in `config` as JSON: a couple of hundred short rows
 //! at most. A YouTube link in `!sr` becomes a Spotify search for its title,
 //! read from YouTube's official oEmbed endpoint.
 
-use serde::Deserialize;
-use serde_json::{json, Value};
-use sylva_core::bot::UserLevel;
-use sylva_core::protocol::{Role, ServerFrame};
-use sylva_core::songs::{
+use moomu_core::bot::UserLevel;
+use moomu_core::protocol::{Role, ServerFrame};
+use moomu_core::songs::{
     self as core, clock, BannedSong, Found, NowPlaying, Song, SongSettings, SongWho, SongsView,
     MAX_BANS,
 };
+use serde::Deserialize;
+use serde_json::{json, Value};
 use worker::*;
 
 use crate::builtins::Chatter;
@@ -124,7 +124,7 @@ impl ChannelDo {
         })
     }
 
-    /// Tell the dashboard and Sylva Control what changed.
+    /// Tell the dashboard and Moomu Control what changed.
     pub(crate) fn songs_changed(&self) -> Result<SongsView> {
         let view = self.songs_view()?;
         let text = serde_json::to_string(&ServerFrame::Songs(Box::new(view.clone())))?;
@@ -358,7 +358,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// `/songs/...` from the dashboard, team and Sylva Control.
+    /// `/songs/...` from the dashboard, team and Moomu Control.
     pub(crate) async fn songs_route(&self, mut req: Request, rest: &[&str]) -> Result<Response> {
         let post = req.method() == Method::Post;
         if let ["spotify", tail @ ..] = rest {
@@ -473,7 +473,7 @@ impl ChannelDo {
     /// A YouTube video's title, from YouTube's official oEmbed endpoint.
     async fn youtube_title(&self, id: &str) -> Option<String> {
         let base = self
-            .var("SYLVA_LOOKUP_URL")
+            .var("MOOMU_LOOKUP_URL")
             .filter(|b| !b.is_empty())
             .map(|b| format!("{b}/youtube"))
             .unwrap_or_else(|| "https://www.youtube.com".into());
@@ -612,7 +612,7 @@ impl ChannelDo {
             }
             "songlist" => {
                 let requests = self.songs_view()?.requests;
-                let link = match (self.config("site")?, self.channel_login()?) {
+                let link = match (self.site()?, self.channel_login()?) {
                     (Some(site), Some(login)) => format!(" Full list: {site}/{login}/songs"),
                     _ => String::new(),
                 };
@@ -879,7 +879,7 @@ impl ChannelDo {
             return Ok(match self.spotify_api(Method::Get, "/me/player").await? {
                 Ok((200, v)) => match v["device"]["volume_percent"].as_u64() {
                     Some(n) => format!("Spotify's volume is {n}%."),
-                    None => "The Spotify device playing now has no volume Sylva can read.".into(),
+                    None => "The Spotify device playing now has no volume Moomu can read.".into(),
                 },
                 Ok((204, _)) => "Spotify isn't playing on any device right now.".into(),
                 Ok((status, v)) => spotify_words(status, &v),

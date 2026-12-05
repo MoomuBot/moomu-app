@@ -1,4 +1,4 @@
-// A small client side router. Sylva has a handful of pages, so the History
+// A small client side router. Moomu has a handful of pages, so the History
 // API and one hook are all it needs. The Worker serves index.html for every
 // page path, so deep links and reloads work.
 

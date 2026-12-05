@@ -1,7 +1,7 @@
 /*
- * Sylva's look (2026-11-30), the dashboard and every public page but the landing
- * page. It follows the Sylva design system (the guide), the same look as Sylva
- * Control and Sylva Chat: one background, Stack Sans, keys that fill, and colour
+ * Moomu's look (2026-11-30), the dashboard and every public page but the landing
+ * page. It follows the Moomu design system (the guide), the same look as Moomu
+ * Control and Moomu Chat: one background, Stack Sans, keys that fill, and colour
  * that means something. Ember is only what is selected. Blue, lilac, sun and moss
  * tell areas and events apart. Lines are only for fields, switches, the focus ring
  * and the hairlines between rows. One steel band per view.
@@ -308,7 +308,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, text
 .search .input { padding-left: 44px; }
 .mono-input, .input.mono { font-family: var(--mono); font-size: 14px; }
 
-/* Dropdown triggers (native select and Sylva's own): a neutral key */
+/* Dropdown triggers (native select and Moomu's own): a neutral key */
 .select {
   appearance: none; height: 44px; padding: 0 44px 0 16px; border: 0; border-radius: var(--radius-sm);
   background-color: var(--bar); color: var(--ink); font: 400 16px/22px var(--sans); cursor: pointer;
@@ -551,11 +551,11 @@ a.tag:hover { background: var(--bar-hover); color: var(--ink); }
   padding: 16px; background: var(--paper); overflow: hidden;
 }
 .side-brand {
-  display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; margin-bottom: 16px; flex: none;
-  color: var(--ink); font: 600 19px/24px var(--notch); letter-spacing: 0; text-decoration: none; gap: .2em;
+  display: flex; align-items: center; height: 44px; padding: 0 8px; margin-bottom: 16px; flex: none;
+  color: var(--ink); font: 600 19px/24px var(--notch); letter-spacing: 0; text-decoration: none; gap: 0;
 }
 .side-brand:hover { color: var(--ink); }
-.leaf, .wordmark { flex: none; display: block; }
+.mark, .wordmark { flex: none; display: block; overflow: visible; }
 .wm { display: flex; }
 .side-search {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 44px; padding: 0 8px 0 16px; flex: none;
@@ -1230,7 +1230,7 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
   .side, .shell.open .side { transition: none; }
 }
 
-/* ---------- Sylva's own dropdown (dropdown.tsx), in place of the browser's select ---------- */
+/* ---------- Moomu's own dropdown (dropdown.tsx), in place of the browser's select ---------- */
 .select.dd {
   display: inline-flex; align-items: center; min-width: 0; max-width: 100%; text-align: left; cursor: pointer; border: 0; padding-right: 44px;
 }
@@ -1275,7 +1275,7 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
   height: 76px; padding: 16px max(16px, calc((100% - 1120px) / 2)); border: 0;
   background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.brand { display: inline-flex; align-items: center; gap: .2em; min-height: 44px; color: var(--ink); text-decoration: none; font-size: 28px; line-height: 32px; }
+.brand { display: inline-flex; align-items: center; gap: 0; min-height: 44px; color: var(--ink); text-decoration: none; font-size: 28px; line-height: 32px; }
 .brand .wm { font-size: inherit; }
 .brand:hover { color: var(--ink); }
 .site-links { display: flex; gap: 4px; margin-left: 8px; }

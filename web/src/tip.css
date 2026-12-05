@@ -166,7 +166,7 @@
 .tip-fine > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .tip-fine a { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--ink-2); text-decoration: none; }
 .tip-fine a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
-.tip-fine a.tip-brand { gap: .2em; font-size: 15px; }
+.tip-fine a.tip-brand { gap: 0; font-size: 15px; }
 .tip-fine a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
 
 /* ---------- Thank you, confirming, and nothing to tip ---------- */

@@ -1,9 +1,9 @@
-//! `!ask`: a viewer asks a question and Sylva_Bot answers in chat with an AI.
+//! `!ask`: a viewer asks a question and MoomuBot answers in chat with an AI.
 //!
 //! The streamer brings their own API key (Claude, OpenAI, Gemini, Grok,
 //! DeepSeek, Mistral or OpenRouter, which reaches most other models and has
 //! free ones), so the
-//! answers cost Sylva nothing and Sylva stays free. The key is sealed in the
+//! answers cost Moomu nothing and Moomu stays free. The key is sealed in the
 //! channel's storage and never sent back to the dashboard; only its last four
 //! characters are shown so the streamer can tell which key is saved.
 //!
@@ -280,7 +280,7 @@ pub fn with_earlier(question: &str, earlier: Option<&str>) -> String {
 /// are the channel's own emote codes, Twitch's first, so the AI can use them.
 pub fn system_prompt(channel: &str, viewer: &str, instructions: &str, emotes: &[String]) -> String {
     let mut p = format!(
-        "You are Sylva_Bot, answering a question from the viewer {viewer} in {channel}'s live Twitch chat. \
+        "You are MoomuBot, answering a question from the viewer {viewer} in {channel}'s live Twitch chat. \
 Answer in one to three short sentences of plain text, under {TARGET_CHARS} characters. \
 No markdown, no lists, no line breaks, no links. \
 Keep it friendly and safe for a general audience. \
@@ -642,22 +642,22 @@ mod tests {
     #[test]
     fn mentions_and_replies_reach_the_bot() {
         let mention = json!({
-            "message": { "text": "@Sylva_Bot, what is a fern?", "fragments": [
-                { "type": "mention", "text": "@Sylva_Bot", "mention": { "user_id": "99", "user_login": "sylva_bot" } },
+            "message": { "text": "@MoomuBot, what is a fern?", "fragments": [
+                { "type": "mention", "text": "@MoomuBot", "mention": { "user_id": "99", "user_login": "moomubot" } },
                 { "type": "text", "text": ", what is a fern?" },
             ]},
         });
-        let a = addressed(&mention, "@Sylva_Bot, what is a fern?", "99", None).unwrap();
+        let a = addressed(&mention, "@MoomuBot, what is a fern?", "99", None).unwrap();
         assert_eq!(a.question, "what is a fern?");
         assert_eq!(a.earlier, None);
 
         // A reply carries Twitch's @name at the front and the bot's line.
         let reply = json!({
-            "message": { "text": "@sylva_bot why though" },
-            "reply": { "parent_user_id": "99", "parent_user_login": "sylva_bot",
+            "message": { "text": "@moomubot why though" },
+            "reply": { "parent_user_id": "99", "parent_user_login": "moomubot",
                        "parent_message_body": "@Ann Ferns are plants without seeds." },
         });
-        let a = addressed(&reply, "@sylva_bot why though", "99", None).unwrap();
+        let a = addressed(&reply, "@moomubot why though", "99", None).unwrap();
         assert_eq!(a.question, "why though");
         assert_eq!(
             a.earlier.as_deref(),
@@ -670,12 +670,12 @@ mod tests {
         let other = json!({ "message": { "fragments": [
             { "type": "mention", "mention": { "user_id": "5", "user_login": "maple" } }]},
             "reply": { "parent_user_id": "5" } });
-        assert!(addressed(&other, "@maple hi", "99", Some("sylva_bot")).is_none());
-        assert!(addressed(&mention, "@Sylva_Bot", "99", None).is_none());
-        assert!(addressed(&json!({}), "hello", "99", Some("sylva_bot")).is_none());
-        assert!(addressed(&mention, "@Sylva_Bot hi", "", None).is_none());
+        assert!(addressed(&other, "@maple hi", "99", Some("moomubot")).is_none());
+        assert!(addressed(&mention, "@MoomuBot", "99", None).is_none());
+        assert!(addressed(&json!({}), "hello", "99", Some("moomubot")).is_none());
+        assert!(addressed(&mention, "@MoomuBot hi", "", None).is_none());
         // A typed @login counts when Twitch sent no fragments.
-        let a = addressed(&json!({}), "hey @SYLVA_BOT: hi", "99", Some("sylva_bot")).unwrap();
+        let a = addressed(&json!({}), "hey @MOOMUBOT: hi", "99", Some("moomubot")).unwrap();
         assert_eq!(a.question, "hey hi");
     }
 

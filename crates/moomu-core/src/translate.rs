@@ -1,4 +1,4 @@
-//! `!translate`: Sylva_Bot puts a chat message into English, or into
+//! `!translate`: MoomuBot puts a chat message into English, or into
 //! another language named after the command.
 //!
 //! The usual way in is Twitch's reply: a viewer replies to someone's line
@@ -91,7 +91,7 @@ impl TranslateSettings {
     }
 }
 
-/// A language Sylva can translate into.
+/// A language Moomu can translate into.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Language {
     /// Google Translate's code for it, such as `fr` or `zh-CN`.

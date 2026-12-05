@@ -1,5 +1,5 @@
 // Small shared pieces: icons from the sprite, avatars, toasts and formatting.
-// Behavior matches Sylva Control's ui/app.js helpers.
+// Behavior matches Moomu Control's ui/app.js helpers.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MARK } from './wordmark';
@@ -143,32 +143,36 @@ export function PageSkel({ kpis = true }: { kpis?: boolean }) {
 
 /* ---------- The 2026-11-27 look: shared pieces every page uses ---------- */
 
-/** Sylva's leaf, in the text colour with its veins cut out. It is sized in em
- * to sit beside the wordmark: set the font size on the parent. */
-export function Leaf() {
+/** Moomu's mark, the snout, in the text colour. It is sized in em to sit
+ * beside the wordmark: set the font size on the parent. `small` is the cut
+ * drawn for 32px and under. */
+export function Mark({ small }: { small?: boolean }) {
+  const m = small ? MARK.small : MARK.display;
   return (
-    <svg className="leaf" viewBox={`0 ${MARK.top} ${MARK.leaf.w} ${MARK.h}`} fill="currentColor" aria-hidden="true"
-      style={{ width: MARK.leaf.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
-      <path d={MARK.leaf.d} />
+    <svg className="mark" viewBox={`0 ${MARK.top} ${m.mark.w} ${MARK.h}`} fill="currentColor" aria-hidden="true"
+      style={{ width: m.mark.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
+      <path d={m.mark.d} />
     </svg>
   );
 }
 
-/** The Blade wordmark, sized in em like the leaf. `small` has looser spacing
- * for 24px and under. */
+/** The wordmark, "moomu", sized in em like the mark. */
 export function Wordmark({ small }: { small?: boolean }) {
   const m = small ? MARK.small : MARK.display;
   return (
-    <svg className="wordmark" viewBox={`0 ${MARK.top} ${m.w} ${MARK.h}`} fill="currentColor" role="img" aria-label="Sylva"
-      style={{ width: m.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
-      <path d={m.d} />
+    <svg className="wordmark" viewBox={`0 ${MARK.top} ${m.word.w} ${MARK.h}`} fill="currentColor" role="img" aria-label="Moomu"
+      style={{ width: m.word.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
+      <path d={m.word.d} />
     </svg>
   );
 }
 
-/** The logo: leaf, then the wordmark in a span so a folded sidebar can hide it. */
+/** The logo: the mark, then the wordmark in a span so a folded sidebar can
+ * hide it. The space between them is the lockup's own, so the parent sets no
+ * gap. */
 export function Logo({ small }: { small?: boolean }) {
-  return <><Leaf /><span className="wm"><Wordmark small={small} /></span></>;
+  const gap = (small ? MARK.small : MARK.display).gap / 1000 + 'em';
+  return <><Mark small={small} /><span className="wm" style={{ marginLeft: gap }}><Wordmark small={small} /></span></>;
 }
 
 /** An event's icon in a 40px box: the event's bright colour behind its icon
@@ -245,7 +249,7 @@ export function Tile({ icon, size }: { icon: string; size?: 'sm' | 'lg' }) {
 
 /** Times follow the 12 or 24 hour clock chosen in Settings. */
 export function clock24(): boolean {
-  try { return localStorage.getItem('sylva.clock') === '24'; } catch { return false; }
+  try { return localStorage.getItem('moomu.clock') === '24'; } catch { return false; }
 }
 export function timeOf(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: !clock24() });

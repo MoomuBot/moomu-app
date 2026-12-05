@@ -1,6 +1,6 @@
 // The Song requests page: where requests go, what Spotify plays, the requests
 // waiting, and the rules and chat commands for them. !sr adds songs straight to
-// the streamer's Spotify queue; the rules match crates/sylva-core/src/songs.rs.
+// the streamer's Spotify queue; the rules match crates/moomu-core/src/songs.rs.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongService, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
@@ -84,7 +84,7 @@ export function SongsPage() {
 
   return (
     <div className="page">
-      <PageHead title="Song requests" desc="Viewers ask for songs with !sr. They go straight into your Spotify queue, and Sylva keeps track of who asked for what.">
+      <PageHead title="Song requests" desc="Viewers ask for songs with !sr. They go straight into your Spotify queue, and Moomu keeps track of who asked for what.">
         {view && (
           <label className="sr-master">
             <span>{view.settings.enabled ? 'Taking requests' : 'Requests off'}</span>
@@ -164,7 +164,7 @@ function SpotifyLinkRow({ view, onRun }: { view: SongsView; onRun(p: Promise<Son
     </button>
   ) : null;
 
-  if (!sp.ready) return <div className="notice"><span>Spotify is not set up on this Sylva server yet, so requests can't be taken.</span></div>;
+  if (!sp.ready) return <div className="notice"><span>Spotify is not set up on this Moomu server yet, so requests can't be taken.</span></div>;
   if (!sp.name) {
     return (
       <div className="notice">
@@ -283,7 +283,7 @@ function Requests({ view, onRun }: { view: SongsView; onRun(p: Promise<SongsView
             {can && (
               <div className="gr-ctl">
                 <button className="icon-btn" type="button" aria-label={`Remove ${s.title}, asked by ${s.by}`} title="Remove"
-                  onClick={() => onRun(api.removeSong(ch.key, s.id), 'Removed. Sylva skips it when it comes up')}><Icon id="trash" /></button>
+                  onClick={() => onRun(api.removeSong(ch.key, s.id), 'Removed. Moomu skips it when it comes up')}><Icon id="trash" /></button>
               </div>
             )}
           </div>

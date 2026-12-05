@@ -168,13 +168,13 @@ export function TipsPage() {
       {!view && !failed && <SkelCard rows={4} />}
 
       {view && draft && <>
-        {!view.platformReady && <p className="notice">Tips are almost ready. Sylva is finishing its own Stripe setup.</p>}
+        {!view.platformReady && <p className="notice">Tips are almost ready. Moomu is finishing its own Stripe setup.</p>}
 
         {!acct && (
           <section className="grp ta-hero">
             <div>
               <h2>Take tips with your own Stripe account</h2>
-              <p>Viewers pay with cards, Apple Pay, Google Pay and local methods from around the world. Money goes straight to you. Sylva never holds it and takes no cut.</p>
+              <p>Viewers pay with cards, Apple Pay, Google Pay and local methods from around the world. Money goes straight to you. Moomu never holds it and takes no cut.</p>
             </div>
             <Gate on={ch.can.own} className="ta-connect">
               <Select className="ta-select" label="Where you live" value={country} onChange={setCountry}
@@ -231,7 +231,7 @@ export function TipsPage() {
 
         {tab === 'safety' && (
           <Gate on={ch.can.own}>
-            <Sect title="Chargeback protection" desc="Every card tip asks for 3D Secure. Bank debits, buy now pay later and PayPal are never offered. Anyone who disputes a tip on any Sylva channel can't tip anywhere on Sylva again.">
+            <Sect title="Chargeback protection" desc="Every card tip asks for 3D Secure. Bank debits, buy now pay later and PayPal are never offered. Anyone who disputes a tip on any Moomu channel can't tip anywhere on Moomu again.">
               <Row label="Hold tips before they show">
                 <Seg value={draft.hold} onChange={(v) => set({ hold: v })} options={[['approve', 'Until I approve'], ['delay', 'For a delay'], ['off', 'Never']]} />
               </Row>
@@ -266,7 +266,7 @@ export function TipsPage() {
               <Row label="Read tips aloud"><Switch on={draft.tts} label="Read tips aloud" set={(v) => set({ tts: v })} /></Row>
               <Row label="Only tips of at least" hint="0 reads every tip."><NumField value={draft.ttsMin} suffix={draft.currency} onChange={(n) => set({ ttsMin: n })} /></Row>
               {!view.brianReady && (
-                <p className="ta-note">Amazon Polly is not answering right now, so tips are read by a stand-in voice until it does. Sylva checks again every 10 minutes.</p>
+                <p className="ta-note">Amazon Polly is not answering right now, so tips are read by a stand-in voice until it does. Moomu checks again every 10 minutes.</p>
               )}
             </Sect>
             <SpeechSettings draft={draft} set={set} />

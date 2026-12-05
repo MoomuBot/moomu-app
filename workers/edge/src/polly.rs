@@ -2,8 +2,8 @@
 //! Worker secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an IAM
 //! user allowed `polly:SynthesizeSpeech`); `AWS_REGION` is optional.
 
+use moomu_core::speech;
 use serde_json::json;
-use sylva_core::speech;
 use worker::*;
 
 /// A short line Polly reads to show it answers.

@@ -1,5 +1,5 @@
 //! Loyalty points in the channel's Durable Object (see
-//! `sylva_core::loyalty`): paying viewers while the stream is live, the
+//! `moomu_core::loyalty`): paying viewers while the stream is live, the
 //! one-off bonuses for follows, subs, gifts and cheers, the chat commands,
 //! and the dashboard's viewer list.
 //!
@@ -8,13 +8,13 @@
 //! minutes, so they are added to the viewer's newest ledger row while it is
 //! a watch row, instead of a new row every time.
 
-use serde::{Deserialize, Serialize};
-use sylva_core::alerts::Invalid;
-use sylva_core::bot::UserLevel;
-use sylva_core::loyalty::{
+use moomu_core::alerts::Invalid;
+use moomu_core::bot::UserLevel;
+use moomu_core::loyalty::{
     grouped, points_command, LoyaltySettings, PointsCommand, MAX_ADJUST, TICK_MS,
 };
-use sylva_core::{Actor, Event, EventKind, Platform};
+use moomu_core::{Actor, Event, EventKind, Platform};
+use serde::{Deserialize, Serialize};
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -91,7 +91,7 @@ pub struct LedgerEntry {
 #[serde(rename_all = "camelCase")]
 pub struct LoyaltyView {
     pub settings: LoyaltySettings,
-    /// Whether Sylva may read the chatter list, which pays viewers who do not chat.
+    /// Whether Moomu may read the chatter list, which pays viewers who do not chat.
     pub permission: Permission,
     pub live: bool,
     /// Chat commands need the chat bot on.
@@ -130,10 +130,10 @@ impl ChannelDo {
     }
 
     /// How often watch points are paid. Tests shorten it with
-    /// `SYLVA_LOYALTY_TICK_MS`.
+    /// `MOOMU_LOYALTY_TICK_MS`.
     fn tick_ms(&self) -> i64 {
         self.env
-            .var("SYLVA_LOYALTY_TICK_MS")
+            .var("MOOMU_LOYALTY_TICK_MS")
             .ok()
             .and_then(|v| v.to_string().trim().parse::<i64>().ok())
             .filter(|v| *v >= 1_000)
@@ -470,7 +470,7 @@ impl ChannelDo {
                 "/chat/chatters?broadcaster_id={broadcaster}&moderator_id={broadcaster}&first=1000"
             );
             if let Some(c) = &cursor {
-                path.push_str(&format!("&after={}", sylva_core::auth::encode(c)));
+                path.push_str(&format!("&after={}", moomu_core::auth::encode(c)));
             }
             let (status, v) = user.helix(Method::Get, &path, None).await?;
             if status == 401 {
@@ -512,7 +512,7 @@ impl ChannelDo {
         let (status, v) = app
             .helix(
                 Method::Get,
-                &format!("/users?login={}", sylva_core::auth::encode(login)),
+                &format!("/users?login={}", moomu_core::auth::encode(login)),
                 None,
             )
             .await?;

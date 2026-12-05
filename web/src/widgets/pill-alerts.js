@@ -13,22 +13,23 @@ var timers = [];
 var recentIds = {};
 var showing = null;
 
-// In Sylva the overlay sends one alert at a time. Say when each one is on
+// In Moomu the overlay sends one alert at a time. Say when each one is on
 // screen, so its sound plays with it, and when it is fully gone, so the next
 // one comes only then.
-var sylva = window.Sylva && typeof window.Sylva.on === 'function' ? window.Sylva : null;
-var sylvaId = null;
-// How long Sylva wants the alert up, so a tip's message is read in full.
-var sylvaMs = 0;
-if (sylva) {
-  sylva.paced = true;
-  sylva.on('alert', function (a) {
-    sylvaId = a.id;
-    sylvaMs = num(a.view && a.view.tts ? a.view.durationMs : 0, 0);
+var moomuApi = window.Moomu || window.Sylva;
+var moomu = moomuApi && typeof moomuApi.on === 'function' ? moomuApi : null;
+var moomuId = null;
+// How long Moomu wants the alert up, so a tip's message is read in full.
+var moomuMs = 0;
+if (moomu) {
+  moomu.paced = true;
+  moomu.on('alert', function (a) {
+    moomuId = a.id;
+    moomuMs = num(a.view && a.view.tts ? a.view.durationMs : 0, 0);
     // An alert this widget has no look for never reaches onEventReceived:
     // hand it straight back so the queue does not wait on it.
     setTimeout(function () {
-      if (sylvaId === a.id) { sylvaId = null; sylva.done(a.id); }
+      if (moomuId === a.id) { moomuId = null; moomu.done(a.id); }
     }, 0);
   });
 }
@@ -244,9 +245,9 @@ window.addEventListener('onEventReceived', function (obj) {
   } catch (err) {
     alert = null;
   }
-  var fromSylva = sylvaId;
-  var holdMs = fromSylva !== null ? sylvaMs : 0;
-  sylvaId = null;
+  var fromMoomu = moomuId;
+  var holdMs = fromMoomu !== null ? moomuMs : 0;
+  moomuId = null;
 
   // Ignore the same real event delivered twice within a few seconds
   var id = alert && (event.activityId || event._id);
@@ -256,11 +257,11 @@ window.addEventListener('onEventReceived', function (obj) {
     else recentIds[id] = now;
   }
   if (!alert) {
-    // Nothing to show: let Sylva's queue go on right away.
-    if (fromSylva !== null) sylva.done(fromSylva);
+    // Nothing to show: let Moomu's queue go on right away.
+    if (fromMoomu !== null) moomu.done(fromMoomu);
     return;
   }
-  alert.sylvaId = fromSylva;
+  alert.moomuId = fromMoomu;
   alert.holdMs = holdMs;
 
   var maxQueue = num(setting('maxQueue', 50), 50);
@@ -544,7 +545,7 @@ function showAlert(a) {
   pillEl.style.transition = '';
 
   playSound();
-  if (sylva && a.sylvaId !== null && a.sylvaId !== undefined) sylva.shown(a.sylvaId);
+  if (moomu && a.moomuId !== null && a.moomuId !== undefined) moomu.shown(a.moomuId);
 
   if (boxed) {
     // A card or banner comes in whole, then holds.
@@ -597,7 +598,7 @@ function hideAlert() {
   later(textOut + shrink + ms(POP_OUT), function () {
     var gone = showing;
     showing = null;
-    if (sylva && gone && gone.sylvaId !== null && gone.sylvaId !== undefined) sylva.done(gone.sylvaId);
+    if (moomu && gone && gone.moomuId !== null && gone.moomuId !== undefined) moomu.done(gone.moomuId);
   });
   later(textOut + shrink + ms(POP_OUT) + GAP, function () {
     busy = false;

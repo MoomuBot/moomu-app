@@ -3,26 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sylva custom widget</title>
+<title>Moomu custom widget</title>
 <style>html, body { margin: 0; background: transparent; overflow: hidden; width: 100%; height: 100%; }</style>
 </head>
 <body>
 <script>
 // Runs one custom widget. The page that holds this frame (an overlay, or the
 // editor's preview) sends the code and then live data with postMessage. The
-// frame is sandboxed without same-origin, so the code cannot reach Sylva's
+// frame is sandboxed without same-origin, so the code cannot reach Moomu's
 // cookies, the overlay link or the page around it.
 //
-// The code gets `Sylva`:
-//   Sylva.fields        the widget's settings, by key
-//   Sylva.data          what the overlay knows now: recent, latest, top, chat, goal
-//   Sylva.on(type, fn)  type: 'event' (every live event), a kind such as
+// The code gets `Moomu`:
+//   Moomu.fields        the widget's settings, by key
+//   Moomu.data          what the overlay knows now: recent, latest, top, chat, goal
+//   Moomu.on(type, fn)  type: 'event' (every live event), a kind such as
 //                       'follow', 'subscriber', 'cheer', 'raid', 'chat',
 //                       'communityGift', 'tip', 'redemption'; 'data', 'top';
 //                       and 'alert' when the widget plays alerts
-//   Sylva.done()        an alert is over: the queue moves on
-//   Sylva.shown()       an alert is on screen now: its sound plays. Only for
-//                       widgets that set Sylva.paced = true, which also means
+//   Moomu.done()        an alert is over: the queue moves on
+//   Moomu.shown()       an alert is on screen now: its sound plays. Only for
+//                       widgets that set Moomu.paced = true, which also means
 //                       they call done() themselves and get one alert at a
 //                       time. Other widgets count as showing an alert the
 //                       moment it arrives.
@@ -38,13 +38,14 @@
   let loaded = false;
   let resumes = false;
   const waiting = [];
-  const send = (m) => parent.postMessage(Object.assign({ sylvaFrame: true }, m), '*');
+  const send = (m) => parent.postMessage(Object.assign({ moomuFrame: true }, m), '*');
   const emit = (type, arg) => (handlers[type] || []).slice().forEach((fn) => {
     try { fn(arg); } catch (e) { console.error(e); }
   });
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
-  window.Sylva = {
+  // `Sylva` is the same object, so widgets written before the rename keep working.
+  window.Moomu = window.Sylva = {
     fields: {},
     data: null,
     paced: false,
@@ -56,11 +57,11 @@
     },
     shown(id) {
       const which = id === undefined ? current : id;
-      if (which !== null && which !== undefined) send({ type: 'shown', id: which, paced: !!window.Sylva.paced });
+      if (which !== null && which !== undefined) send({ type: 'shown', id: which, paced: !!window.Moomu.paced });
     },
   };
   window.SE_API = {
-    resumeQueue() { resumes = true; window.Sylva.done(); },
+    resumeQueue() { resumes = true; window.Moomu.done(); },
     store: { get: () => Promise.resolve(null), set() {} },
     counters: { get: () => Promise.resolve(null) },
     sanitize: (m) => Promise.resolve({ result: { message: (m && m.message) || '' }, skip: false }),
@@ -147,7 +148,7 @@
       },
     };
   };
-  // A Sylva event as StreamElements' onEventReceived has it.
+  // A Moomu event as StreamElements' onEventReceived has it.
   const seEvent = (e) => {
     const name = nameOf(e);
     const tier = e.tier || '1000';
@@ -195,7 +196,7 @@
 
   const live = (f) => {
     if (f.type === 'data') {
-      window.Sylva.data = f.data;
+      window.Moomu.data = f.data;
       emit('data', f.data);
     } else if (f.type === 'event') {
       const e = f.event;
@@ -208,20 +209,20 @@
         if (s) dispatch('onEventReceived', s);
       }
     } else if (f.type === 'top') {
-      if (window.Sylva.data) window.Sylva.data.top = f.top;
+      if (window.Moomu.data) window.Moomu.data.top = f.top;
       emit('top', f.top);
     } else if (f.type === 'alert') {
       current = f.id;
       emit('alert', { id: f.id, event: f.event, view: f.view });
       const s = seEvent(f.event);
       if (s) dispatch('onEventReceived', s);
-      if (!window.Sylva.paced) window.Sylva.shown(f.id);
+      if (!window.Moomu.paced) window.Moomu.shown(f.id);
       // Nothing says when the alert ends: let the queue go on after the
       // alert's time. StreamElements widgets that call resumeQueue end it
       // themselves; ones that keep their own queue get the next alert then.
-      if (!window.Sylva.paced && !(handlers.alert || []).length && !(window.__seListens && resumes)) {
+      if (!window.Moomu.paced && !(handlers.alert || []).length && !(window.__seListens && resumes)) {
         const id = f.id;
-        setTimeout(() => { if (current === id) window.Sylva.done(id); }, (f.view && f.view.durationMs) || 5000);
+        setTimeout(() => { if (current === id) window.Moomu.done(id); }, (f.view && f.view.durationMs) || 5000);
       }
     } else if (f.type === 'stop') {
       emit('stop', { id: f.id });
@@ -245,8 +246,8 @@
   const load = async (f) => {
     alertsMode = !!f.alerts;
     const fields = fieldData(f.fields, f.values);
-    window.Sylva.fields = fields;
-    window.Sylva.data = f.data || null;
+    window.Moomu.fields = fields;
+    window.Moomu.data = f.data || null;
     const style = document.createElement('style');
     style.textContent = fill(f.css, fields);
     document.head.appendChild(style);
@@ -276,7 +277,7 @@
   addEventListener('message', (m) => {
     if (m.source !== parent) return;
     const f = m.data;
-    if (!f || f.sylva !== true) return;
+    if (!f || f.moomu !== true) return;
     if (f.type === 'assets') {
       if (f.assets && typeof f.assets === 'object') assets = { badges: f.assets.badges || {}, emotes: f.assets.emotes || {} };
     } else if (f.type === 'load') {

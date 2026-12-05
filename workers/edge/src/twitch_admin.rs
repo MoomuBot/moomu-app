@@ -7,7 +7,7 @@
 //! * `POST /admin/twitch/subscribe` with `{"login": "somechannel"}` subscribes
 //!   that channel to the events that need no permission from the broadcaster
 //!   (raids, stream online and offline, channel updates). Follows, subs,
-//!   cheers and chat are subscribed when the broadcaster signs in to Sylva.
+//!   cheers and chat are subscribed when the broadcaster signs in to Moomu.
 //! * `GET /admin/twitch/status` lists the conduit, its shards and subscriptions.
 //!
 //! The client secret is read from the `TWITCH_CLIENT_SECRET` Worker secret and

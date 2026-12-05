@@ -37,7 +37,7 @@ export function ImportCard() {
     counters: 'Counters like deaths or wins, with their current numbers',
     loyalty: 'What your points are called, how fast viewers earn them and the follow, sub and cheer bonuses',
     store: 'Rewards viewers buy with points, with cost, stock and cooldown',
-    chatstats: 'All time messages, top chatters, emotes, commands and hashtags. Replaces what Sylva counted so far, since StreamElements counted the same chat',
+    chatstats: 'All time messages, top chatters, emotes, commands and hashtags. Replaces what Moomu counted so far, since StreamElements counted the same chat',
     points: 'Every viewer keeps whichever balance is higher',
     watchtime: 'How long each viewer has watched',
     history: 'Past streams and alerts, shown on Home and in Activity',
@@ -53,7 +53,7 @@ export function ImportCard() {
       </Sect>
       <Sect
         title="Your StreamElements JWT token"
-        foot="Copy it from StreamElements under Account, Channels, Show secrets. Sylva uses it for this import only and does not keep it."
+        foot="Copy it from StreamElements under Account, Channels, Show secrets. Moomu uses it for this import only and does not keep it."
       >
         <form className="gr" onSubmit={(e) => { e.preventDefault(); void run(); }}>
           <label className="sr-only" htmlFor="import-token">StreamElements JWT token</label>
@@ -70,7 +70,7 @@ export function ImportCard() {
               <div className="t1">
                 {plural(done.commands, 'command')}, {plural(done.timers, 'timer')}, {plural(done.counters, 'counter')}, {plural(done.rewards, 'reward')}, {done.chatMessages > 0 ? `${done.chatMessages.toLocaleString()} chat messages, ` : ''}{done.loyalty ? 'your points settings, ' : ''}points for {plural(done.points, 'viewer')}, watch time for {plural(done.watchtime, 'viewer')}, {plural(done.streams, 'past stream')} and {plural(done.activities, 'past alert')}
               </div>
-              <div className="t2">Commands with a name Sylva already uses were left alone. StreamElements does not keep viewer counts or chat messages per stream, so past streams show those as a dash.</div>
+              <div className="t2">Commands with a name Moomu already uses were left alone. StreamElements does not keep viewer counts or chat messages per stream, so past streams show those as a dash.</div>
             </div>
           </div>
           {done.skipped.map((s, i) => <Row key={i} title={s.what} desc={s.why} />)}

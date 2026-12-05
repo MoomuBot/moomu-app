@@ -311,7 +311,7 @@ impl BotSettings {
             for v in variables(&c.reply)? {
                 if !known_variable(v) {
                     return Err(Invalid(format!(
-                        "!{} uses ${{{v}}}, which Sylva does not know",
+                        "!{} uses ${{{v}}}, which Moomu does not know",
                         c.name
                     )));
                 }
@@ -375,7 +375,7 @@ impl BotSettings {
                 !(c.reply == old && c.aliases.is_empty() && c.enabled)
             });
         } else if self.builtins.len() != builtins::BUILTINS.len() {
-            // A newer Sylva added built-ins since this was saved.
+            // A newer Moomu added built-ins since this was saved.
             self.builtins = builtins::normalize(&self.builtins);
         }
         self

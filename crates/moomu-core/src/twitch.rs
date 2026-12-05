@@ -240,7 +240,7 @@ pub enum Feature {
     ChatAlerts,
 }
 
-/// One EventSub subscription Sylva makes for a channel.
+/// One EventSub subscription Moomu makes for a channel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubscriptionSpec {
     pub kind: &'static str,
@@ -256,7 +256,7 @@ pub struct SubscriptionSpec {
 
 /// Every subscription a signed in channel gets. Chat is read as the
 /// broadcaster (`user_id` is the broadcaster too), which the `user:read:chat`,
-/// `user:bot` and `channel:bot` scopes allow with Sylva's app token.
+/// `user:bot` and `channel:bot` scopes allow with Moomu's app token.
 pub fn channel_subscriptions(broadcaster_user_id: &str) -> Vec<SubscriptionSpec> {
     let b = broadcaster_user_id;
     let spec = |kind, version, condition, feature, needs_sign_in| SubscriptionSpec {
@@ -342,7 +342,7 @@ pub fn channel_subscriptions(broadcaster_user_id: &str) -> Vec<SubscriptionSpec>
     ]
 }
 
-/// The feature an EventSub subscription type belongs to, if Sylva makes it.
+/// The feature an EventSub subscription type belongs to, if Moomu makes it.
 pub fn feature_of(subscription_type: &str) -> Option<Feature> {
     channel_subscriptions("0")
         .into_iter()

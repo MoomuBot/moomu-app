@@ -1,16 +1,16 @@
 //! `!translate` in the channel's Durable Object (the language list, the
-//! settings and the chat line are in `sylva_core::translate`).
+//! settings and the chat line are in `moomu_core::translate`).
 //!
 //! Translations come from Google Translate's free endpoint, which needs no
 //! key. A streamer can switch to the AI and key they set up for `!ask`;
 //! while that is missing, or while they are offline with `!ask` set to
 //! answer only while live, the free endpoint answers instead, so viewers
-//! always get a translation. `SYLVA_LOOKUP_URL` points the free endpoint at
+//! always get a translation. `MOOMU_LOOKUP_URL` points the free endpoint at
 //! the test server (`{base}/translate`).
 
+use moomu_core::bot::BotSettings;
+use moomu_core::translate::{self as core, AiAnswer, Engine, TranslateSettings};
 use serde::Serialize;
-use sylva_core::bot::BotSettings;
-use sylva_core::translate::{self as core, AiAnswer, Engine, TranslateSettings};
 use worker::*;
 
 use crate::builtins::Chatter;
@@ -62,7 +62,7 @@ impl ChannelDo {
         trigger: &'t str,
     ) -> Result<&'t str> {
         let t = trigger.to_lowercase();
-        if sylva_core::builtins::builtin(&t).is_some()
+        if moomu_core::builtins::builtin(&t).is_some()
             || settings.find(&t).is_some()
             || settings.counter(&t).is_some()
         {
@@ -133,7 +133,7 @@ impl ChannelDo {
                 }
             }
             None => {
-                let url = core::free_url(&text, target, self.var("SYLVA_LOOKUP_URL").as_deref());
+                let url = core::free_url(&text, target, self.var("MOOMU_LOOKUP_URL").as_deref());
                 let Some((t, code)) = self
                     .lookup_json(&url)
                     .await
@@ -147,7 +147,7 @@ impl ChannelDo {
                 core::line(speaker, core::name_of(&code), target, &t)
             }
         };
-        if sylva_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
+        if moomu_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
             return Ok("I can't post that translation here.".into());
         }
         Ok(line)

@@ -4,12 +4,12 @@
 //! ("radiation"). Chat hears nothing; each action goes to the Moderation
 //! log, where timeouts and bans can be undone.
 
+use moomu_core::bot::UserLevel;
+use moomu_core::builtins::{Nuke, NukeAction, NukeMatch, NUKE_MAX};
+use moomu_core::event::{Actor, StoredEvent};
+use moomu_core::moderation::Rule;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sylva_core::bot::UserLevel;
-use sylva_core::builtins::{Nuke, NukeAction, NukeMatch, NUKE_MAX};
-use sylva_core::event::{Actor, StoredEvent};
-use sylva_core::moderation::Rule;
 use worker::js_sys::{self, Function, Reflect, RegExp};
 use worker::wasm_bindgen::JsCast;
 use worker::*;
@@ -86,7 +86,7 @@ impl ChannelDo {
                     Method::Delete,
                     &format!(
                         "/moderation/chat?broadcaster_id={broadcaster}&moderator_id={moderator}&message_id={}",
-                        sylva_core::auth::encode(&t.message_id)
+                        moomu_core::auth::encode(&t.message_id)
                     ),
                     None,
                 )
@@ -118,7 +118,7 @@ impl ChannelDo {
             NukeAction::Timeout { seconds } => ("timeout", seconds),
             NukeAction::Ban => ("ban", 0),
         };
-        let detail = (!ok).then(|| crate::grants::mod_refusal(status, &v));
+        let detail = (!ok).then(|| crate::grants::mod_refusal(status, &v, &self.bot_login()));
         let message: String = t.text.chars().take(500).collect();
         self.sql.exec(
             "INSERT INTO mod_log (at, user_id, user, rule, message, action, seconds, result, detail)
@@ -152,7 +152,7 @@ impl ChannelDo {
     async fn mod_app(&self) -> Result<std::result::Result<App, String>> {
         Ok(match self.mod_token().await? {
             Token::Ok(t) => Ok(App::user(&self.env, &t)?),
-            Token::No(p) => Err(crate::grants::mod_words(p)),
+            Token::No(p) => Err(crate::grants::mod_words(p, &self.bot_login())),
         })
     }
 
@@ -167,7 +167,7 @@ impl ChannelDo {
             return Ok("That regex does not work. Check it and try again.".into());
         };
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok("Sylva has not heard from this channel yet.".into());
+            return Ok("Moomu has not heard from this channel yet.".into());
         };
         let bot_id = sender(&self.env, &broadcaster).id;
         let since = ask.now - i64::from(n.scrollback) * 1000;
@@ -210,7 +210,7 @@ impl ChannelDo {
             NukeAction::Timeout { seconds } => {
                 format!(
                     "timed out for {}",
-                    sylva_core::moderation::duration_text(seconds)
+                    moomu_core::moderation::duration_text(seconds)
                 )
             }
             NukeAction::Ban => "banned".to_string(),
@@ -224,7 +224,7 @@ impl ChannelDo {
                 if n.radiation > 0 {
                     format!(
                         ", and new matches for {}",
-                        sylva_core::moderation::duration_text(n.radiation)
+                        moomu_core::moderation::duration_text(n.radiation)
                     )
                 } else {
                     String::new()
@@ -285,7 +285,7 @@ impl ChannelDo {
         };
         // Nukes act through Twitch's moderation API.
         if actor.id == sender(&self.env, &broadcaster).id
-            || e.platform != sylva_core::Platform::Twitch
+            || e.platform != moomu_core::Platform::Twitch
         {
             return Ok(false);
         }

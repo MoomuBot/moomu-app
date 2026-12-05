@@ -188,7 +188,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Works out again every stream summary Sylva saved itself, from the log
+    /// Works out again every stream summary Moomu saved itself, from the log
     /// as it is now. Imported StreamElements streams are left alone, and so
     /// are viewer numbers whose samples are gone.
     pub(crate) fn redo_recaps(&self) -> Result<()> {

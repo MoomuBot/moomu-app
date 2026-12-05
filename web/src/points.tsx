@@ -1,6 +1,6 @@
 // The Points page: rewards viewers buy with their points, how they earn
 // them, every viewer's balance, and the chat games. Saves as you go. The
-// rules match crates/sylva-core/src/loyalty.rs and store.rs, which check
+// rules match crates/moomu-core/src/loyalty.rs and store.rs, which check
 // every save again. What viewers buy waits in Activity to be marked done.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -289,7 +289,7 @@ function Earning({ onName }: { onName(n: string): void }) {
       {failed && !s && <div className="notice danger" role="alert">Could not load points. Refresh to try again.</div>}
       {s && view && s.enabled && view.permission !== 'ok' && (
         <div className="notice">
-          <span>{ch.can.own ? 'Only viewers who chat earn watch points right now. Let Sylva see who is in your chat so lurkers earn too.' : `Only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>
+          <span>{ch.can.own ? 'Only viewers who chat earn watch points right now. Let Moomu see who is in your chat so lurkers earn too.' : `Only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow chat list</a>}
         </div>
       )}

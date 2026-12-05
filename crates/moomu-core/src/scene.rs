@@ -72,7 +72,7 @@ pub struct CustomCode {
     pub fields: String,
     pub values: serde_json::Map<String, serde_json::Value>,
     /// Plays alerts from the queue in place of the alert box, calling
-    /// `Sylva.done()` when each one is over.
+    /// `Moomu.done()` when each one is over.
     pub alerts: bool,
 }
 

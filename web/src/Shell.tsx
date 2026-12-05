@@ -44,7 +44,7 @@ const PAGES: Page[] = [
 const SUBPAGES: Page[] = [
   { path: '/app/alerts/style', label: 'Alert style', icon: 'palette', view: AlertStylePage, group: 'Stream', nav: '/app/alerts' },
 ];
-/** Old addresses keep working: bookmarks, Sylva Control and older links. */
+/** Old addresses keep working: bookmarks, Moomu Control and older links. */
 const MOVED: Record<string, string> = {
   '/app/stats': '/app',
   '/app/overlay': '/app/overlays',
@@ -56,8 +56,8 @@ const MOVED: Record<string, string> = {
 
 // Which groups are folded and whether the sidebar is shrunk to its icons are
 // kept in this browser.
-const FOLD_KEY = 'sylva.nav.folded';
-const RAIL_KEY = 'sylva.nav.rail';
+const FOLD_KEY = 'moomu.nav.folded';
+const RAIL_KEY = 'moomu.nav.rail';
 function readStore(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
@@ -94,7 +94,7 @@ export function Shell({ path }: { path: string }) {
   }, [isSettings]);
 
   useEffect(() => {
-    document.title = `${isSettings ? 'Settings' : page?.label ?? 'Not found'} · Sylva`;
+    document.title = `${isSettings ? 'Settings' : page?.label ?? 'Not found'} · Moomu`;
     setOpen(false);
   }, [page, isSettings]);
 
@@ -162,9 +162,9 @@ export function Shell({ path }: { path: string }) {
   return (
     <div className={'shell' + (open ? ' open' : '') + (rail ? ' shrunk' : '')}>
       <div className="drawer-scrim" onClick={() => setOpen(false)} />
-      <aside ref={side} className="side" aria-label="Sylva">
+      <aside ref={side} className="side" aria-label="Moomu">
         <div className="side-top">
-          <Link className="side-brand" href="/app" aria-label="Sylva home"><Logo small /></Link>
+          <Link className="side-brand" href="/app" aria-label="Moomu home"><Logo small /></Link>
           <button className="icon-btn side-rail" type="button" onClick={toggleRail} aria-pressed={rail}
             aria-label={rail ? 'Show the sidebar' : 'Shrink the sidebar'} title={rail ? 'Show the sidebar' : 'Shrink the sidebar'}>
             <Icon id="sidebar" />
@@ -217,7 +217,7 @@ export function Shell({ path }: { path: string }) {
           <button ref={menuButton} className="icon-btn top-menu" type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon id="menu" />
           </button>
-          <Link className="side-brand top-brand" href="/app" aria-label="Sylva home"><Logo small /></Link>
+          <Link className="side-brand top-brand" href="/app" aria-label="Moomu home"><Logo small /></Link>
           <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label="Search pages and actions">
             <Icon id="search" /><span className="top-search-text">Search</span><span className="kbd">Ctrl K</span>
           </button>

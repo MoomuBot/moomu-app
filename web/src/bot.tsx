@@ -1,6 +1,6 @@
 // The Commands page: the chat bot's commands, the built-in ones, timers,
 // counters and quotes. A side panel edits one at a time, with a preview of
-// how it looks in Twitch chat. The rules match crates/sylva-core/src/bot.rs,
+// how it looks in Twitch chat. The rules match crates/moomu-core/src/bot.rs,
 // which checks every save again.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -89,11 +89,11 @@ export function CommandsPage() {
   };
   const go = (t: Tab) => navigate('/app/commands' + (t === 'commands' ? '' : '?tab=' + t));
   const settings = view?.settings;
-  const sender = view?.sender.kind === 'streamer' ? ch.name : 'Sylva_Bot';
+  const sender = view?.sender.kind === 'streamer' ? ch.name : 'MoomuBot';
 
   return (
     <div className="page commands-page">
-      <PageHead title="Commands" desc="Words viewers type in chat, and what Sylva replies with.">
+      <PageHead title="Commands" desc="Words viewers type in chat, and what Moomu replies with.">
         <Seg label="Show" options={TABS} value={tab} onChange={go} />
       </PageHead>
 
@@ -220,9 +220,9 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
           <div className="notice">
             <span>
               Moderation commands need
-              {view.permissions.moderation === 'notMod' ? ' Sylva_Bot to be a moderator. Type /mod sylva_bot in chat.'
-                : view.permissions.moderation === 'botMissing' ? ' Sylva_Bot, which is not set up to moderate yet.'
-                  : ' Sylva to be allowed to moderate, on the Moderation page.'}
+              {view.permissions.moderation === 'notMod' ? ' MoomuBot to be a moderator. Type /mod ' + (view.sender.login ?? 'moomubot') + ' in chat.'
+                : view.permissions.moderation === 'botMissing' ? ' MoomuBot, which is not set up to moderate yet.'
+                  : ' Moomu to be allowed to moderate, on the Moderation page.'}
             </span>
             <Link className="btn sm" href="/app/moderation">Open Moderation</Link>
           </div>
@@ -268,7 +268,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
         <BuiltinDrawer b={editingBuiltin} s={mine(editingBuiltin)} readOnly={!ch.can.edit} onClose={() => setBuiltin(null)}
           onSet={(patch) => void setBuiltinSetting(editingBuiltin, patch, `Saved !${editingBuiltin.name}`)}>
           {editingBuiltin.name === 'ask' && <AskSetup ask={view.ask} onView={onView} />}
-          {editingBuiltin.name === 'so' && <ShoutoutSetup so={view.shoutout} botOn={settings.enabled} onView={onView} />}
+          {editingBuiltin.name === 'so' && <ShoutoutSetup so={view.shoutout} botOn={settings.enabled} botLogin={view.sender.login ?? 'moomubot'} onView={onView} />}
           {editingBuiltin.name === 'translate' && <TranslateSetup tr={view.translate} settings={settings} askReady={!!view.ask.keyHint} onView={onView} />}
         </BuiltinDrawer>
       )}
@@ -378,7 +378,7 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
       <div className="sect-head"><div><h2 id="ask-title">AI</h2></div></div>
       <p className="muted small">Viewers ask with !ask, by @-mentioning the bot or by replying to it, and answers know your channel's emotes. {p.free
         ? 'Answers use your own OpenRouter key. Left blank, the model is one of its free ones, so questions cost nothing; name any other OpenRouter model to use that instead.'
-        : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Sylva stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
+        : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Moomu stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
       <div className="field">
         <label htmlFor="ask-provider">Provider</label>
         <Select id="ask-provider" label="Provider" value={draft.provider} options={PROVIDERS.map((x) => ({ value: x.value, label: x.label }))}
@@ -421,8 +421,8 @@ const SO_VARIABLES: { v: string; what: string }[] = [
 ];
 const MIN_RAIDERS = [1, 5, 10, 25];
 
-/** !so's line and the shoutouts Sylva gives by itself. */
-function ShoutoutSetup({ so, botOn, onView }: { so: ShoutoutView; botOn: boolean; onView(v: BotView): void }) {
+/** !so's line and the shoutouts Moomu gives by itself. */
+function ShoutoutSetup({ so, botOn, botLogin, onView }: { so: ShoutoutView; botOn: boolean; botLogin: string; onView(v: BotView): void }) {
   const ch = useChannel();
   const toast = useToast();
   const [draft, setDraft] = useState(so.settings);
@@ -487,8 +487,8 @@ function ShoutoutSetup({ so, botOn, onView }: { so: ShoutoutView; botOn: boolean
           value={names} onChange={(e) => setNames(e.target.value)} />
         <span className="field-hint">Shouted out the first time they chat in each stream. Separate names with spaces.</span>
       </div>
-      {draft.native && so.native === 'missing' && <p className="notice">Twitch's shoutout card isn't allowed for Sylva_Bot yet, so only the chat line posts.</p>}
-      {draft.native && so.native === 'notMod' && <p className="notice">Twitch's shoutout card needs Sylva_Bot to be a moderator. Type /mod sylva_bot in chat.</p>}
+      {draft.native && so.native === 'missing' && <p className="notice">Twitch's shoutout card isn't allowed for MoomuBot yet, so only the chat line posts.</p>}
+      {draft.native && so.native === 'notMod' && <p className="notice">Twitch's shoutout card needs MoomuBot to be a moderator. Type /mod {botLogin} in chat.</p>}
       {auto && !botOn && <p className="notice">Turn the bot on for automatic shoutouts.</p>}
       {!readOnly && (
         <div className="page-actions">
@@ -688,7 +688,7 @@ function CommandDrawer({ command, isNew, index, settings, sender, readOnly, onSa
           <TwitchChat lines={[
             { name: 'Hazel', color: '#9147ff', text: `!${full.name || 'command'}` },
             preview
-              ? preview.bad ? { note: preview.text } : { name: sender, color: '#1e90ff', mod: sender === 'Sylva_Bot', text: preview.text }
+              ? preview.bad ? { note: preview.text } : { name: sender, color: '#1e90ff', mod: sender === 'MoomuBot', text: preview.text }
               : { note: 'Write a reply to see it here.' },
           ]} />
         </section>
@@ -766,7 +766,7 @@ function Timers({ view, onSave, onView }: { view: BotView; onSave: Save; onView(
   return (
     <section className="sect" aria-labelledby="timers-title">
       <div className="sect-head">
-        <div><h2 id="timers-title">Timers</h2><p>Messages Sylva posts on a schedule. A timer can wait for chat to be active, so it never talks to an empty room.</p></div>
+        <div><h2 id="timers-title">Timers</h2><p>Messages Moomu posts on a schedule. A timer can wait for chat to be active, so it never talks to an empty room.</p></div>
         <div className="page-actions"><button className="btn sm primary" type="button" onClick={() => setOpen('new')} disabled={settings.timers.length >= 20}><Icon id="plus" />New timer</button></div>
       </div>
       <div className="tbl-head tm-cols" aria-hidden="true"><span>Timer</span><span>Message</span><span>Every</span><span>Next</span><span /></div>
@@ -854,7 +854,7 @@ function TimerDrawer({ timer, isNew, canSend, onSave, onSend, onClose, onDelete 
           </div>
         </div>
         <p className="sect-foot">
-          {draft.liveOnly ? 'While you are live, ' : ''}Sylva posts this every {minutes(draft.interval)}
+          {draft.liveOnly ? 'While you are live, ' : ''}Moomu posts this every {minutes(draft.interval)}
           {draft.lines > 0 ? `, once at least ${draft.lines} chat ${draft.lines === 1 ? 'line has' : 'lines have'} come in since the last time` : ''}.
           Timers are spaced at least 30 seconds apart.
         </p>

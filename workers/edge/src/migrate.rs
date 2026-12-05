@@ -1,20 +1,20 @@
 //! `POST .../import/other`: bring commands, points, watch time and past tips
 //! over from Nightbot, Fossabot, Streamlabs or a file exported from any
-//! other bot (see `sylva_core::migrate`). StreamElements has its own route
+//! other bot (see `moomu_core::migrate`). StreamElements has its own route
 //! in `import`.
 //!
 //! Nightbot and Fossabot publish each channel's commands, so those need
 //! only the channel name. Everything else comes from a file the dashboard
 //! reads in the browser and sends here as rows.
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use sylva_core::event::Actor;
-use sylva_core::import::Skipped;
-use sylva_core::migrate::{
+use moomu_core::event::Actor;
+use moomu_core::import::Skipped;
+use moomu_core::migrate::{
     add_commands, clean_login, fossabot_channel, fossabot_commands, nightbot_channel,
     nightbot_commands, Incoming, FOSSABOT_API, MAX_FILE_ROWS, NIGHTBOT_API,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -76,10 +76,7 @@ fn plural(n: usize, one: &str) -> String {
 async fn get_json(url: &str, headers: &[(&str, &str)]) -> Result<(u16, Value)> {
     let h = Headers::new();
     h.set("Accept", "application/json")?;
-    h.set(
-        "User-Agent",
-        "Sylva import (+https://sylva-edge.haruxe.workers.dev)",
-    )?;
+    h.set("User-Agent", "Moomu import (+https://moomu.live)")?;
     for (k, v) in headers {
         h.set(k, v)?;
     }
@@ -166,7 +163,7 @@ impl ChannelDo {
             return Ok(Err("There was nothing to bring over in that file".into()));
         }
         if rows > MAX_FILE_ROWS * 3 {
-            return Ok(Err(format!("That is more than Sylva reads at once. Split it into files of up to {MAX_FILE_ROWS} rows.")));
+            return Ok(Err(format!("That is more than Moomu reads at once. Split it into files of up to {MAX_FILE_ROWS} rows.")));
         }
         let mut out = MigrateResult::default();
         if !r.commands.is_empty() {
@@ -193,7 +190,7 @@ impl ChannelDo {
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Points for {}", plural(missing, "viewer")),
-                    why: "Their Twitch name no longer exists, or they already have as many points in Sylva".into(),
+                    why: "Their Twitch name no longer exists, or they already have as many points in Moomu".into(),
                 });
             }
         }
@@ -208,12 +205,12 @@ impl ChannelDo {
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Watch time for {}", plural(missing, "viewer")),
-                    why: "Their Twitch name no longer exists, or they already have as much watch time in Sylva".into(),
+                    why: "Their Twitch name no longer exists, or they already have as much watch time in Moomu".into(),
                 });
             }
         }
         if !r.tips.is_empty() {
-            // Only tips from before Sylva's first event, so none counts twice.
+            // Only tips from before Moomu's first event, so none counts twice.
             let now = Date::now().as_millis() as i64;
             let cutoff = self
                 .sql
@@ -249,7 +246,7 @@ impl ChannelDo {
                 out.skipped.push(Skipped {
                     what: plural(late, "tip"),
                     why:
-                        "They came in after you started using Sylva, so Sylva already counted them"
+                        "They came in after you started using Moomu, so Moomu already counted them"
                             .into(),
                 });
             }

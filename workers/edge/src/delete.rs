@@ -1,4 +1,4 @@
-//! `POST /v1/account/delete`: delete a Sylva account and everything in it.
+//! `POST /v1/account/delete`: delete a Moomu account and everything in it.
 //!
 //! Only the browser session may do this (an app cannot), and the body must
 //! name the account's Twitch login, so a stray request cannot delete anyone.
@@ -9,9 +9,9 @@
 //! its teams are erased (teammates lose the channel at once), the Twitch
 //! tokens are revoked and the cookie is cleared.
 
+use moomu_core::auth::{open, parse_key, set_cookie, SESSION_COOKIE};
 use serde::Deserialize;
 use serde_json::json;
-use sylva_core::auth::{open, parse_key, set_cookie, SESSION_COOKIE};
 use worker::*;
 
 use crate::account::{ChannelOnly, Erased, Forget, Forgotten};
@@ -118,9 +118,8 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
         }
     }
 
-    // 5. Twitch forgets Sylva's tokens (best effort: they may have expired).
-    let key = env
-        .secret("SYLVA_TOKEN_KEY")
+    // 5. Twitch forgets Moomu's tokens (best effort: they may have expired).
+    let key = crate::util::secret(env, "MOOMU_TOKEN_KEY")
         .ok()
         .and_then(|k| parse_key(&k.to_string()));
     if let Some(key) = key {

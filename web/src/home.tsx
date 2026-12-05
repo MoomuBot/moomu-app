@@ -91,7 +91,7 @@ const sumOf = (list: StatTotals[]): StatTotals => list.reduce((a, d) => {
   return a;
 }, { follows: 0, subs: 0, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 0, chat: 0, chatters: 0 });
 
-const SAVED = 'sylva.homeRange';
+const SAVED = 'moomu.homeRange';
 function savedRange(): Range {
   try {
     const v = localStorage.getItem(SAVED);
@@ -200,7 +200,7 @@ export function HomePage() {
         </div>
       </PageHead>
 
-      {failed && !ready && <div className="notice danger" role="alert">Sylva could not load your numbers. Refresh to try again.</div>}
+      {failed && !ready && <div className="notice danger" role="alert">Moomu could not load your numbers. Refresh to try again.</div>}
 
       <div className="totals" role="group" aria-label="Totals">
         <Total label="Followers" value={now?.follows} before={before?.follows} vs={p.vs} fmt={num} />

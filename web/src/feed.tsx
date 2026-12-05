@@ -2,10 +2,10 @@
 // kind, the details on a quiet second line, and Replay on hover.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { PLATFORM_NAMES, type Kind, type LinkPlatform, type SylvaEvent } from './api';
+import { PLATFORM_NAMES, type Kind, type LinkPlatform, type MoomuEvent } from './api';
 import { ago, EventBox, Icon, num, SkelRows, timeOf } from './ui';
 
-/** `ev` is the event's icon and `hue` its colour in Sylva's design guide. */
+/** `ev` is the event's icon and `hue` its colour in Moomu's design guide. */
 export interface Group { id: string; label: string; color: string; icon: string; ev: string; hue: string; kinds: Kind[] }
 
 export const GROUPS: Group[] = [
@@ -29,12 +29,12 @@ export const ALERT_KINDS = new Set<Kind>(['follow', 'subscriber', 'communityGift
 
 const TIERS: Record<string, string> = { '1000': 'Tier 1', '2000': 'Tier 2', '3000': 'Tier 3', prime: 'Prime' };
 
-function rawText(e: SylvaEvent, key: string): string | null {
+function rawText(e: MoomuEvent, key: string): string | null {
   const v = e.raw?.[key];
   return typeof v === 'string' && v ? v : null;
 }
 
-function rawNum(e: SylvaEvent, key: string): number | null {
+function rawNum(e: MoomuEvent, key: string): number | null {
   const v = e.raw?.[key];
   return typeof v === 'number' && isFinite(v) ? v : null;
 }
@@ -69,7 +69,7 @@ function money(n: number, currency?: string): string {
 }
 
 /** One sentence that says what happened, names in bold, plus pills for details. */
-export function describe(e: SylvaEvent): { title: ReactNode; pills: string[]; message?: string } {
+export function describe(e: MoomuEvent): { title: ReactNode; pills: string[]; message?: string } {
   const name = e.actor?.displayName || 'Anonymous';
   const n = e.amount;
   const has = n !== undefined && n !== null;
@@ -190,7 +190,7 @@ export function describe(e: SylvaEvent): { title: ReactNode; pills: string[]; me
 }
 
 export function FeedRow({ e, fresh, onReplay, clock, actions }: {
-  e: SylvaEvent; fresh: boolean; onReplay?(e: SylvaEvent): Promise<void>; clock?: boolean; actions?: ReactNode;
+  e: MoomuEvent; fresh: boolean; onReplay?(e: MoomuEvent): Promise<void>; clock?: boolean; actions?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const g = groupOf(e.kind);
@@ -227,7 +227,7 @@ export function FeedRow({ e, fresh, onReplay, clock, actions }: {
 }
 
 /** Counts per group for events in the last 24 hours. */
-export function lastDay(events: SylvaEvent[]): { counts: Record<string, number>; total: number } {
+export function lastDay(events: MoomuEvent[]): { counts: Record<string, number>; total: number } {
   const counts: Record<string, number> = Object.fromEntries(GROUPS.map((g) => [g.id, 0]));
   let total = 0;
   const now = Date.now();
@@ -249,19 +249,19 @@ export function useTick() {
   }, []);
 }
 
-export const matchesShown = (shown: string) => (e: SylvaEvent) => shown === 'all' || groupOf(e.kind).id === shown;
+export const matchesShown = (shown: string) => (e: MoomuEvent) => shown === 'all' || groupOf(e.kind).id === shown;
 
 /** A list of events in a filled box, gray rows while the first ones load. */
 export function FeedList(props: {
-  events: SylvaEvent[];
+  events: MoomuEvent[];
   freshFrom: number;
   /** Left out when the viewer's role cannot replay alerts. */
-  onReplay?(e: SylvaEvent): Promise<void>;
+  onReplay?(e: MoomuEvent): Promise<void>;
   empty: ReactNode;
   /** Still waiting for the first events: rows in gray instead of the empty note. */
   loading?: boolean;
   clock?: boolean;
-  actions?(e: SylvaEvent): ReactNode;
+  actions?(e: MoomuEvent): ReactNode;
 }) {
   if (!props.events.length && props.loading) return <SkelRows n={6} />;
   if (!props.events.length) return <div className="empty"><Icon id="activity" />{props.empty}</div>;

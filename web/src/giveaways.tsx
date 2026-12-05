@@ -1,6 +1,6 @@
 // The Giveaways page: start one, watch entries come in, draw winners, and
 // see past giveaways with the seed that proves each draw. The rules match
-// crates/sylva-core/src/giveaway.rs.
+// crates/moomu-core/src/giveaway.rs.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Giveaway, type GiveawaySettings, type GiveawaysView, type UserLevel } from './api';
@@ -41,14 +41,14 @@ export function GiveawaysPage() {
 
   return (
     <div className="page">
-      <PageHead title="Giveaways" desc="Viewers enter with a word in chat. Each draw uses a seed Sylva fixes before anyone enters, so anyone can check it was fair." />
+      <PageHead title="Giveaways" desc="Viewers enter with a word in chat. Each draw uses a seed Moomu fixes before anyone enters, so anyone can check it was fair." />
       {failed && !view && <Card><div className="card-body"><p className="card-text">Could not load giveaways. Refresh to try again.</p></div></Card>}
       {!view && !failed && <SkelCard rows={3} />}
       {view && (
         <div className="stack">
           {!view.botOn && (
             <div className="notice">
-              <span>Entries come from chat, which Sylva only reads for commands while the chat bot is on. Turn it on to run a giveaway.</span>
+              <span>Entries come from chat, which Moomu only reads for commands while the chat bot is on. Turn it on to run a giveaway.</span>
               <Link className="btn sm" href="/app/commands">Open Commands</Link>
             </div>
           )}
@@ -85,7 +85,7 @@ function Start({ view, onView }: { view: GiveawaysView; onView(v: GiveawaysView)
   };
 
   return (
-    <Card id="give-start" title="Start a giveaway" desc="Sylva posts it in chat, takes one entry per viewer, and draws when you are ready.">
+    <Card id="give-start" title="Start a giveaway" desc="Moomu posts it in chat, takes one entry per viewer, and draws when you are ready.">
       <form className="card-body give-form" onSubmit={(e) => { e.preventDefault(); void start(); }}>
         <label className="field wide" htmlFor="give-prize">
           Prize

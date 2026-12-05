@@ -1,6 +1,6 @@
 //! Tips: viewers pay the streamer directly through the streamer's own Stripe
 //! account (Stripe Connect, direct charges), so the money never passes
-//! through Sylva. Sylva shows the tip page, checks each tip before it is
+//! through Moomu. Moomu shows the tip page, checks each tip before it is
 //! charged, and plays the alert once Stripe confirms the payment.
 //!
 //! This module is the part with no Cloudflare code: the streamer's tip
@@ -16,7 +16,7 @@
 //!    ([`EXCLUDED_METHODS`]).
 //! 2. Every card tip asks for 3D Secure, which moves fraud liability to the
 //!    card's bank when the bank authenticates it.
-//! 3. Checks before charging ([`precheck`]): Sylva-wide blocklist, attempts
+//! 3. Checks before charging ([`precheck`]): Moomu-wide blocklist, attempts
 //!    and declines per address, card country against the
 //!    viewer's country.
 //! 4. Holds after paying ([`hold_reason`]): big tips, first tips, card tips
@@ -31,7 +31,7 @@ use sha2::Sha256;
 
 use crate::alerts::Invalid;
 
-/// Payment methods Sylva never offers for tips.
+/// Payment methods Moomu never offers for tips.
 /// * Bank debits (`sepa_debit`, `us_bank_account`, `bacs_debit`,
 ///   `au_becs_debit`, `acss_debit`): the payer can reverse them for weeks,
 ///   often with no reason needed, and they take days to confirm.
@@ -80,7 +80,7 @@ pub const METHOD_ORDER: &[&str] = &[
     "link",
 ];
 
-/// Methods Sylva means to offer. Not sent to Stripe: Elements with
+/// Methods Moomu means to offer. Not sent to Stripe: Elements with
 /// `allowedPaymentMethodTypes` cannot be confirmed against a PaymentIntent
 /// with automatic payment methods, so the form and the charge both use
 /// EXCLUDED_METHODS instead. Kept to test that the two lists never overlap.
@@ -104,7 +104,7 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "konbini",
 ];
 
-/// The Stripe API version Sylva is written against.
+/// The Stripe API version Moomu is written against.
 pub const STRIPE_VERSION: &str = "2025-03-31.basil";
 
 /// The version sent with Stripe's v2 API (Accounts v2 for streamers' accounts).
@@ -509,7 +509,7 @@ pub enum HoldMode {
     Off,
     /// Held tips alert on their own after `delay_seconds`.
     Delay,
-    /// Held tips wait until someone approves them in Sylva or Sylva Control.
+    /// Held tips wait until someone approves them in Moomu or Moomu Control.
     #[default]
     Approve,
 }
@@ -801,7 +801,7 @@ pub struct Attempt {
     pub card_country: Option<String>,
     /// Whether this is a card (or a wallet that pays with a card).
     pub card: bool,
-    /// On the Sylva-wide or the channel's own blocklist.
+    /// On the Moomu-wide or the channel's own blocklist.
     pub blocked: bool,
     /// Tip attempts from this address or email in the last 10 minutes.
     pub recent_attempts: u32,

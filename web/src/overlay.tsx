@@ -17,7 +17,7 @@ import { Floating, Select } from './dropdown';
 const BUILTIN: Record<'alerts' | 'chat', CustomCode> = { alerts: PILL_ALERTS, chat: TWITCH_CHAT };
 const MAX = 24;
 
-/** The code an overlay runs: Sylva's for the built-ins, with the streamer's values. */
+/** The code an overlay runs: Moomu's for the built-ins, with the streamer's values. */
 export function codeOf(o: Overlay): CustomCode {
   if (o.builtin) {
     const base = BUILTIN[o.builtin];
@@ -124,7 +124,7 @@ function Overlays() {
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      if (o.id === 'alerts') remember('sylva.overlayCopied');
+      if (o.id === 'alerts') remember('moomu.overlayCopied');
       toast(`${o.name} link copied. Paste it into a Browser Source in OBS.`);
     } catch {
       toast('Your browser blocked copying. Open the overlay and copy its address instead.', true);
@@ -430,12 +430,12 @@ function OverlayEditor({ o, link, save, onBack, onCopy, onChange, onDelete }: {
             <div className="card-body adv">
               {o.builtin ? (
                 <>
-                  <p className="card-text">This overlay uses Sylva&apos;s own code, so it gets updates. To change the code, make a copy with New overlay.</p>
+                  <p className="card-text">This overlay uses Moomu&apos;s own code, so it gets updates. To change the code, make a copy with New overlay.</p>
                   <button className="btn sm" type="button" onClick={() => onChange({ ...o, values: {} })}>Reset settings</button>
                 </>
               ) : (
                 <>
-                  <p className="card-text">The overlay&apos;s HTML, CSS, JavaScript and fields. It runs in a sandbox, so it cannot reach your Sylva account.</p>
+                  <p className="card-text">The overlay&apos;s HTML, CSS, JavaScript and fields. It runs in a sandbox, so it cannot reach your Moomu account.</p>
                   <div className="adv-row">
                     <button className="btn sm" type="button" onClick={() => setCodeOpen(true)}><Icon id="code" />Edit code</button>
                     <button className={'btn sm danger' + (sureDelete ? ' armed' : '')} type="button"

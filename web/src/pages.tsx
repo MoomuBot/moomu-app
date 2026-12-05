@@ -2,7 +2,7 @@
 // page for an address that does not exist.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type Kind, type Redemption, type SylvaEvent } from './api';
+import { api, type Kind, type Redemption, type MoomuEvent } from './api';
 import { PAGE, useChannel } from './channel';
 import { FeedRow, groupOf, GROUPS, matchesShown, useTick } from './feed';
 import { Link } from './router';
@@ -63,7 +63,7 @@ export function sendTest(key: string, t: (typeof TESTS)[number]) {
 
 /* ---------------------------------------------------------------- Activity */
 
-const SHOW_KEY = 'sylva.activityShow';
+const SHOW_KEY = 'moomu.activityShow';
 const CHIPS = [{ id: 'all', label: 'All' }, ...GROUPS.filter((g) => g.id !== 'other').map((g) => ({ id: g.id, label: g.label }))];
 
 function savedShow(): string {
@@ -73,7 +73,7 @@ function savedShow(): string {
   } catch { return 'all'; }
 }
 
-type Line = { at: number; key: string; ev?: SylvaEvent; red?: Redemption };
+type Line = { at: number; key: string; ev?: MoomuEvent; red?: Redemption };
 
 const DAY = 86_400_000;
 function dayName(at: number): string {
@@ -98,7 +98,7 @@ export function ActivityPage() {
   const [show, setShowState] = useState(savedShow);
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
-  const [results, setResults] = useState<SylvaEvent[] | null>(null);
+  const [results, setResults] = useState<MoomuEvent[] | null>(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [reds, setReds] = useState<Redemption[]>([]);
@@ -213,7 +213,7 @@ export function ActivityPage() {
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }));
-    a.download = `sylva-activity-${new Date().toLocaleDateString('en-CA')}.csv`;
+    a.download = `moomu-activity-${new Date().toLocaleDateString('en-CA')}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };

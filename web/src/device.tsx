@@ -1,4 +1,4 @@
-// /device: where a streamer approves an app, such as Sylva Control, that showed them
+// /device: where a streamer approves an app, such as Moomu Control, that showed them
 // a code. Signed out visitors sign in first and come back here.
 
 import { useEffect, useState, type FormEvent } from 'react';
@@ -22,7 +22,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = 'Connect an app · Sylva';
+    document.title = 'Connect an app · Moomu';
   }, []);
 
   const check = async (value: string) => {
@@ -67,7 +67,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
   return (
     <div className="site">
       <header className="site-nav">
-        <Link className="brand" href="/" aria-label="Sylva home">
+        <Link className="brand" href="/" aria-label="Moomu home">
           <Logo />
         </Link>
         <span className="spacer" />
@@ -81,7 +81,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
           {me === null && (
             <>
               <h1 id="device-title">Connect an app</h1>
-              <p className="card-text">Sign in to Sylva first, then you can approve the app that showed you a code.</p>
+              <p className="card-text">Sign in to Moomu first, then you can approve the app that showed you a code.</p>
               <a className="btn primary lg full" href={signIn}><Icon id="twitch" />Continue with Twitch</a>
             </>
           )}
@@ -112,7 +112,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
 
           {me && step.at === 'confirm' && (
             <>
-              <h1 id="device-title">Allow {step.app} to use your Sylva?</h1>
+              <h1 id="device-title">Allow {step.app} to use your Moomu?</h1>
               <p className="card-text">Code <b className="mono">{step.code}</b>. Only allow it if you just started signing in to {step.app}.</p>
               <ul className="signin-list" aria-label={`${step.app} will be able to`}>
                 <li><Icon id="check" />See your activity, chat and alert queue</li>

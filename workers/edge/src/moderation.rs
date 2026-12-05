@@ -1,22 +1,22 @@
 //! Chat moderation in the channel's Durable Object: checking each chat line
-//! against the channel's rules (see `sylva_core::moderation`), deleting the
+//! against the channel's rules (see `moomu_core::moderation`), deleting the
 //! message or timing out the chatter through Twitch, the action log, and
 //! lifting a timeout from the log.
 //!
 //! Twitch only lets a moderator, with a user token, delete messages and time
-//! people out. Sylva acts as the streamer with the tokens from the
+//! people out. Moomu acts as the streamer with the tokens from the
 //! `moderation` grant, which the streamer gives on the Moderation page
 //! (`/auth/twitch/start?scopes=moderation`). The token lives only in memory
 //! here, is refreshed when it runs out, and the refreshed one is saved back
 //! to the account, sealed.
 
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-use sylva_core::bot::UserLevel;
-use sylva_core::moderation::{
+use moomu_core::bot::UserLevel;
+use moomu_core::moderation::{
     self, check, preset, Action, ModSettings, Outcome, Preset, Rule, Rules, Trust, STRIKE_RESET_MS,
 };
-use sylva_core::StoredEvent;
+use moomu_core::StoredEvent;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use worker::*;
 
 use crate::bot::sender;
@@ -47,9 +47,11 @@ pub struct PresetInfo {
 pub struct ModView {
     pub settings: ModSettings,
     pub permission: Permission,
-    /// True on a channel of whoever runs Sylva (Worker var
-    /// SYLVA_OPERATOR_IDS), who can fix a missing Sylva_Bot sign in.
+    /// True on a channel of whoever runs Moomu (Worker var
+    /// MOOMU_OPERATOR_IDS), who can fix a missing MoomuBot sign in.
     pub operator: bool,
+    /// The shared bot's Twitch login, for the "/mod <login>" hint.
+    pub bot_login: String,
     pub presets: [(Preset, PresetInfo); 3],
 }
 
@@ -200,6 +202,7 @@ impl ChannelDo {
             settings: self.mod_settings()?,
             permission: self.mod_permission().await?,
             operator: self.is_operator(),
+            bot_login: self.bot_login(),
             presets: [
                 info(Preset::Relaxed),
                 info(Preset::Standard),
@@ -286,28 +289,28 @@ impl ChannelDo {
         let message_id = e.raw["message_id"].as_str().unwrap_or_default();
 
         let moderator = self.moderator_id();
-        let outcome = if e.platform != sylva_core::Platform::Twitch {
+        let outcome = if e.platform != moomu_core::Platform::Twitch {
             // Kick and YouTube act with the streamer's linked account.
             let action = match outcome_kind {
                 Outcome::Delete => crate::platforms::ModAction::Delete,
                 Outcome::Timeout(seconds) => crate::platforms::ModAction::Timeout(seconds),
                 Outcome::Ban => crate::platforms::ModAction::Ban,
             };
-            self.platform_moderate(e, action, &format!("Sylva: {}", rule.notice()))
+            self.platform_moderate(e, action, &format!("Moomu: {}", rule.notice()))
                 .await?
         } else {
             match self.mod_token().await? {
-                Token::No(p) => Err(crate::grants::mod_words(p)),
+                Token::No(p) => Err(crate::grants::mod_words(p, &self.bot_login())),
                 Token::Ok(token) => {
                     let user = App::user(&self.env, &token)?;
-                    let reason = format!("Sylva: {}", rule.notice());
+                    let reason = format!("Moomu: {}", rule.notice());
                     let (status, v) = match outcome_kind {
                     Outcome::Delete => {
                         user.helix(
                             Method::Delete,
                             &format!(
                                 "/moderation/chat?broadcaster_id={broadcaster}&moderator_id={moderator}&message_id={}",
-                                sylva_core::auth::encode(message_id)
+                                moomu_core::auth::encode(message_id)
                             ),
                             None,
                         )
@@ -340,7 +343,7 @@ impl ChannelDo {
                     if (200..300).contains(&status) {
                         Ok(())
                     } else {
-                        Err(crate::grants::mod_refusal(status, &v))
+                        Err(crate::grants::mod_refusal(status, &v, &self.bot_login()))
                     }
                 }
             }
@@ -397,7 +400,7 @@ impl ChannelDo {
         Ok(true)
     }
 
-    /// Whether Sylva has seen at least `messages` chat messages from this
+    /// Whether Moomu has seen at least `messages` chat messages from this
     /// chatter (lines the rules removed never count).
     fn is_regular(&self, user_id: &str, messages: u32) -> Result<bool> {
         #[derive(Deserialize)]
@@ -470,20 +473,20 @@ impl ChannelDo {
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(Err((
                 409,
-                "Sylva has not heard from this channel yet".into(),
+                "Moomu has not heard from this channel yet".into(),
             )));
         };
         let moderator = self.moderator_id();
         let token = match self.mod_token().await? {
             Token::Ok(t) => t,
-            Token::No(p) => return Ok(Err((409, crate::grants::mod_words(p)))),
+            Token::No(p) => return Ok(Err((409, crate::grants::mod_words(p, &self.bot_login())))),
         };
         let (status, v) = App::user(&self.env, &token)?
             .helix(
                 Method::Delete,
                 &format!(
                     "/moderation/bans?broadcaster_id={broadcaster}&moderator_id={moderator}&user_id={}",
-                    sylva_core::auth::encode(&entry.user_id)
+                    moomu_core::auth::encode(&entry.user_id)
                 ),
                 None,
             )
@@ -495,7 +498,10 @@ impl ChannelDo {
                 .as_str()
                 .is_some_and(|m| m.to_lowercase().contains("not banned"));
         if !(200..300).contains(&status) && !gone {
-            return Ok(Err((502, crate::grants::mod_refusal(status, &v))));
+            return Ok(Err((
+                502,
+                crate::grants::mod_refusal(status, &v, &self.bot_login()),
+            )));
         }
         self.sql.exec(
             "UPDATE mod_log SET undone_at = ? WHERE id = ?",

@@ -1,8 +1,8 @@
 //! The normalized event model.
 //!
 //! Every platform adapter turns its own payloads into [`Event`]. The shape follows
-//! Sylva Control's `Activity` (same kind names, same optional fields) so Sylva Control can read
-//! Sylva events with almost no mapping, and adds what Sylva needs on top: the
+//! Moomu Control's `Activity` (same kind names, same optional fields) so Moomu Control can read
+//! Moomu events with almost no mapping, and adds what Moomu needs on top: the
 //! platform, a dedupe id, an actor and the original payload.
 
 use serde::{Deserialize, Serialize};
@@ -14,9 +14,9 @@ use serde_json::Value;
 pub enum Platform {
     #[default]
     Twitch,
-    /// Events made by Sylva itself, such as the "Try it" test button.
-    Sylva,
-    /// Tips paid on Sylva's tip page, through the streamer's own Stripe.
+    /// Events made by Moomu itself, such as the "Try it" test button.
+    Moomu,
+    /// Tips paid on Moomu's tip page, through the streamer's own Stripe.
     Stripe,
     /// Kick, through its public API and webhooks (see `crate::kick`).
     Kick,
@@ -31,7 +31,7 @@ impl Platform {
     pub fn as_str(self) -> &'static str {
         match self {
             Platform::Twitch => "twitch",
-            Platform::Sylva => "sylva",
+            Platform::Moomu => "sylva",
             Platform::Stripe => "stripe",
             Platform::Kick => "kick",
             Platform::Youtube => "youtube",
@@ -39,14 +39,14 @@ impl Platform {
         }
     }
 
-    /// The streaming platforms a streamer can link to their Sylva channel,
+    /// The streaming platforms a streamer can link to their Moomu channel,
     /// besides Twitch, which they sign in with.
     pub const LINKABLE: [Platform; 3] = [Platform::Kick, Platform::Youtube, Platform::Tiktok];
 
     pub fn parse(s: &str) -> Option<Platform> {
         Some(match s {
             "twitch" => Platform::Twitch,
-            "sylva" => Platform::Sylva,
+            "sylva" => Platform::Moomu,
             "stripe" => Platform::Stripe,
             "kick" => Platform::Kick,
             "youtube" => Platform::Youtube,
@@ -59,7 +59,7 @@ impl Platform {
     pub fn label(self) -> &'static str {
         match self {
             Platform::Twitch => "Twitch",
-            Platform::Sylva => "Sylva",
+            Platform::Moomu => "Moomu",
             Platform::Stripe => "Stripe",
             Platform::Kick => "Kick",
             Platform::Youtube => "YouTube",
@@ -80,10 +80,10 @@ impl Platform {
         }
     }
 
-    /// A chatter id as Sylva stores it: see [`Platform::of_user_id`].
+    /// A chatter id as Moomu stores it: see [`Platform::of_user_id`].
     pub fn user_id(self, raw_id: &str) -> String {
         match self {
-            Platform::Twitch | Platform::Sylva | Platform::Stripe => raw_id.to_string(),
+            Platform::Twitch | Platform::Moomu | Platform::Stripe => raw_id.to_string(),
             p => format!("{}:{raw_id}", p.as_str()),
         }
     }
@@ -98,7 +98,7 @@ impl Platform {
 }
 
 /// Chat details that every platform has in some form, in one shape, so
-/// overlays, Sylva Chat and Sylva Control can draw a line from any platform
+/// overlays, Moomu Chat and Moomu Control can draw a line from any platform
 /// without reading each platform's payload. Set on chat events from Kick and
 /// YouTube; Twitch lines keep their EventSub payload in `raw` as before.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -144,7 +144,7 @@ pub struct ChatReply {
     pub text: String,
 }
 
-/// The feed categories. Names match Sylva Control's `ActivityKind`, plus `Chat`.
+/// The feed categories. Names match Moomu Control's `ActivityKind`, plus `Chat`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum EventKind {

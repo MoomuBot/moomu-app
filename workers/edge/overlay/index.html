@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sylva overlay</title>
+<title>Moomu overlay</title>
 <style>
-  /* Sylva's overlay for OBS. One page, several widgets: the alert box (the
+  /* Moomu's overlay for OBS. One page, several widgets: the alert box (the
      default); with ?widget= an event list, a latest or top label, a goal bar
      or a chat box; and with ?scene every widget at once, placed the way the
      streamer published it in the editor. Flat surfaces, 1px borders, one
@@ -130,12 +130,12 @@
   const nameOf = (e) => (e.actor ? e.actor.displayName : 'Anonymous');
 
   // Exposed for automated tests.
-  window.sylva = { widget, shown: [], acked: [], data: null, scene: null };
+  window.moomu = { widget, shown: [], acked: [], data: null, scene: null };
 
   // The built-in widgets (pill alerts and Twitch-style chat), put in by the
   // server. The alert box and chat box show them, and so does a channel that
   // has not published a layout yet.
-  const DEFAULTS = /*SYLVA_DEFAULTS*/null;
+  const DEFAULTS = /*MOOMU_DEFAULTS*/null;
   const DEFAULT_ITEMS = [
     { id: 'default-alerts', widget: 'alerts', x: 0, y: 0, w: 1920, h: 1080 },
     { id: 'default-chat', widget: 'chat', x: 1476, y: 120, w: 420, h: 840 },
@@ -239,7 +239,7 @@
         if (frame.alertId === current) return;
         clearTimeout(timer);
         current = frame.alertId;
-        window.sylva.shown.push(frame.alertId);
+        window.moomu.shown.push(frame.alertId);
         const view = frame.view || fallbackView(frame.event);
         stage.textContent = '';
         const card = el('div', 'card k');
@@ -476,7 +476,7 @@
     let pending = null;
     const queue = [];
     const post = (m) => {
-      const msg = Object.assign({ sylva: true }, m);
+      const msg = Object.assign({ moomu: true }, m);
       if (ready) frame.contentWindow.postMessage(msg, '*'); else queue.push(msg);
     };
     const finish = (id) => {
@@ -487,16 +487,16 @@
       ack(id);
     };
     const onMessage = (m) => {
-      if (m.source !== frame.contentWindow || !m.data || m.data.sylvaFrame !== true) return;
+      if (m.source !== frame.contentWindow || !m.data || m.data.moomuFrame !== true) return;
       if (m.data.type === 'ready' && !ready) {
         ready = true;
         frame.contentWindow.postMessage({
           sylva: true, type: 'load', html: code.html, css: code.css, js: code.js,
           fields: code.fields, values: code.values, alerts: !!code.alerts,
-          data: window.sylva.data, channel: '',
+          data: window.moomu.data, channel: '',
         }, '*');
         queue.splice(0).forEach((q) => frame.contentWindow.postMessage(q, '*'));
-        assetsReady.then((a) => { if (a) frame.contentWindow.postMessage({ sylva: true, type: 'assets', assets: a }, '*'); });
+        assetsReady.then((a) => { if (a) frame.contentWindow.postMessage({ moomu: true, type: 'assets', assets: a }, '*'); });
       } else if (m.data.type === 'shown') {
         if (!pending || pending.f.alertId !== m.data.id || m.data.id !== current) return;
         const p = pending;
@@ -522,7 +522,7 @@
         if (f.alertId === current) return;
         if (current !== null) finish(current);
         current = f.alertId;
-        window.sylva.shown.push(f.alertId);
+        window.moomu.shown.push(f.alertId);
         const base = f.view || fallbackView(f.event);
         // The page plays the alert's sound; the widget gets links to both.
         const view = Object.assign({}, base, {
@@ -582,7 +582,7 @@
         heard = Date.now();
         let f;
         try { f = JSON.parse(m.data); } catch (x) { return; }
-        // Reload overlays (from Sylva Control or the dashboard): load the page again.
+        // Reload overlays (from Moomu Control or the dashboard): load the page again.
         if (f && f.type === 'reload') { location.reload(); return; }
         if (f && f.type !== 'pong') onFrame(f);
       };
@@ -663,7 +663,7 @@
     let lastSeq = 0;
     return socket('widget', (f) => {
       if (f.type === 'widgets') {
-        window.sylva.data = f;
+        window.moomu.data = f;
         lastSeq = Math.max(lastSeq, ...f.recent.map((e) => e.seq), ...f.chat.map((e) => e.seq), 0);
         if (onData) onData(f);
         targets().forEach((w) => w.data && w.data(f));
@@ -672,7 +672,7 @@
         lastSeq = f.seq;
         targets().forEach((w) => w.event && w.event(f));
       } else if (f.type === 'top') {
-        if (window.sylva.data) window.sylva.data.top = f.top;
+        if (window.moomu.data) window.moomu.data.top = f.top;
         targets().forEach((w) => w.top && w.top(f.top));
       } else if (f.type === 'open') setState('widgets', 'connected');
       else if (f.type === 'closed') setState('widgets', f.replaced ? 'this link was replaced' : 'reconnecting');
@@ -697,14 +697,14 @@
       res = r && r !== 1080 ? r : null;
       host.className = res ? 'stage-design' : 'stage-fill';
       fit();
-      window.sylva.resolution = res || 1080;
+      window.moomu.resolution = res || 1080;
     };
     // The alert on screen now, so a widget made again (new settings) picks it
     // up instead of leaving the queue waiting for an answer that never comes.
     let live = null;
     const ack = (aid) => {
       if (live && live.alertId === aid) live = null;
-      if (alertConn && alertConn.send({ type: 'ack', alertId: aid })) window.sylva.acked.push(aid);
+      if (alertConn && alertConn.send({ type: 'ack', alertId: aid })) window.moomu.acked.push(aid);
     };
     const ring = (kind) => {
       if (soundOff) return;
@@ -744,7 +744,7 @@
       if (!alerts && alertConn) { alertConn.close(); alertConn = null; delete states.alerts; }
       setState('overlay', o.name || o.code.name || id);
     };
-    window.sylva.overlay = id;
+    window.moomu.overlay = id;
     const proxy = {
       data: (d) => { if (w) w.data(d); },
       event: (e) => { if (!alerts) ring(e.kind); if (w) w.event(e); },
@@ -765,7 +765,7 @@
       overlayPage(host, overlayId);
     } else if (!WIDGETS[widget]) {
       let conn = null;
-      const box = alertBox((id) => { if (conn.send({ type: 'ack', alertId: id })) window.sylva.acked.push(id); });
+      const box = alertBox((id) => { if (conn.send({ type: 'ack', alertId: id })) window.moomu.acked.push(id); });
       host.appendChild(box.node);
       conn = alertConnection(box);
     } else {
@@ -789,7 +789,7 @@
   let alertConn = null;
   const ackAlert = (id) => {
     if (live && live.alertId === id) live = null;
-    if (alertConn && alertConn.send({ type: 'ack', alertId: id })) window.sylva.acked.push(id);
+    if (alertConn && alertConn.send({ type: 'ack', alertId: id })) window.moomu.acked.push(id);
   };
   const box = alertBox(ackAlert);
   // Alerts go to the alert box, or to a custom widget that plays them.
@@ -806,7 +806,7 @@
 
   const build = (published, data) => {
     version = published ? published.version : 0;
-    window.sylva.scene = published || null;
+    window.moomu.scene = published || null;
     drawn.forEach((w) => w.remove && w.remove());
     sceneEl.textContent = '';
     drawn = [];

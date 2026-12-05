@@ -1,10 +1,10 @@
 // Shared helpers for the test scripts. They talk to a running Worker
-// (local `npm run dev` by default) exactly as Twitch, OBS and Sylva Control would.
+// (local `npm run dev` by default) exactly as Twitch, OBS and Moomu Control would.
 import { createHmac, randomUUID } from 'node:crypto';
 
-export const BASE = process.env.SYLVA_URL || 'http://localhost:8787';
+export const BASE = process.env.MOOMU_URL || 'http://localhost:8787';
 export const SECRET = process.env.TWITCH_EVENTSUB_SECRET || 'local-dev-secret-change-me';
-export const ADMIN = process.env.SYLVA_ADMIN_TOKEN || 'local-dev-admin-token';
+export const ADMIN = process.env.MOOMU_ADMIN_TOKEN || 'local-dev-admin-token';
 
 export const randomChannelId = () => String(Math.floor(1e9 + Math.random() * 9e9));
 

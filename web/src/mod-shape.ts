@@ -5,7 +5,7 @@
 
 import type { ModSettings, ModView } from './api';
 
-/** Messages Sylva has to have seen before a chatter counts as a regular. */
+/** Messages Moomu has to have seen before a chatter counts as a regular. */
 export const DEFAULT_REGULARS = 50;
 
 type Loose<T> = { [K in keyof T]?: T[K] | null };

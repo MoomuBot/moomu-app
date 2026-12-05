@@ -1,6 +1,6 @@
 // The Moderation page: pick how strict chat should be, tune each filter,
-// and read what Sylva did. Saves as you go. The rules match
-// crates/sylva-core/src/moderation.rs, which checks every save again.
+// and read what Moomu did. Saves as you go. The rules match
+// crates/moomu-core/src/moderation.rs, which checks every save again.
 
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -13,7 +13,7 @@ import { errorText, Gate, Icon, SaveState, Seg, Skel, SkelRows, Switch, useAutos
 import { Select } from './dropdown';
 
 const PRESETS: { id: ModPreset; label: string; what: string }[] = [
-  { id: 'off', label: 'Off', what: 'Sylva leaves your chat alone. Twitch AutoMod and your moderators still work as usual.' },
+  { id: 'off', label: 'Off', what: 'Moomu leaves your chat alone. Twitch AutoMod and your moderators still work as usual.' },
   { id: 'relaxed', label: 'Relaxed', what: 'Only links, banned words and glitched text. Subscribers are trusted.' },
   { id: 'standard', label: 'Standard', what: 'Catches the usual spam: links, shouting, symbol walls, emote floods and very long messages.' },
   { id: 'strict', label: 'Strict', what: 'Tighter limits, and a short timeout from the first message that breaks a rule.' },
@@ -78,7 +78,7 @@ const MAX_WORDS = 200;
 const MAX_WORD_LEN = 50;
 const MAX_SITES = 50;
 
-/** A banned word as Sylva stores it: trimmed, lower case, single spaces. */
+/** A banned word as Moomu stores it: trimmed, lower case, single spaces. */
 function cleanWord(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ').toLowerCase();
 }
@@ -138,37 +138,37 @@ export function ModerationPage() {
 
   return (
     <div className="page moderation-page">
-      <PageHead title="Moderation" desc="Sylva cleans up chat for you. It removes the message first, and times out chatters who keep going.">
+      <PageHead title="Moderation" desc="Moomu cleans up chat for you. It removes the message first, and times out chatters who keep going.">
         <SaveState saving={mod.saving} savedAt={mod.savedAt} canUndo={mod.canUndo} onUndo={mod.undo} />
       </PageHead>
       {failed && !view && <div className="notice danger" role="alert">Could not load moderation. Refresh to try again.</div>}
       {view?.permission === 'notMod' && (
         <div className="notice">
           <span>
-            Sylva moderates as <b>Sylva_Bot</b>, so deletes, timeouts and bans never show as {ch.can.own ? 'you' : ch.name}.
-            Make it a moderator first: type <code>/mod sylva_bot</code> in {ch.can.own ? 'your' : `${ch.name}'s`} chat.
+            Moomu moderates as <b>MoomuBot</b>, so deletes, timeouts and bans never show as {ch.can.own ? 'you' : ch.name}.
+            Make it a moderator first: type <code>/mod {view.botLogin}</code> in {ch.can.own ? 'your' : `${ch.name}'s`} chat.
           </span>
         </div>
       )}
       {view?.permission === 'botMissing' && (view.operator && ch.can.own ? (
         <div className="notice">
           <span>
-            Your rules are paused because Sylva_Bot has not given Sylva permission to moderate yet.
-            Sign in to Twitch as <b>sylva_bot</b> (a private window is easiest), then open Set up Sylva_Bot and choose Authorize.
+            Your rules are paused because MoomuBot has not given Moomu permission to moderate yet.
+            Sign in to Twitch as <b>{view.botLogin}</b> (a private window is easiest), then open Set up MoomuBot and choose Authorize.
           </span>
-          <a className="btn primary sm" href="/auth/twitch/bot" target="_blank" rel="noopener"><Icon id="twitch" />Set up Sylva_Bot</a>
+          <a className="btn primary sm" href="/auth/twitch/bot" target="_blank" rel="noopener"><Icon id="twitch" />Set up MoomuBot</a>
         </div>
       ) : (
-        <div className="notice"><span>Sylva_Bot is not set up to moderate yet, so your rules are paused. Sylva is fixing this, and nothing is needed from you.</span></div>
+        <div className="notice"><span>MoomuBot is not set up to moderate yet, so your rules are paused. Moomu is fixing this, and nothing is needed from you.</span></div>
       ))}
       {(view?.permission === 'missing' || view?.permission === 'expired') && (
         <div className="notice">
           <span>
             {!ch.can.own
-              ? `Sylva cannot moderate ${ch.name}'s chat until ${ch.name} allows it on this page.`
+              ? `Moomu cannot moderate ${ch.name}'s chat until ${ch.name} allows it on this page.`
               : view.permission === 'expired'
-                ? 'Twitch no longer accepts Sylva’s permission to moderate. Allow it again to keep your rules working.'
-                : 'Sylva needs your permission to remove messages and time out chatters in your chat.'}
+                ? 'Twitch no longer accepts Moomu’s permission to moderate. Allow it again to keep your rules working.'
+                : 'Moomu needs your permission to remove messages and time out chatters in your chat.'}
           </span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow moderation</a>}
         </div>
@@ -245,7 +245,7 @@ export function ModerationPage() {
                   <div className="gr">
                     <div className="gr-main">
                       <div className="t1">Regulars</div>
-                      <div className="t2">Chatters without a badge count as regulars once Sylva has seen this many of their messages</div>
+                      <div className="t2">Chatters without a badge count as regulars once Moomu has seen this many of their messages</div>
                     </div>
                     <div className="gr-ctl">
                       <NumberField label="Messages to be a regular" value={draft.regulars} min={1} max={MAX_REGULARS} onChange={(n) => mod.set({ ...draft, regulars: n }, true)} />
@@ -431,7 +431,7 @@ function TryBox({ draft }: { draft: ModSettings | null }) {
     const ladder = r.steps.map((x, i) => (i === 0 ? timeoutText(x) : timeoutText(x).toLowerCase())).join(', then ');
     if (draft.preset === 'off') answer = 'Moderation is off, so nothing happens.';
     else if (r.skipped && r.rule) answer = <>{RULE_NAMES[r.rule]} would catch this, but that filter skips {who}.</>;
-    else if (r.skipped) answer = <>Sylva never moderates {who} with these settings.</>;
+    else if (r.skipped) answer = <>Moomu never moderates {who} with these settings.</>;
     else if (r.rule) answer = <><b>{RULE_NAMES[r.rule]}</b> catches this. {r.action ? actionText(r.action) + '.' : ladder + '.'}</>;
     else answer = 'Nothing catches this.';
   }

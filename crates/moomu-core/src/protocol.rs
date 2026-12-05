@@ -1,4 +1,4 @@
-//! Frames on the realtime websocket that overlays, the dashboard and Sylva Control use.
+//! Frames on the realtime websocket that overlays, the dashboard and Moomu Control use.
 //!
 //! Every frame is one JSON object with a `type` field.
 //!
@@ -37,7 +37,7 @@ pub const PING: &str = r#"{"type":"ping"}"#;
 pub const PONG: &str = r#"{"type":"pong"}"#;
 
 /// What kind of client is connected. Overlays receive `play` frames and their
-/// acks drive the alert queue; feeds (dashboard, Sylva Control) only watch; widgets
+/// acks drive the alert queue; feeds (dashboard, Moomu Control) only watch; widgets
 /// (event list, labels, goal, chat box) watch and get `widgets` frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,7 +73,7 @@ pub enum ClientFrame {
     Ping,
 }
 
-/// Readable alert queue state. This is what Sylva Control could never get from SE.
+/// Readable alert queue state. This is what Moomu Control could never get from SE.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlertState {
@@ -116,7 +116,7 @@ pub enum ServerFrame {
     Top {
         top: Vec<crate::scene::TopEntry>,
     },
-    /// Tips waiting for approval changed (sent to the dashboard and Sylva Control,
+    /// Tips waiting for approval changed (sent to the dashboard and Moomu Control,
     /// which then read `GET tips/held`).
     Tips {
         held: u32,
@@ -128,7 +128,7 @@ pub enum ServerFrame {
     },
 }
 
-/// Commands from the dashboard or Sylva Control (`POST /v1/channels/{key}/alerts/{action}`).
+/// Commands from the dashboard or Moomu Control (`POST /v1/channels/{key}/alerts/{action}`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AlertAction {

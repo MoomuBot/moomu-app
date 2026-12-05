@@ -3,7 +3,7 @@
 //! kept in the channel's config as JSON and sent to overlay pages with the
 //! widget data, so an edit shows on stream at once.
 //!
-//! `alerts` and `chat` are the built-in overlays. They use Sylva's own widget
+//! `alerts` and `chat` are the built-in overlays. They use Moomu's own widget
 //! code (put into the overlay page by the server), with the streamer's field
 //! values and sounds on top, and they always exist: the plain overlay link
 //! and `&widget=chat` show them, so links made before overlays existed keep
@@ -43,7 +43,7 @@ fn full() -> f64 {
 pub(crate) struct Overlay {
     pub id: String,
     pub name: String,
-    /// `alerts` or `chat` for the built-in overlays, which take Sylva's code.
+    /// `alerts` or `chat` for the built-in overlays, which take Moomu's code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
     /// Field values for a built-in overlay.

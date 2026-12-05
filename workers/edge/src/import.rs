@@ -1,15 +1,15 @@
 //! `POST .../import/streamelements`: bring a channel's commands, timers and
-//! loyalty points over from StreamElements (see `sylva_core::import`). The
+//! loyalty points over from StreamElements (see `moomu_core::import`). The
 //! owner's StreamElements JWT is used for this one request and never kept.
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use sylva_core::event::Actor;
-use sylva_core::import::{
+use moomu_core::event::Actor;
+use moomu_core::import::{
     activities_query, add_commands, add_timers, created_ms, history_len, history_rows,
     history_span, past_streams, point_rows, stream_detail, watch_rows, Skipped, HISTORY_ASKS,
     MAX_POINT_USERS, SE_API,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -87,7 +87,7 @@ impl ChannelDo {
     async fn se_get(&self, token: &str, path: &str) -> Result<(u16, Value)> {
         let base = self
             .env
-            .var("SYLVA_SE_URL")
+            .var("MOOMU_SE_URL")
             .map(|v| v.to_string().trim().trim_end_matches('/').to_string())
             .ok()
             .filter(|v| !v.is_empty())
@@ -147,7 +147,7 @@ impl ChannelDo {
                         "StreamElements did not send your counters ({status})."
                     )));
                 }
-                let (n, skipped) = sylva_core::import::add_counters(&mut settings, &list);
+                let (n, skipped) = moomu_core::import::add_counters(&mut settings, &list);
                 out.counters = n;
                 out.skipped.extend(skipped);
             }
@@ -194,7 +194,7 @@ impl ChannelDo {
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Points for {missing} viewer{}", if missing == 1 { "" } else { "s" }),
-                    why: "Their Twitch name no longer exists, or they already have more points in Sylva".into(),
+                    why: "Their Twitch name no longer exists, or they already have more points in Moomu".into(),
                 });
             }
         }
@@ -220,7 +220,7 @@ impl ChannelDo {
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Watch time for {missing} viewer{}", if missing == 1 { "" } else { "s" }),
-                    why: "Their Twitch name no longer exists, or they already have more watch time in Sylva".into(),
+                    why: "Their Twitch name no longer exists, or they already have more watch time in Moomu".into(),
                 });
             }
         }
@@ -231,12 +231,12 @@ impl ChannelDo {
                     "StreamElements did not send your points settings ({status})."
                 )));
             }
-            let s = sylva_core::import::loyalty_from_se(&v, self.loyalty_settings()?);
+            let s = moomu_core::import::loyalty_from_se(&v, self.loyalty_settings()?);
             self.save_loyalty_settings(&s).await?;
             out.loyalty = true;
             out.skipped.push(Skipped {
                 what: "The subscriber multiplier and the tip bonus".into(),
-                why: "Sylva pays subs and tips with its own bonuses instead".into(),
+                why: "Moomu pays subs and tips with its own bonuses instead".into(),
             });
         }
         if r.store {
@@ -247,7 +247,7 @@ impl ChannelDo {
                 )));
             }
             let mut store = self.store_settings()?;
-            let (n, skipped) = sylva_core::import::add_store_items(&mut store, &list);
+            let (n, skipped) = moomu_core::import::add_store_items(&mut store, &list);
             out.skipped.extend(skipped);
             if n > 0 {
                 if let Err(m) = self.save_store_settings(store)? {
@@ -264,7 +264,7 @@ impl ChannelDo {
             let (status, v) = self
                 .se_get(
                     &token,
-                    &format!("/chatstats/{}/stats", sylva_core::auth::encode(&login)),
+                    &format!("/chatstats/{}/stats", moomu_core::auth::encode(&login)),
                 )
                 .await?;
             if status != 200 || login.is_empty() {
@@ -272,7 +272,7 @@ impl ChannelDo {
                     "StreamElements did not send your chat stats ({status})."
                 )));
             }
-            let stats = sylva_core::import::se_chat_stats(&v);
+            let stats = moomu_core::import::se_chat_stats(&v);
             out.chat_messages = stats.total;
             self.import_chat_stats(&stats).await?;
         }
@@ -289,7 +289,7 @@ impl ChannelDo {
     }
 
     /// Bring over StreamElements' activity history and past streams, up to
-    /// the first thing Sylva itself recorded, so nothing counts twice.
+    /// the first thing Moomu itself recorded, so nothing counts twice.
     /// Returns how many activities and streams were added or refreshed.
     async fn import_history(
         &self,
@@ -467,7 +467,7 @@ impl ChannelDo {
             .unwrap_or(0.0) as usize)
     }
 
-    /// Whether Sylva recorded a stream of its own over this time.
+    /// Whether Moomu recorded a stream of its own over this time.
     fn recorded_overlap(&self, start: i64, end: i64) -> Result<bool> {
         Ok(self
             .sql
@@ -577,7 +577,7 @@ impl ChannelDo {
     }
 
     /// Give each viewer their StreamElements points, when that is more than
-    /// they have in Sylva, so running the import twice changes nothing.
+    /// they have in Moomu, so running the import twice changes nothing.
     async fn import_points(&self, rows: &[(String, i64)]) -> Result<usize> {
         let now = Date::now().as_millis() as i64;
         let mut done = 0;

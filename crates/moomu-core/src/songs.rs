@@ -1,11 +1,11 @@
-//! Song requests: viewers ask for a song with `!sr`, and Sylva puts it
+//! Song requests: viewers ask for a song with `!sr`, and Moomu puts it
 //! straight into the streamer's own Spotify queue.
 //!
 //! Who owns what:
 //! * Spotify owns the playback queue. Its Web API can add to the queue but
 //!   has no way to take a song out of it, so a removed request stays in
-//!   Spotify's queue and Sylva skips it when it comes up.
-//! * Sylva keeps the list of requests (who asked for what) in the channel's
+//!   Spotify's queue and Moomu skips it when it comes up.
+//! * Moomu keeps the list of requests (who asked for what) in the channel's
 //!   Durable Object, because Spotify's queue does not say who added a song.
 //!   [`reconcile`] lines that list up with what Spotify is playing.
 //!
@@ -183,12 +183,12 @@ pub struct Song {
     pub by_id: String,
     pub at: i64,
     /// Taken out by the streamer or a moderator. It is still in Spotify's
-    /// queue (Spotify can't take songs out), so Sylva skips it there.
+    /// queue (Spotify can't take songs out), so Moomu skips it there.
     #[serde(default)]
     pub removed: bool,
 }
 
-/// What the streamer's Spotify is playing, as Sylva last read it.
+/// What the streamer's Spotify is playing, as Moomu last read it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NowPlaying {
@@ -208,9 +208,9 @@ pub struct NowPlaying {
     pub at: i64,
 }
 
-/// Everything a song requests page or Sylva Control needs.
+/// Everything a song requests page or Moomu Control needs.
 ///
-/// The field names differ from the old queue Sylva Control played from
+/// The field names differ from the old queue Moomu Control played from
 /// (`current`, `queue`, `playback`), so an older Control never starts a song.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,7 +242,7 @@ pub struct SongsView {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpotifyLink {
-    /// This Sylva server has a Spotify app set up.
+    /// This Moomu server has a Spotify app set up.
     pub ready: bool,
     /// The Spotify account's display name, when connected.
     pub name: Option<String>,
@@ -250,7 +250,7 @@ pub struct SpotifyLink {
     /// Premium, which adding to the queue needs.
     #[serde(default)]
     pub needs_premium: bool,
-    /// The sign in predates `!songlike`, so Spotify won't let Sylva save
+    /// The sign in predates `!songlike`, so Spotify won't let Moomu save
     /// songs to Liked Songs until the streamer connects again.
     #[serde(default)]
     pub needs_reconnect: bool,
@@ -328,7 +328,7 @@ pub struct Reconciled {
     pub skip: bool,
 }
 
-/// Line Sylva's requests up with the track Spotify plays now (`None` when
+/// Line Moomu's requests up with the track Spotify plays now (`None` when
 /// nothing plays or Spotify can't be read, which changes nothing).
 ///
 /// Requests go into Spotify's queue in the order they were asked for, so

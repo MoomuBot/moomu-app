@@ -31,7 +31,7 @@ function Frame({ signedIn, stats, children }: { signedIn: boolean; stats?: boole
       <SiteHeader>
         {stats && <Link className="ch-section" href="/c">Chat stats</Link>}
         <span className="spacer" />
-        {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Sylva?</Link>}
+        {signedIn ? <Link className="btn" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link> : <Link className="btn" href="/">What is Moomu?</Link>}
       </SiteHeader>
       {children}
       <SiteFooter />
@@ -44,7 +44,7 @@ function Missing({ login, failed }: { login: string; failed: boolean }) {
     <main id="content" className="prose wrap">
       <h1>{failed ? 'Something went wrong' : 'No channel here'}</h1>
       <p className="prose-lede">
-        {failed ? 'Sylva could not be reached. Refresh to try again.' : `${login} does not use Sylva, or the link is mistyped.`}
+        {failed ? 'Moomu could not be reached. Refresh to try again.' : `${login} does not use Moomu, or the link is mistyped.`}
       </p>
     </main>
   );
@@ -88,7 +88,7 @@ export function ChannelPage({ login, tab, signedIn }: { login: string; tab: Chan
   useEffect(() => {
     const who = typeof profile === 'object' && profile ? profile.name : login;
     const what = tab === 'profile' ? '' : tab === 'leaderboard' ? ' leaderboard' : tab === 'songs' ? ' song requests' : ' chat commands';
-    document.title = `${who}${what} · Sylva`;
+    document.title = `${who}${what} · Moomu`;
   }, [profile, login, tab]);
 
   if (profile === 'missing' || profile === 'failed') {
@@ -163,7 +163,7 @@ function LeaderboardTab({ p }: { p: PublicProfile }) {
 
 function CommandsTab({ p }: { p: PublicProfile }) {
   const data = useLoad<PublicCommands | null>(() => (p.bot ? api.publicCommands(p.login) : Promise.resolve(null)), [p.login, p.bot]);
-  if (!p.bot) return <section className="card"><p className="empty">{p.name} does not have Sylva’s chat bot turned on.</p></section>;
+  if (!p.bot) return <section className="card"><p className="empty">{p.name} does not have Moomu’s chat bot turned on.</p></section>;
   if (data === null) return <section className="card"><SkelRows n={5} tile={false} /></section>;
   if (data === 'missing' || data === 'failed') {
     return <section className="card"><p className="empty">The commands could not be loaded. Refresh to try again.</p></section>;
@@ -260,13 +260,13 @@ function List({ id, title, empty, children }: { id: string; title: string; empty
   );
 }
 
-/** The streamers on Sylva whose chats sent the most messages. */
+/** The streamers on Moomu whose chats sent the most messages. */
 function TopStreamers({ limit, current }: { limit: number; current?: string }) {
   const top = useLoad(() => api.chatTop(), []);
   const rows = typeof top === 'object' && top ? top.slice(0, limit) : [];
   return (
     <section className="card ch-top" aria-labelledby="cs-top">
-      <div className="card-head"><div><h2 id="cs-top">Top streamers on Sylva</h2><p>By messages sent in their chat.</p></div></div>
+      <div className="card-head"><div><h2 id="cs-top">Top streamers on Moomu</h2><p>By messages sent in their chat.</p></div></div>
       {top === null
         ? <SkelRows n={4} tile={false} />
         : rows.length === 0
@@ -284,10 +284,10 @@ function TopStreamers({ limit, current }: { limit: number; current?: string }) {
   );
 }
 
-/** /c: chat stats home, with a search and the top streamers on Sylva. */
+/** /c: chat stats home, with a search and the top streamers on Moomu. */
 export function ChatStatsHome({ signedIn }: { signedIn: boolean }) {
   const [q, setQ] = useState('');
-  useEffect(() => { document.title = 'Chat stats · Sylva'; }, []);
+  useEffect(() => { document.title = 'Chat stats · Moomu'; }, []);
   const go = () => {
     const login = q.trim().replace(/^@/, '').toLowerCase();
     if (/^[a-z0-9_]{1,25}$/.test(login)) navigate(`/c/${login}`);
@@ -297,7 +297,7 @@ export function ChatStatsHome({ signedIn }: { signedIn: boolean }) {
       <main id="content" className="wrap ch">
         <div className="pub-head">
           <h1 className="ch-title">Chat stats</h1>
-          <p className="prose-lede">Messages, top chatters, emotes and commands for every channel on Sylva.</p>
+          <p className="prose-lede">Messages, top chatters, emotes and commands for every channel on Moomu.</p>
           <form className="pub-look" onSubmit={(e) => { e.preventDefault(); go(); }}>
             <label className="sr-only" htmlFor="cs-q">Twitch channel</label>
             <input id="cs-q" className="input" placeholder="Twitch channel" maxLength={26} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -315,7 +315,7 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
   const data = useLoad(() => api.chatStats(login), [login]);
 
   useEffect(() => {
-    document.title = `${typeof data === 'object' && data ? data.channel.name : login} chat stats · Sylva`;
+    document.title = `${typeof data === 'object' && data ? data.channel.name : login} chat stats · Moomu`;
   }, [data, login]);
 
   if (data === 'missing' || data === 'failed') {
@@ -346,8 +346,8 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
         </section>
         <p className="ch-note">
           {data.imported
-            ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted by StreamElements, then Sylva’s own count${since ? ` since ${since}` : ''}. `
-            : since ? `Counted since ${since}. ` : 'Sylva starts counting with the next chat message. '}
+            ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted by StreamElements, then Moomu’s own count${since ? ` since ${since}` : ''}. `
+            : since ? `Counted since ${since}. ` : 'Moomu starts counting with the next chat message. '}
           Chat bots, test events and removed messages are left out.
         </p>
 

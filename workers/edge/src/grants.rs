@@ -1,10 +1,10 @@
 //! Tokens for the extra permissions a streamer gives one feature at a time
-//! (`sylva_core::auth::GRANTS`), such as moderation. The channel finds its
+//! (`moomu_core::auth::GRANTS`), such as moderation. The channel finds its
 //! owner's account, opens the sealed grant, refreshes it when it runs out and
 //! saves the refreshed one back, sealed. Plain tokens live only in memory.
 
+use moomu_core::auth::{can_moderate, has_grant, open, parse_key, seal};
 use serde::Serialize;
-use sylva_core::auth::{can_moderate, has_grant, open, parse_key, seal};
 use worker::*;
 
 use crate::account::{Grant, Lookup};
@@ -12,24 +12,24 @@ use crate::channel::ChannelDo;
 use crate::twitch_api;
 use crate::util::random_bytes;
 
-/// Whether Sylva has a feature's permission for this channel.
+/// Whether Moomu has a feature's permission for this channel.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
-    /// Sylva has the scopes and a working token.
+    /// Moomu has the scopes and a working token.
     Ok,
     /// The streamer has not allowed moderation yet.
     Missing,
     /// They had, but Twitch no longer accepts the token. Allowing again fixes it.
     Expired,
-    /// Sylva_Bot moderates, and it is not a moderator in this chat yet.
+    /// MoomuBot moderates, and it is not a moderator in this chat yet.
     NotMod,
-    /// Sylva_Bot has not given Sylva its moderation permission yet.
+    /// MoomuBot has not given Moomu its moderation permission yet.
     BotMissing,
 }
 
-/// Where Sylva_Bot's own permission is kept, sealed like a streamer's grant.
-pub(crate) const BOT_ACCOUNT: &str = "sylva-bot";
+/// Where MoomuBot's own permission is kept, sealed like a streamer's grant.
+pub(crate) const BOT_ACCOUNT: &str = "moomu-bot";
 pub(crate) const BOT_PURPOSE: &str = "bot";
 /// The cache name for whichever token moderates this channel.
 const MOD_CACHE: &str = "moderation";
@@ -79,7 +79,7 @@ impl ChannelDo {
         Ok(Some(crate::auth::account(&self.env, account)?))
     }
 
-    /// The streamer's token for `purpose` (see `sylva_core::auth::GRANTS`),
+    /// The streamer's token for `purpose` (see `moomu_core::auth::GRANTS`),
     /// refreshed when needed.
     pub(crate) async fn user_token(&self, purpose: &str) -> Result<Token> {
         if let Some(t) = self.cached_token(purpose) {
@@ -99,23 +99,32 @@ impl ChannelDo {
         .await
     }
 
-    /// Who moderates this chat: Sylva_Bot, or the streamer only when Sylva
+    /// Who moderates this chat: MoomuBot, or the streamer only when Moomu
     /// has no shared bot account at all.
     pub(crate) fn moderator_id(&self) -> String {
         let broadcaster = self.broadcaster_id().unwrap_or_default();
         crate::bot::sender(&self.env, &broadcaster).id
     }
 
-    /// Whether this channel belongs to whoever runs Sylva: the Twitch ids in
-    /// the Worker var `SYLVA_OPERATOR_IDS` (comma separated).
+    /// Whether this channel belongs to whoever runs Moomu: the Twitch ids in
+    /// the Worker var `MOOMU_OPERATOR_IDS` (comma separated).
     pub(crate) fn is_operator(&self) -> bool {
         let Some(me) = self.broadcaster_id() else {
             return false;
         };
         self.env
-            .var("SYLVA_OPERATOR_IDS")
+            .var("MOOMU_OPERATOR_IDS")
             .map(|v| v.to_string().split(',').any(|id| id.trim() == me))
             .unwrap_or(false)
+    }
+
+    /// The Twitch login of the shared bot, for "/mod <login>" hints. Set by the
+    /// Worker var MOOMU_BOT_LOGIN; MoomuBot's name when that is empty.
+    pub(crate) fn bot_login(&self) -> String {
+        let broadcaster = self.broadcaster_id().unwrap_or_default();
+        crate::bot::sender(&self.env, &broadcaster)
+            .login
+            .unwrap_or_else(|| "moomubot".into())
     }
 
     fn bot_moderates(&self) -> Option<String> {
@@ -124,7 +133,7 @@ impl ChannelDo {
         (s.kind == "sylva").then_some(s.id)
     }
 
-    /// The token moderation acts with: Sylva_Bot's own, so deletes, timeouts
+    /// The token moderation acts with: MoomuBot's own, so deletes, timeouts
     /// and bans show as the bot and never as the streamer.
     pub(crate) async fn mod_token(&self) -> Result<Token> {
         let Some(bot) = self.bot_moderates() else {
@@ -153,7 +162,7 @@ impl ChannelDo {
         .await
     }
 
-    /// Whether moderation works here, for the dashboard. With Sylva_Bot that
+    /// Whether moderation works here, for the dashboard. With MoomuBot that
     /// also means the bot is one of the channel's moderators.
     pub(crate) async fn mod_permission(&self) -> Result<Permission> {
         let token = match self.mod_token().await? {
@@ -209,8 +218,10 @@ impl ChannelDo {
         if !enough(&grant.scopes) {
             return Ok(Token::No(missing));
         }
-        let seal_key = parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+        let seal_key = parse_key(&crate::util::secret(&self.env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| {
+            Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into())
+        })?;
         // A minute of margin, so a call never starts with a token about to lapse.
         if grant.expires_at > now + 60_000 {
             if let Some(token) = open(&seal_key, &grant.access_token) {
@@ -281,21 +292,21 @@ impl ChannelDo {
 }
 
 /// Why moderation cannot act, in words for chat and the dashboard.
-pub(crate) fn mod_words(p: Permission) -> String {
+pub(crate) fn mod_words(p: Permission, login: &str) -> String {
     match p {
-        Permission::Expired => "Twitch no longer accepts Sylva's permission to moderate. Allow it again on the Moderation page.",
-        Permission::BotMissing => "Sylva_Bot is not set up to moderate yet.",
-        Permission::NotMod => "Sylva_Bot is not a moderator here. Type /mod sylva_bot in chat.",
-        _ => "Sylva is not allowed to moderate yet. Allow moderation on the Moderation page.",
+        Permission::Expired => "Twitch no longer accepts Moomu's permission to moderate. Allow it again on the Moderation page.",
+        Permission::BotMissing => "MoomuBot is not set up to moderate yet.",
+        Permission::NotMod => return format!("MoomuBot is not a moderator here. Type /mod {login} in chat."),
+        _ => "Moomu is not allowed to moderate yet. Allow moderation on the Moderation page.",
     }
     .into()
 }
 
 /// Twitch's refusal of a moderation call, in words. A 403 means the bot is
 /// not one of the channel's moderators.
-pub(crate) fn mod_refusal(status: u16, v: &serde_json::Value) -> String {
+pub(crate) fn mod_refusal(status: u16, v: &serde_json::Value, login: &str) -> String {
     if status == 403 {
-        return mod_words(Permission::NotMod);
+        return mod_words(Permission::NotMod, login);
     }
     format!(
         "Twitch said no: {}",

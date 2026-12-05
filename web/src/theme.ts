@@ -8,7 +8,7 @@ export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'comfortable' | 'compact';
 /** "system" follows the device's reduce motion setting. */
 export type Motion = 'system' | 'reduce' | 'full';
-const KEY = 'sylva.theme';
+const KEY = 'moomu.theme';
 const media = () => matchMedia('(prefers-color-scheme: light)');
 const motionMedia = () => matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -23,7 +23,7 @@ export function getTheme(): Theme {
   return chosen() ?? 'system';
 }
 
-/** Which part of Sylva is on screen; it decides the theme when none was chosen.
+/** Which part of Moomu is on screen; it decides the theme when none was chosen.
  * 'tip' is the public tip page, which wears the dashboard's neutral greys. */
 export type Area = 'app' | 'site' | 'tip' | 'landing';
 // index.html works out the area before the page paints and leaves it here.
@@ -60,15 +60,15 @@ export function setTheme(t: Theme) {
   apply();
 }
 
-export const getDensity = (): Density => (read('sylva.density') === 'compact' ? 'compact' : 'comfortable');
+export const getDensity = (): Density => (read('moomu.density') === 'compact' ? 'compact' : 'comfortable');
 export function setDensity(d: Density) {
-  write('sylva.density', d);
+  write('moomu.density', d);
   if (d === 'compact') document.documentElement.dataset.density = 'compact';
   else delete document.documentElement.dataset.density;
 }
 
 export function getMotion(): Motion {
-  const m = read('sylva.motion');
+  const m = read('moomu.motion');
   return m === 'reduce' || m === 'full' ? m : 'system';
 }
 function applyMotion(m: Motion) {
@@ -76,7 +76,7 @@ function applyMotion(m: Motion) {
   else delete document.documentElement.dataset.motion;
 }
 export function setMotion(m: Motion) {
-  write('sylva.motion', m);
+  write('moomu.motion', m);
   applyMotion(m);
 }
 

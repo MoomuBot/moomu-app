@@ -1,8 +1,16 @@
+# The Worker keeps its first name: renaming it would make a new Worker with
+# empty Durable Objects (every channel's data) and a new workers.dev address.
 name = "sylva-edge"
 main = "build/index.js"
 compatibility_date = "2026-11-01"
 account_id = "4fe7b7aea8ef5f7e1246f21c717d56dd"
+# The workers.dev address stays on: overlays pasted into OBS, Twitch's
+# EventSub, Stripe's webhook and Moomu Control may still use it. Page visits
+# there move to moomu.live (see src/site.rs).
 workers_dev = true
+# Moomu's public address. moomu.live has to be a site on this Cloudflare
+# account (its nameservers pointed at Cloudflare) before this deploys.
+routes = [{ pattern = "moomu.live", custom_domain = true }]
 
 [build]
 # The dashboard is embedded in the Worker (see build.rs), so build it first.
@@ -46,45 +54,50 @@ binding = "AI"
 # Secrets (set with `wrangler secret put`, or in .dev.vars locally):
 #   TWITCH_CLIENT_SECRET    the Twitch application secret (set in the Cloudflare dashboard)
 #   TWITCH_EVENTSUB_SECRET  the secret given to Twitch when creating the conduit shard
-#   SYLVA_TOKEN_KEY         64 hex characters: encrypts Twitch tokens at rest
-#   SYLVA_ADMIN_TOKEN       bearer token for /admin routes and test scripts
-#   STRIPE_SECRET_KEY       Sylva's Stripe platform secret key (tips)
+#   MOOMU_TOKEN_KEY         64 hex characters: encrypts Twitch tokens at rest
+#   MOOMU_ADMIN_TOKEN       bearer token for /admin routes and test scripts
+#   STRIPE_SECRET_KEY       Moomu's Stripe platform secret key (tips)
 #   STRIPE_PUBLISHABLE_KEY  its publishable key (secret only so deploys keep it)
 #   STRIPE_WEBHOOK_SECRET   signing secret of the Connect webhook at /stripe/webhook
-#   KICK_CLIENT_SECRET      Sylva's Kick app secret (Kick linking, chat, events)
-#   GOOGLE_CLIENT_SECRET    Sylva's Google OAuth client secret (YouTube)
-#   TIKTOK_CLIENT_SECRET    Sylva's TikTok app secret (TikTok profile link)
+#   KICK_CLIENT_SECRET      Moomu's Kick app secret (Kick linking, chat, events)
+#   GOOGLE_CLIENT_SECRET    Moomu's Google OAuth client secret (YouTube)
+#   TIKTOK_CLIENT_SECRET    Moomu's TikTok app secret (TikTok profile link)
 
 [vars]
+# Moomu's public address, for links in chat and for moving page visits off the
+# workers.dev address. Empty in tests and local runs.
+MOOMU_SITE = "https://moomu.live"
 # Not secret: the public client id of the "sylva dev" Twitch application.
 TWITCH_CLIENT_ID = "t9z14i1qdp044der47bq7lpu5w0eru"
 # Twitch's addresses. The end to end tests point these at a local fake Twitch.
 TWITCH_AUTH_URL = "https://id.twitch.tv/oauth2"
 TWITCH_API_URL = "https://api.twitch.tv/helix"
-# The shared Sylva bot account (Twitch sylva_bot) that replies in every
+# The shared bot account, MoomuBot, that replies in every
 # channel. Empty means each streamer's own account replies. To change it,
 # sign in to the bot account at /auth/twitch/bot and copy the values it shows.
-SYLVA_BOT_USER_ID = "1613810135"
-SYLVA_BOT_LOGIN = "sylva_bot"
-# Twitch ids of whoever runs Sylva (comma separated). Their Moderation page
-# shows how to set up Sylva_Bot when its sign in is missing.
-SYLVA_OPERATOR_IDS = "122720786"
-# Not secret: the public client id of Sylva's Spotify app (song requests).
+MOOMU_BOT_USER_ID = "1613810135"
+# Its Twitch login is still sylva_bot. After renaming that account on Twitch
+# (the user id stays the same), set this to the new login, such as "moomubot".
+MOOMU_BOT_LOGIN = "sylva_bot"
+# Twitch ids of whoever runs Moomu (comma separated). Their Moderation page
+# shows how to set up MoomuBot when its sign in is missing.
+MOOMU_OPERATOR_IDS = "122720786"
+# Not secret: the public client id of Moomu's Spotify app (song requests).
 # Its redirect URI is {site}/auth/spotify/callback. Empty turns Spotify off.
 SPOTIFY_CLIENT_ID = "4e4f7df038aa4fe3872c5b19afd0a858"
 # Leave empty. The end to end tests point the public services that some chat
 # commands read (jokes, facts, dictionaries, emotes) at a local stand-in.
-SYLVA_LOOKUP_URL = ""
+MOOMU_LOOKUP_URL = ""
 # Leave empty. The tests point the StreamElements import at a local stand-in.
-SYLVA_SE_URL = ""
+MOOMU_SE_URL = ""
 # Kick, YouTube and TikTok. Each stays switched off while its id is empty.
-# Not secret: the public client ids of Sylva's own developer apps. Each app's
+# Not secret: the public client ids of Moomu's own developer apps. Each app's
 # redirect URI is {site}/auth/kick/callback, /auth/youtube/callback or
 # /auth/tiktok/callback; Kick's webhook URL is {site}/kick/webhook. Their
 # secrets (KICK_CLIENT_SECRET, GOOGLE_CLIENT_SECRET, TIKTOK_CLIENT_SECRET) are
 # Worker secrets.
-KICK_CLIENT_ID = ""
-GOOGLE_CLIENT_ID = ""
+KICK_CLIENT_ID = "01M92E24C1872H4RNHE7492TRF"
+GOOGLE_CLIENT_ID = "944212933266-2clvpq9n7kgerq7sfud3v1l2ud90c04n.apps.googleusercontent.com"
 TIKTOK_CLIENT_KEY = ""
 # Leave empty. The end to end tests point these at a local fake Kick.
 KICK_AUTH_URL = ""

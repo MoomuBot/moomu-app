@@ -1,4 +1,4 @@
-// Sylva's built-in widgets: custom code widgets in StreamElements' format,
+// Moomu's built-in widgets: custom code widgets in StreamElements' format,
 // ready to edit like any other.
 
 import type { CustomCode } from '../api';

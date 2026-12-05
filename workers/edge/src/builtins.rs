@@ -1,24 +1,24 @@
 //! Built-in chat commands in the channel's Durable Object (the list and
-//! everything that needs no network is in `sylva_core::builtins`).
+//! everything that needs no network is in `moomu_core::builtins`).
 //!
-//! Most read Twitch with Sylva's app token. Clips, the title, the category
+//! Most read Twitch with Moomu's app token. Clips, the title, the category
 //! and followers need the streamer's `commands` grant; removing messages
 //! and timeouts need the `moderation` grant. A few read public services:
 //! icanhazdadjoke.com, uselessfacts.jsph.pl, dictionaryapi.dev,
 //! urbandictionary.com, 7tv.io, betterttv.net and frankerfacez.com.
-//! `SYLVA_LOOKUP_URL` points all of those at one test server instead.
+//! `MOOMU_LOOKUP_URL` points all of those at one test server instead.
 
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use sylva_core::bot::{BotSettings, Skip, UserLevel};
-use sylva_core::builtins::{
+use moomu_core::bot::{BotSettings, Skip, UserLevel};
+use moomu_core::builtins::{
     self as core, age_words, command_edit, date_words, emote_line, filesay_lines, filesay_url,
     meaning_line, name_and_reply, nuke, parse_time, target_login, CommandEdit, DAD_JOKES,
     EIGHT_BALL, FACTS, FILESAY_GAP_MS, FILESAY_MAX_BYTES, NUKE_USAGE, PERMIT_S, VOTEKICK_TIMEOUT_S,
     VOTEKICK_VOTES, VOTEKICK_WINDOW_MS,
 };
-use sylva_core::community::{counter_action, CounterAction};
-use sylva_core::event::Actor;
+use moomu_core::community::{counter_action, CounterAction};
+use moomu_core::event::Actor;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use worker::*;
 
 use crate::bot::{badges, sender};
@@ -44,7 +44,7 @@ pub(crate) struct Chatter<'a> {
     pub earlier: Option<&'a str>,
     /// The message this chatter replied to with Twitch's reply, for
     /// `!translate`.
-    pub parent: Option<&'a sylva_core::translate::Parent>,
+    pub parent: Option<&'a moomu_core::translate::Parent>,
 }
 
 /// What a built-in command did.
@@ -113,7 +113,7 @@ impl ChannelDo {
 
     /// The address of a public service, or the test server's stand-in.
     fn lookup_url(&self, test_path: &str, real: String) -> String {
-        match self.var("SYLVA_LOOKUP_URL") {
+        match self.var("MOOMU_LOOKUP_URL") {
             Some(base) => format!("{base}/{test_path}"),
             None => real,
         }
@@ -131,9 +131,9 @@ impl ChannelDo {
                 "text/plain, */*"
             },
         );
-        let agent = match self.config("site").ok().flatten() {
-            Some(site) => format!("Sylva chat bot ({site})"),
-            None => "Sylva chat bot".into(),
+        let agent = match self.site().ok().flatten() {
+            Some(site) => format!("Moomu chat bot ({site})"),
+            None => "Moomu chat bot".into(),
         };
         let _ = headers.set("User-Agent", &agent);
         let mut init = RequestInit::new();
@@ -156,10 +156,10 @@ impl ChannelDo {
     /// `!weather place`: Open-Meteo's place search, then its current
     /// weather. Both are free and need no key.
     async fn weather(&self, args: &[String]) -> String {
-        let Some((name, narrow)) = sylva_core::builtins::weather_query(args) else {
+        let Some((name, narrow)) = moomu_core::builtins::weather_query(args) else {
             return "Ask for a place, such as !weather Paris or !weather Austin, Texas.".into();
         };
-        let enc = sylva_core::auth::encode(&name);
+        let enc = moomu_core::auth::encode(&name);
         let url = self.lookup_url(
             &format!("geo/{enc}"),
             format!("https://geocoding-api.open-meteo.com/v1/search?name={enc}&count=10&language=en&format=json"),
@@ -168,7 +168,7 @@ impl ChannelDo {
             return "The weather service did not answer. Try again in a minute.".into();
         };
         let results = found["results"].as_array().cloned().unwrap_or_default();
-        let Some(place) = sylva_core::builtins::pick_place(&results, &narrow) else {
+        let Some(place) = moomu_core::builtins::pick_place(&results, &narrow) else {
             return format!("Could not find a place called {}.", args.join(" "));
         };
         let (Some(lat), Some(lon)) = (place["latitude"].as_f64(), place["longitude"].as_f64())
@@ -191,7 +191,7 @@ impl ChannelDo {
                 acc
             });
         match self.lookup_json(&url).await {
-            Some(v) => sylva_core::builtins::weather_line(&label.join(", "), &v["current"])
+            Some(v) => moomu_core::builtins::weather_line(&label.join(", "), &v["current"])
                 .unwrap_or_else(|| "The weather service sent nothing for that place.".into()),
             None => "The weather service did not answer. Try again in a minute.".into(),
         }
@@ -252,23 +252,23 @@ impl ChannelDo {
     ) -> Result<String> {
         let channel = ask.channel;
         Ok(match name {
-            "tip" => match (self.config("site")?, self.channel_login()?) {
+            "tip" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) if self.tips_open()? => {
                     format!("Tip {channel} at {site}/tip/{login}")
                 }
                 _ => String::new(),
             },
-            "profile" => match (self.config("site")?, self.channel_login()?) {
-                (Some(site), Some(login)) => format!("{channel} on Sylva: {site}/{login}"),
+            "profile" => match (self.site()?, self.channel_login()?) {
+                (Some(site), Some(login)) => format!("{channel} on Moomu: {site}/{login}"),
                 _ => String::new(),
             },
-            "chatstats" => match (self.config("site")?, self.channel_login()?) {
+            "chatstats" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) => {
                     format!("Chat stats for {channel}: {site}/c/{login}")
                 }
-                _ => "Chat stats show up once the streamer opens their Sylva dashboard.".into(),
+                _ => "Chat stats show up once the streamer opens their Moomu dashboard.".into(),
             },
-            "commands" => match (self.config("site")?, self.channel_login()?) {
+            "commands" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) => {
                     format!("The commands for {channel} are at {site}/{login}/commands")
                 }
@@ -285,12 +285,12 @@ impl ChannelDo {
             "uptime" => match self.uptime_ms()? {
                 Some(ms) => format!(
                     "{channel} has been live for {}.",
-                    sylva_core::bot::duration_words(ms)
+                    moomu_core::bot::duration_words(ms)
                 ),
                 None => match self.offline_since()? {
                     Some(at) => format!(
                         "{channel} is offline. The last stream ended {} ago.",
-                        sylva_core::bot::duration_words(ask.now - at)
+                        moomu_core::bot::duration_words(ask.now - at)
                     ),
                     None => format!("{channel} is offline right now."),
                 },
@@ -316,7 +316,7 @@ impl ChannelDo {
                 match self.watch_by_login(&login)? {
                     Some((user, m)) if m > 0 => format!(
                         "{user} has spent {} watching {channel}.",
-                        sylva_core::builtins::watch_words(m)
+                        moomu_core::builtins::watch_words(m)
                     ),
                     _ => format!(
                         "{} has no watch time in {channel} yet.",
@@ -329,7 +329,7 @@ impl ChannelDo {
                 "{} is here and listening in {channel}'s chat.",
                 sender(&self.env, &self.broadcaster_id().unwrap_or_default())
                     .login
-                    .unwrap_or_else(|| "Sylva".into())
+                    .unwrap_or_else(|| "Moomu".into())
             ),
             "8ball" => {
                 if args.is_empty() {
@@ -370,7 +370,7 @@ impl ChannelDo {
                 let Some(word) = args.first().map(|w| w.to_lowercase()) else {
                     return Ok("Look up a word with !dictionary word.".into());
                 };
-                let enc = sylva_core::auth::encode(&word);
+                let enc = moomu_core::auth::encode(&word);
                 let url = self.lookup_url(
                     &format!("dictionary/{enc}"),
                     format!("https://api.dictionaryapi.dev/api/v2/entries/en/{enc}"),
@@ -400,7 +400,7 @@ impl ChannelDo {
                 if term.trim().is_empty() {
                     return Ok("Look up a word with !urbandictionary word.".into());
                 }
-                let enc = sylva_core::auth::encode(&term);
+                let enc = moomu_core::auth::encode(&term);
                 let url = self.lookup_url(
                     &format!("urban?term={enc}"),
                     format!("https://api.urbandictionary.com/v0/define?term={enc}"),
@@ -482,10 +482,10 @@ impl ChannelDo {
                 None => "Your messages would be removed. The test chat sends nothing to Twitch."
                     .into(),
                 Some(_) if ask.level >= UserLevel::Moderator => {
-                    "Twitch does not let Sylva time out moderators, so !vanish cannot clear your messages."
+                    "Twitch does not let Moomu time out moderators, so !vanish cannot clear your messages."
                         .into()
                 }
-                Some(a) => match self.timeout(&a.id, 1, "Sylva: !vanish").await? {
+                Some(a) => match self.timeout(&a.id, 1, "Moomu: !vanish").await? {
                     Ok(()) => String::new(),
                     Err(m) => m,
                 },
@@ -556,7 +556,7 @@ impl ChannelDo {
             )?
             .to_array::<StreamRow>()?;
         let Some(start) = online.first() else {
-            return Ok(format!("Sylva has not seen {channel} go live yet."));
+            return Ok(format!("Moomu has not seen {channel} go live yet."));
         };
         let start = start.seq as i64;
         // The category at the start is the newest update before it.
@@ -587,7 +587,7 @@ impl ChannelDo {
             "the last stream"
         };
         Ok(if games.is_empty() {
-            format!("Sylva did not see a category in {when}.")
+            format!("Moomu did not see a category in {when}.")
         } else {
             meaning_line(&format!("Played in {when}: "), &games.join(", "))
         })
@@ -643,7 +643,7 @@ impl ChannelDo {
             Err(m) => return Ok(m),
         };
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok("Sylva has not heard from this channel yet.".into());
+            return Ok("Moomu has not heard from this channel yet.".into());
         };
         if id == broadcaster {
             return Ok(format!("{user} is the streamer!"));
@@ -712,19 +712,21 @@ impl ChannelDo {
     pub(crate) async fn commands_token(&self) -> Result<std::result::Result<String, String>> {
         Ok(match self.user_token("commands").await? {
             Token::Ok(t) => Ok(t),
-            Token::No(Permission::Expired) => Err(
-                "Twitch no longer accepts Sylva's permission. The streamer can allow it again on the Commands page at sylva-edge.haruxe.workers.dev/app/commands."
-                    .into(),
-            ),
+            Token::No(Permission::Expired) => Err(match self.site()? {
+                Some(site) => format!(
+                    "Twitch no longer accepts Moomu's permission. The streamer can allow it again on the Commands page at {site}/app/commands."
+                ),
+                None => "Twitch no longer accepts Moomu's permission. The streamer can allow it again on Moomu's Commands page.".into(),
+            }),
             Token::No(_) => Err(
-                "The streamer has not allowed this yet. They can on Sylva's Commands page.".into(),
+                "The streamer has not allowed this yet. They can on Moomu's Commands page.".into(),
             ),
         })
     }
 
     async fn patch_channel(&self, body: Value) -> Result<std::result::Result<(), String>> {
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(Err("Sylva has not heard from this channel yet.".into()));
+            return Ok(Err("Moomu has not heard from this channel yet.".into()));
         };
         let token = match self.commands_token().await? {
             Ok(t) => t,
@@ -761,7 +763,7 @@ impl ChannelDo {
                 Method::Get,
                 &format!(
                     "/search/categories?query={}&first=10",
-                    sylva_core::auth::encode(&wanted)
+                    moomu_core::auth::encode(&wanted)
                 ),
                 None,
             )
@@ -801,7 +803,7 @@ impl ChannelDo {
             return Ok("A clip would be made now. The test chat does not make real clips.".into());
         }
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok("Sylva has not heard from this channel yet.".into());
+            return Ok("Moomu has not heard from this channel yet.".into());
         };
         let token = match self.commands_token().await? {
             Ok(t) => t,
@@ -839,7 +841,7 @@ impl ChannelDo {
             }
         }
         let Some(c) = self.fetch_emotes(ask.now).await? else {
-            return Ok("Sylva has not heard from this channel yet.".into());
+            return Ok("Moomu has not heard from this channel yet.".into());
         };
         if !ask.dry {
             self.set_config("emotes", &serde_json::to_string(&c)?)?;
@@ -881,7 +883,7 @@ impl ChannelDo {
     }
 
     /// Fetch the channel's Twitch, 7TV, BetterTTV and FrankerFaceZ emotes.
-    /// `None` before Sylva knows the channel's Twitch id.
+    /// `None` before Moomu knows the channel's Twitch id.
     async fn fetch_emotes(&self, now: i64) -> Result<Option<EmoteCache>> {
         let Some(id) = self.broadcaster_id() else {
             return Ok(None);
@@ -987,7 +989,7 @@ impl ChannelDo {
                         )
                     }
                     None if named(n) => {
-                        format!("!{n} is built in. Change it on Sylva's Commands page.")
+                        format!("!{n} is built in. Change it on Moomu's Commands page.")
                     }
                     None => format!("There is no !{n}."),
                 });
@@ -1010,10 +1012,10 @@ impl ChannelDo {
                     (None, _) => {
                         if named(n) {
                             return Ok(format!(
-                                "!{n} is built in. Change it on Sylva's Commands page."
+                                "!{n} is built in. Change it on Moomu's Commands page."
                             ));
                         }
-                        next.commands.push(sylva_core::bot::Command {
+                        next.commands.push(moomu_core::bot::Command {
                             name: n.clone(),
                             aliases: Vec::new(),
                             reply: r.clone(),
@@ -1034,7 +1036,7 @@ impl ChannelDo {
                 }
                 None if named(n) => {
                     return Ok(format!(
-                        "!{n} is built in. Turn it off on Sylva's Commands page."
+                        "!{n} is built in. Turn it off on Moomu's Commands page."
                     ))
                 }
                 None => return Ok(format!("There is no !{n}.")),
@@ -1050,7 +1052,7 @@ impl ChannelDo {
                 }
                 None if named(n) => {
                     return Ok(format!(
-                        "!{n} is built in. Turn it on or off on Sylva's Commands page."
+                        "!{n} is built in. Turn it on or off on Moomu's Commands page."
                     ))
                 }
                 None => return Ok(format!("There is no !{n}.")),
@@ -1084,7 +1086,7 @@ impl ChannelDo {
                 .map(|c| format!("!{}", c.name))
                 .collect();
             return Ok(if list.is_empty() {
-                "No counters yet. Add one on Sylva's Commands page.".into()
+                "No counters yet. Add one on Moomu's Commands page.".into()
             } else {
                 format!("Counters: {}", list.join(", "))
             });
@@ -1111,12 +1113,12 @@ impl ChannelDo {
         reason: &str,
     ) -> Result<std::result::Result<(), String>> {
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(Err("Sylva has not heard from this channel yet.".into()));
+            return Ok(Err("Moomu has not heard from this channel yet.".into()));
         };
         let moderator = self.moderator_id();
         let token = match self.mod_token().await? {
             Token::Ok(t) => t,
-            Token::No(p) => return Ok(Err(crate::grants::mod_words(p))),
+            Token::No(p) => return Ok(Err(crate::grants::mod_words(p, &self.bot_login()))),
         };
         let (status, v) = App::user(&self.env, &token)?
             .helix(
@@ -1131,7 +1133,7 @@ impl ChannelDo {
         Ok(if (200..300).contains(&status) {
             Ok(())
         } else {
-            Err(crate::grants::mod_refusal(status, &v))
+            Err(crate::grants::mod_refusal(status, &v, &self.bot_login()))
         })
     }
 
@@ -1218,7 +1220,7 @@ impl ChannelDo {
                 .timeout(
                     &target_id,
                     VOTEKICK_TIMEOUT_S,
-                    "Sylva: chat voted with !votekick",
+                    "Moomu: chat voted with !votekick",
                 )
                 .await?
             {
@@ -1307,7 +1309,7 @@ impl ChannelDo {
             .is_some_and(|until| until > now))
     }
 
-    /// Whether Sylva has the streamer's permission for commands that need
+    /// Whether Moomu has the streamer's permission for commands that need
     /// one, for the dashboard.
     pub(crate) async fn builtin_permissions(&self) -> Result<Value> {
         let state = |t: Token| match t {
@@ -1347,7 +1349,7 @@ pub(crate) struct PublicCommands {
     pub channel: String,
     pub login: String,
     pub commands: Vec<PublicCommand>,
-    pub counters: Vec<sylva_core::community::Counter>,
+    pub counters: Vec<moomu_core::community::Counter>,
 }
 
 impl ChannelDo {

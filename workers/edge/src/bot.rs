@@ -1,20 +1,20 @@
 //! The chat bot inside each channel's Durable Object.
 //!
 //! When a chat line arrives and the bot is on, the channel reads it as a
-//! command (see `sylva_core::bot`), checks who may use it and its cooldowns,
+//! command (see `moomu_core::bot`), checks who may use it and its cooldowns,
 //! counts it, writes the reply and sends it with Twitch's Send Chat Message
-//! API and Sylva's app token. The streamer granted `user:bot` and
+//! API and Moomu's app token. The streamer granted `user:bot` and
 //! `channel:bot` at sign in, which is what Twitch asks for to show the Chat
 //! Bot badge.
 //!
-//! Who the reply comes from: the shared Sylva bot account when
-//! `SYLVA_BOT_USER_ID` is set (that account must have approved Sylva once at
+//! Who the reply comes from: the shared Moomu bot account when
+//! `MOOMU_BOT_USER_ID` is set (that account must have approved Moomu once at
 //! `/auth/twitch/bot`), otherwise the streamer's own account.
 
+use moomu_core::bot::{self, BotSettings, ReplyContext, Skip, UserLevel};
+use moomu_core::StoredEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sylva_core::bot::{self, BotSettings, ReplyContext, Skip, UserLevel};
-use sylva_core::StoredEvent;
 use worker::*;
 
 use crate::builtins::{Chatter, Outcome};
@@ -37,7 +37,7 @@ pub struct Sender {
     /// Where replies go: Twitch, or Kick or YouTube when answering a line
     /// from there.
     #[serde(skip)]
-    pub platform: sylva_core::Platform,
+    pub platform: moomu_core::Platform,
 }
 
 /// `GET /bot`.
@@ -50,12 +50,12 @@ pub struct BotView {
     pub timers: Vec<TimerStatus>,
     pub live: bool,
     /// Every built-in command, for the dashboard's list.
-    pub builtins: &'static [sylva_core::builtins::Builtin],
-    /// Whether Sylva has the permissions some built-in commands need:
+    pub builtins: &'static [moomu_core::builtins::Builtin],
+    /// Whether Moomu has the permissions some built-in commands need:
     /// `commands` and `moderation`, each `ok`, `missing` or `expired`.
     pub permissions: serde_json::Value,
     /// `!ask`'s AI choice and the last four characters of its key.
-    pub ask: sylva_core::ask::AskView,
+    pub ask: moomu_core::ask::AskView,
     /// `!so`'s line and automatic shoutouts.
     pub shoutout: crate::shoutout::ShoutoutView,
     /// `!translate`'s aliases and where translations come from.
@@ -138,35 +138,35 @@ pub fn sender(env: &Env, broadcaster_id: &str) -> Sender {
             .ok()
             .filter(|v| !v.is_empty())
     };
-    match var("SYLVA_BOT_USER_ID") {
+    match var("MOOMU_BOT_USER_ID") {
         Some(id) if id != broadcaster_id => Sender {
             kind: "sylva",
             id,
-            login: var("SYLVA_BOT_LOGIN"),
-            platform: sylva_core::Platform::Twitch,
+            login: var("MOOMU_BOT_LOGIN"),
+            platform: moomu_core::Platform::Twitch,
         },
         _ => Sender {
             kind: "streamer",
             id: broadcaster_id.to_string(),
             login: None,
-            platform: sylva_core::Platform::Twitch,
+            platform: moomu_core::Platform::Twitch,
         },
     }
 }
 
 /// The chatter's roles as Twitch badge set ids, from any platform's chat line.
-pub(crate) fn event_badges(e: &sylva_core::Event) -> Vec<String> {
+pub(crate) fn event_badges(e: &moomu_core::Event) -> Vec<String> {
     match (&e.chat, e.platform) {
-        (Some(c), p) if p != sylva_core::Platform::Twitch => c.roles.clone(),
+        (Some(c), p) if p != moomu_core::Platform::Twitch => c.roles.clone(),
         _ => badges(&e.raw),
     }
 }
 
 /// Whether a chat line comes from the streamer: their Twitch account, or
 /// their linked Kick or YouTube account.
-pub(crate) fn from_broadcaster(e: &sylva_core::Event, broadcaster: &str) -> bool {
+pub(crate) fn from_broadcaster(e: &moomu_core::Event, broadcaster: &str) -> bool {
     match e.platform {
-        sylva_core::Platform::Twitch => e.actor.as_ref().is_some_and(|a| a.id == broadcaster),
+        moomu_core::Platform::Twitch => e.actor.as_ref().is_some_and(|a| a.id == broadcaster),
         _ => e
             .chat
             .as_ref()
@@ -275,7 +275,7 @@ impl ChannelDo {
             sender: sender(&self.env, &id),
             timers,
             live,
-            builtins: sylva_core::builtins::BUILTINS,
+            builtins: moomu_core::builtins::BUILTINS,
             permissions: self.builtin_permissions().await?,
             ask: self.ask_view()?,
             shoutout: self.shoutout_view()?,
@@ -353,7 +353,7 @@ impl ChannelDo {
         let mut from = sender(&self.env, &broadcaster);
         self.say(&broadcaster, &from, &text, now).await?;
         // Timers also post on Kick and YouTube while the streamer is live there.
-        for p in [sylva_core::Platform::Kick, sylva_core::Platform::Youtube] {
+        for p in [moomu_core::Platform::Kick, moomu_core::Platform::Youtube] {
             if self.linked(p)?.is_some_and(|a| a.live && !a.needs_relink) {
                 from.platform = p;
                 self.say(&broadcaster, &from, &text, now).await?;
@@ -376,7 +376,7 @@ impl ChannelDo {
             return Ok(Err((409, "Turn the bot on first")));
         }
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(Err((409, "Sylva has not heard from this channel yet")));
+            return Ok(Err((409, "Moomu has not heard from this channel yet")));
         };
         let now = Date::now().as_millis() as i64;
         self.sql.exec(
@@ -579,8 +579,8 @@ impl ChannelDo {
     }
 
     /// Keep the streamer's display name and login current from Twitch's payloads.
-    pub(crate) fn remember_channel_name(&self, e: &sylva_core::Event) -> Result<()> {
-        if e.platform != sylva_core::Platform::Twitch {
+    pub(crate) fn remember_channel_name(&self, e: &moomu_core::Event) -> Result<()> {
+        if e.platform != moomu_core::Platform::Twitch {
             return Ok(());
         }
         for (field, key) in [("name", "channel_name"), ("login", "channel_login")] {
@@ -622,10 +622,10 @@ impl ChannelDo {
         from.platform = e.platform;
         let now = Date::now().as_millis() as i64;
         // The shared bot never takes commands; the streamer's own account
-        // does, so only its echoes of Sylva's replies are skipped. On Kick
+        // does, so only its echoes of Moomu's replies are skipped. On Kick
         // and YouTube the bot's account is not known here, so any line that
         // repeats a reply just sent is taken as its echo.
-        let own = if e.platform == sylva_core::Platform::Twitch {
+        let own = if e.platform == moomu_core::Platform::Twitch {
             actor.id == from.id && (from.kind == "sylva" || self.is_echo(text, now)?)
         } else {
             self.is_echo(text, now)?
@@ -648,7 +648,7 @@ impl ChannelDo {
         // "@Ann !translate" is read as !translate on Ann's message.
         let parsed = match bot::parse(text) {
             Some(p) => Some(p),
-            None => match sylva_core::translate::command_in_reply(&e.raw, text) {
+            None => match moomu_core::translate::command_in_reply(&e.raw, text) {
                 Some((t, a)) if self.is_translate(&settings, &t)? => Some((t, a)),
                 _ => None,
             },
@@ -658,7 +658,7 @@ impl ChannelDo {
                 .answer_addressed(&mut settings, e, text, level, &broadcaster, &from, now)
                 .await;
         };
-        let parent = sylva_core::translate::parent(&e.raw);
+        let parent = moomu_core::translate::parent(&e.raw);
         let Some(i) = settings.find(&trigger) else {
             // Not a command: maybe a counter, a quote or points.
             let channel = self.channel_name()?;
@@ -768,7 +768,7 @@ impl ChannelDo {
     async fn answer_addressed(
         &self,
         settings: &mut BotSettings,
-        e: &sylva_core::Event,
+        e: &moomu_core::Event,
         text: &str,
         level: UserLevel,
         broadcaster: &str,
@@ -778,10 +778,10 @@ impl ChannelDo {
         let Some(actor) = e.actor.as_ref() else {
             return Ok(());
         };
-        if from.kind != "sylva" || from.platform != sylva_core::Platform::Twitch {
+        if from.kind != "sylva" || from.platform != moomu_core::Platform::Twitch {
             return Ok(());
         }
-        let Some(a) = sylva_core::ask::addressed(&e.raw, text, &from.id, from.login.as_deref())
+        let Some(a) = moomu_core::ask::addressed(&e.raw, text, &from.id, from.login.as_deref())
         else {
             return Ok(());
         };
@@ -852,7 +852,7 @@ impl ChannelDo {
             "INSERT INTO bot_sent (at, text) VALUES (?, ?)",
             vec![now.into(), text.trim().into()],
         )?;
-        if from.platform != sylva_core::Platform::Twitch {
+        if from.platform != moomu_core::Platform::Twitch {
             return self
                 .platform_say(from.platform, from.kind == "sylva", text, parent)
                 .await;

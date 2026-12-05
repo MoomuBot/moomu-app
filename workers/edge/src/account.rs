@@ -1,22 +1,22 @@
-//! Sylva accounts.
+//! Moomu accounts.
 //!
 //! * `AccountDo`, one per account (named `account:<id>`), holds the linked
 //!   platform identities with their tokens encrypted, the web sessions (only
 //!   a hash of each session secret) and the channels the account manages.
 //! * `DirectoryDo`, a single object named `directory`, maps a platform
 //!   identity such as Twitch user 12826 to its account id, and holds each
-//!   channel's team (see `sylva_core::team`). It is asked at sign in and when
+//!   channel's team (see `moomu_core::team`). It is asked at sign in and when
 //!   an owner changes their team, never on ordinary requests: a teammate's
 //!   roles are copied into their own `AccountDo` as memberships.
 //!
 //! Neither object is reachable from outside: only the Worker calls them, with
-//! the internal routes below. Accounts move to Postgres when Sylva needs to
+//! the internal routes below. Accounts move to Postgres when Moomu needs to
 //! query across accounts; until then a Durable Object per account needs no
 //! extra service.
 
+use moomu_core::apps::AppToken;
+use moomu_core::team::Role;
 use serde::{Deserialize, Serialize};
-use sylva_core::apps::AppToken;
-use sylva_core::team::Role;
 use worker::*;
 
 const ACCOUNT_SCHEMA: &str = "
@@ -259,7 +259,7 @@ pub struct TokenDelete {
 /// Tokens kept for one purpose, such as `moderation`, separate from the sign
 /// in tokens. A later sign in that asks for fewer scopes replaces the sign in
 /// tokens but leaves these alone, so moderation keeps working. Tokens are
-/// sealed with `SYLVA_TOKEN_KEY`.
+/// sealed with `MOOMU_TOKEN_KEY`.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Grant {
@@ -606,8 +606,8 @@ impl AccountDo {
             vec![now.to_string().into()],
         )?;
         let i = link.identity;
-        for (purpose, _) in sylva_core::auth::GRANTS {
-            if !sylva_core::auth::has_grant(purpose, &i.scopes) {
+        for (purpose, _) in moomu_core::auth::GRANTS {
+            if !moomu_core::auth::has_grant(purpose, &i.scopes) {
                 continue;
             }
             self.save_grant(&Grant {
@@ -744,7 +744,7 @@ pub struct Lookup {
     pub platform_user_id: String,
 }
 
-/// A Kick, YouTube or TikTok account linked to a Sylva channel, so its
+/// A Kick, YouTube or TikTok account linked to a Moomu channel, so its
 /// webhooks find the channel.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -919,7 +919,7 @@ impl DurableObject for DirectoryDo {
                     None => Response::error("No channel", 404),
                 }
             }
-            // The Sylva-wide tip blocklist: whoever disputed a tip anywhere.
+            // The Moomu-wide tip blocklist: whoever disputed a tip anywhere.
             "/tips/blocked" => {
                 let b: TipBlock = req.json().await?;
                 let mut blocked = false;
@@ -1035,7 +1035,7 @@ pub struct TeamMember {
     pub avatar: String,
     pub role: String,
     pub added_at: i64,
-    /// They have signed in to Sylva, so the channel shows for them.
+    /// They have signed in to Moomu, so the channel shows for them.
     pub joined: bool,
 }
 
@@ -1158,11 +1158,11 @@ impl DirectoryDo {
             vec![t.channel.clone().into(), t.member.id.clone().into()],
         )?;
         let is_new = known.to_array::<TextRow>()?.is_empty();
-        if is_new && self.team_list(&t.channel)?.len() >= sylva_core::team::MAX_TEAM {
+        if is_new && self.team_list(&t.channel)?.len() >= moomu_core::team::MAX_TEAM {
             return Response::error(
                 format!(
                     "A team can have up to {} people",
-                    sylva_core::team::MAX_TEAM
+                    moomu_core::team::MAX_TEAM
                 ),
                 409,
             );
@@ -1433,7 +1433,7 @@ impl DirectoryDo {
             }
             _ => {
                 let too_soon =
-                    now - (row.last_poll_at as i64) < (sylva_core::apps::POLL_SECS - 1) * 1000;
+                    now - (row.last_poll_at as i64) < (moomu_core::apps::POLL_SECS - 1) * 1000;
                 self.sql.exec(
                     "UPDATE devices SET last_poll_at = ? WHERE device_hash = ?",
                     vec![now.into(), d.device_hash.into()],

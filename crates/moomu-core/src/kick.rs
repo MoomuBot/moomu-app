@@ -7,7 +7,7 @@
 //!   ([`signed_message`]) and is checked with RSASSA-PKCS1-v1_5 and SHA-256
 //!   against the key Kick publishes at `/public/v1/public-key`. The Worker
 //!   does the RSA check with WebCrypto; this module builds what it checks.
-//! * [`parse`] turns a payload into Sylva's [`Event`]. Kick has no raid
+//! * [`parse`] turns a payload into Moomu's [`Event`]. Kick has no raid
 //!   (host) event, so raids never come from Kick.
 
 use serde_json::Value;
@@ -33,7 +33,7 @@ pub const SCOPES: &[(&str, &str)] = &[
     ("moderation:ban", "Time out chatters who keep breaking them"),
 ];
 
-/// The events Sylva subscribes to for a linked channel, with their versions.
+/// The events Moomu subscribes to for a linked channel, with their versions.
 pub const EVENTS: &[(&str, u32)] = &[
     ("chat.message.sent", 1),
     ("channel.followed", 1),
@@ -52,7 +52,7 @@ pub fn scope_string() -> String {
     SCOPES.iter().map(|(s, _)| *s).collect::<Vec<_>>().join(" ")
 }
 
-/// The Kick page that asks the streamer to let Sylva use their channel.
+/// The Kick page that asks the streamer to let Moomu use their channel.
 /// `auth_base` is `https://id.kick.com` in production.
 pub fn authorize_url(
     auth_base: &str,
@@ -179,7 +179,7 @@ pub fn actor(user: &Value) -> Option<Actor> {
     })
 }
 
-/// Kick badge types as the roles Sylva's chat levels read.
+/// Kick badge types as the roles Moomu's chat levels read.
 pub fn roles(sender: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for b in sender["identity"]["badges"]
@@ -273,9 +273,9 @@ pub fn clean_message(content: &str, emotes: &Value) -> (String, Vec<ChatEmote>) 
     (out, found)
 }
 
-/// A Kick webhook as a Sylva event. `channel` is the Sylva channel key the
+/// A Kick webhook as a Moomu event. `channel` is the Moomu channel key the
 /// broadcaster is linked to, `message_id` the `Kick-Event-Message-Id`.
-/// `None` for events Sylva does not keep.
+/// `None` for events Moomu does not keep.
 pub fn parse(
     event_type: &str,
     body: &Value,

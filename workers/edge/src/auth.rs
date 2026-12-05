@@ -1,10 +1,10 @@
-//! Signing in to Sylva with Twitch, and web sessions.
+//! Signing in to Moomu with Twitch, and web sessions.
 //!
 //! * `GET /auth/twitch/start` sends the browser to Twitch with a fresh `state`
 //!   kept in a short lived cookie.
 //! * `GET /auth/twitch/callback` checks `state`, trades the code for tokens on
 //!   the server (the client secret never reaches the browser), finds or makes
-//!   the Sylva account, subscribes the channel's events, starts a session and
+//!   the Moomu account, subscribes the channel's events, starts a session and
 //!   sends the browser to the dashboard.
 //! * `POST /auth/sign-out` ends the session.
 //!
@@ -12,21 +12,21 @@
 //! page says what happened in plain words.
 //!
 //! `start?next=/device?code=...` returns to that page after signing in, for
-//! approving an app. Only Sylva's own `/app` and `/device` pages are allowed.
+//! approving an app. Only Moomu's own `/app` and `/device` pages are allowed.
 //!
 //! `start?scopes=moderation` (or `loyalty`, or both with a comma) also asks
-//! for that feature's scopes (`sylva_core::auth::GRANTS`). Those tokens are
+//! for that feature's scopes (`moomu_core::auth::GRANTS`). Those tokens are
 //! kept as a separate grant (see `account::Grant`), so a later plain sign in
 //! does not take the feature away.
 //!
-//! Apps such as Sylva Control authenticate with an API token instead of the cookie
-//! (`Authorization: Bearer sylva_...`, see `sylva_core::apps`).
+//! Apps such as Moomu Control authenticate with an API token instead of the cookie
+//! (`Authorization: Bearer moomu_...`, see `moomu_core::apps`).
 
-use serde_json::json;
-use sylva_core::auth::{
+use moomu_core::auth::{
     cookie, hash_secret, missing_scopes, parse_key, seal, set_cookie, twitch_authorize_url,
     SessionToken, SESSION_COOKIE, SESSION_DAYS, STATE_COOKIE,
 };
+use serde_json::json;
 use worker::*;
 
 use crate::account::{
@@ -43,9 +43,9 @@ pub struct Session {
     pub via_token: bool,
 }
 
-const NEXT_COOKIE: &str = "sylva_next";
+const NEXT_COOKIE: &str = "moomu_next";
 
-/// Where a sign in may return to: Sylva's own dashboard or device page.
+/// Where a sign in may return to: Moomu's own dashboard or device page.
 fn safe_next(next: &str) -> Option<&str> {
     let ok_path = next == "/app"
         || next.starts_with("/app/")
@@ -65,7 +65,7 @@ pub fn origin(req: &Request) -> Result<String> {
     Ok(req.url()?.origin().ascii_serialization())
 }
 
-/// True when a browser request comes from Sylva's own pages. Every request
+/// True when a browser request comes from Moomu's own pages. Every request
 /// that changes something with a session cookie must pass this, which stops
 /// other sites from making a signed in browser act (on top of SameSite=Lax).
 pub fn same_origin(req: &Request) -> bool {
@@ -134,7 +134,7 @@ pub async fn session(req: &Request, env: &Env) -> Result<Option<Session>> {
 /// The account behind this request: an app's API token, or else the cookie.
 pub async fn caller(req: &Request, env: &Env) -> Result<Option<Session>> {
     let header = req.headers().get("Authorization")?.unwrap_or_default();
-    let Some(token) = sylva_core::apps::parse_api_token(&header) else {
+    let Some(token) = moomu_core::apps::parse_api_token(&header) else {
         return session(req, env).await;
     };
     let mut res = call(
@@ -169,14 +169,14 @@ pub(crate) async fn post<T: serde::Serialize>(
     call(stub, path, body).await
 }
 
-/// Set while the shared bot account approves Sylva, so the callback knows
+/// Set while the shared bot account approves Moomu, so the callback knows
 /// this is not a sign in.
-const BOT_COOKIE: &str = "sylva_bot";
+const BOT_COOKIE: &str = "moomu_bot";
 
-/// `GET /auth/twitch/bot`: the shared bot account approves Sylva to chat as it.
+/// `GET /auth/twitch/bot`: the shared bot account approves Moomu to chat as it.
 pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
     let state = random_hex(16)?;
-    let url = sylva_core::auth::twitch_bot_authorize_url(
+    let url = moomu_core::auth::twitch_bot_authorize_url(
         &twitch_api::auth_base(env)?,
         &env.var("TWITCH_CLIENT_ID")?.to_string(),
         &format!("{}/auth/twitch/callback", origin(req)?),
@@ -193,8 +193,8 @@ pub async fn bot_start(req: &Request, env: &Env) -> Result<Response> {
 }
 
 /// The end of [`bot_start`]: show the account's id to put in
-/// `SYLVA_BOT_USER_ID`. Nothing is stored: sending chat as the bot needs only
-/// Sylva's app token and this one approval.
+/// `MOOMU_BOT_USER_ID`. Nothing is stored: sending chat as the bot needs only
+/// Moomu's app token and this one approval.
 async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
     let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
@@ -202,7 +202,7 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     if who.client_id != env.var("TWITCH_CLIENT_ID")?.to_string() {
         return Err(Error::RustError("token was issued to another app".into()));
     }
-    let ok = sylva_core::auth::BOT_SCOPES
+    let ok = moomu_core::auth::BOT_SCOPES
         .iter()
         .all(|need| who.scopes.iter().any(|s| s == need));
     let esc = |s: &str| {
@@ -212,15 +212,15 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
             .replace('"', "&quot;")
     };
     let bot_id = env
-        .var("SYLVA_BOT_USER_ID")
+        .var("MOOMU_BOT_USER_ID")
         .map(|v| v.to_string().trim().to_string())
         .unwrap_or_default();
     let mut saved = false;
     if ok && who.user_id == bot_id {
         // Keep the bot's own token, sealed, so it can moderate every channel
         // that makes it a moderator.
-        let key = parse_key(&env.secret("SYLVA_TOKEN_KEY")?.to_string())
-            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+        let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
         let now = Date::now().as_millis() as i64;
         let res = post(
             &account(env, crate::grants::BOT_ACCOUNT)?,
@@ -240,14 +240,14 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     }
     let body = if ok && saved {
         format!(
-            "<h1>{} is ready</h1><p>It chats and moderates for Sylva. Each streamer makes it a moderator with /mod {} in their chat.</p>",
+            "<h1>{} is ready</h1><p>It chats and moderates for Moomu. Each streamer makes it a moderator with /mod {} in their chat.</p>",
             esc(&who.login),
             esc(&who.login)
         )
     } else if ok {
         format!(
-            "<h1>{} can chat for Sylva</h1><p>To make it the bot in every channel, set these Worker variables and deploy:</p>\
-             <pre>SYLVA_BOT_USER_ID = \"{}\"\nSYLVA_BOT_LOGIN = \"{}\"</pre>",
+            "<h1>{} can chat for Moomu</h1><p>To make it the bot in every channel, set these Worker variables and deploy:</p>\
+             <pre>MOOMU_BOT_USER_ID = \"{}\"\nMOOMU_BOT_LOGIN = \"{}\"</pre>",
             esc(&who.login),
             esc(&who.user_id),
             esc(&who.login)
@@ -258,7 +258,7 @@ async fn bot_finish(req: &Request, env: &Env, code: &str) -> Result<Response> {
     };
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>Sylva bot account</title><style>body{{font:15px/1.5 system-ui,sans-serif;background:#0e0e10;color:#ededef;max-width:560px;margin:64px auto;padding:0 16px}}\
+         <title>Moomu bot account</title><style>body{{font:15px/1.5 system-ui,sans-serif;background:#0e0e10;color:#ededef;max-width:560px;margin:64px auto;padding:0 16px}}\
          h1{{font-size:22px}}pre{{background:#161618;border:1px solid #2c2c31;border-radius:8px;padding:12px;overflow:auto}}</style></head><body>{body}</body></html>"
     );
     let mut res = Response::from_html(html)?;
@@ -284,7 +284,7 @@ pub async fn start(req: &Request, env: &Env) -> Result<Response> {
         .filter(|(k, _)| k == "scopes")
         .flat_map(|(_, v)| v.split(',').map(str::to_string).collect::<Vec<_>>())
         .collect();
-    let extra: Vec<&str> = sylva_core::auth::GRANTS
+    let extra: Vec<&str> = moomu_core::auth::GRANTS
         .iter()
         .map(|(p, _)| *p)
         .filter(|p| asked.iter().any(|a| a == p))
@@ -311,7 +311,7 @@ pub async fn start(req: &Request, env: &Env) -> Result<Response> {
     if let Some(next) = safe_next(&next) {
         cookies.push(set_cookie(
             NEXT_COOKIE,
-            &sylva_core::hex::encode(next),
+            &moomu_core::hex::encode(next),
             "/auth",
             600,
             is_https(req),
@@ -340,7 +340,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
     }
     let header = req.headers().get("Cookie")?.unwrap_or_default();
     let next = cookie(&header, NEXT_COOKIE)
-        .and_then(|h| sylva_core::hex::decode(h).ok())
+        .and_then(|h| moomu_core::hex::decode(h).ok())
         .and_then(|b| String::from_utf8(b).ok())
         .filter(|n| safe_next(n).is_some())
         .unwrap_or_else(|| "/app".into());
@@ -395,8 +395,8 @@ enum SignIn {
 }
 
 async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> {
-    let key = parse_key(&env.secret("SYLVA_TOKEN_KEY")?.to_string())
-        .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY must be 64 hex characters".into()))?;
+    let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+        .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
     let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
     let who = twitch_api::validate(env, &tokens.access_token).await?;
@@ -432,7 +432,7 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
     let account = account_stub(env, &resolved.account_id)?;
 
     let now = Date::now().as_millis() as i64;
-    let channel = sylva_core::twitch::channel_key(&who.user_id);
+    let channel = moomu_core::twitch::channel_key(&who.user_id);
     let res = call(
         &account,
         "/link",

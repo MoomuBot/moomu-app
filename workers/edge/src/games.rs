@@ -1,16 +1,16 @@
 //! Points games in chat: !gamble, !roulette, !slots, !blackjack (with
 //! !hit and !stand) and !duel (with !accept and !deny). The odds and the
-//! lines live in `sylva_core::games`; this file keeps the balances, the open
+//! lines live in `moomu_core::games`; this file keeps the balances, the open
 //! blackjack hands and the waiting duels.
 
-use serde::Deserialize;
-use sylva_core::bot::UserLevel;
-use sylva_core::games::{
+use moomu_core::bot::UserLevel;
+use moomu_core::games::{
     bet, deal, gamble, hit, raffle_line, roulette, slots, stand, Challenge, Game, Hand, Pick, Play,
     Raffle, ANSWER_MS, SYMBOLS,
 };
-use sylva_core::loyalty::{grouped, LoyaltySettings};
-use sylva_core::Actor;
+use moomu_core::loyalty::{grouped, LoyaltySettings};
+use moomu_core::Actor;
+use serde::Deserialize;
 use worker::*;
 
 use crate::bot::sender;
@@ -265,7 +265,7 @@ impl ChannelDo {
         let wait_ms = i64::from(s.games.odds.duel_wait) * 1000;
         let me = who.map_or_else(|| user.to_lowercase(), |w| w.login.clone());
         if trigger == "duel" {
-            let target = args.first().and_then(|a| sylva_core::loyalty::login_arg(a));
+            let target = args.first().and_then(|a| moomu_core::loyalty::login_arg(a));
             let amount = args.get(1).and_then(|a| bet(a, balance));
             let (Some(target), Some(b)) = (target, amount) else {
                 return Ok(Some(format!("{user}, try !duel @name 100.")));

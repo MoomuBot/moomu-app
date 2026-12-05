@@ -306,7 +306,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "profile",
             Info,
-            "Links to this channel's Sylva page: profile, leaderboard and commands",
+            "Links to this channel's Moomu page: profile, leaderboard and commands",
             "!profile",
             Everyone,
             10,
