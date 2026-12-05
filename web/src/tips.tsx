@@ -67,7 +67,7 @@ function stripeAppearance() {
   const edge = v('--edge', '#8a8f96', '#7d838a');
   const bar = v('--bar', '#f1f2f3', '#222427');
   const barHover = v('--bar-hover', '#e7e8ea', '#2c2f32');
-  const focus = v('--field-focus', '#e04100', '#ff5c1a');
+  const focus = v('--field-focus', '#2f56d6', '#7d9bff');
   return {
     theme: light ? 'stripe' : 'night',
     variables: {
