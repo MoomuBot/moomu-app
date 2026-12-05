@@ -66,9 +66,11 @@
 .home-plot { position: relative; width: 100%; }
 .home-plot svg { display: block; overflow: visible; }
 .home-plot .bars-skel { position: absolute; right: 8px; border-radius: var(--radius-sm); background: var(--bar); }
-.home-plot .chart .bar { fill: color-mix(in srgb, var(--accent) 30%, var(--paper)); transition: fill .15s ease; }
+.home { --home-bar: 30%; --home-dim: 18%; }
+:root:not([data-theme="light"]) .home { --home-bar: 55%; --home-dim: 36%; }
+.home-plot .chart .bar { fill: color-mix(in srgb, var(--accent) var(--home-bar), var(--paper)); transition: fill .15s ease; }
 .home-plot .chart .bar.best, .home-plot .chart .bar.on { fill: var(--accent); }
-.home-plot .chart .bar.dim { fill: color-mix(in srgb, var(--accent) 18%, var(--paper)); }
+.home-plot .chart .bar.dim { fill: color-mix(in srgb, var(--accent) var(--home-dim), var(--paper)); }
 .home-plot .chart .ghost { fill: none; stroke: var(--edge); stroke-width: 2; stroke-dasharray: 4 4; stroke-linecap: round; }
 .home-plot .chart .hit { fill: transparent; }
 @media (prefers-reduced-motion: reduce) { .home-plot .chart .bar { transition: none; } }
@@ -113,7 +115,7 @@
 .heat-row { display: grid; grid-template-columns: 40px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
 .heat-day { font-size: 12px; line-height: 16px; color: var(--muted); }
 .heat-cell { display: block; height: 16px; border-radius: 2px; background: var(--bar); }
-.heat-cell.l1 { background: color-mix(in srgb, var(--accent) 18%, var(--paper)); }
+.heat-cell.l1 { background: color-mix(in srgb, var(--accent) var(--home-dim), var(--paper)); }
 .heat-cell.l2 { background: color-mix(in srgb, var(--accent) 36%, var(--paper)); }
 .heat-cell.l3 { background: color-mix(in srgb, var(--accent) 56%, var(--paper)); }
 .heat-cell.l4 { background: color-mix(in srgb, var(--accent) 78%, var(--paper)); }
@@ -152,4 +154,3 @@
 /* Range picker and dates button stay on one line */
 .home-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .home-overview, .home-chart, .home-plot { min-width: 0; }
-.home-plot { overflow: hidden; }
