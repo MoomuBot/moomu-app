@@ -229,7 +229,7 @@ fn parse_random(name: &str) -> Option<(i64, i64)> {
 /// A trigger is 1 to 25 letters, digits, `_` or emoji (such as `🛒` or a
 /// flag), stored in lower case. Spaces, control characters and other ASCII
 /// punctuation are refused, so `!` and words in chat stay unambiguous.
-fn clean_trigger(raw: &str) -> Result<String, Invalid> {
+pub(crate) fn clean_trigger(raw: &str) -> Result<String, Invalid> {
     let t = raw.trim().trim_start_matches('!').to_lowercase();
     let ok = !t.is_empty()
         && t.chars().count() <= MAX_NAME

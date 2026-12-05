@@ -70,7 +70,7 @@ impl ChannelDo {
         Ok(Ok(self.ask_view()?))
     }
 
-    fn ask_key(&self) -> Result<Option<String>> {
+    pub(crate) fn ask_key(&self) -> Result<Option<String>> {
         match self.config(KEY)?.filter(|k| !k.is_empty()) {
             Some(sealed) => Ok(open(&self.seal_key()?, &sealed)),
             None => Ok(None),
@@ -107,10 +107,29 @@ impl ChannelDo {
         };
         let emotes = self.emote_codes(ask.now).await;
         let system = core::system_prompt(ask.channel, who.name, &settings.instructions, &emotes);
-        let base = self.var("SYLVA_LOOKUP_URL").map(|b| format!("{b}/ai"));
         let question = core::with_earlier(&question, who.earlier);
-        let req = core::request(&settings, &key, &system, &question, base.as_deref());
+        let answer = match self.call_ai(&settings, &key, &system, &question).await? {
+            Ok(a) => a,
+            Err(line) => return Ok(line),
+        };
+        let line = chat_line(who.name, &answer);
+        if sylva_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
+            return Ok(format!("@{} I can't answer that one here.", who.name));
+        }
+        Ok(line)
+    }
 
+    /// Send `user` to the streamer's AI with the instructions `system`.
+    /// `Err` holds the line for chat when the AI refuses or fails.
+    pub(crate) async fn call_ai(
+        &self,
+        settings: &AskSettings,
+        key: &str,
+        system: &str,
+        user: &str,
+    ) -> Result<std::result::Result<String, String>> {
+        let base = self.var("SYLVA_LOOKUP_URL").map(|b| format!("{b}/ai"));
+        let req = core::request(settings, key, system, user, base.as_deref());
         let headers = Headers::new();
         headers.set("Content-Type", "application/json")?;
         for (name, value) in &req.headers {
@@ -124,25 +143,18 @@ impl ChannelDo {
         let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(core::TIMEOUT_MS));
         let mut res = match Fetch::Request(request).send_with_signal(&signal).await {
             Ok(r) => r,
-            Err(_) => return Ok(error_line(settings.provider, 0)),
+            Err(_) => return Ok(Err(error_line(settings.provider, 0))),
         };
         let status = res.status_code();
         if status != 200 {
-            console_log!("!ask: {} answered {status}", settings.provider.label());
-            return Ok(error_line(settings.provider, status));
+            console_log!("AI call: {} answered {status}", settings.provider.label());
+            return Ok(Err(error_line(settings.provider, status)));
         }
-        let Some(answer) = res
+        Ok(res
             .json::<serde_json::Value>()
             .await
             .ok()
             .and_then(|v| answer_text(settings.provider, &v))
-        else {
-            return Ok(error_line(settings.provider, 0));
-        };
-        let line = chat_line(who.name, &answer);
-        if sylva_core::moderation::blocks_bot_text(&self.mod_settings()?, &line) {
-            return Ok(format!("@{} I can't answer that one here.", who.name));
-        }
-        Ok(line)
+            .ok_or_else(|| error_line(settings.provider, 0)))
     }
 }

@@ -42,6 +42,9 @@ pub(crate) struct Chatter<'a> {
     /// The bot's own line this chatter replied to, when they asked by
     /// replying to it instead of with `!ask`.
     pub earlier: Option<&'a str>,
+    /// The message this chatter replied to with Twitch's reply, for
+    /// `!translate`.
+    pub parent: Option<&'a sylva_core::translate::Parent>,
 }
 
 /// What a built-in command did.
@@ -143,7 +146,7 @@ impl ChannelDo {
         Some((status, text))
     }
 
-    async fn lookup_json(&self, url: &str) -> Option<Value> {
+    pub(crate) async fn lookup_json(&self, url: &str) -> Option<Value> {
         match self.lookup(url, true).await {
             Some((200, text)) => serde_json::from_str(&text).ok(),
             _ => None,
@@ -209,6 +212,7 @@ impl ChannelDo {
         ask: &Ask<'_>,
         who: &Chatter<'_>,
     ) -> Result<Option<Outcome>> {
+        let trigger = self.resolve_builtin(settings, trigger)?;
         let Some((b, s)) = settings.builtin(trigger) else {
             return Ok(None);
         };
@@ -361,6 +365,7 @@ impl ChannelDo {
                 self.song_command(name, args, ask, who).await?
             }
             "ask" => self.ask_reply(args, ask, who).await?,
+            "translate" => self.translate_reply(args, ask, who).await?,
             "dictionary" => {
                 let Some(word) = args.first().map(|w| w.to_lowercase()) else {
                     return Ok("Look up a word with !dictionary word.".into());
@@ -1369,6 +1374,7 @@ impl ChannelDo {
         // Without the streamer's AI key `!ask` stays quiet, so viewers are
         // not told about it until it can answer.
         let ask_ready = self.has_ask_key()?;
+        let translate_aliases = self.translate_settings()?.aliases;
         for b in core::BUILTINS {
             let Some((_, s)) = settings.builtin(b.name) else {
                 continue;
@@ -1379,7 +1385,15 @@ impl ChannelDo {
             }
             commands.push(PublicCommand {
                 name: b.name.into(),
-                aliases: b.aliases.iter().map(|a| a.to_string()).collect(),
+                aliases: if b.name == "translate" {
+                    translate_aliases
+                        .iter()
+                        .filter(|a| settings.find(a).is_none())
+                        .cloned()
+                        .collect()
+                } else {
+                    b.aliases.iter().map(|a| a.to_string()).collect()
+                },
                 text: b.about.into(),
                 usage: b.usage.into(),
                 level: s.level,

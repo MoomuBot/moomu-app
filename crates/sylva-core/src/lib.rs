@@ -27,6 +27,7 @@ pub mod speech;
 pub mod store;
 pub mod team;
 pub mod tips;
+pub mod translate;
 pub mod twitch;
 pub mod widgets;
 

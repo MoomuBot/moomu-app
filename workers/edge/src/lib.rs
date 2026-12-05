@@ -63,6 +63,7 @@ mod store;
 mod streams;
 mod team;
 mod tips;
+mod translate;
 mod twitch_admin;
 mod twitch_api;
 mod util;

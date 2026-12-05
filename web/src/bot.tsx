@@ -4,7 +4,7 @@
 // which checks every save again.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type AskProvider, type AskView, type BotCommand, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type UserLevel } from './api';
+import { api, type AskProvider, type AskView, type BotCommand, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type TranslateView, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
@@ -269,6 +269,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
           onSet={(patch) => void setBuiltinSetting(editingBuiltin, patch, `Saved !${editingBuiltin.name}`)}>
           {editingBuiltin.name === 'ask' && <AskSetup ask={view.ask} onView={onView} />}
           {editingBuiltin.name === 'so' && <ShoutoutSetup so={view.shoutout} botOn={settings.enabled} onView={onView} />}
+          {editingBuiltin.name === 'translate' && <TranslateSetup tr={view.translate} settings={settings} askReady={!!view.ask.keyHint} onView={onView} />}
         </BuiltinDrawer>
       )}
     </>
@@ -489,6 +490,76 @@ function ShoutoutSetup({ so, botOn, onView }: { so: ShoutoutView; botOn: boolean
       {draft.native && so.native === 'missing' && <p className="notice">Twitch's shoutout card isn't allowed for Sylva_Bot yet, so only the chat line posts.</p>}
       {draft.native && so.native === 'notMod' && <p className="notice">Twitch's shoutout card needs Sylva_Bot to be a moderator. Type /mod sylva_bot in chat.</p>}
       {auto && !botOn && <p className="notice">Turn the bot on for automatic shoutouts.</p>}
+      {!readOnly && (
+        <div className="page-actions">
+          <button className="btn sm primary" type="submit" disabled={busy || !changed}>{busy ? 'Saving' : 'Save'}</button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+const ENGINES: { id: 'free' | 'ai'; label: string }[] = [
+  { id: 'free', label: 'Google Translate' },
+  { id: 'ai', label: 'Your !ask AI' },
+];
+
+/** !translate's other names and where its translations come from. */
+function TranslateSetup({ tr, settings, askReady, onView }: { tr: TranslateView; settings: BotSettings; askReady: boolean; onView(v: BotView): void }) {
+  const ch = useChannel();
+  const toast = useToast();
+  const [draft, setDraft] = useState(tr.settings);
+  const [alias, setAlias] = useState('');
+  const [busy, setBusy] = useState(false);
+  const readOnly = !ch.can.edit;
+  const changed = JSON.stringify(draft) !== JSON.stringify(tr.settings);
+  const addAlias = () => {
+    const a = alias.trim().replace(/^!+/, '').toLowerCase();
+    if (a && a !== 'translate' && !draft.aliases.includes(a) && draft.aliases.length < 5) setDraft({ ...draft, aliases: [...draft.aliases, a] });
+    setAlias('');
+  };
+  // A command of the streamer's own with the same name answers instead.
+  const taken = draft.aliases.filter((a) => settings.commands.some((c) => c.name === a || c.aliases.includes(a)));
+  const send = async () => {
+    setBusy(true);
+    try {
+      const v = await api.saveTranslate(ch.key, draft);
+      onView(v);
+      setDraft(v.translate.settings);
+      toast('Saved !translate');
+    } catch (x) {
+      toast(errorText(x), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="sect tr-setup" aria-labelledby="tr-title" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
+      <div className="sect-head"><div><h2 id="tr-title">Translations</h2></div></div>
+      <p className="muted small">Viewers reply to a message with !translate to see it in English, or add a language, such as !translate french or !translate ja. The answer is threaded under that message. Without a reply, it translates the words typed after it.</p>
+      <div className="field">
+        <label htmlFor="tr-alias">Also answers to</label>
+        <div className="alias-box">
+          {draft.aliases.map((a) => (
+            <span className="alias" key={a}>!{a}{!readOnly && <button type="button" aria-label={`Remove !${a}`} onClick={() => setDraft({ ...draft, aliases: draft.aliases.filter((x) => x !== a) })}><Icon id="x" /></button>}</span>
+          ))}
+          {!readOnly && draft.aliases.length < 5 && (
+            <input id="tr-alias" className="alias-input" placeholder={draft.aliases.length ? 'Add another' : 'Other names, such as !tr'} value={alias}
+              onChange={(e) => setAlias(e.target.value.replace(/\s/g, ''))} onBlur={addAlias}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ' || e.key === ',') { e.preventDefault(); addAlias(); }
+                if (e.key === 'Backspace' && !alias && draft.aliases.length) setDraft({ ...draft, aliases: draft.aliases.slice(0, -1) });
+              }} />
+          )}
+        </div>
+        {taken.length > 0 && <span className="field-hint">Your own {taken.map((a) => '!' + a).join(' and ')} answers instead of !translate.</span>}
+      </div>
+      <div className="gr stack-sm"><div className="gr-main"><div className="t1">Translations from</div><div className="t2">{draft.engine === 'free'
+        ? 'Free, with no key to set up'
+        : askReady ? "Uses your !ask key. Google Translate fills in while !ask can't answer, such as offline when it only answers live"
+          : 'Add an API key under !ask first. Until then Google Translate answers'}</div></div>
+        <div className="gr-ctl"><Seg label="Translations from" small disabled={readOnly} options={ENGINES} value={draft.engine} onChange={(v) => setDraft({ ...draft, engine: v })} /></div>
+      </div>
       {!readOnly && (
         <div className="page-actions">
           <button className="btn sm primary" type="submit" disabled={busy || !changed}>{busy ? 'Saving' : 'Save'}</button>
