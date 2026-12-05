@@ -2,6 +2,7 @@
 // Behavior matches Sylva Control's ui/app.js helpers.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { MARK } from './wordmark';
 
 export function Icon({ id }: { id: string }) {
   return (
@@ -142,16 +143,32 @@ export function PageSkel({ kpis = true }: { kpis?: boolean }) {
 
 /* ---------- The 2026-11-27 look: shared pieces every page uses ---------- */
 
-/** Sylva's leaf: an ember leaf with dark veins in both themes. `size` is its
- * height; the leaf is 30 wide for every 42 tall. */
-export function Leaf({ size = 22 }: { size?: number }) {
-  const w = Math.round((size * 30) / 42);
+/** Sylva's leaf, in the text colour with its veins cut out. It is sized in em
+ * to sit beside the wordmark: set the font size on the parent. */
+export function Leaf() {
   return (
-    <svg className="leaf" width={w} height={size} viewBox="17 10 30 42" aria-hidden="true" style={{ width: w, height: size }}>
-      <path className="leaf-body" d="M32 12c-9 8-13 17-13 25a13 13 0 0 0 26 0c0-8-4-17-13-25z" />
-      <path className="leaf-vein" d="M32 22v30M32 38l-7-6M32 44l7-6" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+    <svg className="leaf" viewBox={`0 ${MARK.top} ${MARK.leaf.w} ${MARK.h}`} fill="currentColor" aria-hidden="true"
+      style={{ width: MARK.leaf.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
+      <path d={MARK.leaf.d} />
     </svg>
   );
+}
+
+/** The Blade wordmark, sized in em like the leaf. `small` has looser spacing
+ * for 24px and under. */
+export function Wordmark({ small }: { small?: boolean }) {
+  const m = small ? MARK.small : MARK.display;
+  return (
+    <svg className="wordmark" viewBox={`0 ${MARK.top} ${m.w} ${MARK.h}`} fill="currentColor" role="img" aria-label="Sylva"
+      style={{ width: m.w / 1000 + 'em', height: MARK.h / 1000 + 'em' }}>
+      <path d={m.d} />
+    </svg>
+  );
+}
+
+/** The logo: leaf, then the wordmark in a span so a folded sidebar can hide it. */
+export function Logo({ small }: { small?: boolean }) {
+  return <><Leaf /><span className="wm"><Wordmark small={small} /></span></>;
 }
 
 /** An event's icon in a 40px box: the event's bright colour behind its icon

@@ -21,7 +21,7 @@ import { Link, navigate } from './router';
 import { SettingsWindow, type SettingsSection } from './settings';
 import { TipsPage } from './tipsAdmin';
 import { SongsPage } from './songs';
-import { Avatar, errorText, Icon, Leaf, useToast } from './ui';
+import { Avatar, errorText, Icon, Logo, useToast } from './ui';
 import { Select } from './dropdown';
 
 interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string }
@@ -162,7 +162,7 @@ export function Shell({ path }: { path: string }) {
       <div className="drawer-scrim" onClick={() => setOpen(false)} />
       <aside ref={side} className="side" aria-label="Sylva">
         <div className="side-top">
-          <Link className="side-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
+          <Link className="side-brand" href="/app" aria-label="Sylva home"><Logo small /></Link>
           <button className="icon-btn side-rail" type="button" onClick={toggleRail} aria-pressed={rail}
             aria-label={rail ? 'Show the sidebar' : 'Shrink the sidebar'} title={rail ? 'Show the sidebar' : 'Shrink the sidebar'}>
             <Icon id="sidebar" />
@@ -215,7 +215,7 @@ export function Shell({ path }: { path: string }) {
           <button ref={menuButton} className="icon-btn top-menu" type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)}>
             <Icon id="menu" />
           </button>
-          <Link className="side-brand top-brand" href="/app" aria-label="Sylva home"><Leaf size={22} /><span>Sylva</span></Link>
+          <Link className="side-brand top-brand" href="/app" aria-label="Sylva home"><Logo small /></Link>
           <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label="Search pages and actions">
             <Icon id="search" /><span className="top-search-text">Search</span><span className="kbd">Ctrl K</span>
           </button>

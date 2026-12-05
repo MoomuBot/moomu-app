@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api, mediaUrl, type PublicTipPage, type TipCurrency } from './api';
 import { Link } from './router';
-import { Avatar, errorText, Icon, Leaf, SkelRows } from './ui';
+import { Avatar, errorText, Icon, Logo, SkelRows } from './ui';
 import { Select } from './dropdown';
 
 
@@ -313,7 +313,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
               <span className="tip-done-icon quiet"><Icon id={page === 'failed' ? 'warning' : 'tip'} /></span>
               <h1>{page === 'failed' ? 'Something went wrong' : 'No tips here yet'}</h1>
               <p>{page === 'failed' ? 'Sylva could not be reached. Refresh to try again.' : `${who} is not taking tips right now, or the link is mistyped.`}</p>
-              <p className="tip-fine"><Link href="/"><Leaf size={16} />Sylva</Link></p>
+              <p className="tip-fine"><Link className="tip-brand" href="/" aria-label="Sylva"><Logo small /></Link></p>
             </div>
           )}
         </main>
@@ -449,7 +449,7 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
                 <Icon id="lock" />
                 {busy ? 'Working' : minor > 0 ? `Tip ${short(amount, currency)}` : 'Tip'}
               </button>
-              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link href="/"><Leaf size={16} />Sylva</Link></span></p>
+              <p className="tip-fine"><span>Secure payment by Stripe</span><span aria-hidden="true">·</span><span>Page by <Link className="tip-brand" href="/" aria-label="Sylva"><Logo small /></Link></span></p>
             </form>
           )}
         </div>
