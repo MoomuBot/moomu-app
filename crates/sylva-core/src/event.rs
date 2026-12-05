@@ -9,14 +9,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Where an event came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Platform {
+    #[default]
     Twitch,
     /// Events made by Sylva itself, such as the "Try it" test button.
     Sylva,
     /// Tips paid on Sylva's tip page, through the streamer's own Stripe.
     Stripe,
+    /// Kick, through its public API and webhooks (see `crate::kick`).
+    Kick,
+    /// YouTube live chat, read through the YouTube Data API (see `crate::youtube`).
+    Youtube,
+    /// TikTok. Its official API has no live chat or events, so a linked
+    /// TikTok account only shows on the streamer's pages (see `crate::tiktok`).
+    Tiktok,
 }
 
 impl Platform {
@@ -25,8 +33,115 @@ impl Platform {
             Platform::Twitch => "twitch",
             Platform::Sylva => "sylva",
             Platform::Stripe => "stripe",
+            Platform::Kick => "kick",
+            Platform::Youtube => "youtube",
+            Platform::Tiktok => "tiktok",
         }
     }
+
+    /// The streaming platforms a streamer can link to their Sylva channel,
+    /// besides Twitch, which they sign in with.
+    pub const LINKABLE: [Platform; 3] = [Platform::Kick, Platform::Youtube, Platform::Tiktok];
+
+    pub fn parse(s: &str) -> Option<Platform> {
+        Some(match s {
+            "twitch" => Platform::Twitch,
+            "sylva" => Platform::Sylva,
+            "stripe" => Platform::Stripe,
+            "kick" => Platform::Kick,
+            "youtube" => Platform::Youtube,
+            "tiktok" => Platform::Tiktok,
+            _ => return None,
+        })
+    }
+
+    /// The name people know the platform by.
+    pub fn label(self) -> &'static str {
+        match self {
+            Platform::Twitch => "Twitch",
+            Platform::Sylva => "Sylva",
+            Platform::Stripe => "Stripe",
+            Platform::Kick => "Kick",
+            Platform::Youtube => "YouTube",
+            Platform::Tiktok => "TikTok",
+        }
+    }
+
+    /// The platform a chatter id belongs to. Twitch ids are bare, as they
+    /// always were; other platforms' ids carry their name, such as
+    /// `kick:4417` or `youtube:UCx...`, so a Kick user and a Twitch user with
+    /// the same number never share points, cooldowns or strikes.
+    pub fn of_user_id(id: &str) -> Platform {
+        match id.split_once(':') {
+            Some(("kick", _)) => Platform::Kick,
+            Some(("youtube", _)) => Platform::Youtube,
+            Some(("tiktok", _)) => Platform::Tiktok,
+            _ => Platform::Twitch,
+        }
+    }
+
+    /// A chatter id as Sylva stores it: see [`Platform::of_user_id`].
+    pub fn user_id(self, raw_id: &str) -> String {
+        match self {
+            Platform::Twitch | Platform::Sylva | Platform::Stripe => raw_id.to_string(),
+            p => format!("{}:{raw_id}", p.as_str()),
+        }
+    }
+
+    /// The platform's own id from a stored chatter id.
+    pub fn native_user_id(id: &str) -> &str {
+        match Platform::of_user_id(id) {
+            Platform::Twitch => id,
+            _ => id.split_once(':').map_or(id, |(_, rest)| rest),
+        }
+    }
+}
+
+/// Chat details that every platform has in some form, in one shape, so
+/// overlays, Sylva Chat and Sylva Control can draw a line from any platform
+/// without reading each platform's payload. Set on chat events from Kick and
+/// YouTube; Twitch lines keep their EventSub payload in `raw` as before.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMeta {
+    /// The platform's id for the message, for replies and deletes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message_id: String,
+    /// The chatter's name color, `#rrggbb`, when the platform has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Roles as Twitch names them (`broadcaster`, `moderator`, `vip`,
+    /// `subscriber`, `verified`), so chat levels work the same everywhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<String>,
+    /// The chatter's picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    /// Emotes in the message, by the text they replace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emotes: Vec<ChatEmote>,
+    /// The message this one answers, when it is a reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ChatReply>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatEmote {
+    /// The text in the message the emote stands for.
+    pub text: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReply {
+    #[serde(default)]
+    pub message_id: String,
+    #[serde(default)]
+    pub user_name: String,
+    #[serde(default)]
+    pub text: String,
 }
 
 /// The feed categories. Names match Sylva Control's `ActivityKind`, plus `Chat`.
@@ -104,6 +219,10 @@ pub struct Event {
     /// The reward title for channel point redemptions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redemption: Option<String>,
+    /// Chat details in one shape for every platform (see [`ChatMeta`]).
+    /// Only on Kick and YouTube chat lines for now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<ChatMeta>,
     /// The original payload, so nothing the platform sent is lost.
     #[serde(default)]
     pub raw: Value,
@@ -122,6 +241,24 @@ pub struct StoredEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chatter_ids_keep_platforms_apart() {
+        assert_eq!(Platform::Kick.user_id("12826"), "kick:12826");
+        assert_eq!(Platform::Twitch.user_id("12826"), "12826");
+        assert_eq!(Platform::of_user_id("kick:12826"), Platform::Kick);
+        assert_eq!(Platform::of_user_id("youtube:UCabc"), Platform::Youtube);
+        assert_eq!(Platform::of_user_id("12826"), Platform::Twitch);
+        assert_eq!(Platform::native_user_id("kick:12826"), "12826");
+        assert_eq!(Platform::native_user_id("12826"), "12826");
+        for p in Platform::LINKABLE {
+            assert_eq!(Platform::parse(p.as_str()), Some(p));
+        }
+        assert_eq!(
+            serde_json::to_value(Platform::Youtube).unwrap(),
+            serde_json::json!("youtube")
+        );
+    }
 
     #[test]
     fn gift_alerts_once_per_gift_not_per_recipient() {

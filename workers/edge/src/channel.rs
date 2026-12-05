@@ -447,6 +447,7 @@ impl DurableObject for ChannelDo {
                 | ["public", "profile"]
                 | ["public", "songs"]
                 | ["spotify-callback"]
+                | ["link-callback"]
                 | ["public", "media", _]
                 | ["public", "tips"]
                 | ["public", "tips", _]
@@ -660,6 +661,31 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&serde_json::json!({ "location": location }))
             }
             (_, ["songs", rest @ ..]) => self.songs_route(req, rest).await,
+            (Method::Get, ["link-callback"]) => {
+                let get = |k: &str| q.get(k).cloned().unwrap_or_default();
+                let location = self
+                    .link_callback(&get("code"), &get("state"), &get("nonce"))
+                    .await?;
+                Response::from_json(&serde_json::json!({ "location": location }))
+            }
+            (Method::Post, ["platforms-link"]) => {
+                let p = q
+                    .get("platform")
+                    .and_then(|p| sylva_core::Platform::parse(p))
+                    .filter(|p| sylva_core::Platform::LINKABLE.contains(p));
+                let origin = q.get("origin").cloned().unwrap_or_default();
+                match p {
+                    Some(p) => match self.link_start(p, &origin)? {
+                        Ok((url, nonce)) => {
+                            Response::from_json(&serde_json::json!({ "url": url, "nonce": nonce }))
+                        }
+                        Err(m) => Response::error(m, 400),
+                    },
+                    None => Response::error("Not found", 404),
+                }
+            }
+            (Method::Get, ["platforms"]) => self.platforms_route(false, &[]).await,
+            (Method::Post, ["platforms", rest @ ..]) => self.platforms_route(true, rest).await,
             (Method::Get, ["public", "chatstats"]) => Response::from_json(&self.chat_stats()?),
             (Method::Get, ["public", "profile"]) => {
                 Response::from_json(&self.public_profile().await?)
@@ -1131,6 +1157,9 @@ impl DurableObject for ChannelDo {
         if let Err(e) = self.run_songs(now).await {
             console_error!("Spotify could not be read for song requests: {e}");
         }
+        if let Err(e) = self.run_youtube(now).await {
+            console_error!("YouTube chat could not be read: {e}");
+        }
         self.schedule().await?;
         Response::ok("ok")
     }
@@ -1307,8 +1336,17 @@ impl ChannelDo {
         self.remember_channel_name(&event)?;
         let stored_kind = event.kind;
         let stored_raw = event.raw_type.clone();
+        let stored_platform = event.platform;
         let is_chat = stored_kind == sylva_core::EventKind::Chat
-            && event.platform == sylva_core::Platform::Twitch;
+            && matches!(
+                stored_platform,
+                sylva_core::Platform::Twitch
+                    | sylva_core::Platform::Kick
+                    | sylva_core::Platform::Youtube
+            );
+        if let Err(e) = self.note_platform_live(&event) {
+            console_error!("Live status could not be noted: {e}");
+        }
         let stored = StoredEvent {
             seq,
             received_at,
@@ -1372,7 +1410,10 @@ impl ChannelDo {
                     console_error!("Could not note the chatter: {e}");
                 }
                 self.run_bot(&stored).await;
-                self.run_shoutouts(&stored.event).await;
+                // Shoutouts are Twitch's own feature.
+                if stored_platform == sylva_core::Platform::Twitch {
+                    self.run_shoutouts(&stored.event).await;
+                }
                 let command = self.chat_command(stored.event.message.as_deref());
                 self.count_chat(&stored, command).await;
             }
@@ -2002,6 +2043,7 @@ impl ChannelDo {
         let viewers = self.next_viewers_at()?;
         let tips = self.next_tip_at()?;
         let songs = self.next_songs_at()?;
+        let youtube = self.next_youtube_at()?;
         let storage = self.state.storage();
         match alert
             .into_iter()
@@ -2012,6 +2054,7 @@ impl ChannelDo {
             .chain(viewers)
             .chain(tips)
             .chain(songs)
+            .chain(youtube)
             .min()
         {
             // Careful: a Duration here is an offset from now, not a timestamp.

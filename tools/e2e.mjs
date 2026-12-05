@@ -1718,6 +1718,104 @@ if (!fake || !usesFake) {
     assert.ok(!after.some((x) => x.id === app.id));
   });
 
+  await check('a Kick account links from the dashboard, and its webhooks feed the channel', async () => {
+    const k = fake.state.kick;
+    const ch = `${BASE}/v1/channels/${ownKey}`;
+    const start = () => fetch(`${ch}/platforms/kick/link`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
+    const approve = async (res) => fetch((await res.json()).url, { redirect: 'manual' });
+
+    const before = await (await fetch(`${ch}/platforms`, { headers: asOwner() })).json();
+    const kickRow = before.find((p) => p.platform === 'kick');
+    assert.equal(kickRow.ready, true, 'Kick is on when its keys are set');
+    assert.equal(before.find((p) => p.platform === 'youtube').ready, false, 'YouTube stays off without keys');
+    assert.equal(before.find((p) => p.platform === 'tiktok').capabilities.chatRead, false);
+
+    // The callback only counts in the browser that started the link.
+    const stolen = await approve(await start());
+    const noCookie = await fetch(stolen.headers.get('location'), { redirect: 'manual' });
+    assert.match(noCookie.headers.get('location'), /link=expired/);
+
+    const res = await start();
+    assert.equal(res.status, 200);
+    const nonce = cookieOf(res, 'sylva_link');
+    assert.ok(nonce, 'a link cookie is set');
+    const back = await approve(res);
+    assert.match(back.headers.get('location'), /^http:\/\/localhost:8787\/auth\/kick\/callback\?/);
+    const done = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `sylva_link=${nonce}` } });
+    assert.match(done.headers.get('location'), /link=done&platform=kick/);
+    assert.equal(cookieOf(done, 'sylva_link'), '', 'the link cookie is cleared');
+    assert.ok(k.verifiers.at(-1)?.length >= 43, 'PKCE verifier sent');
+    assert.equal(k.subscriptions.length, 8, 'Sylva asks Kick for its events');
+
+    const after = await (await fetch(`${ch}/platforms`, { headers: asOwner() })).json();
+    const linked = after.find((p) => p.platform === 'kick').account;
+    assert.equal(linked.login, 'kickharu');
+    assert.equal(linked.url, 'https://kick.com/kickharu');
+    assert.equal(linked.live, true);
+    assert.ok(!JSON.stringify(after).includes('kick-token'), 'tokens never leave the channel');
+    const refreshed = await fetch(`${ch}/platforms/kick/refresh`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
+    assert.equal(refreshed.status, 200);
+    assert.equal(k.subscriptions.length, 8, 'refreshing does not subscribe twice');
+
+    const hook = async (type, payload, { tamper = false } = {}) => {
+      const id = randomUUID();
+      const ts = new Date().toISOString();
+      const body = JSON.stringify(payload);
+      const sig = k.sign(id, ts, tamper ? body + ' ' : body);
+      return fetch(`${BASE}/kick/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Kick-Event-Message-Id': id, 'Kick-Event-Subscription-Id': 's',
+                   'Kick-Event-Signature': sig, 'Kick-Event-Message-Timestamp': ts, 'Kick-Event-Type': type,
+                   'Kick-Event-Version': '1' },
+        body,
+      });
+    };
+    const broadcaster = { is_anonymous: false, user_id: k.user.user_id, username: 'KickHaru', is_verified: false,
+                          profile_picture: '', channel_slug: 'kickharu' };
+    const viewer = { is_anonymous: false, user_id: 990001, username: 'Bramble', is_verified: false, profile_picture: '',
+                     channel_slug: 'bramble', identity: { username_color: '#31A2F2', badges: [] } };
+    const followBody = { broadcaster, follower: viewer };
+    assert.equal((await hook('channel.followed', followBody, { tamper: true })).status, 401, 'a bad signature is refused');
+    assert.equal((await hook('channel.followed', followBody)).status, 200);
+
+    // Commands answer in Kick chat.
+    const botPath = `/v1/channels/${ownKey}/bot`;
+    const bot = await getJson(botPath);
+    const saved = await fetch(`${BASE}${botPath}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: true,
+                             commands: [...bot.settings.commands.filter((c) => c.name !== 'kickhi'),
+                                        { name: 'kickhi', reply: 'Hi ${user} from Sylva', cooldown: 0 }] }),
+    });
+    assert.equal(saved.status, 200);
+    const line = { message_id: 'kmsg-1', replies_to: null, broadcaster, sender: viewer,
+                   content: '!kickhi [emote:37226:KEKW]', emotes: [{ emote_id: '37226', positions: [{ s: 8, e: 25 }] }],
+                   created_at: new Date().toISOString() };
+    assert.equal((await hook('chat.message.sent', line)).status, 200);
+    const events = await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`);
+    const kickEvents = events.filter((e) => e.platform === 'kick');
+    const fol = kickEvents.find((e) => e.kind === 'follow');
+    assert.equal(fol.actor.id, 'kick:990001', 'Kick ids never mix with Twitch ids');
+    const chatLineEv = kickEvents.find((e) => e.kind === 'chat');
+    assert.equal(chatLineEv.message, '!kickhi KEKW');
+    assert.equal(chatLineEv.chat.color, '#31A2F2');
+    assert.equal(chatLineEv.chat.emotes[0].url, 'https://files.kick.com/emotes/37226/fullsize');
+    for (let i = 0; i < 20 && !k.chat.length; i++) await sleep(100);
+    assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Sylva');
+    assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');
+
+    // Webhooks for a Kick channel nobody linked are accepted and dropped.
+    assert.equal((await hook('channel.followed', { broadcaster: { ...broadcaster, user_id: 5 }, follower: viewer })).status, 200);
+
+    const unlinked = await fetch(`${ch}/platforms/kick/unlink`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
+    assert.equal(unlinked.status, 200);
+    assert.equal((await unlinked.json()).find((p) => p.platform === 'kick').account, undefined);
+    assert.equal(k.subscriptions.length, 0, 'the webhooks are stopped');
+    const count = (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`)).length;
+    await hook('channel.followed', followBody);
+    assert.equal((await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`)).length, count, 'nothing arrives once unlinked');
+  });
+
   await check('signing out ends the session', async () => {
     assert.equal((await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner() })).status, 403);
     const res = await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner({ Origin: BASE }) });

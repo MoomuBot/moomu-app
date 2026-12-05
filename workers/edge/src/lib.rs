@@ -22,6 +22,14 @@
 //!     turns them on again.
 //!   * `GET team`, `POST team` (`{login, role}`) and `POST team/{id}/remove`
 //!     manage the team (see `team`).
+//!   * `GET platforms` lists Kick, YouTube and TikTok with what each can do
+//!     and the linked account; `POST platforms/{p}/link` starts linking one
+//!     (gives the platform's page), `POST platforms/{p}/unlink` and
+//!     `POST platforms/{p}/refresh` (see `platforms`).
+//! * `GET  /auth/{kick|youtube|tiktok}/callback`: the platform sends the
+//!   streamer back here after linking.
+//! * `POST /kick/webhook` receives Kick's webhooks, checks Kick's signature
+//!   and hands each event to the channel the Kick account is linked to.
 //! * `GET  /overlay/{key}?token=` serves the alert overlay for OBS.
 //! * `/admin/twitch/*` sets up the Twitch conduit (see `twitch_admin`).
 //!
@@ -54,6 +62,7 @@ mod migrate;
 mod moderation;
 mod nuke;
 mod overlays;
+mod platforms;
 mod polly;
 mod shoutout;
 mod songs;
@@ -136,6 +145,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         (Method::Get, ["auth", "twitch", "callback"]) => auth::callback(&req, &env).await,
         (Method::Get, ["auth", "twitch", "bot"]) => auth::bot_start(&req, &env).await,
         (Method::Get, ["auth", "spotify", "callback"]) => spotify_callback(&req, &env).await,
+        (Method::Get, ["auth", p, "callback"]) if linkable(p).is_some() => {
+            platform_callback(&req, &env).await
+        }
+        (Method::Post, ["kick", "webhook"]) => kick_webhook(req, &env).await,
         (Method::Post, ["auth", "sign-out"]) => auth::sign_out(&req, &env).await,
         (Method::Get, ["v1", "me"]) => match auth::caller(&req, &env).await? {
             Some(s) => no_store(Response::from_json(&s.me)?),
@@ -315,6 +328,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 (Method::Post, ["overlay", "rotate"]) => overlay_link(&req, &env, key, true).await,
                 (Method::Get, ["twitch"]) => twitch_status(&env, key).await,
                 (Method::Post, ["twitch", "subscribe"]) => twitch_subscribe(&env, key).await,
+                (Method::Post, ["platforms", p, "link"]) => match linkable(p) {
+                    Some(p) => platform_link(&req, &env, key, p).await,
+                    None => Response::error("Not found", 404),
+                },
                 (Method::Get, ["team"]) => team::list(&env, key).await,
                 (Method::Post, ["team"]) => team::add(req, &env, key).await,
                 (Method::Post, ["team", id, "remove"]) => team::remove(&env, key, id).await,
@@ -352,6 +369,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["tips", "held"])
                 | (Method::Get, ["songs"])
                 | (Method::Post, ["songs", ..])
+                | (Method::Get, ["platforms"])
+                | (Method::Post, ["platforms", _, _])
                 | (Method::Post, ["tips", ..])
                 | (Method::Post, ["alerts", ..]) => forward(req, &env, key, rest, None).await,
                 _ => Response::error("Not found", 404),
@@ -360,7 +379,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         (Method::Get | Method::Head, [first, ..])
             if !matches!(
                 *first,
-                "v1" | "auth" | "twitch" | "admin" | "overlay" | "media" | "tts" | "stripe"
+                "v1" | "auth"
+                    | "twitch"
+                    | "kick"
+                    | "admin"
+                    | "overlay"
+                    | "media"
+                    | "tts"
+                    | "stripe"
             ) =>
         {
             let versioned = req.url()?.query_pairs().any(|(k, _)| k == "v");
@@ -574,6 +600,316 @@ async fn spotify_callback(req: &Request, env: &Env) -> Result<Response> {
     go(v["location"]
         .as_str()
         .unwrap_or("/app/songs?spotify=failed"))
+}
+
+/// A platform the streamer can link (Kick, YouTube, TikTok), from a path.
+fn linkable(p: &str) -> Option<Platform> {
+    Platform::parse(p).filter(|p| Platform::LINKABLE.contains(p))
+}
+
+/// `POST /v1/channels/{key}/platforms/{p}/link` (owner only): the platform's
+/// page to send the streamer to. A cookie ties the link to this browser, so
+/// a link page sent to someone else cannot link their account to this
+/// channel.
+async fn platform_link(req: &Request, env: &Env, key: &str, p: Platform) -> Result<Response> {
+    let origin = auth::origin(req)?;
+    let headers = Headers::new();
+    headers.set(ACCESS_HEADER, "owner")?;
+    headers.set(CHANNEL_HEADER, key)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(headers);
+    let mut url = Url::parse("https://channel/platforms-link")?;
+    url.query_pairs_mut()
+        .append_pair("platform", p.as_str())
+        .append_pair("origin", &origin);
+    let mut res = stub(env, key)?
+        .fetch_with_request(Request::new_with_init(url.as_str(), &init)?)
+        .await?;
+    if res.status_code() != 200 {
+        return Ok(res);
+    }
+    let v: serde_json::Value = res.json().await?;
+    let mut out = no_store(Response::from_json(&json!({ "url": v["url"] }))?)?;
+    out.headers_mut().append(
+        "Set-Cookie",
+        &sylva_core::auth::set_cookie(
+            platforms::LINK_COOKIE,
+            v["nonce"].as_str().unwrap_or_default(),
+            "/auth",
+            15 * 60,
+            auth::is_https(req),
+        ),
+    )?;
+    Ok(out)
+}
+
+/// `GET /auth/{kick|youtube|tiktok}/callback`: the platform sends the
+/// streamer back here after they link it. The state names the channel.
+async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
+    let q: std::collections::HashMap<String, String> =
+        req.url()?.query_pairs().into_owned().collect();
+    let state = q.get("state").cloned().unwrap_or_default();
+    let nonce = sylva_core::auth::cookie(
+        &req.headers().get("Cookie")?.unwrap_or_default(),
+        platforms::LINK_COOKIE,
+    )
+    .unwrap_or_default()
+    .to_string();
+    let go = |to: &str| -> Result<Response> {
+        let mut res = Response::empty()?.with_status(302);
+        res.headers_mut().set("Location", to)?;
+        res.headers_mut().set("Cache-Control", "no-store")?;
+        res.headers_mut().append(
+            "Set-Cookie",
+            &sylva_core::auth::set_cookie(
+                platforms::LINK_COOKIE,
+                "",
+                "/auth",
+                0,
+                auth::is_https(req),
+            ),
+        )?;
+        Ok(res)
+    };
+    let key = sylva_core::platforms::parse_link_state(&state).map(|(k, _)| k);
+    let (Some(code), Some(key)) = (q.get("code"), key.filter(|k| valid_key(k))) else {
+        // The streamer said no on the platform's page, or the link is broken.
+        let why = if q.contains_key("error") {
+            "denied"
+        } else {
+            "failed"
+        };
+        return go(&format!("/app/platforms?link={why}"));
+    };
+    let mut url = Url::parse("https://channel/link-callback")?;
+    url.query_pairs_mut()
+        .append_pair("code", code)
+        .append_pair("state", &state)
+        .append_pair("nonce", &nonce);
+    let mut res = stub(env, key)?.fetch_with_str(url.as_str()).await?;
+    let v: serde_json::Value = res.json().await.unwrap_or_default();
+    go(v["location"]
+        .as_str()
+        .unwrap_or("/app/platforms?link=failed"))
+}
+
+/// Ask the directory to map (or stop mapping) a linked platform account to
+/// a channel: `put`, `remove`.
+pub(crate) async fn directory_platform(
+    env: &Env,
+    action: &str,
+    p: Platform,
+    platform_user_id: &str,
+    channel: &str,
+) -> Result<()> {
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_body(Some(
+        json!({ "platform": p, "platformUserId": platform_user_id, "channel": channel })
+            .to_string()
+            .into(),
+    ));
+    let mut res = env
+        .durable_object("DIRECTORY")?
+        .get_by_name("directory")?
+        .fetch_with_request(Request::new_with_init(
+            &format!("https://directory/platform/{action}"),
+            &init,
+        )?)
+        .await?;
+    if res.status_code() != 200 {
+        return Err(Error::RustError(format!(
+            "the directory refused to {action} a {} link: {}",
+            p.label(),
+            res.text().await.unwrap_or_default()
+        )));
+    }
+    Ok(())
+}
+
+/// The channel a linked platform account feeds.
+async fn platform_channel(
+    env: &Env,
+    p: Platform,
+    platform_user_id: &str,
+) -> Result<Option<String>> {
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_body(Some(
+        json!({ "platform": p, "platformUserId": platform_user_id, "channel": "" })
+            .to_string()
+            .into(),
+    ));
+    let mut res = env
+        .durable_object("DIRECTORY")?
+        .get_by_name("directory")?
+        .fetch_with_request(Request::new_with_init(
+            "https://directory/platform/channel",
+            &init,
+        )?)
+        .await?;
+    if res.status_code() != 200 {
+        return Ok(None);
+    }
+    let v: serde_json::Value = res.json().await?;
+    Ok(v["channel"]
+        .as_str()
+        .filter(|c| valid_key(c))
+        .map(String::from))
+}
+
+/// `POST /kick/webhook`: Kick's webhooks for every linked Kick channel.
+async fn kick_webhook(mut req: Request, env: &Env) -> Result<Response> {
+    if env
+        .var("KICK_CLIENT_ID")
+        .map(|v| v.to_string().trim().is_empty())
+        .unwrap_or(true)
+    {
+        return Response::error("Not found", 404);
+    }
+    let header =
+        |name: &str| -> String { req.headers().get(name).ok().flatten().unwrap_or_default() };
+    let headers = sylva_core::kick::WebhookHeaders {
+        message_id: header("Kick-Event-Message-Id"),
+        subscription_id: header("Kick-Event-Subscription-Id"),
+        signature: header("Kick-Event-Signature"),
+        timestamp: header("Kick-Event-Message-Timestamp"),
+        event_type: header("Kick-Event-Type"),
+        version: header("Kick-Event-Version"),
+    };
+    let body = req.bytes().await?;
+    let now = Date::now().as_millis() as i64;
+    let (message, signature) = match sylva_core::kick::signed_message(&headers, &body, now) {
+        Ok(m) => m,
+        Err(e) => {
+            console_warn!("Kick webhook refused: {e}");
+            return Response::error("Bad signature", 401);
+        }
+    };
+    if !kick_verify::verify(env, &message, &signature).await? {
+        console_warn!("Kick webhook refused: the signature does not match");
+        return Response::error("Bad signature", 401);
+    }
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    // A channel that is no longer linked: say yes so Kick keeps the
+    // webhook on for everyone else.
+    let Some(broadcaster) = sylva_core::kick::broadcaster_id(&v) else {
+        return Response::ok("ok");
+    };
+    let Some(channel) = platform_channel(env, Platform::Kick, &broadcaster).await? else {
+        return Response::ok("ok");
+    };
+    let received_at: String = js_sys::Date::new_0().to_iso_string().into();
+    if let Some(event) = sylva_core::kick::parse(
+        &headers.event_type,
+        &v,
+        &channel,
+        &headers.message_id,
+        &received_at,
+    ) {
+        let res = ingest(env, &event).await?;
+        if res.status_code() != 200 {
+            return Response::error("Could not keep the event", 500);
+        }
+    }
+    Response::ok("ok")
+}
+
+/// Kick signs webhooks with RSA (PKCS#1 v1.5, SHA-256). Its public key is
+/// read from Kick once and kept while the Worker runs, and read again once
+/// when a signature does not match, in case Kick changed it.
+mod kick_verify {
+    use std::cell::RefCell;
+    use worker::js_sys::{self, Array, Function, Object, Promise, Reflect, Uint8Array};
+    use worker::wasm_bindgen::{JsCast, JsValue};
+    use worker::wasm_bindgen_futures::JsFuture;
+    use worker::*;
+
+    thread_local! {
+        static KEY: RefCell<Option<JsValue>> = const { RefCell::new(None) };
+    }
+
+    fn js_err(e: JsValue) -> Error {
+        Error::RustError(format!("WebCrypto: {e:?}"))
+    }
+
+    fn subtle() -> Result<JsValue> {
+        let crypto = Reflect::get(&js_sys::global(), &"crypto".into()).map_err(js_err)?;
+        Reflect::get(&crypto, &"subtle".into()).map_err(js_err)
+    }
+
+    fn algorithm() -> Result<Object> {
+        let a = Object::new();
+        Reflect::set(&a, &"name".into(), &"RSASSA-PKCS1-v1_5".into()).map_err(js_err)?;
+        Reflect::set(&a, &"hash".into(), &"SHA-256".into()).map_err(js_err)?;
+        Ok(a)
+    }
+
+    async fn call(method: &str, args: &Array) -> Result<JsValue> {
+        let subtle = subtle()?;
+        let f: Function = Reflect::get(&subtle, &method.into())
+            .map_err(js_err)?
+            .dyn_into()
+            .map_err(js_err)?;
+        let p: Promise = f
+            .apply(&subtle, args)
+            .map_err(js_err)?
+            .dyn_into()
+            .map_err(js_err)?;
+        JsFuture::from(p).await.map_err(js_err)
+    }
+
+    async fn fetch_key(env: &Env) -> Result<Option<JsValue>> {
+        let api = env
+            .var("KICK_API_URL")
+            .map(|v| v.to_string().trim().trim_end_matches('/').to_string())
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "https://api.kick.com/public/v1".into());
+        let mut res = Fetch::Url(Url::parse(&format!("{api}/public-key"))?)
+            .send()
+            .await?;
+        if res.status_code() != 200 {
+            console_error!(
+                "Kick's public key could not be read ({})",
+                res.status_code()
+            );
+            return Ok(None);
+        }
+        let Some(der) = sylva_core::kick::public_key_der(&res.text().await?) else {
+            console_error!("Kick's public key could not be read: not a PEM key");
+            return Ok(None);
+        };
+        let args = Array::new();
+        args.push(&"spki".into());
+        args.push(&Uint8Array::from(der.as_slice()).into());
+        args.push(&algorithm()?.into());
+        args.push(&false.into());
+        args.push(&Array::of1(&"verify".into()).into());
+        let key = call("importKey", &args).await?;
+        KEY.with(|k| *k.borrow_mut() = Some(key.clone()));
+        Ok(Some(key))
+    }
+
+    async fn check(key: &JsValue, message: &[u8], signature: &[u8]) -> Result<bool> {
+        let args = Array::new();
+        args.push(&algorithm()?.into());
+        args.push(key);
+        args.push(&Uint8Array::from(signature).into());
+        args.push(&Uint8Array::from(message).into());
+        Ok(call("verify", &args).await?.as_bool().unwrap_or(false))
+    }
+
+    pub async fn verify(env: &Env, message: &[u8], signature: &[u8]) -> Result<bool> {
+        let cached = KEY.with(|k| k.borrow().clone());
+        if let Some(key) = &cached {
+            if check(key, message, signature).await? {
+                return Ok(true);
+            }
+        }
+        match fetch_key(env).await? {
+            Some(key) => check(&key, message, signature).await,
+            None => Ok(false),
+        }
+    }
 }
 
 /// `GET /v1/public/{login}/songs`: the song queue on the channel page.
@@ -821,6 +1157,7 @@ async fn test_event(mut req: Request, env: &Env, key: &str) -> Result<Response> 
         gifted: false,
         sender: None,
         redemption: None,
+        chat: None,
         raw: serde_json::Value::Null,
     };
     ingest(env, &event).await

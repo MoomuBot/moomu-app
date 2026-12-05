@@ -117,6 +117,12 @@ CREATE TABLE IF NOT EXISTS chat_board (
     total   INTEGER NOT NULL,
     updated INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS platform_links (
+    platform         TEXT NOT NULL,
+    platform_user_id TEXT NOT NULL,
+    channel          TEXT NOT NULL,
+    PRIMARY KEY (platform, platform_user_id)
+);
 CREATE TABLE IF NOT EXISTS tip_blocks (
     hash       TEXT PRIMARY KEY,
     reason     TEXT NOT NULL,
@@ -738,6 +744,17 @@ pub struct Lookup {
     pub platform_user_id: String,
 }
 
+/// A Kick, YouTube or TikTok account linked to a Sylva channel, so its
+/// webhooks find the channel.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlatformLink {
+    platform: String,
+    platform_user_id: String,
+    #[serde(default)]
+    channel: String,
+}
+
 #[durable_object]
 pub struct DirectoryDo {
     sql: SqlStorage,
@@ -827,6 +844,49 @@ impl DurableObject for DirectoryDo {
             "/team/put" => self.team_put(req.json().await?),
             "/team/remove" => self.team_remove(req.json().await?),
             "/team/sign-in" => self.team_sign_in(req.json().await?),
+            "/platform/put" => {
+                let l: PlatformLink = req.json().await?;
+                self.sql.exec(
+                    "INSERT OR REPLACE INTO platform_links (platform, platform_user_id, channel)
+                     VALUES (?, ?, ?)",
+                    vec![
+                        l.platform.into(),
+                        l.platform_user_id.into(),
+                        l.channel.into(),
+                    ],
+                )?;
+                Response::ok("ok")
+            }
+            "/platform/remove" => {
+                let l: PlatformLink = req.json().await?;
+                self.sql.exec(
+                    "DELETE FROM platform_links
+                     WHERE platform = ? AND platform_user_id = ? AND channel = ?",
+                    vec![
+                        l.platform.into(),
+                        l.platform_user_id.into(),
+                        l.channel.into(),
+                    ],
+                )?;
+                Response::ok("ok")
+            }
+            "/platform/channel" => {
+                let l: PlatformLink = req.json().await?;
+                let found = self
+                    .sql
+                    .exec(
+                        "SELECT channel AS value FROM platform_links
+                         WHERE platform = ? AND platform_user_id = ?",
+                        vec![l.platform.into(), l.platform_user_id.into()],
+                    )?
+                    .to_array::<TextRow>()?
+                    .into_iter()
+                    .next();
+                match found {
+                    Some(row) => Response::from_json(&serde_json::json!({ "channel": row.value })),
+                    None => Response::error("No channel", 404),
+                }
+            }
             "/stripe/link" => {
                 let l: StripeLink = req.json().await?;
                 self.sql.exec(

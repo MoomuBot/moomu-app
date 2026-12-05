@@ -81,6 +81,9 @@
   .line b { font-weight: 650; margin-right: 6px; color: #c9b8ff; }
   .line .badge { height: 1.1em; vertical-align: -0.15em; margin-right: 4px; }
   .line .emote { height: 1.6em; vertical-align: middle; margin: -0.3em 0; }
+  .line .pmark { width: 1em; height: 1em; vertical-align: -0.15em; margin-right: 6px; }
+  .line .pm-kick { color: #53fc18; }
+  .line .pm-youtube { color: #ff0033; }
 
   /* Scene: a 1920 by 1080 canvas scaled to the source, items placed on it. */
   .fill-page { position: fixed; inset: 0; }
@@ -394,6 +397,20 @@
     };
   }
 
+  // Small marks before Kick and YouTube names, so a mixed chat reads clearly.
+  const PLATFORM_MARKS = {
+    kick: '<path d="M48,40H100V100H124V72H152V40H208V104H180V152H208V216H152V184H124V156H100V216H48Z" fill="none" stroke="currentColor" stroke-width="20" stroke-linejoin="round"/>',
+    youtube: '<path fill="currentColor" fill-rule="evenodd" d="M56,48H200a40,40,0,0,1,40,40v80a40,40,0,0,1-40,40H56a40,40,0,0,1-40-40V88A40,40,0,0,1,56,48ZM108,96l52,32-52,32Z"/>',
+  };
+  function platformMark(p, inner) {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 256 256');
+    s.setAttribute('class', 'pmark pm-' + p);
+    s.setAttribute('aria-label', p === 'kick' ? 'Kick' : 'YouTube');
+    s.innerHTML = inner;
+    return s;
+  }
+
   function chatBox(host, opts) {
     const limit = clamp(opts.limit, 1, 30, 12);
     const box = el('div', 'chat');
@@ -407,8 +424,13 @@
         const u = a.badges[b.set_id + '/' + b.id];
         if (u) l.appendChild(img('badge', u, ''));
       }
+      // Kick and YouTube lines carry their look in e.chat instead of raw.
+      const meta = e.chat || {};
+      const mark = PLATFORM_MARKS[e.platform];
+      if (mark) l.appendChild(platformMark(e.platform, mark));
       const name = el('b', null, nameOf(e));
-      if (/^#[0-9a-f]{6}$/i.test(raw.color || '')) name.style.color = raw.color;
+      const color = meta.color || raw.color || '';
+      if (/^#[0-9a-f]{6}$/i.test(color)) name.style.color = color;
       l.appendChild(name);
       // Twitch's own emotes come marked in the message; 7TV, BetterTTV and
       // FrankerFaceZ ones are found by name.
@@ -417,6 +439,9 @@
         if (f && f.type === 'emote' && f.emote && /^[\w-]+$/.test(f.emote.id || '')) {
           twitch[f.text] = `https://static-cdn.jtvnw.net/emoticons/v2/${f.emote.id}/default/dark/2.0`;
         }
+      }
+      for (const m of meta.emotes || []) {
+        if (m && m.text && /^https:\/\//.test(m.url || '')) twitch[m.text] = m.url;
       }
       for (const w of String(e.message || '').split(/(\s+)/)) {
         const own = Object.prototype.hasOwnProperty;

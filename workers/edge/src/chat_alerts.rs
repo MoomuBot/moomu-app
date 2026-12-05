@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use sylva_core::chat_alerts::{lines_for, ChatAlertSettings, Facts, Group, GROUPS};
-use sylva_core::Event;
+use sylva_core::{Event, Platform};
 use worker::*;
 
 use crate::channel::ChannelDo;
@@ -144,7 +144,11 @@ impl ChannelDo {
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(());
         };
-        let from = crate::bot::sender(&self.env, &broadcaster);
+        let mut from = crate::bot::sender(&self.env, &broadcaster);
+        // Thank Kick and YouTube supporters in their own chat.
+        if matches!(ev.platform, Platform::Kick | Platform::Youtube) {
+            from.platform = ev.platform;
+        }
         let now = Date::now().as_millis() as i64;
         for line in lines {
             self.say(&broadcaster, &from, &line.text, now).await?;

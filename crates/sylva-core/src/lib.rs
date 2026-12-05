@@ -15,10 +15,12 @@ pub mod event;
 pub mod games;
 pub mod giveaway;
 pub mod import;
+pub mod kick;
 pub mod loyalty;
 pub mod media;
 pub mod migrate;
 pub mod moderation;
+pub mod platforms;
 pub mod protocol;
 pub mod scene;
 pub mod shoutout;
@@ -26,12 +28,14 @@ pub mod songs;
 pub mod speech;
 pub mod store;
 pub mod team;
+pub mod tiktok;
 pub mod tips;
 pub mod translate;
 pub mod twitch;
 pub mod widgets;
+pub mod youtube;
 
-pub use event::{Actor, Event, EventKind, Platform, StoredEvent};
+pub use event::{Actor, ChatMeta, Event, EventKind, Platform, StoredEvent};
 
 /// Re-exported so the Worker uses the same hex code.
 pub use hex;

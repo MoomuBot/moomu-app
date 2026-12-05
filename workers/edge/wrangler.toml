@@ -51,6 +51,9 @@ binding = "AI"
 #   STRIPE_SECRET_KEY       Sylva's Stripe platform secret key (tips)
 #   STRIPE_PUBLISHABLE_KEY  its publishable key (secret only so deploys keep it)
 #   STRIPE_WEBHOOK_SECRET   signing secret of the Connect webhook at /stripe/webhook
+#   KICK_CLIENT_SECRET      Sylva's Kick app secret (Kick linking, chat, events)
+#   GOOGLE_CLIENT_SECRET    Sylva's Google OAuth client secret (YouTube)
+#   TIKTOK_CLIENT_SECRET    Sylva's TikTok app secret (TikTok profile link)
 
 [vars]
 # Not secret: the public client id of the "sylva dev" Twitch application.
@@ -74,6 +77,20 @@ SPOTIFY_CLIENT_ID = "4e4f7df038aa4fe3872c5b19afd0a858"
 SYLVA_LOOKUP_URL = ""
 # Leave empty. The tests point the StreamElements import at a local stand-in.
 SYLVA_SE_URL = ""
+# Kick, YouTube and TikTok. Each stays switched off while its id is empty.
+# Not secret: the public client ids of Sylva's own developer apps. Each app's
+# redirect URI is {site}/auth/kick/callback, /auth/youtube/callback or
+# /auth/tiktok/callback; Kick's webhook URL is {site}/kick/webhook. Their
+# secrets (KICK_CLIENT_SECRET, GOOGLE_CLIENT_SECRET, TIKTOK_CLIENT_SECRET) are
+# Worker secrets.
+KICK_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = ""
+TIKTOK_CLIENT_KEY = ""
+# Leave empty. The end to end tests point these at a local fake Kick.
+KICK_AUTH_URL = ""
+KICK_API_URL = ""
+YOUTUBE_API_URL = ""
+GOOGLE_TOKEN_URL = ""
 
 # Workers Logs: keeps console output (such as rejected webhooks) for 7 days.
 [observability]

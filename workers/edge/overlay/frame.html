@@ -92,6 +92,9 @@
   // A chat line as StreamElements' "message" event has it.
   const seChat = (e, name) => {
     const raw = e.raw || {};
+    // Kick and YouTube lines carry their look in e.chat instead of raw.
+    const meta = e.chat || {};
+    const color = meta.color || raw.color || '';
     const login = (e.actor && e.actor.login) || name.toLowerCase();
     let text = e.message || '';
     let isAction = false;
@@ -103,6 +106,11 @@
     for (const f of (raw.message && raw.message.fragments) || []) {
       if (f && f.type === 'emote' && f.emote && /^[\w-]+$/.test(f.emote.id || '')) addEmote(twitchEmote(f.text, f.emote.id));
     }
+    for (const m of meta.emotes || []) {
+      if (m && m.text && /^https:\/\//.test(m.url || '')) {
+        addEmote({ type: e.platform, name: m.text, id: m.text, gif: false, urls: { 1: m.url, 2: m.url, 4: m.url } });
+      }
+    }
     for (const w of text.split(/\s+/)) {
       const x = w && !seen[w] && Object.prototype.hasOwnProperty.call(assets.emotes, w) && assets.emotes[w];
       if (x) addEmote({ type: x.provider, name: w, id: x.id, gif: false, urls: x.urls });
@@ -111,13 +119,18 @@
       type: b.set_id, version: b.id, description: b.set_id, url: assets.badges[b.set_id + '/' + b.id] || '',
     })).filter((b) => b.url);
     const reply = raw.reply || null;
+    const msgId = raw.message_id || meta.messageId || '';
+    const roleBadges = (meta.roles || []).map((r) => r + '/1').join(',');
     const tags = {
-      'display-name': name, color: raw.color || '', 'user-id': (e.actor && e.actor.id) || '', id: raw.message_id || '',
-      badges: ((raw.badges) || []).map((b) => b.set_id + '/' + b.id).join(','),
+      'display-name': name, color, 'user-id': (e.actor && e.actor.id) || '', id: msgId,
+      badges: ((raw.badges) || []).map((b) => b.set_id + '/' + b.id).join(',') || roleBadges,
     };
     if (reply) {
       tags['reply-parent-display-name'] = reply.parent_user_name || reply.parent_user_login || '';
       tags['reply-parent-msg-body'] = reply.parent_message_body || '';
+    } else if (meta.replyTo) {
+      tags['reply-parent-display-name'] = meta.replyTo.userName || '';
+      tags['reply-parent-msg-body'] = meta.replyTo.text || '';
     }
     const renderedText = text.split(/(\s+)/).map((w) => (seen[w]
       ? `<img src="${esc(seen[w].urls[1])}" srcset="${esc(seen[w].urls[1])} 1x, ${esc(seen[w].urls[2])} 2x, ${esc(seen[w].urls[4])} 4x" title="${esc(w)}" class="emote">`
@@ -125,10 +138,10 @@
     return {
       listener: 'message',
       event: {
-        service: 'twitch',
+        service: e.platform === 'kick' || e.platform === 'youtube' ? e.platform : 'twitch',
         data: {
           time: Date.now(), tags, nick: login, userId: tags['user-id'], displayName: name,
-          displayColor: raw.color || '', badges, channel: '', text, isAction, emotes, msgId: raw.message_id || '',
+          displayColor: color, badges, channel: '', text, isAction, emotes, msgId,
         },
         renderedText,
       },

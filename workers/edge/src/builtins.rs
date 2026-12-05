@@ -1145,6 +1145,7 @@ impl ChannelDo {
                         json_extract(body, '$.message') AS text,
                         json_extract(body, '$.raw.badges') AS badges
                  FROM events WHERE kind = 'chat' AND received_at > ?
+                   AND json_extract(body, '$.platform') = 'twitch'
                  ORDER BY seq DESC LIMIT 1000",
                 vec![since.into()],
             )?

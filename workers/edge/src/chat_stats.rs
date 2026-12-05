@@ -496,6 +496,8 @@ impl ChannelDo {
             "points": self.loyalty_settings()?.enabled,
             "tips": tips,
             "live": self.uptime_ms()?.is_some(),
+            // Kick, YouTube and TikTok accounts the streamer linked.
+            "platforms": self.platforms_public()?,
         }))
     }
 }

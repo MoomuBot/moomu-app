@@ -67,6 +67,8 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         ["bot", "ask"] => false,
         // The Spotify sign in is the owner's own account.
         ["songs", "spotify", ..] => false,
+        // Linked Kick, YouTube and TikTok accounts are the owner's own.
+        ["platforms", ..] if post => false,
         _ if !post => true,
         _ if role == Role::Editor => true,
         _ if role == Role::Moderator => matches!(

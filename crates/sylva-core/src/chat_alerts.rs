@@ -577,6 +577,44 @@ fn tier(raw: &str) -> &'static str {
     }
 }
 
+/// Chat alerts for Kick and YouTube follows, subs (memberships) and gifted
+/// subs, with the same messages as Twitch's tier 1. They post in the chat
+/// the event came from, where `/me` means nothing.
+fn other_platform_lines(settings: &ChatAlertSettings, ev: &Event) -> Vec<Line> {
+    let user = ev
+        .actor
+        .as_ref()
+        .map(|a| a.display_name.clone())
+        .unwrap_or_else(|| "Someone".into());
+    let amount = ev.amount.unwrap_or(0.0).max(0.0) as i64;
+    let (id, vars): (&'static str, Vec<(&str, String)>) = match ev.kind {
+        EventKind::Follow => ("follow", vec![("user", user)]),
+        EventKind::Subscriber if amount > 1 => (
+            "resub_1",
+            vec![("user", user), ("months", amount.to_string())],
+        ),
+        EventKind::Subscriber => ("sub_1", vec![("user", user)]),
+        EventKind::CommunityGift => (
+            "mass_1",
+            vec![("user", user), ("amount", amount.max(1).to_string())],
+        ),
+        _ => return Vec::new(),
+    };
+    let Some(m) = settings.on(id) else {
+        return Vec::new();
+    };
+    let text = render(m, &vars);
+    let text = text
+        .strip_prefix("/me ")
+        .unwrap_or(&text)
+        .trim()
+        .to_string();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    vec![Line { alert: id, text }]
+}
+
 /// "a, b or c".
 fn list(items: &[String]) -> String {
     match items {
@@ -652,6 +690,9 @@ fn titles(v: &Value, key: &str) -> Vec<String> {
 /// The lines an event should post, given the settings. Only Twitch events
 /// count, so a "Try it" test alert never reaches chat.
 pub fn lines_for(settings: &ChatAlertSettings, ev: &Event, facts: &Facts) -> Vec<Line> {
+    if matches!(ev.platform, Platform::Kick | Platform::Youtube) {
+        return other_platform_lines(settings, ev);
+    }
     if ev.platform != Platform::Twitch {
         return Vec::new();
     }
@@ -948,6 +989,37 @@ mod tests {
         s
     }
 
+    #[test]
+    fn kick_and_youtube_get_follow_and_sub_lines() {
+        let s = all_on();
+        let mut e = ev("kick.channel.followed", json!({}));
+        e.platform = Platform::Kick;
+        e.kind = EventKind::Follow;
+        e.actor = Some(Actor {
+            id: "kick:1".into(),
+            login: "ann".into(),
+            display_name: "Ann".into(),
+        });
+        let f = Facts {
+            channel: "Haru".into(),
+            game: None,
+            title: None,
+            hype_level: None,
+        };
+        let lines = lines_for(&s, &e, &f);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].alert, "follow");
+        assert!(!lines[0].text.starts_with("/me"));
+        e.kind = EventKind::Subscriber;
+        e.amount = Some(5.0);
+        e.platform = Platform::Youtube;
+        let lines = lines_for(&s, &e, &f);
+        assert_eq!(lines[0].alert, "resub_1");
+        assert!(lines[0].text.contains('5'), "{}", lines[0].text);
+        e.kind = EventKind::Tip;
+        assert!(lines_for(&s, &e, &f).is_empty());
+    }
+
     fn ev(raw_type: &str, raw: Value) -> Event {
         Event {
             id: "twitch:1".into(),
@@ -964,6 +1036,7 @@ mod tests {
             gifted: false,
             sender: None,
             redemption: None,
+            chat: None,
             raw,
         }
     }

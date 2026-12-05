@@ -1,0 +1,1155 @@
+//! Kick, YouTube and TikTok accounts linked to a Sylva channel, in the
+//! channel's Durable Object.
+//!
+//! The streamer links each account from the dashboard's Platforms page
+//! (OAuth, with PKCE where the platform has it). Tokens are sealed with
+//! `SYLVA_TOKEN_KEY` and never leave this object. What each link brings:
+//!
+//! * Kick: chat, follows, subs, gifted subs, Kicks, reward redemptions and
+//!   live status arrive as webhooks at `/kick/webhook` (see `lib.rs`). The
+//!   bot answers in Kick chat and moderation deletes, times out and bans.
+//! * YouTube: while the streamer is live, this object reads live chat every
+//!   15 seconds or more (YouTube's own interval when longer), and checks
+//!   whether they went live every 5 minutes. Super Chats, Super Stickers,
+//!   memberships and gifts come with chat. The bot answers there too.
+//! * TikTok: a verified link with profile and follower count. TikTok's API
+//!   has nothing for LIVE.
+//!
+//! A platform is off until its keys are set: `KICK_CLIENT_ID` and
+//! `KICK_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`,
+//! `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET`. Redirect URIs are
+//! `{site}/auth/{kick|youtube|tiktok}/callback`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sylva_core::auth::{open, parse_key, seal};
+use sylva_core::platforms::{capabilities, form, profile_url, LinkedAccount};
+use sylva_core::songs::pkce_challenge;
+use sylva_core::{kick, tiktok, youtube, Event, Platform};
+use worker::*;
+
+use crate::channel::ChannelDo;
+use crate::util::{random_bytes, random_hex};
+
+const TIMEOUT_MS: u32 = 8_000;
+/// A link started this long ago is no longer accepted.
+const LINK_TTL_MS: i64 = 15 * 60_000;
+/// How long to leave YouTube alone after it says the day's quota is spent.
+const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
+/// Kick allows 500 characters in a chat message.
+const KICK_MAX_CHARS: usize = 500;
+
+/// The cookie that ties a link to the browser that started it.
+pub const LINK_COOKIE: &str = "sylva_link";
+
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    platform: Platform,
+    verifier: String,
+    state: String,
+    redirect: String,
+    /// Also kept in the [`LINK_COOKIE`] of the browser that started the link.
+    nonce: String,
+    at: i64,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Tokens {
+    access: String,
+    #[serde(default)]
+    refresh: String,
+    /// Unix ms.
+    exp: i64,
+    #[serde(default)]
+    scope: String,
+}
+
+/// Where YouTube polling stands.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+struct YoutubeState {
+    #[serde(default)]
+    live_chat_id: String,
+    #[serde(default)]
+    broadcast_id: String,
+    /// Empty until the first read of a chat, whose backlog is skipped.
+    #[serde(default)]
+    page_token: String,
+    /// Unix ms of the next read or live check.
+    #[serde(default)]
+    next_at: i64,
+}
+
+/// The platform's OAuth client, when this Sylva server has one.
+struct Client {
+    id: String,
+    secret: String,
+}
+
+/// `GET /platforms`: every platform Sylva can link, what it can do and the
+/// linked account.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformView {
+    pub platform: Platform,
+    pub label: &'static str,
+    /// Whether this Sylva server has the platform's keys, so it can be linked.
+    pub ready: bool,
+    pub capabilities: sylva_core::platforms::Capabilities,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<LinkedAccount>,
+}
+
+/// What moderation does to a line on Kick or YouTube.
+pub enum ModAction {
+    Delete,
+    Timeout(u32),
+    Ban,
+}
+
+fn now() -> i64 {
+    Date::now().as_millis() as i64
+}
+
+fn iso_now() -> String {
+    js_sys::Date::new_0().to_iso_string().into()
+}
+
+async fn send(req: Request) -> Option<(u16, Value)> {
+    let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS));
+    let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
+    let status = res.status_code();
+    let text = res.text().await.unwrap_or_default();
+    Some((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
+    let headers = Headers::new();
+    headers
+        .set("Content-Type", "application/x-www-form-urlencoded")
+        .ok()?;
+    headers.set("Accept", "application/json").ok()?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(body.into()));
+    send(Request::new_with_init(url, &init).ok()?).await
+}
+
+async fn call(
+    method: Method,
+    url: &str,
+    token: &str,
+    body: Option<&Value>,
+) -> Option<(u16, Value)> {
+    let headers = Headers::new();
+    headers
+        .set("Authorization", &format!("Bearer {token}"))
+        .ok()?;
+    headers.set("Accept", "application/json").ok()?;
+    let mut init = RequestInit::new();
+    init.with_method(method).with_headers(headers.clone());
+    if let Some(b) = body {
+        headers.set("Content-Type", "application/json").ok()?;
+        init.with_headers(headers)
+            .with_body(Some(b.to_string().into()));
+    }
+    send(Request::new_with_init(url, &init).ok()?).await
+}
+
+fn link_key(p: Platform) -> String {
+    format!("link_{}", p.as_str())
+}
+
+fn tokens_key(p: Platform) -> String {
+    format!("link_{}_tokens", p.as_str())
+}
+
+/// Cut text to `max` characters, ending in `…` when cut.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+impl ChannelDo {
+    fn platform_client(&self, p: Platform) -> Option<Client> {
+        let (id, secret) = match p {
+            Platform::Kick => ("KICK_CLIENT_ID", "KICK_CLIENT_SECRET"),
+            Platform::Youtube => ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+            Platform::Tiktok => ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
+            _ => return None,
+        };
+        let id = self.var(id)?;
+        let secret = self
+            .env
+            .secret(secret)
+            .ok()
+            .map(|s| s.to_string().trim().to_string())
+            .filter(|s| !s.is_empty())?;
+        Some(Client { id, secret })
+    }
+
+    fn kick_auth(&self) -> String {
+        self.var("KICK_AUTH_URL")
+            .unwrap_or_else(|| "https://id.kick.com".into())
+    }
+
+    pub(crate) fn kick_api(&self) -> String {
+        self.var("KICK_API_URL")
+            .unwrap_or_else(|| "https://api.kick.com/public/v1".into())
+    }
+
+    fn youtube_api(&self) -> String {
+        self.var("YOUTUBE_API_URL")
+            .unwrap_or_else(|| youtube::API.into())
+    }
+
+    fn google_token_url(&self) -> String {
+        self.var("GOOGLE_TOKEN_URL")
+            .unwrap_or_else(|| youtube::TOKEN_URL.into())
+    }
+
+    fn link_seal_key(&self) -> Result<[u8; 32]> {
+        parse_key(&self.env.secret("SYLVA_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("SYLVA_TOKEN_KEY is not a 64 character hex key".into()))
+    }
+
+    /// The linked account on a platform, if any.
+    pub(crate) fn linked(&self, p: Platform) -> Result<Option<LinkedAccount>> {
+        Ok(self
+            .config(&link_key(p))?
+            .filter(|v| !v.is_empty())
+            .and_then(|v| serde_json::from_str(&v).ok()))
+    }
+
+    fn save_link(&self, a: &LinkedAccount) -> Result<()> {
+        self.set_config(&link_key(a.platform), &serde_json::to_string(a)?)
+    }
+
+    fn tokens(&self, p: Platform) -> Result<Option<Tokens>> {
+        let Some(v) = self.config(&tokens_key(p))?.filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        Ok(open(&self.link_seal_key()?, &v).and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    fn save_tokens(&self, p: Platform, t: &Tokens) -> Result<()> {
+        let sealed = seal(
+            &self.link_seal_key()?,
+            random_bytes()?,
+            &serde_json::to_string(t)?,
+        );
+        self.set_config(&tokens_key(p), &sealed)
+    }
+
+    fn youtube_state(&self) -> Result<YoutubeState> {
+        Ok(self
+            .config("link_youtube_state")?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
+    fn save_youtube_state(&self, s: &YoutubeState) -> Result<()> {
+        self.set_config("link_youtube_state", &serde_json::to_string(s)?)
+    }
+
+    /// Every platform Sylva links to, for the dashboard and apps.
+    pub(crate) fn platforms_view(&self) -> Result<Vec<PlatformView>> {
+        Platform::LINKABLE
+            .iter()
+            .map(|&p| {
+                Ok(PlatformView {
+                    platform: p,
+                    label: p.label(),
+                    ready: self.platform_client(p).is_some(),
+                    capabilities: capabilities(p),
+                    account: self.linked(p)?,
+                })
+            })
+            .collect()
+    }
+
+    /// The linked accounts that anyone may see, for the channel page.
+    pub(crate) fn platforms_public(&self) -> Result<Vec<Value>> {
+        let mut out = Vec::new();
+        for p in Platform::LINKABLE {
+            if let Some(a) = self.linked(p)? {
+                out.push(json!({
+                    "platform": p,
+                    "label": p.label(),
+                    "login": a.login,
+                    "name": a.name,
+                    "url": a.url,
+                    "live": a.live,
+                }));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Start a link: the platform's page to send the streamer to, and the
+    /// nonce for the browser's [`LINK_COOKIE`].
+    pub(crate) fn link_start(
+        &self,
+        p: Platform,
+        origin: &str,
+    ) -> Result<std::result::Result<(String, String), String>> {
+        let Some(client) = self.platform_client(p) else {
+            return Ok(Err(format!(
+                "{} is not switched on for Sylva yet.",
+                p.label()
+            )));
+        };
+        let Some(key) = self.key() else {
+            return Ok(Err("Open the dashboard once more, then try again.".into()));
+        };
+        let pending = Pending {
+            platform: p,
+            verifier: random_hex(32)?,
+            state: sylva_core::platforms::link_state(&key, p, &random_hex(16)?),
+            redirect: format!("{origin}/auth/{}/callback", p.as_str()),
+            nonce: random_hex(16)?,
+            at: now(),
+        };
+        let challenge = pkce_challenge(&pending.verifier);
+        let url = match p {
+            Platform::Kick => kick::authorize_url(
+                &self.kick_auth(),
+                &client.id,
+                &pending.redirect,
+                &pending.state,
+                &challenge,
+            ),
+            Platform::Youtube => {
+                youtube::authorize_url(&client.id, &pending.redirect, &pending.state, &challenge)
+            }
+            // TikTok's web Login Kit has no PKCE.
+            _ => tiktok::authorize_url(&client.id, &pending.redirect, &pending.state),
+        };
+        self.set_config("link_pending", &serde_json::to_string(&pending)?)?;
+        Ok(Ok((url, pending.nonce)))
+    }
+
+    /// The platform sent the streamer back. Returns where to send them next.
+    pub(crate) async fn link_callback(
+        &self,
+        code: &str,
+        state: &str,
+        nonce: &str,
+    ) -> Result<String> {
+        let pending: Option<Pending> = self
+            .config("link_pending")?
+            .and_then(|v| serde_json::from_str(&v).ok());
+        let Some(pending) = pending.filter(|p| {
+            crate::constant_time_eq(p.state.as_bytes(), state.as_bytes())
+                && crate::constant_time_eq(p.nonce.as_bytes(), nonce.as_bytes())
+                && now() - p.at < LINK_TTL_MS
+        }) else {
+            return Ok("/app/platforms?link=expired".into());
+        };
+        self.set_config("link_pending", "")?;
+        let p = pending.platform;
+        let fail = |why: &str| {
+            format!(
+                "/app/platforms?link=failed&platform={}&why={why}",
+                p.as_str()
+            )
+        };
+        let Some(client) = self.platform_client(p) else {
+            return Ok(fail("off"));
+        };
+        let body = match p {
+            Platform::Kick | Platform::Youtube => form(&[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("client_id", &client.id),
+                ("client_secret", &client.secret),
+                ("redirect_uri", &pending.redirect),
+                ("code_verifier", &pending.verifier),
+            ]),
+            _ => form(&[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("client_key", &client.id),
+                ("client_secret", &client.secret),
+                ("redirect_uri", &pending.redirect),
+            ]),
+        };
+        let Some(tokens) = self.token_request(p, body, None).await? else {
+            return Ok(fail("token"));
+        };
+        let Some(mut account) = self.read_profile(p, &tokens.access).await? else {
+            return Ok(fail("profile"));
+        };
+        let Some(key) = self.key() else {
+            return Ok(fail("channel"));
+        };
+        // Linking another account here drops the old one's mapping. An
+        // account linked from two channels routes to the newest.
+        if let Some(old) = self.linked(p)? {
+            if old.id != account.id {
+                crate::directory_platform(&self.env, "remove", p, &old.id, &key).await?;
+            }
+        }
+        account.linked_at = now();
+        self.save_tokens(p, &tokens)?;
+        self.save_link(&account)?;
+        crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
+        match p {
+            Platform::Kick => {
+                if let Err(m) = self.kick_subscribe(&tokens.access).await {
+                    console_error!("Kick subscriptions for {key} failed: {m}");
+                    return Ok(fail("events"));
+                }
+            }
+            Platform::Youtube => {
+                self.save_youtube_state(&YoutubeState {
+                    next_at: now(),
+                    ..Default::default()
+                })?;
+                self.schedule().await?;
+            }
+            _ => {}
+        }
+        Ok(format!("/app/platforms?link=done&platform={}", p.as_str()))
+    }
+
+    /// Ask a platform's token endpoint. Saves nothing; keeps the old
+    /// refresh token when the answer has none.
+    async fn token_request(
+        &self,
+        p: Platform,
+        body: String,
+        old_refresh: Option<&str>,
+    ) -> Result<Option<Tokens>> {
+        let url = match p {
+            Platform::Kick => format!("{}/oauth/token", self.kick_auth()),
+            Platform::Youtube => self.google_token_url(),
+            _ => tiktok::TOKEN_URL.into(),
+        };
+        let Some((status, v)) = post_form(&url, body).await else {
+            return Ok(None);
+        };
+        // TikTok answers 200 with an `error` field when it says no.
+        let access = v["access_token"].as_str().filter(|t| !t.is_empty());
+        let (200, Some(access)) = (status, access) else {
+            console_error!(
+                "{} token request failed ({status}): {}",
+                p.label(),
+                v["error"].as_str().or(v["message"].as_str()).unwrap_or("")
+            );
+            return Ok(None);
+        };
+        Ok(Some(Tokens {
+            access: access.into(),
+            refresh: v["refresh_token"]
+                .as_str()
+                .filter(|r| !r.is_empty())
+                .or(old_refresh)
+                .unwrap_or_default()
+                .into(),
+            exp: now() + v["expires_in"].as_i64().unwrap_or(3600) * 1000,
+            scope: v["scope"].as_str().unwrap_or_default().into(),
+        }))
+    }
+
+    /// A working access token for a linked platform. Marks the link as
+    /// needing a new sign in when the platform no longer takes the refresh
+    /// token.
+    async fn platform_access(&self, p: Platform, fresh: bool) -> Result<Option<String>> {
+        let Some(t) = self.tokens(p)? else {
+            return Ok(None);
+        };
+        if !fresh && t.exp - now() > 120_000 {
+            return Ok(Some(t.access));
+        }
+        let Some(client) = self.platform_client(p) else {
+            return Ok(None);
+        };
+        if t.refresh.is_empty() {
+            return Ok(None);
+        }
+        let body = match p {
+            Platform::Tiktok => form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &t.refresh),
+                ("client_key", &client.id),
+                ("client_secret", &client.secret),
+            ]),
+            _ => form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &t.refresh),
+                ("client_id", &client.id),
+                ("client_secret", &client.secret),
+            ]),
+        };
+        match self.token_request(p, body, Some(&t.refresh)).await? {
+            Some(mut new) => {
+                if new.scope.is_empty() {
+                    new.scope = t.scope;
+                }
+                self.save_tokens(p, &new)?;
+                Ok(Some(new.access))
+            }
+            None => {
+                self.set_needs_relink(p, true)?;
+                Ok(None)
+            }
+        }
+    }
+
+    fn set_needs_relink(&self, p: Platform, needs: bool) -> Result<()> {
+        if let Some(mut a) = self.linked(p)? {
+            if a.needs_relink != needs {
+                a.needs_relink = needs;
+                self.save_link(&a)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Call a platform's API as the streamer, with a new access token once
+    /// if the saved one is turned down.
+    async fn platform_api(
+        &self,
+        p: Platform,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+    ) -> Result<Option<(u16, Value)>> {
+        let Some(token) = self.platform_access(p, false).await? else {
+            return Ok(None);
+        };
+        let got = call(method.clone(), url, &token, body).await;
+        if matches!(got, Some((401, _))) {
+            if let Some(token) = self.platform_access(p, true).await? {
+                return Ok(call(method, url, &token, body).await);
+            }
+            return Ok(None);
+        }
+        Ok(got)
+    }
+
+    /// The account behind a new token.
+    async fn read_profile(&self, p: Platform, token: &str) -> Result<Option<LinkedAccount>> {
+        let empty = |id: String| LinkedAccount {
+            platform: p,
+            id,
+            login: String::new(),
+            name: String::new(),
+            avatar: String::new(),
+            url: String::new(),
+            linked_at: 0,
+            live: false,
+            followers: None,
+            needs_relink: false,
+        };
+        let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let account = match p {
+            Platform::Kick => {
+                let api = self.kick_api();
+                let Some((200, users)) =
+                    call(Method::Get, &format!("{api}/users"), token, None).await
+                else {
+                    return Ok(None);
+                };
+                let u = &users["data"][0];
+                let Some(id) = u["user_id"]
+                    .as_u64()
+                    .map(|n| n.to_string())
+                    .or_else(|| u["user_id"].as_str().map(String::from))
+                else {
+                    return Ok(None);
+                };
+                let mut a = empty(id);
+                a.name = s(&u["name"]);
+                a.avatar = s(&u["profile_picture"]);
+                if let Some((200, ch)) =
+                    call(Method::Get, &format!("{api}/channels"), token, None).await
+                {
+                    let c = &ch["data"][0];
+                    a.login = s(&c["slug"]);
+                    a.live = c["stream"]["is_live"].as_bool().unwrap_or(false);
+                }
+                if a.login.is_empty() {
+                    a.login = a.name.to_lowercase();
+                }
+                a
+            }
+            Platform::Youtube => {
+                let url = format!(
+                    "{}/channels?part=snippet,statistics&mine=true",
+                    self.youtube_api()
+                );
+                let Some((200, v)) = call(Method::Get, &url, token, None).await else {
+                    return Ok(None);
+                };
+                let c = &v["items"][0];
+                let Some(id) = c["id"].as_str().filter(|i| !i.is_empty()) else {
+                    return Ok(None);
+                };
+                let mut a = empty(id.into());
+                a.name = s(&c["snippet"]["title"]);
+                a.login = s(&c["snippet"]["customUrl"])
+                    .trim_start_matches('@')
+                    .to_string();
+                a.avatar = s(&c["snippet"]["thumbnails"]["default"]["url"]);
+                if c["statistics"]["hiddenSubscriberCount"].as_bool() != Some(true) {
+                    a.followers = c["statistics"]["subscriberCount"]
+                        .as_str()
+                        .and_then(|n| n.parse().ok());
+                }
+                a
+            }
+            _ => {
+                let url = format!("{}?fields={}", tiktok::USER_URL, tiktok::USER_FIELDS);
+                let Some((200, v)) = call(Method::Get, &url, token, None).await else {
+                    return Ok(None);
+                };
+                let Some(t) = tiktok::profile(&v) else {
+                    return Ok(None);
+                };
+                let mut a = empty(t.open_id);
+                a.login = t.username;
+                a.name = t.name;
+                a.avatar = t.avatar;
+                a.followers = t.followers;
+                a
+            }
+        };
+        let mut account = account;
+        account.url = profile_url(p, &account.id, &account.login);
+        Ok(Some(account))
+    }
+
+    /// Read the profile again (name, picture, followers, live) and, on Kick,
+    /// make sure Sylva still gets the channel's events.
+    pub(crate) async fn link_refresh(
+        &self,
+        p: Platform,
+    ) -> Result<std::result::Result<(), String>> {
+        let Some(old) = self.linked(p)? else {
+            return Ok(Err(format!("{} is not linked.", p.label())));
+        };
+        let Some(token) = self.platform_access(p, false).await? else {
+            return Ok(Err(format!(
+                "{} signed Sylva out. Link it again.",
+                p.label()
+            )));
+        };
+        let Some(mut a) = self.read_profile(p, &token).await? else {
+            return Ok(Err(format!(
+                "{} did not answer. Try again in a minute.",
+                p.label()
+            )));
+        };
+        a.linked_at = old.linked_at;
+        if p == Platform::Youtube {
+            a.live = old.live;
+        }
+        self.save_link(&a)?;
+        if p == Platform::Kick {
+            if let Err(m) = self.kick_subscribe(&token).await {
+                return Ok(Err(m));
+            }
+        }
+        if p == Platform::Youtube {
+            let mut s = self.youtube_state()?;
+            s.next_at = now();
+            self.save_youtube_state(&s)?;
+            self.schedule().await?;
+        }
+        Ok(Ok(()))
+    }
+
+    /// Unlink: revoke Sylva's tokens where the platform allows it and forget
+    /// them.
+    pub(crate) async fn unlink(&self, p: Platform) -> Result<()> {
+        let account = self.linked(p)?;
+        if let (Some(t), Some(client)) = (self.tokens(p)?, self.platform_client(p)) {
+            match p {
+                Platform::Kick => {
+                    // Stop the webhooks first; revoking may not.
+                    let api = self.kick_api();
+                    if let Some((200, v)) = call(
+                        Method::Get,
+                        &format!("{api}/events/subscriptions"),
+                        &t.access,
+                        None,
+                    )
+                    .await
+                    {
+                        let ids: Vec<String> = v["data"]
+                            .as_array()
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|s| s["id"].as_str().map(String::from))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        if !ids.is_empty() {
+                            let q = ids
+                                .iter()
+                                .map(|i| format!("id={}", sylva_core::auth::encode(i)))
+                                .collect::<Vec<_>>()
+                                .join("&");
+                            let _ = call(
+                                Method::Delete,
+                                &format!("{api}/events/subscriptions?{q}"),
+                                &t.access,
+                                None,
+                            )
+                            .await;
+                        }
+                    }
+                    let _ = post_form(
+                        &format!(
+                            "{}/oauth/revoke?{}",
+                            self.kick_auth(),
+                            form(&[("token", &t.access), ("token_hint_type", "access_token")])
+                        ),
+                        String::new(),
+                    )
+                    .await;
+                }
+                Platform::Youtube => {
+                    let token = if t.refresh.is_empty() {
+                        &t.access
+                    } else {
+                        &t.refresh
+                    };
+                    let _ = post_form(
+                        "https://oauth2.googleapis.com/revoke",
+                        form(&[("token", token)]),
+                    )
+                    .await;
+                }
+                _ => {
+                    let _ = post_form(
+                        tiktok::REVOKE_URL,
+                        form(&[
+                            ("client_key", &client.id),
+                            ("client_secret", &client.secret),
+                            ("token", &t.access),
+                        ]),
+                    )
+                    .await;
+                }
+            }
+        }
+        if let (Some(a), Some(key)) = (account, self.key()) {
+            crate::directory_platform(&self.env, "remove", p, &a.id, &key).await?;
+        }
+        self.set_config(&link_key(p), "")?;
+        self.set_config(&tokens_key(p), "")?;
+        if p == Platform::Youtube {
+            self.set_config("link_youtube_state", "")?;
+            self.schedule().await?;
+        }
+        Ok(())
+    }
+
+    /// Ask Kick to send this channel's events to Sylva's webhook.
+    async fn kick_subscribe(&self, token: &str) -> std::result::Result<(), String> {
+        let url = format!("{}/events/subscriptions", self.kick_api());
+        // Relinking or refreshing must not subscribe twice: Kick would send
+        // each event once per subscription.
+        let have: Vec<String> = match call(Method::Get, &url, token, None).await {
+            Some((200, v)) => v["data"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s["event"].as_str().or(s["name"].as_str()))
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let events: Vec<Value> = kick::EVENTS
+            .iter()
+            .filter(|(name, _)| !have.iter().any(|h| h == name))
+            .map(|(name, version)| json!({ "name": name, "version": version }))
+            .collect();
+        if events.is_empty() {
+            return Ok(());
+        }
+        let body = json!({ "events": events, "method": "webhook" });
+        match call(Method::Post, &url, token, Some(&body)).await {
+            Some((200..=299, v)) => {
+                let failed: Vec<String> = v["data"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|s| s["error"].as_str().is_some_and(|e| !e.is_empty()))
+                            .map(|s| format!("{}: {}", s["name"], s["error"]))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if failed.is_empty() {
+                    Ok(())
+                } else {
+                    Err(format!("Kick refused some events: {}", failed.join(", ")))
+                }
+            }
+            Some((status, v)) => Err(format!("Kick answered {status}: {v}")),
+            None => Err("Kick did not answer".into()),
+        }
+    }
+
+    /// Note live status from a platform's own event.
+    pub(crate) fn note_platform_live(&self, e: &Event) -> Result<()> {
+        let live = match e.raw_type.as_str() {
+            "kick.stream.online" | "youtube.stream.online" => true,
+            "kick.stream.offline" | "youtube.stream.offline" => false,
+            _ => return Ok(()),
+        };
+        if let Some(mut a) = self.linked(e.platform)? {
+            if a.live != live {
+                a.live = live;
+                self.save_link(&a)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Send a chat line on Kick or YouTube. `parent` is the message it
+    /// answers, which Kick shows as a reply.
+    pub(crate) async fn platform_say(
+        &self,
+        p: Platform,
+        shared_bot: bool,
+        text: &str,
+        parent: Option<&str>,
+    ) -> Result<()> {
+        let Some(account) = self.linked(p)? else {
+            return Ok(());
+        };
+        let got = match p {
+            Platform::Kick => {
+                let mut body = json!({
+                    "content": clip(text, KICK_MAX_CHARS),
+                    // `bot` posts as the Kick account that owns Sylva's Kick
+                    // app, like Sylva_Bot on Twitch.
+                    "type": if shared_bot { "bot" } else { "user" },
+                });
+                if let Ok(id) = account.id.parse::<u64>() {
+                    body["broadcaster_user_id"] = json!(id);
+                }
+                if let Some(m) = parent.filter(|m| !m.is_empty()) {
+                    body["reply_to_message_id"] = json!(m);
+                }
+                let url = format!("{}/chat", self.kick_api());
+                self.platform_api(p, Method::Post, &url, Some(&body))
+                    .await?
+            }
+            Platform::Youtube => {
+                let s = self.youtube_state()?;
+                if s.live_chat_id.is_empty() {
+                    return Ok(());
+                }
+                let body =
+                    youtube::insert_body(&s.live_chat_id, &clip(text, youtube::MAX_MESSAGE_CHARS));
+                let url = format!("{}/liveChat/messages?part=snippet", self.youtube_api());
+                self.platform_api(p, Method::Post, &url, Some(&body))
+                    .await?
+            }
+            _ => return Ok(()),
+        };
+        match got {
+            Some((200..=299, _)) => {}
+            Some((status, v)) => {
+                console_error!("{} did not send the bot's reply ({status}): {v}", p.label())
+            }
+            None => console_error!("{} did not send the bot's reply: no access", p.label()),
+        }
+        Ok(())
+    }
+
+    /// Delete a line, time out or ban its sender on Kick or YouTube. `Err`
+    /// is worded for the moderation log.
+    pub(crate) async fn platform_moderate(
+        &self,
+        e: &Event,
+        action: ModAction,
+        reason: &str,
+    ) -> Result<std::result::Result<(), String>> {
+        let p = e.platform;
+        let Some(account) = self.linked(p)? else {
+            return Ok(Err(format!("{} is not linked.", p.label())));
+        };
+        let message_id = e
+            .chat
+            .as_ref()
+            .map(|c| c.message_id.clone())
+            .unwrap_or_default();
+        let user = e
+            .actor
+            .as_ref()
+            .map(|a| Platform::native_user_id(&a.id).to_string())
+            .unwrap_or_default();
+        let got = match p {
+            Platform::Kick => {
+                let api = self.kick_api();
+                match action {
+                    ModAction::Delete => {
+                        let url = format!("{api}/chat/{}", sylva_core::auth::encode(&message_id));
+                        self.platform_api(p, Method::Delete, &url, None).await?
+                    }
+                    ModAction::Timeout(_) | ModAction::Ban => {
+                        let mut body = json!({
+                            "broadcaster_user_id": account.id.parse::<u64>().unwrap_or_default(),
+                            "user_id": user.parse::<u64>().unwrap_or_default(),
+                            "reason": clip(reason, 100),
+                        });
+                        if let ModAction::Timeout(seconds) = action {
+                            // Kick counts timeouts in minutes, 1 to 10,080.
+                            body["duration"] = json!(seconds.div_ceil(60).clamp(1, 10_080));
+                        }
+                        let url = format!("{api}/moderation/bans");
+                        self.platform_api(p, Method::Post, &url, Some(&body))
+                            .await?
+                    }
+                }
+            }
+            Platform::Youtube => {
+                let api = self.youtube_api();
+                let s = self.youtube_state()?;
+                match action {
+                    ModAction::Delete => {
+                        let url = format!(
+                            "{api}/liveChat/messages?id={}",
+                            sylva_core::auth::encode(&message_id)
+                        );
+                        self.platform_api(p, Method::Delete, &url, None).await?
+                    }
+                    ModAction::Timeout(seconds) => {
+                        let body = youtube::ban_body(&s.live_chat_id, &user, Some(seconds));
+                        let url = format!("{api}/liveChat/bans?part=snippet");
+                        self.platform_api(p, Method::Post, &url, Some(&body))
+                            .await?
+                    }
+                    ModAction::Ban => {
+                        let body = youtube::ban_body(&s.live_chat_id, &user, None);
+                        let url = format!("{api}/liveChat/bans?part=snippet");
+                        self.platform_api(p, Method::Post, &url, Some(&body))
+                            .await?
+                    }
+                }
+            }
+            _ => return Ok(Err("Sylva cannot moderate there.".into())),
+        };
+        Ok(match got {
+            Some((200..=299, _)) => Ok(()),
+            Some((401 | 403, _)) => Err(format!(
+                "{} did not allow it. Link {} again on the Platforms page.",
+                p.label(),
+                p.label()
+            )),
+            Some((status, _)) => Err(format!("{} answered {status}.", p.label())),
+            None => Err(format!("{} did not answer.", p.label())),
+        })
+    }
+
+    /// When the YouTube poller wants to run next.
+    pub(crate) fn next_youtube_at(&self) -> Result<Option<i64>> {
+        match self.linked(Platform::Youtube)? {
+            Some(a) if !a.needs_relink && self.platform_client(Platform::Youtube).is_some() => {
+                Ok(Some(self.youtube_state()?.next_at))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Read YouTube live chat, or check whether the streamer went live.
+    pub(crate) async fn run_youtube(&self, now: i64) -> Result<()> {
+        let Some(at) = self.next_youtube_at()? else {
+            return Ok(());
+        };
+        if at > now {
+            return Ok(());
+        }
+        let mut s = self.youtube_state()?;
+        let api = self.youtube_api();
+        if s.live_chat_id.is_empty() {
+            // One unit a check.
+            let url = format!(
+                "{api}/liveBroadcasts?part=id,snippet,status&broadcastStatus=active&broadcastType=all&maxResults=5"
+            );
+            let got = self
+                .platform_api(Platform::Youtube, Method::Get, &url, None)
+                .await?;
+            s.next_at = now + youtube::OFFLINE_CHECK_MS;
+            match got {
+                Some((200, v)) => {
+                    if let Some((broadcast, chat)) = youtube::live_chat(&v) {
+                        s.broadcast_id = broadcast;
+                        s.live_chat_id = chat;
+                        s.page_token.clear();
+                        s.next_at = now;
+                        self.save_youtube_state(&s)?;
+                        self.youtube_lifecycle(true).await?;
+                    } else {
+                        self.save_youtube_state(&s)?;
+                        self.youtube_lifecycle(false).await?;
+                    }
+                }
+                Some((403, v)) if quota_spent(&v) => {
+                    s.next_at = now + QUOTA_PAUSE_MS;
+                    self.save_youtube_state(&s)?;
+                }
+                Some((status, v)) => {
+                    console_error!("YouTube live check failed ({status}): {v}");
+                    self.save_youtube_state(&s)?;
+                }
+                None => self.save_youtube_state(&s)?,
+            }
+            return Ok(());
+        }
+        // Five units a read.
+        let mut url = format!(
+            "{api}/liveChat/messages?part=id,snippet,authorDetails&maxResults=200&liveChatId={}",
+            sylva_core::auth::encode(&s.live_chat_id)
+        );
+        let first = s.page_token.is_empty();
+        if !first {
+            url.push_str(&format!(
+                "&pageToken={}",
+                sylva_core::auth::encode(&s.page_token)
+            ));
+        }
+        let got = self
+            .platform_api(Platform::Youtube, Method::Get, &url, None)
+            .await?;
+        match got {
+            Some((200, v)) => {
+                s.page_token = v["nextPageToken"].as_str().unwrap_or_default().into();
+                s.next_at = now
+                    + youtube::poll_delay_ms(
+                        v["pollingIntervalMillis"].as_i64(),
+                        youtube::MIN_POLL_MS,
+                    );
+                let ended = v["offlineAt"].as_str().is_some_and(|o| !o.is_empty());
+                if ended {
+                    s.live_chat_id.clear();
+                    s.broadcast_id.clear();
+                    s.page_token.clear();
+                    s.next_at = now + youtube::OFFLINE_CHECK_MS;
+                }
+                self.save_youtube_state(&s)?;
+                // The first read only finds where chat is now: what was said
+                // before Sylva looked has had its answers already.
+                if !first {
+                    if let Some(key) = self.key() {
+                        for item in v["items"].as_array().into_iter().flatten() {
+                            if let Some(ev) = youtube::parse(item, &key) {
+                                if let Err(e) = self.ingest(ev).await {
+                                    console_error!("A YouTube message could not be kept: {e}");
+                                }
+                            }
+                        }
+                    }
+                }
+                if ended {
+                    self.youtube_lifecycle(false).await?;
+                }
+            }
+            Some((403, v)) if quota_spent(&v) => {
+                s.next_at = now + QUOTA_PAUSE_MS;
+                self.save_youtube_state(&s)?;
+            }
+            // The chat ended or went away.
+            Some((403 | 404, _)) => {
+                s = YoutubeState {
+                    next_at: now + youtube::OFFLINE_CHECK_MS,
+                    ..Default::default()
+                };
+                self.save_youtube_state(&s)?;
+                self.youtube_lifecycle(false).await?;
+            }
+            Some((status, v)) => {
+                console_error!("YouTube chat read failed ({status}): {v}");
+                s.next_at = now + youtube::MIN_POLL_MS * 2;
+                self.save_youtube_state(&s)?;
+            }
+            None => {
+                s.next_at = now + youtube::MIN_POLL_MS * 2;
+                self.save_youtube_state(&s)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Note that the streamer went live or offline on YouTube, with an event
+    /// for the feed when it changed.
+    async fn youtube_lifecycle(&self, live: bool) -> Result<()> {
+        let Some(a) = self.linked(Platform::Youtube)? else {
+            return Ok(());
+        };
+        if a.live == live {
+            return Ok(());
+        }
+        let Some(key) = self.key() else {
+            return Ok(());
+        };
+        let s = self.youtube_state()?;
+        let state = if live { "online" } else { "offline" };
+        let ev = Event {
+            id: format!("youtube:stream:{state}:{}", now()),
+            channel: key,
+            platform: Platform::Youtube,
+            kind: sylva_core::EventKind::Other,
+            raw_type: format!("youtube.stream.{state}"),
+            created_at: iso_now(),
+            actor: None,
+            amount: None,
+            currency: None,
+            message: None,
+            tier: None,
+            gifted: false,
+            sender: None,
+            redemption: None,
+            chat: None,
+            raw: json!({ "broadcastId": s.broadcast_id }),
+        };
+        self.ingest(ev).await?;
+        Ok(())
+    }
+
+    /// `platforms/...` from the dashboard. Linking itself starts at the
+    /// Worker, which ties it to the browser.
+    pub(crate) async fn platforms_route(&self, post: bool, rest: &[&str]) -> Result<Response> {
+        let p = rest.first().and_then(|p| Platform::parse(p));
+        match (post, rest, p) {
+            (false, [], _) => Response::from_json(&self.platforms_view()?),
+            (true, [_, "unlink"], Some(p)) if Platform::LINKABLE.contains(&p) => {
+                self.unlink(p).await?;
+                Response::from_json(&self.platforms_view()?)
+            }
+            (true, [_, "refresh"], Some(p)) if Platform::LINKABLE.contains(&p) => {
+                match self.link_refresh(p).await? {
+                    Ok(()) => Response::from_json(&self.platforms_view()?),
+                    Err(m) => Response::error(m, 409),
+                }
+            }
+            _ => Response::error("Not found", 404),
+        }
+    }
+}
+
+fn quota_spent(v: &Value) -> bool {
+    v["error"]["errors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|e| {
+            matches!(
+                e["reason"].as_str(),
+                Some("quotaExceeded" | "rateLimitExceeded")
+            )
+        })
+}
