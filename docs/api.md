@@ -69,9 +69,25 @@ Send `Authorization: Bearer sylva_...` on every request. API tokens do not expir
 | `GET /v1/public/{login}?viewer=` | No sign in. A channel's rewards, its top ten and, with `viewer`, one viewer's points. 404 when the channel has no points. |
 | `GET /v1/channels/{key}/scene` | The overlay layout: `draft`, `published` (with `version`) and `versions`. |
 | `POST /v1/channels/{key}/scene`, `.../scene/publish`, `.../scene/restore/{version}` | Save the draft, publish it, or bring a version back into the draft. |
+| `GET /v1/channels/{key}/platforms` | Kick, YouTube and TikTok: each with `platform`, `label`, `ready` (this server has the platform's keys), `capabilities` and, once linked, `account` (`id`, `login`, `name`, `avatar`, `url`, `linkedAt`, `live`, `followers`, `needsRelink`). Never tokens. |
+| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/refresh`, `.../unlink` | The owner only. Refresh reads the account again and restarts its events; unlink revokes Sylva's access. Both return the list. Linking itself needs the streamer in the browser, on the Platforms page. |
 | `GET /v1/channels/{key}/ws` | The live socket. Send `{"type":"hello","role":"feed","lastSeq":N}` first; see `crates/sylva-core/src/protocol.rs`. |
 
 An app cannot approve other apps or list or remove them; those need the streamer in the browser.
+
+## Kick, YouTube and TikTok
+
+A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it from the dashboard's Platforms page, and their events arrive in the same feed, history and socket as Twitch's. Apps tell them apart by:
+
+- `platform` on every event: `twitch`, `kick`, `youtube` (also `sylva` for tests and `stripe` for tips).
+- `actor.id`, which carries the platform for Kick and YouTube (`kick:123456`, `youtube:UCxxxx`), so ids never collide with Twitch ids. Twitch ids stay bare.
+- `chat` on Kick and YouTube chat lines, in place of the Twitch payload in `raw`: `messageId`, `color`, `roles` (Twitch's names: `broadcaster`, `moderator`, `vip`, `subscriber`, `verified`), `avatar`, `emotes` (`text` and `url`) and `replyTo`. Draw a line from `message` and `chat.emotes`.
+- Kicks arrive as `cheer` with `currency: "kicks"`, YouTube's Jewels gifts with `currency: "jewels"`; Super Chats and Super Stickers as `tip` with their real currency; YouTube memberships and Kick subs as `subscriber`, gifts as `communityGift`.
+- `kick.stream.online` / `kick.stream.offline` and `youtube.stream.online` / `youtube.stream.offline` as `other` events, for live status.
+
+`GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
+
+What each platform's API allows, and so what Sylva does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok offers apps no LIVE access, so a TikTok link is a verified profile link only.
 
 ## Song requests
 

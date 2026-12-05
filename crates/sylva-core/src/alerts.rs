@@ -290,6 +290,16 @@ pub fn fill(template: &str, name: &str, event: &Event) -> String {
         (Some(c), EventKind::Tip) if !amount.is_empty() => format!("{amount} {c}"),
         _ => amount,
     };
+    // Kick and YouTube send their own currencies as cheers: say which.
+    let unit = match (event.kind, event.currency.as_deref()) {
+        (EventKind::Cheer, Some("kicks")) => Some("Kicks"),
+        (EventKind::Cheer, Some("jewels")) => Some("Jewels"),
+        _ => None,
+    };
+    let template = match unit {
+        Some(u) => template.replace("{amount} bits", &format!("{{amount}} {u}")),
+        None => template.to_string(),
+    };
     template
         .replace("{name}", name)
         .replace("{amount}", &amount)
@@ -324,6 +334,7 @@ mod tests {
             gifted: false,
             sender: None,
             redemption: None,
+            chat: None,
             raw: serde_json::Value::Null,
         }
     }
@@ -362,6 +373,9 @@ mod tests {
         assert_eq!(v.label, "Cheer");
         assert_eq!(v.name, "Rowan");
         assert_eq!(v.detail, "Cheered 12,000 bits");
+        let mut kicks = ev(EventKind::Cheer, Some(100.0));
+        kicks.currency = Some("kicks".into());
+        assert_eq!(s.view(&kicks).detail, "Cheered 100 Kicks");
         assert_eq!(v.message.as_deref(), Some("hello"));
         assert_eq!(v.duration_ms, DEFAULT_DURATION_MS);
         let mut tip = ev(EventKind::Tip, Some(5.5));

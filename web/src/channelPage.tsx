@@ -125,8 +125,13 @@ function ProfileTab({ p }: { p: PublicProfile }) {
       <section className="card ch-about" aria-labelledby="ch-about">
         <div className="card-head"><div><h2 id="ch-about">About</h2></div></div>
         <p className="ch-bio">{p.description || `${p.name} has not written a Twitch bio yet.`}</p>
-        <p className="ch-bio">
+        <p className="ch-bio ch-watch">
           <a className="btn" href={`https://twitch.tv/${p.login}`} target="_blank" rel="noreferrer"><Icon id="twitch" />Watch on Twitch</a>
+          {(p.platforms ?? []).filter((x) => x.url.startsWith('https://')).map((x) => (
+            <a key={x.platform} className="btn" href={x.url} target="_blank" rel="noreferrer">
+              <Icon id={x.platform} />{x.platform === 'tiktok' ? 'TikTok' : `${x.live ? 'Live on' : 'Watch on'} ${x.label}`}
+            </a>
+          ))}
         </p>
       </section>
     </div>

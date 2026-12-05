@@ -380,6 +380,7 @@ pub fn normalize(
         gifted: false,
         sender: None,
         redemption: None,
+        chat: None,
         raw: Value::Null,
     };
 

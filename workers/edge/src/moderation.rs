@@ -19,7 +19,7 @@ use sylva_core::moderation::{
 use sylva_core::StoredEvent;
 use worker::*;
 
-use crate::bot::{badges, sender};
+use crate::bot::sender;
 use crate::channel::ChannelDo;
 use crate::grants::{Permission, Token};
 use crate::twitch_api::App;
@@ -237,13 +237,15 @@ impl ChannelDo {
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(false);
         };
-        let from = sender(&self.env, &broadcaster);
+        let mut from = sender(&self.env, &broadcaster);
+        // The notice goes to the chat the line came from.
+        from.platform = e.platform;
         if actor.id == from.id {
             return Ok(false);
         }
         let level = UserLevel::from_badges(
-            badges(&e.raw).iter().map(String::as_str),
-            actor.id == broadcaster,
+            crate::bot::event_badges(e).iter().map(String::as_str),
+            crate::bot::from_broadcaster(e, &broadcaster),
         );
         let regular =
             level == UserLevel::Everyone && self.is_regular(&actor.id, settings.regulars)?;
@@ -284,12 +286,22 @@ impl ChannelDo {
         let message_id = e.raw["message_id"].as_str().unwrap_or_default();
 
         let moderator = self.moderator_id();
-        let outcome = match self.mod_token().await? {
-            Token::No(p) => Err(crate::grants::mod_words(p)),
-            Token::Ok(token) => {
-                let user = App::user(&self.env, &token)?;
-                let reason = format!("Sylva: {}", rule.notice());
-                let (status, v) = match outcome_kind {
+        let outcome = if e.platform != sylva_core::Platform::Twitch {
+            // Kick and YouTube act with the streamer's linked account.
+            let action = match outcome_kind {
+                Outcome::Delete => crate::platforms::ModAction::Delete,
+                Outcome::Timeout(seconds) => crate::platforms::ModAction::Timeout(seconds),
+                Outcome::Ban => crate::platforms::ModAction::Ban,
+            };
+            self.platform_moderate(e, action, &format!("Sylva: {}", rule.notice()))
+                .await?
+        } else {
+            match self.mod_token().await? {
+                Token::No(p) => Err(crate::grants::mod_words(p)),
+                Token::Ok(token) => {
+                    let user = App::user(&self.env, &token)?;
+                    let reason = format!("Sylva: {}", rule.notice());
+                    let (status, v) = match outcome_kind {
                     Outcome::Delete => {
                         user.helix(
                             Method::Delete,
@@ -322,13 +334,14 @@ impl ChannelDo {
                         .await?
                     }
                 };
-                if status == 401 {
-                    self.forget_token(PURPOSE);
-                }
-                if (200..300).contains(&status) {
-                    Ok(())
-                } else {
-                    Err(crate::grants::mod_refusal(status, &v))
+                    if status == 401 {
+                        self.forget_token(PURPOSE);
+                    }
+                    if (200..300).contains(&status) {
+                        Ok(())
+                    } else {
+                        Err(crate::grants::mod_refusal(status, &v))
+                    }
                 }
             }
         };

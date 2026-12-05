@@ -9,7 +9,7 @@
 // Twitch account. A test signs in as someone else by setting `state.as` to
 // one of `state.users`.
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 export const FAKE_PORT = Number(process.env.FAKE_TWITCH_PORT || 8788);
 export const FAKE_USER = {
@@ -83,6 +83,87 @@ export function startFakeTwitch(port = FAKE_PORT) {
     return { access_token: token, refresh_token: refresh, expires_in: state.tokenTtl,
              scope: scopes, token_type: 'bearer' };
   };
+
+  // Kick: one streamer, webhooks signed with this key.
+  const kickKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  state.kick = {
+    user: { user_id: 777001, name: 'KickHaru', email: '', profile_picture: '' },
+    slug: 'kickharu',
+    codes: new Map(),
+    tokens: new Set(),
+    subscriptions: [],
+    chat: [],
+    bans: [],
+    deleted: [],
+    verifiers: [],
+    publicKey: kickKeys.publicKey.export({ type: 'spki', format: 'pem' }),
+    /** Kick's signature over `id.timestamp.body`. */
+    sign: (id, timestamp, body) => sign('sha256', Buffer.from(`${id}.${timestamp}.${body}`), kickKeys.privateKey).toString('base64'),
+  };
+  function kick(req, res, url, body, auth) {
+    const k = state.kick;
+    const path = url.pathname.slice('/kick'.length);
+    const authed = () => k.tokens.has(auth.replace(/^Bearer /, ''));
+    if (req.method === 'GET' && path === '/oauth/authorize') {
+      const redirect = new URL(url.searchParams.get('redirect_uri'));
+      if (url.searchParams.get('code_challenge_method') !== 'S256') return json(res, 400, { message: 'PKCE needed' });
+      const code = 'kick-code-' + randomUUID();
+      k.codes.set(code, url.searchParams.get('code_challenge'));
+      redirect.searchParams.set('code', code);
+      redirect.searchParams.set('state', url.searchParams.get('state'));
+      res.writeHead(302, { Location: redirect.toString() });
+      return res.end();
+    }
+    if (req.method === 'POST' && path === '/oauth/token') {
+      const p = new URLSearchParams(body);
+      if (p.get('client_secret') !== 'local-dev-kick-secret') return json(res, 401, { error: 'bad secret' });
+      if (p.get('grant_type') === 'authorization_code') {
+        if (!k.codes.has(p.get('code'))) return json(res, 400, { error: 'bad code' });
+        k.verifiers.push(p.get('code_verifier'));
+        k.codes.delete(p.get('code'));
+      }
+      const token = 'kick-token-' + randomUUID();
+      k.tokens.add(token);
+      return json(res, 200, { access_token: token, refresh_token: 'kick-refresh-' + randomUUID(),
+                              expires_in: 7200, scope: 'user:read chat:write', token_type: 'Bearer' });
+    }
+    if (req.method === 'POST' && path === '/oauth/revoke') return json(res, 200, {});
+    if (path === '/api/public-key') return json(res, 200, { data: { public_key: k.publicKey } });
+    if (!authed()) return json(res, 401, { message: 'Unauthorized' });
+    if (req.method === 'GET' && path === '/api/users') return json(res, 200, { data: [k.user] });
+    if (req.method === 'GET' && path === '/api/channels') {
+      return json(res, 200, { data: [{ broadcaster_user_id: k.user.user_id, slug: k.slug, stream: { is_live: true } }] });
+    }
+    if (path === '/api/events/subscriptions') {
+      if (req.method === 'POST') {
+        const b = JSON.parse(body);
+        const made = b.events.map((e) => ({ name: e.name, version: e.version, subscription_id: randomUUID() }));
+        k.subscriptions.push(...made.map((m) => ({ ...m, id: m.subscription_id })));
+        return json(res, 200, { data: made, message: 'OK' });
+      }
+      if (req.method === 'GET') {
+        return json(res, 200, { data: k.subscriptions.map((s) => ({ id: s.id, event: s.name, version: s.version, method: 'webhook' })) });
+      }
+      if (req.method === 'DELETE') {
+        const ids = url.searchParams.getAll('id');
+        k.subscriptions = k.subscriptions.filter((s) => !ids.includes(s.id));
+        res.writeHead(204); return res.end();
+      }
+    }
+    if (req.method === 'POST' && path === '/api/chat') {
+      k.chat.push(JSON.parse(body));
+      return json(res, 200, { data: { is_sent: true, message_id: randomUUID() }, message: 'OK' });
+    }
+    if (req.method === 'DELETE' && path.startsWith('/api/chat/')) {
+      k.deleted.push(path.slice('/api/chat/'.length));
+      res.writeHead(204); return res.end();
+    }
+    if (req.method === 'POST' && path === '/api/moderation/bans') {
+      k.bans.push(JSON.parse(body));
+      return json(res, 200, { data: {}, message: 'OK' });
+    }
+    return json(res, 404, { message: 'not found' });
+  }
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${port}`);
@@ -299,6 +380,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
     }
 
     // A stand-in for StreamElements' API, for the import.
+    // A fake Kick (id.kick.com under /kick, api.kick.com under /kick/api).
+    if (url.pathname.startsWith('/kick/')) return kick(req, res, url, body, auth);
+
     if (url.pathname.startsWith('/se/')) {
       if (auth !== 'Bearer se-test-jwt') return json(res, 401, { message: 'Unauthorized' });
       const p = url.pathname.slice(3);

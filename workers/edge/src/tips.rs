@@ -1342,6 +1342,7 @@ impl ChannelDo {
             gifted: false,
             sender: None,
             redemption: None,
+            chat: None,
             raw: json!({
                 "tip": t.id,
                 "sylvaBase": t.base,

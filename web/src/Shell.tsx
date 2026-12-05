@@ -20,6 +20,7 @@ import { PointsPage } from './points';
 import { Link, navigate } from './router';
 import { SettingsWindow, type SettingsSection } from './settings';
 import { TipsPage } from './tipsAdmin';
+import { PlatformsPage } from './platforms';
 import { SongsPage } from './songs';
 import { Avatar, errorText, Icon, Logo, useToast } from './ui';
 import { Select } from './dropdown';
@@ -31,6 +32,7 @@ const PAGES: Page[] = [
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
   { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
   { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
+  { path: '/app/platforms', label: 'Platforms', icon: 'link', view: PlatformsPage, group: 'Stream' },
   { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
   { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
   { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },

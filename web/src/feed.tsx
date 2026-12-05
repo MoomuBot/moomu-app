@@ -2,7 +2,7 @@
 // kind, the details on a quiet second line, and Replay on hover.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Kind, SylvaEvent } from './api';
+import { PLATFORM_NAMES, type Kind, type LinkPlatform, type SylvaEvent } from './api';
 import { ago, EventBox, Icon, num, SkelRows, timeOf } from './ui';
 
 /** `ev` is the event's icon and `hue` its colour in Sylva's design guide. */
@@ -97,9 +97,13 @@ export function describe(e: SylvaEvent): { title: ReactNode; pills: string[]; me
       title = <><b>{name}</b> {has && n !== 1 ? `gifted ${num(n)} subs` : 'gifted a sub'}</>;
       if (tier && tier !== 'Tier 1') pills.push(tier);
       break;
-    case 'cheer':
-      title = <><b>{name}</b> {has ? `cheered ${num(n)} ${plural('bit', 'bits')}` : 'cheered'}</>;
+    case 'cheer': {
+      const unit = e.currency === 'kicks' ? ['Kick', 'Kicks'] : e.currency === 'jewels' ? ['Jewel', 'Jewels'] : null;
+      title = unit
+        ? <><b>{name}</b> {has ? `sent ${num(n)} ${plural(unit[0], unit[1])}` : `sent ${unit[1]}`}</>
+        : <><b>{name}</b> {has ? `cheered ${num(n)} ${plural('bit', 'bits')}` : 'cheered'}</>;
       break;
+    }
     case 'tip':
       title = <><b>{name}</b> tipped{has ? ' ' + money(n, e.currency) : ''}</>;
       break;
@@ -113,6 +117,8 @@ export function describe(e: SylvaEvent): { title: ReactNode; pills: string[]; me
       switch (e.rawType) {
         case 'stream.online': title = <><b>You</b> went live</>; break;
         case 'stream.offline': title = <><b>Stream</b> ended</>; break;
+        case 'kick.stream.online': case 'youtube.stream.online': title = <><b>You</b> went live</>; break;
+        case 'kick.stream.offline': case 'youtube.stream.offline': title = <><b>Stream</b> ended</>; break;
         case 'channel.update':
           title = <><b>Stream info</b> changed</>;
           message = [rawText(e, 'title'), rawText(e, 'category_name')].filter(Boolean).join(' · ') || undefined;
@@ -178,6 +184,7 @@ export function describe(e: SylvaEvent): { title: ReactNode; pills: string[]; me
           title = e.actor ? <><b>{name}</b> {humanType(e.rawType).toLowerCase()}</> : <b>{humanType(e.rawType)}</b>;
       }
   }
+  if (e.platform in PLATFORM_NAMES) pills.unshift(PLATFORM_NAMES[e.platform as LinkPlatform]);
   if (e.platform === 'sylva' || e.id.startsWith('sylva:test:')) pills.push('Test');
   return { title, pills, message };
 }

@@ -14,7 +14,7 @@ export interface SylvaEvent {
   receivedAt: number;
   id: string;
   channel: string;
-  platform: 'twitch' | 'sylva' | 'stripe';
+  platform: EventPlatform;
   kind: Kind;
   rawType: string;
   createdAt: string;
@@ -27,7 +27,44 @@ export interface SylvaEvent {
   sender?: string;
   redemption?: string;
   raw: Record<string, unknown> | null;
+  /** How a chat line looks on Kick or YouTube; Twitch lines keep raw. */
+  chat?: ChatMeta;
 }
+
+export type EventPlatform = 'twitch' | 'sylva' | 'stripe' | LinkPlatform;
+/** Platforms a channel can link next to Twitch. */
+export type LinkPlatform = 'kick' | 'youtube' | 'tiktok';
+export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', youtube: 'YouTube', tiktok: 'TikTok' };
+export interface ChatMeta {
+  messageId?: string;
+  /** `#rrggbb`. */
+  color?: string;
+  /** broadcaster, moderator, vip, subscriber, verified. */
+  roles?: string[];
+  avatar?: string;
+  emotes?: { text: string; url: string }[];
+  replyTo?: { messageId: string; userName: string; text: string };
+}
+
+/** What Sylva can do on a platform through its official API. */
+export interface PlatformCaps {
+  platform: LinkPlatform | 'twitch';
+  chatRead: boolean; chatSend: boolean; follows: boolean; subs: boolean; tips: boolean;
+  raids: boolean; redemptions: boolean; moderation: boolean; liveStatus: boolean;
+}
+/** A linked account: never its tokens. */
+export interface LinkedAccount {
+  platform: LinkPlatform; id: string; login: string; name: string; avatar: string; url: string;
+  linkedAt: number; live: boolean; followers?: number; needsRelink: boolean;
+}
+export interface PlatformView {
+  platform: LinkPlatform; label: string;
+  /** Whether this Sylva server has the platform's keys. */
+  ready: boolean;
+  capabilities: PlatformCaps;
+  account?: LinkedAccount;
+}
+export interface PublicPlatform { platform: LinkPlatform; label: string; login: string; name: string; url: string; live: boolean }
 
 export type HoldMode = 'off' | 'delay' | 'approve';
 export interface TipSettings {
@@ -347,6 +384,7 @@ export interface PublicSongs { enabled: boolean; who: SongWho; current: PublicSo
 export interface PublicProfile {
   login: string; name: string; avatar: string; banner: string; description: string;
   bot: boolean; points: boolean; tips: boolean; live: boolean;
+  platforms?: PublicPlatform[];
 }
 export interface ChatEmote { id: string; name: string; uses: number; url: string }
 export interface ChatStats {
@@ -514,6 +552,10 @@ export const api = {
   unbanSong: (key: string, track: string) => request<SongsView>('POST', `${ch(key)}/songs/unban`, { track }),
   spotifyConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/songs/spotify/connect`),
   spotifyDisconnect: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/spotify/disconnect`),
+  platforms: (key: string) => request<PlatformView[]>('GET', `${ch(key)}/platforms`),
+  linkPlatform: (key: string, p: LinkPlatform) => request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link`),
+  unlinkPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/unlink`),
+  refreshPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/refresh`),
   publicSongs: (login: string) => request<PublicSongs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`),
   publicProfile: (login: string) => request<PublicProfile>('GET', `/v1/public/${encodeURIComponent(login)}/profile`),
   chatTop: () => request<ChatTopRow[]>('GET', '/v1/chatstats/top'),

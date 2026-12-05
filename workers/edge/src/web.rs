@@ -11,6 +11,11 @@ macro_rules! web_file {
 /// Hashes of the page's inline scripts, for its Content-Security-Policy.
 const SCRIPT_HASHES: &str = include_str!(concat!(env!("OUT_DIR"), "/web/script-hashes.txt"));
 
+/// Pictures of linked Kick, YouTube and TikTok accounts.
+const PLATFORM_IMAGES: &str =
+    "https://files.kick.com https://yt3.ggpht.com https://yt3.googleusercontent.com \
+     https://*.tiktokcdn.com https://*.tiktokcdn-us.com";
+
 /// Twitch profile pictures are the only images from elsewhere. Tip pages
 /// also load Stripe.js, which draws the payment form in Stripe's own frames.
 fn content_security_policy(tip_page: bool) -> String {
@@ -26,7 +31,7 @@ fn content_security_policy(tip_page: bool) -> String {
     }
     format!(
         "default-src 'self'; script-src 'self' {SCRIPT_HASHES}; style-src 'self' 'unsafe-inline'; \
-         img-src 'self' data: https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com; font-src 'self'; connect-src 'self'; \
+         img-src 'self' data: https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com {PLATFORM_IMAGES}; font-src 'self'; connect-src 'self'; \
          object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 }

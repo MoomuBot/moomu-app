@@ -283,7 +283,10 @@ impl ChannelDo {
         ) else {
             return Ok(false);
         };
-        if actor.id == sender(&self.env, &broadcaster).id {
+        // Nukes act through Twitch's moderation API.
+        if actor.id == sender(&self.env, &broadcaster).id
+            || e.platform != sylva_core::Platform::Twitch
+        {
             return Ok(false);
         }
         let level = UserLevel::from_badges(

@@ -1,6 +1,6 @@
 # Sylva
 
-A friendly web toolkit for streamers: alerts, overlays, an activity feed, and later a chatbot and loyalty points. Twitch first, with room for YouTube, Kick, TikTok, Rumble and Facebook. Sylva Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Desktop and Cortex) connects to Sylva with an API token. Sylva Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
+A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Sylva Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Desktop and Cortex) connects to Sylva with an API token. Sylva Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
 
 This repository is in **Phase 1**. Streamers sign in with Twitch, and Sylva picks up their follows, subs, cheers, raids and chat, plays alerts on an overlay for OBS, and shows everything on its website: a landing page at `/` and a dashboard at `/app`. Read [docs/phase-1.md](docs/phase-1.md), [docs/site.md](docs/site.md) and, for Sylva Control, [docs/api.md](docs/api.md) for what is built and what comes next, and [docs/phase-0-findings.md](docs/phase-0-findings.md) for the tests behind the architecture.
 
@@ -65,6 +65,10 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 | `POST /v1/channels/{key}/overlay/rotate` | Replace the overlay link. The old one stops working at once |
 | `GET /v1/channels/{key}/twitch` | Which Twitch events are on |
 | `POST /v1/channels/{key}/twitch/subscribe` | Turn them on again |
+| `GET /v1/channels/{key}/platforms` | Linked Kick, YouTube and TikTok accounts and what each can do |
+| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/{link,refresh,unlink}` | Link (from the Platforms page), read again, or unlink an account |
+| `GET /auth/{kick,youtube,tiktok}/callback` | Where each platform sends the streamer back after linking |
+| `POST /kick/webhook` | Kick's event webhooks, signed by Kick |
 | `GET /overlay/{key}?token=` | The overlay page |
 
 `{key}` is a channel such as `twitch:12826` (the broadcaster's Twitch user id).
