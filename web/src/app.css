@@ -30,7 +30,15 @@
   --shadow-pop: 0 16px 32px rgba(25, 26, 28, .12);
   --checker-a: #eef0f2;
   --checker-b: #f6f7f8;
-  --selection: rgba(25, 26, 28, .14);
+  --selection: rgba(47, 86, 214, .18);
+
+  /* One accent, royal blue (Josh, Dec 5): the main action, what is on, focus and links */
+  --accent: #2f56d6;
+  --accent-hover: #2749bf;
+  --accent-pressed: #203da3;
+  --on-accent: #ffffff;
+  --accent-text: #2f56d6;
+  --accent-soft: #eaf0ff;
 }
 
 /* ---------- Tokens: dark, the same greys turned down ---------- */
@@ -52,7 +60,35 @@
   --scrim: rgba(8, 9, 10, .64);
   --checker-a: #1c1d1f;
   --checker-b: #18191a;
-  --selection: rgba(236, 236, 237, .2);
+  --selection: rgba(125, 155, 255, .28);
+
+  --accent: #3a5fd9;
+  --accent-hover: #4a6de3;
+  --accent-pressed: #3354c4;
+  --on-accent: #ffffff;
+  --accent-text: #7d9bff;
+  --accent-soft: #1b2440;
+}
+
+/* ---------- One accent (Dec 5) ----------
+ * Royal blue is the only colour that is not grey. It marks the main action,
+ * what is switched on, focus and links. The old hues (ember, lilac, sun, moss,
+ * the design guide's blue) are pointed at it or at the greys here, so every
+ * rule that still names them follows along. Red stays for errors and anything
+ * that deletes; platform marks and event squares wear their platform's colour. */
+:root:is([data-area="app"], [data-area="tip"], [data-area="site"]) {
+  --field-focus: var(--accent-text);
+  --focus: var(--accent-text);
+  --ember: var(--bar-hover); --ember-deep: var(--ink); --ember-text: var(--ink);
+  --lilac: var(--bar-hover); --lilac-deep: var(--ink); --lilac-text: var(--ink-2);
+  --sun: var(--bar-hover); --sun-deep: var(--ink); --sun-text: var(--ink-2);
+  --blue: var(--accent); --blue-deep: var(--on-accent); --blue-text: var(--accent-text);
+  --moss: var(--accent); --moss-deep: var(--on-accent); --moss-text: var(--accent-text);
+  --follow: var(--accent-text); --sub: var(--accent-text); --gift: var(--accent-text); --raid: var(--accent-text);
+  --bits: var(--accent-text); --tip: var(--accent-text); --reward: var(--accent-text); --chat: var(--accent);
+  --ok: var(--accent-text);
+  --warn: var(--ink-2);
+  --chart-hi: var(--accent);
 }
 
 /* ---------- The frame ---------- */
@@ -224,3 +260,37 @@
   .pf-matrix td, .pf-matrix thead th:not(:first-child) { width: 64px; }
 }
 .ch-watch { display: flex; flex-wrap: wrap; gap: 8px; white-space: normal; }
+
+/* ---------- The accent at work ---------- */
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) :is(.btn.primary, .btn.sage) { background: var(--accent); color: var(--on-accent); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) :is(.btn.primary, .btn.sage):hover:not(:disabled):not([aria-disabled="true"]) { background: var(--accent-hover); color: var(--on-accent); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) :is(.btn.primary, .btn.sage):active:not(:disabled):not([aria-disabled="true"]) { background: var(--accent-pressed); color: var(--on-accent); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) .switch[aria-checked="true"] { background: var(--accent); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) .switch[aria-checked="true"]::after { background: var(--on-accent); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) .switch[aria-checked="true"]:disabled { background: color-mix(in srgb, var(--accent) 40%, var(--sunk)); }
+:is([data-area="app"], [data-area="tip"], [data-area="site"]) :is(input[type="checkbox"], input[type="radio"], input[type="range"], progress) { accent-color: var(--accent); }
+:is(.card-text, .prose, .notice, .t2, .sect-foot, .site-footer, .field-hint) a:not(.btn) { color: var(--accent-text); text-decoration-color: color-mix(in srgb, var(--accent-text) 45%, transparent); }
+:is(.card-text, .prose, .notice, .t2, .sect-foot, .site-footer, .field-hint) a:not(.btn):hover { color: var(--accent-text); text-decoration-color: var(--accent-text); }
+.btn.link { color: var(--accent-text); text-decoration-color: color-mix(in srgb, var(--accent-text) 45%, transparent); }
+.btn.link:hover:not(:disabled), .btn.link:active:not(:disabled) { color: var(--accent-text); text-decoration-color: var(--accent-text); }
+
+/* Notices: an info notice wears the accent, a warning wears red */
+.notice { --ht: var(--accent-text); }
+.notice.warn { --ht: var(--danger); }
+.conn.down .dot { background: var(--danger); }
+
+/* Things that were tinted only to look nice go grey */
+html .avatar, html .device-icon, html .ta-tip-av, html .tip-board-list li.first .tip-rank { background: var(--bar-hover); color: var(--ink); }
+html .ch-live { background: var(--accent); color: var(--on-accent); }
+html .tip-key[aria-pressed="true"], html .tip-key[aria-pressed="true"]:hover { background: var(--accent); color: var(--on-accent); }
+html .tip-submit { background: var(--accent); color: var(--on-accent); }
+html .tip-submit:hover:not(:disabled) { background: var(--accent-hover); }
+html .tip-agree input { accent-color: var(--accent); }
+html .tip-board-list li.first .tip-board-bar i { background: var(--accent); }
+html .ta-swatch.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent); }
+
+/* ---------- Event squares: the platform's own colour ---------- */
+.evbox.pf-twitch { --h: #9146ff; --hd: #ffffff; }
+.evbox.pf-kick { --h: #53fc18; --hd: #0b0e0f; }
+.evbox.pf-youtube { --h: #ff0000; --hd: #ffffff; }
+.evbox.pf-moomu { --h: var(--accent); --hd: var(--on-accent); }

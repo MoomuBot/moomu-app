@@ -5,18 +5,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { PLATFORM_NAMES, type Kind, type LinkPlatform, type MoomuEvent } from './api';
 import { ago, EventBox, Icon, num, SkelRows, timeOf } from './ui';
 
-/** `ev` is the event's icon and `hue` its colour in Moomu's design guide. */
-export interface Group { id: string; label: string; color: string; icon: string; ev: string; hue: string; kinds: Kind[] }
+/** `ev` is the event's icon. Its square takes the colour of the platform it came from (`platformHue`). */
+export interface Group { id: string; label: string; color: string; icon: string; ev: string; kinds: Kind[] }
 
 export const GROUPS: Group[] = [
-  { id: 'follow', label: 'Follows', color: 'c-follow', icon: 'heart', ev: 'ev-follow', hue: 'lilac', kinds: ['follow'] },
-  { id: 'sub', label: 'Subs', color: 'c-sub', icon: 'star', ev: 'ev-sub', hue: 'lilac', kinds: ['subscriber'] },
-  { id: 'gift', label: 'Gifts', color: 'c-gift', icon: 'gift', ev: 'ev-gift', hue: 'lilac', kinds: ['giftedSub', 'communityGift'] },
-  { id: 'cheer', label: 'Bits', color: 'c-bits', icon: 'zap', ev: 'ev-bits', hue: 'sun', kinds: ['cheer'] },
-  { id: 'raid', label: 'Raids', color: 'c-raid', icon: 'raid', ev: 'ev-raid', hue: 'lilac', kinds: ['raid'] },
-  { id: 'tip', label: 'Tips', color: 'c-tip', icon: 'tip', ev: 'ev-tip', hue: 'sun', kinds: ['tip'] },
-  { id: 'redemption', label: 'Redemptions', color: 'c-reward', icon: 'gem', ev: 'ev-redeem', hue: 'moss', kinds: ['redemption'] },
-  { id: 'other', label: 'Other', color: 'c-other', icon: 'sparkles', ev: 'ev-other', hue: 'neutral', kinds: ['other'] },
+  { id: 'follow', label: 'Follows', color: 'c-follow', icon: 'heart', ev: 'ev-follow', kinds: ['follow'] },
+  { id: 'sub', label: 'Subs', color: 'c-sub', icon: 'star', ev: 'ev-sub', kinds: ['subscriber'] },
+  { id: 'gift', label: 'Gifts', color: 'c-gift', icon: 'gift', ev: 'ev-gift', kinds: ['giftedSub', 'communityGift'] },
+  { id: 'cheer', label: 'Bits', color: 'c-bits', icon: 'zap', ev: 'ev-bits', kinds: ['cheer'] },
+  { id: 'raid', label: 'Raids', color: 'c-raid', icon: 'raid', ev: 'ev-raid', kinds: ['raid'] },
+  { id: 'tip', label: 'Tips', color: 'c-tip', icon: 'tip', ev: 'ev-tip', kinds: ['tip'] },
+  { id: 'redemption', label: 'Redemptions', color: 'c-reward', icon: 'gem', ev: 'ev-redeem', kinds: ['redemption'] },
+  { id: 'other', label: 'Other', color: 'c-other', icon: 'sparkles', ev: 'ev-other', kinds: ['other'] },
 ];
 
 const KNOWN = new Set<Kind>(GROUPS.flatMap((g) => g.kinds));
@@ -189,6 +189,12 @@ export function describe(e: MoomuEvent): { title: ReactNode; pills: string[]; me
   return { title, pills, message };
 }
 
+/** An event's square colour: its platform's own (Twitch, Kick, YouTube), or Moomu's blue for
+ * tips and Moomu's own test alerts. */
+export function platformHue(p: string): string {
+  return p === 'kick' ? 'pf-kick' : p === 'youtube' ? 'pf-youtube' : p === 'twitch' ? 'pf-twitch' : 'pf-moomu';
+}
+
 export function FeedRow({ e, fresh, onReplay, clock, actions }: {
   e: MoomuEvent; fresh: boolean; onReplay?(e: MoomuEvent): Promise<void>; clock?: boolean; actions?: ReactNode;
 }) {
@@ -200,7 +206,7 @@ export function FeedRow({ e, fresh, onReplay, clock, actions }: {
   const at = Date.parse(e.createdAt);
   return (
     <li className={`item k-${kind}${fresh ? ' fresh' : ''}`}>
-      <EventBox icon={g.ev} hue={g.hue} />
+      <EventBox icon={g.ev} hue={platformHue(e.platform)} />
       <div className="item-main">
         <div className="item-title">{d.title}</div>
         {second.length > 0 && <p className="item-msg">{d.message}{d.message && d.pills.length > 0 ? ' · ' : ''}{d.pills.join(', ')}</p>}

@@ -1,4 +1,4 @@
-// The moving moss glow behind the landing page's hero and closing section.
+// The moving royal blue glow behind the landing page's hero and closing section.
 // One small WebGL shader: two layers of drifting noise fold into each other,
 // brightest at the bottom and fading out towards the top. It renders at half
 // size (the fog is soft anyway), at most 30 frames a second, and only while
@@ -22,9 +22,9 @@ vec2 q=vec2(fbm(p+vec2(s,-s*.6)),fbm(p+vec2(-s*.8,s*.5)+4.3));
 float f=fbm(p+q*1.8+vec2(s*.7,-s*.2));
 float m=smoothstep(.8,.04,uv.y);
 float g=smoothstep(.3,.82,f)*m;
-vec3 c=mix(base,vec3(.11,.16,.09),m*.85);
-c=mix(c,vec3(.42,.55,.33),g*.9);
-c=mix(c,vec3(.84,.94,.76),pow(g,2.6)*.7);
+vec3 c=mix(base,vec3(.07,.09,.2),m*.85);
+c=mix(c,vec3(.2,.3,.72),g*.9);
+c=mix(c,vec3(.6,.68,1.),pow(g,2.6)*.6);
 gl_FragColor=vec4(c,1.);
 }`;
 

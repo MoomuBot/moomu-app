@@ -16,21 +16,21 @@ import { Link } from './router';
 import { ArmedButton, Drawer, errorText, EventBox, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tile, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
-/** `ev` and `hue` are the event's icon and colour in the list (Moomu's design guide). */
+/** `ev` is the event's icon; `hue` its square's colour, the platform it comes from (Moomu's own blue for tips). */
 interface Meta { name: string; desc: string; icon: string; ev: string; hue: string; unit?: string; chat: string[]; smallest?: string }
 const META: Partial<Record<Kind, Meta>> = {
-  follow: { name: 'Follow', desc: '', icon: 'heart', ev: 'ev-follow', hue: 'lilac', chat: ['follows'] },
-  subscriber: { name: 'Subscription', desc: 'New subs and resubs', icon: 'star', ev: 'ev-sub', hue: 'lilac', chat: ['subs', 'resubs'] },
-  communityGift: { name: 'Gifted subs', desc: 'One alert per gift', icon: 'gift', ev: 'ev-gift', hue: 'lilac', unit: 'subs', chat: ['gifts', 'mass'], smallest: 'Fewest gifted subs that alert' },
-  cheer: { name: 'Bits', desc: '', icon: 'zap', ev: 'ev-bits', hue: 'sun', unit: 'bits', chat: ['bits'], smallest: 'Fewest bits that alert' },
-  raid: { name: 'Raid', desc: '', icon: 'raid', ev: 'ev-raid', hue: 'lilac', unit: 'viewers', chat: ['raids'], smallest: 'Fewest raiders that alert' },
-  tip: { name: 'Tip', desc: '', icon: 'tip', ev: 'ev-tip', hue: 'sun', unit: '', chat: [], smallest: 'Smallest tip that alerts' },
-  redemption: { name: 'Points redemption', desc: 'Channel points rewards', icon: 'gem', ev: 'ev-redeem', hue: 'moss', chat: [] },
+  follow: { name: 'Follow', desc: '', icon: 'heart', ev: 'ev-follow', hue: 'pf-twitch', chat: ['follows'] },
+  subscriber: { name: 'Subscription', desc: 'New subs and resubs', icon: 'star', ev: 'ev-sub', hue: 'pf-twitch', chat: ['subs', 'resubs'] },
+  communityGift: { name: 'Gifted subs', desc: 'One alert per gift', icon: 'gift', ev: 'ev-gift', hue: 'pf-twitch', unit: 'subs', chat: ['gifts', 'mass'], smallest: 'Fewest gifted subs that alert' },
+  cheer: { name: 'Bits', desc: '', icon: 'zap', ev: 'ev-bits', hue: 'pf-twitch', unit: 'bits', chat: ['bits'], smallest: 'Fewest bits that alert' },
+  raid: { name: 'Raid', desc: '', icon: 'raid', ev: 'ev-raid', hue: 'pf-twitch', unit: 'viewers', chat: ['raids'], smallest: 'Fewest raiders that alert' },
+  tip: { name: 'Tip', desc: '', icon: 'tip', ev: 'ev-tip', hue: 'pf-moomu', unit: '', chat: [], smallest: 'Smallest tip that alerts' },
+  redemption: { name: 'Points redemption', desc: 'Channel points rewards', icon: 'gem', ev: 'ev-redeem', hue: 'pf-twitch', chat: [] },
 };
 /** Chat alerts with no on stream alert of their own. */
 const MORE_ICONS: Record<string, [string, string]> = {
-  hype: ['ev-hype', 'sun'], stream: ['ev-stream-live', 'blue'], predictions: ['ev-prediction', 'blue'], polls: ['ev-poll', 'blue'],
-  charity: ['ev-charity', 'sun'], ads: ['ev-ad', 'sun'], streaks: ['trophy', 'neutral'],
+  hype: ['ev-hype', 'pf-twitch'], stream: ['ev-stream-live', 'pf-twitch'], predictions: ['ev-prediction', 'pf-twitch'], polls: ['ev-poll', 'pf-twitch'],
+  charity: ['ev-charity', 'pf-twitch'], ads: ['ev-ad', 'pf-twitch'], streaks: ['trophy', 'pf-twitch'],
 };
 const moreIcon = (id: string): [string, string] => MORE_ICONS[id] ?? ['message', 'neutral'];
 const LENGTHS = [4, 6, 8, 10, 15];

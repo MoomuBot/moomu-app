@@ -1,20 +1,26 @@
 /* The public home page (Landing.tsx). Dark only, scoped under .lp so the
- * dashboard's styles and theme never reach it. */
-@font-face { font-family: "Geist"; src: url("/fonts/geist-wght.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+ * dashboard's styles and theme never reach it. It borrows the dashboard's
+ * pieces: Stack Sans, its dark greys, 8px keys, the grey pill nav and the one
+ * royal blue accent on the main action. */
 @font-face { font-family: "Geist Mono"; src: url("/fonts/geist-mono-wght.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
-:where(.lp) a{color:#d6efc2;text-decoration:none}:where(.lp) a:hover{color:#ffffff}
-.lp{font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Pro", "Geist", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;color:#fff;background:#0a0a0a;-webkit-font-smoothing:antialiased}
+:where(.lp) a{color:#7d9bff;text-decoration:none}:where(.lp) a:hover{color:#ececed}
+.lp{font-family:"Stack Sans Text", "Stack Sans Headline", ui-sans-serif, sans-serif;color:#ececed;background:#0f1011;-webkit-font-smoothing:antialiased}
+.lp h1,.lp h2,.lp h3{font-family:"Stack Sans Headline", "Stack Sans Text", ui-sans-serif, sans-serif}
 .lp *{box-sizing:border-box}
-.lp-mono{font-family:"SF Mono", ui-monospace, "Geist Mono", SFMono-Regular, Menlo, Consolas, monospace}
+.lp-mono{font-family:"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}
 .lp .lp-wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
-.lp-tag{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);font-family:"SF Mono", ui-monospace, "Geist Mono", SFMono-Regular, Menlo, Consolas, monospace;font-size:13px;color:#e6e6e2;background:rgba(255,255,255,.03)}
-.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 18px;border-radius:8px;font-size:14px;font-weight:500;transition:transform .2s ease,background .2s ease}
-.lp-btn:hover{transform:translateY(-1px)}
-.lp-btn-sage{background:#d6efc2;color:#11160e}.lp-btn-sage:hover{color:#11160e;background:#e3f6d4}
-.lp-btn-dark{background:#0a0a0a;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.lp-btn-dark:hover{color:#fff;background:#151514}
-.lp-card{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);border-radius:12px}
-.lp-muted{color:#a3a39e}.lp-faint{color:#8a8a84}
+.lp-tag{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);font-family:"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;font-size:13px;color:#c7cacd;background:#1c1d1f;border-color:#2a2d30}
+/* Keys, as in the dashboard: 44px, 8px corners, Headline 16, a flat fill that
+ * darkens on hover. Royal blue only on the main action. */
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;min-width:44px;padding:0 16px;border-radius:8px;font:400 16px/24px "Stack Sans Headline", "Stack Sans Text", ui-sans-serif, sans-serif;white-space:nowrap;transition:background-color .12s linear,color .12s linear}
+.lp-btn-primary{background:#3a5fd9;color:#fff}.lp-btn-primary:hover{color:#fff;background:#4a6de3}.lp-btn-primary:active{background:#3354c4}
+.lp-btn-dark{background:#222427;color:#ececed}.lp-btn-dark:hover{color:#ececed;background:#2c2f32}.lp-btn-dark:active{background:#373a3e}
+.lp-btn-sm{height:36px;font-size:15px;line-height:20px}
+.lp-btn-sm::after{content:"";position:absolute;inset:-4px 0}
+.lp .lp-btn-sm{position:relative}
+.lp-card{background:#1c1d1f;border:1px solid #2a2d30;border-radius:8px}
+.lp-muted{color:#9b9fa5}.lp-faint{color:#9b9fa5}
 .lp .lp-ico{width:18px;height:18px;flex:none}
 .lp-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .lp-g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -34,14 +40,17 @@
 @keyframes float{50%{transform:translateY(-6px)}}
 .lp-shimmer{animation:shimmer 2.4s ease-in-out infinite}
 @keyframes shimmer{50%{opacity:.55}}
-.lp-navlink{padding:7px 12px;border-radius:20px;color:#d4d4cf;font-size:14px;font-weight:500}
-.lp-navlink:hover{background:rgba(255,255,255,.07);color:#fff}
+/* The section nav: the dashboard's sidebar rows laid flat, grey pills on a bar */
+.lp-nav{display:flex;gap:4px;padding:4px;border-radius:8px;background:#1c1d1f;border:1px solid #2a2d30}
+.lp-navlink{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;color:#c7cacd;font:400 14px/20px "Stack Sans Text", ui-sans-serif, sans-serif}
+.lp-navlink:hover{background:#2c2f32;color:#ececed}
+.lp-navlink:active{background:#373a3e}
 .lp-feed-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px}
 .lp-tile{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none}
 .lp-faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px;font-size:16px;font-weight:500}
 .lp-faq summary::-webkit-details-marker{display:none}
 .lp-faq details[open] summary svg{transform:rotate(45deg)}
-.lp-faq details p{margin:0;padding:0 22px 20px;color:#a3a39e;font-size:15px;line-height:1.6}
+.lp-faq details p{margin:0;padding:0 22px 20px;color:#9b9fa5;font-size:15px;line-height:1.6}
 @media (prefers-reduced-motion: reduce){.lp-b1,.lp-b2,.lp-b3,.lp-b4,.lp-float,.lp-shimmer{animation:none}}
 @media (max-width: 900px){.lp-g4{grid-template-columns:repeat(2,minmax(0,1fr))}.lp-g3{grid-template-columns:repeat(2,minmax(0,1fr))}.lp-hide-t{display:none}}
 @media (max-width: 760px){
@@ -64,8 +73,8 @@
 .lp-glow.on{opacity:1}
 .lp-alert,.lp-note{margin-top:16px;padding:10px 14px;border-radius:12px;font-size:14px;max-width:520px}
 .lp-alert{color:#f59496;background:rgba(240,104,106,.1);border:1px solid rgba(240,104,106,.3)}
-.lp-note{color:#d6efc2;background:rgba(214,239,194,.08);border:1px solid rgba(214,239,194,.25)}
-.lp a:focus-visible,.lp summary:focus-visible{outline:2px solid #d6efc2;outline-offset:3px}
+.lp-note{color:#7d9bff;background:rgba(58,95,217,.12);border:1px solid rgba(125,155,255,.3)}
+.lp a:focus-visible,.lp summary:focus-visible{outline:2px solid #7d9bff;outline-offset:3px}
 @keyframes lp-rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @supports (animation-timeline: view()){
 @media (prefers-reduced-motion: no-preference){.lp-sec > .lp-wrap{animation:lp-rise linear both;animation-timeline:view();animation-range:entry 0% entry 35%}}
@@ -76,7 +85,7 @@ html:has(.lp){scroll-behavior:smooth}
 
 /* The apps section: Moomu Chat stands behind Moomu Control, both as real windows */
 .lp-apps{position:relative;z-index:1;display:flex;justify-content:center;align-items:flex-start;max-width:520px;margin:0 auto;padding-bottom:32px}
-.lp-shot{margin:0;width:50%;border-radius:14px;overflow:hidden;background:#10100f;border:1px solid rgba(255,255,255,.1);box-shadow:0 30px 90px -30px rgba(0,0,0,.85)}
+.lp-shot{margin:0;width:50%;border-radius:8px;overflow:hidden;background:#1c1d1f;border:1px solid #2a2d30;box-shadow:0 30px 90px -30px rgba(0,0,0,.85)}
 .lp-shot img{display:block;width:100%;height:auto}
 .lp-shot-back{margin-top:32px;margin-right:-8%}
 .lp-shot-front{position:relative;box-shadow:0 30px 90px -30px rgba(0,0,0,.9),0 0 0 6px rgba(255,255,255,.025)}
