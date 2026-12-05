@@ -39,6 +39,11 @@ const FAIL: Record<string, string> = {
   profile: 'signed in, but Moomu could not read the account. Try again.',
   channel: 'did not link because the channel was not found. Try again.',
   events: 'is linked, but its events did not start. Press Refresh to try again.',
+  // YouTube: why Google gave no channel, from the server's read of its error.
+  yt_api_off: 'signed in, but the YouTube Data API v3 is off in the Google Cloud project behind Moomu. Turn it on under APIs & Services, then Library, and link again.',
+  yt_scope: 'signed in without letting Moomu manage your YouTube. Link again and leave the YouTube box ticked on Google’s page.',
+  yt_quota: 'signed in, but the Google project’s YouTube quota for today is used up. Try again after midnight Pacific.',
+  yt_no_channel: 'signed in, but that Google account has no YouTube channel. Link again and pick the account or Brand Account that owns your channel.',
 };
 
 export function PlatformsPage() {
@@ -61,7 +66,12 @@ export function PlatformsPage() {
     const name = PLATFORM_NAMES[u.searchParams.get('platform') as LinkPlatform] ?? 'The account';
     if (r === 'done') toast(`${name} linked`);
     else if (r === 'expired') toast('That sign in took too long or started in another browser. Try again.', true);
-    else toast(`${name} ${FAIL[u.searchParams.get('why') ?? ''] ?? 'did not link. Try again.'}`, true);
+    else {
+      // Google's own reason code, for a failure without words of its own.
+      const detail = (u.searchParams.get('detail') ?? '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40);
+      const why = FAIL[u.searchParams.get('why') ?? ''] ?? 'did not link. Try again.';
+      toast(`${name} ${why}${detail ? ` (${detail})` : ''}`, true);
+    }
     history.replaceState(null, '', u.pathname);
   }, [toast]);
 
