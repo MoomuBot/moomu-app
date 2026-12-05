@@ -219,7 +219,11 @@ export interface BotView {
   permissions: { commands: Permission; moderation: ModPermission };
   ask: AskView;
   shoutout: ShoutoutView;
+  translate: TranslateView;
 }
+/** `free` is Google Translate, no key needed; `ai` is the AI set up for !ask. */
+export interface TranslateSettings { aliases: string[]; engine: 'free' | 'ai' }
+export interface TranslateView { settings: TranslateSettings }
 export interface ShoutoutSettings { message: string; native: boolean; onRaid: boolean; minRaiders: number; streamers: string[] }
 /** `native` is how the last try at Twitch's own shoutout went. */
 export interface ShoutoutView { settings: ShoutoutSettings; native?: 'ok' | 'missing' | 'notMod' }
@@ -449,6 +453,7 @@ export const api = {
   saveBot: (key: string, s: BotSettings) => request<BotView>('POST', `${ch(key)}/bot`, s),
   saveAsk: (key: string, a: AskUpdate) => request<BotView>('POST', `${ch(key)}/bot/ask`, a),
   saveShoutout: (key: string, s: ShoutoutSettings) => request<BotView>('POST', `${ch(key)}/bot/shoutout`, s),
+  saveTranslate: (key: string, s: TranslateSettings) => request<BotView>('POST', `${ch(key)}/bot/translate`, s),
   sendTimer: (key: string, id: string) => request<BotView>('POST', `${ch(key)}/bot/timers/${encodeURIComponent(id)}/send`),
   moderation: (key: string) => request<ModView>('GET', `${ch(key)}/moderation`).then(modView),
   saveModeration: (key: string, s: ModSettings) => request<ModView>('POST', `${ch(key)}/moderation`, s).then(modView),

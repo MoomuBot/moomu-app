@@ -54,6 +54,8 @@ pub struct BotView {
     pub ask: sylva_core::ask::AskView,
     /// `!so`'s line and automatic shoutouts.
     pub shoutout: crate::shoutout::ShoutoutView,
+    /// `!translate`'s aliases and where translations come from.
+    pub translate: crate::translate::TranslateView,
 }
 
 /// When a timer posts next, or what it waits for.
@@ -251,6 +253,7 @@ impl ChannelDo {
             permissions: self.builtin_permissions().await?,
             ask: self.ask_view()?,
             shoutout: self.shoutout_view()?,
+            translate: self.translate_view()?,
         })
     }
 
@@ -451,6 +454,7 @@ impl ChannelDo {
                     actor: None,
                     name: &user,
                     earlier: None,
+                    parent: None,
                 };
                 match self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
@@ -598,11 +602,21 @@ impl ChannelDo {
             badges(&e.raw).iter().map(String::as_str),
             actor.id == broadcaster,
         );
-        let Some((trigger, args)) = bot::parse(text) else {
+        // Twitch starts a reply with the @name of whoever is replied to, so
+        // "@Ann !translate" is read as !translate on Ann's message.
+        let parsed = match bot::parse(text) {
+            Some(p) => Some(p),
+            None => match sylva_core::translate::command_in_reply(&e.raw, text) {
+                Some((t, a)) if self.is_translate(&settings, &t)? => Some((t, a)),
+                _ => None,
+            },
+        };
+        let Some((trigger, args)) = parsed else {
             return self
                 .answer_addressed(&mut settings, e, text, level, &broadcaster, &from, now)
                 .await;
         };
+        let parent = sylva_core::translate::parent(&e.raw);
         let Some(i) = settings.find(&trigger) else {
             // Not a command: maybe a counter, a quote or points.
             let channel = self.channel_name()?;
@@ -622,13 +636,20 @@ impl ChannelDo {
                     actor: Some(actor),
                     name: &actor.display_name,
                     earlier: None,
+                    parent: parent.as_ref(),
+                };
+                // A translation goes under the message it translates.
+                let thread = match parent.as_ref().and_then(|p| p.id.as_deref()) {
+                    Some(id) if self.is_translate(&settings, &trigger)? => Some(id.to_string()),
+                    _ => None,
                 };
                 if let Some(out) = self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
                     .await?
                 {
                     if let Outcome::Reply(r) = out {
-                        self.say(&broadcaster, &from, &r, now).await?;
+                        self.say_in_reply(&broadcaster, &from, &r, now, thread.as_deref())
+                            .await?;
                     }
                     return Ok(());
                 }
@@ -733,6 +754,7 @@ impl ChannelDo {
             actor: Some(actor),
             name: &actor.display_name,
             earlier: a.earlier.as_deref(),
+            parent: None,
         };
         let args = vec![a.question];
         if let Some(Outcome::Reply(r)) = self

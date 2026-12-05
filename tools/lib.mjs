@@ -59,15 +59,15 @@ export function chat(channelId, n) {
   };
 }
 
-/** A chat line with a chosen text, chatter and badges (set ids). */
-export function chatLine(channelId, { text, id = '7001', name = 'Maple', badges = [] }) {
+/** A chat line with a chosen text, chatter and badges (set ids), and Twitch's `reply` object when it replies to another line. */
+export function chatLine(channelId, { text, id = '7001', name = 'Maple', badges = [], reply = null }) {
   return {
     subType: 'channel.chat.message',
     condition: { broadcaster_user_id: channelId, user_id: channelId },
     event: { broadcaster_user_id: channelId, chatter_user_id: id,
              chatter_user_login: name.toLowerCase(), chatter_user_name: name,
              message_id: randomUUID(), message: { text, fragments: [] },
-             badges: badges.map((set_id) => ({ set_id, id: '1', info: '' })) },
+             badges: badges.map((set_id) => ({ set_id, id: '1', info: '' })), reply },
   };
 }
 

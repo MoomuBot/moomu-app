@@ -836,6 +836,83 @@ if (!fake || !usesFake) {
     assert.equal((await getJson(`${base}/bot`)).shoutout.native, 'missing');
   });
 
+  await check('!translate puts a replied-to line into English or a named language', async () => {
+    const tid = randomChannelId();
+    const base = `/v1/channels/twitch:${tid}`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const sent = () => fake.state.chatSent.filter((m) => m.broadcaster_id === tid);
+    const last = () => sent().at(-1)?.message;
+    const ann = { parent_message_id: 'p-ann', parent_message_body: 'hola a todos catJAM https://x.com/a', parent_user_id: '8301',
+                  parent_user_login: 'ann', parent_user_name: 'Ann' };
+    const mod = { id: '7003', name: 'Modly', badges: ['moderator'] };
+    const say = (text, who = {}) => sendEventSub(chatLine(tid, { text, ...who }));
+
+    const view = await getJson(`${base}/bot`);
+    assert.deepEqual(view.translate.settings, { aliases: ['tr', 'english'], engine: 'free' });
+    const b = view.builtins.find((x) => x.name === 'translate');
+    assert.ok(b, 'listed with the built-in commands');
+    assert.ok(view.settings.builtins.find((x) => x.name === 'translate').enabled, 'on in a new channel');
+    assert.equal((await post(`${base}/bot/translate`, { aliases: ['so'], engine: 'free' })).status, 400, 'aliases keep off other built-ins');
+    assert.equal((await post(`${base}/bot/translate`, { aliases: ['two words'], engine: 'free' })).status, 400);
+    await post(`${base}/bot`, { ...view.settings, enabled: true });
+
+    // Twitch puts the @name of whoever is replied to in front of a reply.
+    await say('@Ann !translate', { reply: ann });
+    assert.equal(last(), 'Ann (Spanish): Hello everyone');
+    assert.equal(sent().at(-1).reply_parent_message_id, 'p-ann', 'threaded under the translated line');
+    await say('@Ann !tr', { id: '7002', name: 'Hazel', reply: ann });
+    assert.equal(sent().length, 1, 'the cooldown holds for viewers');
+    await say('@Ann !tr french', { ...mod, reply: ann });
+    assert.equal(last(), 'Ann (Spanish → French): Bonjour à tous');
+    await say('!english to fr', { ...mod, reply: ann });
+    assert.equal(last(), 'Ann (Spanish → French): Bonjour à tous', 'codes and "to" work too');
+    await say('@Ann !tr klingon', { ...mod, reply: ann });
+    assert.match(last(), /don't know a language called "klingon"/);
+    await say('@Ann !tr', { ...mod, reply: { ...ann, parent_message_body: 'good morning chat' } });
+    assert.equal(last(), "That's already in English.");
+    await say('@Ann !tr', { ...mod, reply: { ...ann, parent_message_body: 'Kappa https://x.com' } });
+    assert.match(last(), /nothing to translate there/);
+    await say('@Ann thanks', { ...mod, reply: ann });
+    assert.equal(sent().length, 6, 'a reply without a command is left alone');
+
+    // Without a reply, the words after the command.
+    await say('!translate hola amigos', mod);
+    assert.equal(last(), 'Modly (Spanish): Hello everyone');
+    assert.equal(sent().at(-1).reply_parent_message_id, undefined);
+    await say('!translate', mod);
+    assert.match(last(), /^Reply to a message with !translate/);
+
+    // The test chat, and the streamer's own aliases.
+    const tried = await (await post(`${base}/bot/try`, { message: '!tr hola', level: 'everyone' })).json();
+    assert.deepEqual(tried, { reply: 'Maple (Spanish): Hello everyone', command: 'tr' });
+    const saved = await (await post(`${base}/bot/translate`, { aliases: ['!TL', 'tl'], engine: 'free' })).json();
+    assert.deepEqual(saved.translate.settings.aliases, ['tl']);
+    const before = sent().length;
+    await say('!tr hola', mod);
+    assert.equal(sent().length, before, 'a removed alias no longer answers');
+    await say('!tl hola', mod);
+    assert.equal(last(), 'Modly (Spanish): Hello everyone');
+
+    // The streamer's !ask AI, when they choose it.
+    const key = 'sk-or-v1-' + 'a'.repeat(40);
+    assert.equal((await post(`${base}/bot/ask`, { provider: 'openrouter', model: '', instructions: '', answerOffline: true, key })).status, 200);
+    await post(`${base}/bot/translate`, { aliases: ['tl'], engine: 'ai' });
+    await say('!tl hola', mod);
+    assert.equal(last(), 'Modly (Spanish): Hello from the AI');
+    await say('!tl good morning', mod);
+    assert.equal(last(), "That's already in English.");
+    const atAi = sent().length;
+
+    // Turned off, it stays quiet.
+    const off = await getJson(`${base}/bot`);
+    await post(`${base}/bot`, { ...off.settings, builtins: off.settings.builtins.map((x) => (x.name === 'translate' ? { ...x, enabled: false } : x)) });
+    await say('@Ann !translate', { ...mod, reply: ann });
+    assert.equal(sent().length, atAi);
+  });
+
   await check('a stream gets a summary when it ends', async () => {
     const rid = randomChannelId();
     const spath = `/v1/channels/twitch:${rid}/streams`;

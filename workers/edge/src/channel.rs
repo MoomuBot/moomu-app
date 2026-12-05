@@ -699,6 +699,15 @@ impl DurableObject for ChannelDo {
                     Err(message) => Response::error(message, 400),
                 }
             }
+            (Method::Post, ["bot", "translate"]) => {
+                let Ok(body) = req.json::<sylva_core::translate::TranslateSettings>().await else {
+                    return Response::error("Those translate settings could not be read", 400);
+                };
+                match self.save_translate(body)? {
+                    Ok(()) => Response::from_json(&self.bot_view().await?),
+                    Err(message) => Response::error(message, 400),
+                }
+            }
             (Method::Post, ["bot", "timers", id, "send"]) => match self.send_timer_now(id).await? {
                 Ok(()) => Response::from_json(&self.bot_view().await?),
                 Err((status, message)) => Response::error(message, status),

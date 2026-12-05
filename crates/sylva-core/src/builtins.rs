@@ -431,6 +431,14 @@ pub const BUILTINS: &[Builtin] = &[
         5,
     ),
     b(
+        "translate",
+        Info,
+        "Reply to a message with it to see that message in English, or add a language such as french. Also works on words typed after it",
+        "!translate (as a reply), !translate french, or !translate hola a todos",
+        Everyone,
+        5,
+    ),
+    b(
         "dictionary",
         Fun,
         "The dictionary meaning of a word",
