@@ -46,3 +46,49 @@ pub fn secret(env: &Env, name: &str) -> Result<Secret> {
             None => Err(e),
         })
 }
+
+/// The keys that seal tokens and AI keys at rest. `current` seals: it is
+/// `MOOMU_TOKEN_KEY`, or `SYLVA_TOKEN_KEY` until that is added. When both are
+/// set and differ, the old one still opens what was sealed before the rename,
+/// so a new `MOOMU_TOKEN_KEY` doesn't lock out saved keys and sign ins.
+pub struct SealKeys {
+    pub current: [u8; 32],
+    old: Option<[u8; 32]>,
+}
+
+impl SealKeys {
+    pub fn from_env(env: &Env) -> Result<SealKeys> {
+        let current = moomu_core::auth::parse_key(&secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+            .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
+        let old = env
+            .secret("SYLVA_TOKEN_KEY")
+            .ok()
+            .and_then(|s| moomu_core::auth::parse_key(&s.to_string()))
+            .filter(|k| *k != current);
+        Ok(SealKeys { current, old })
+    }
+
+    fn all(&self) -> Vec<[u8; 32]> {
+        std::iter::once(self.current).chain(self.old).collect()
+    }
+
+    /// Open `sealed` with whichever key sealed it.
+    pub fn open(&self, sealed: &str) -> Option<String> {
+        self.open_marked(sealed).map(|(v, _)| v)
+    }
+
+    /// Open `sealed`, and say whether it was sealed with the old key, so the
+    /// caller can seal it again with the current one.
+    pub fn open_marked(&self, sealed: &str) -> Option<(String, bool)> {
+        moomu_core::auth::open_any(&self.all(), sealed).map(|(v, i)| (v, i > 0))
+    }
+
+    /// Seal `value` with the current key.
+    pub fn seal(&self, value: &str) -> Result<String> {
+        Ok(moomu_core::auth::seal(
+            &self.current,
+            random_bytes()?,
+            value,
+        ))
+    }
+}
