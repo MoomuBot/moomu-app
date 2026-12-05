@@ -72,6 +72,7 @@
 .lb-head p { margin-top: 4px; max-width: 520px; font-size: 14px; line-height: 20px; color: var(--muted); }
 .lookup { margin: 24px 0 8px; }
 [data-area="site"] .pub-look { margin-top: 0; max-width: 480px; }
+[data-area="site"] .pub-look .btn { flex: none; height: 44px; padding: 0 16px; font: 400 15px/20px var(--sans); }
 [data-area="site"] .pub-found { min-height: 24px; margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 
 .board { width: 100%; border-collapse: collapse; }
@@ -105,9 +106,10 @@
 .cmd-text { font-size: 15px; line-height: 24px; color: var(--ink-2); overflow-wrap: anywhere; }
 .cmd-who { width: 128px; white-space: nowrap; font-size: 14px; line-height: 24px; color: var(--ink); font-weight: 500; }
 .cmd-who.all { color: var(--muted); font-weight: 400; }
-.cmd-who svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--ink-2); }
+.cmd-who svg { display: inline-block; width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--ink-2); }
 .cmd-cd { width: 88px; white-space: nowrap; font: 400 14px/24px var(--mono); color: var(--ink-2); }
-.cmd-table .num { text-align: right; font: 500 15px/24px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.cmd-table thead .num { font: 500 13px/20px var(--sans); color: var(--muted); }
+.cmd-table tbody .num { text-align: right; font: 500 15px/24px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 .cmds-counters { margin-top: 32px; }
 .cmds-counters > p { margin: 4px 0 8px; }
 .cmd-table.counters .cmd-name { width: 28%; }
@@ -121,6 +123,7 @@
   .cmd-table:not(.counters) .cmd-who { grid-column: 2; grid-row: 1; text-align: right; }
   .cmd-table:not(.counters) .cmd-text { grid-column: 1 / -1; }
   .cmd-table:not(.counters) .cmd-cd { grid-column: 1 / -1; font-size: 13px; line-height: 20px; }
+  .cmd-table:not(.counters) .cmd-cd.none { display: none; }
   .cmd-table:not(.counters) .cmd-cd::before { content: "Cooldown "; font-family: var(--sans); color: var(--muted); }
   .cmds-tools .seg { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .pub-search { flex-basis: 100%; max-width: none; }
@@ -189,3 +192,8 @@
 [data-area="site"] .pub-num { font: 400 14px/20px var(--mono); }
 [data-area="site"] .pub-cost { font: 500 15px/20px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
 @media (max-width: 880px) { [data-area="site"] .pub-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Phones: the brand and the one button fit; the nav links move to the page */
+@media (max-width: 480px) {
+  [data-area="site"] :is(.site-links, .ch-section) { display: none; }
+}

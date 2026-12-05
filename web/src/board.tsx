@@ -61,7 +61,7 @@ export function RankLookup({ login, unit, onFound }: { login: string; unit: stri
         <label className="sr-only" htmlFor="rank-who">Your Twitch name</label>
         <input id="rank-who" className="input" placeholder="Your Twitch name" maxLength={26} autoComplete="off" spellCheck={false}
           value={who} onChange={(e) => { setWho(e.target.value); setFound(null); }} />
-        <button className="btn primary" type="submit" disabled={busy || !who.trim()}>Find my rank</button>
+        <button className="btn" type="submit" disabled={busy || !who.trim()}>Find my rank</button>
       </form>
       <p className="pub-found" aria-live="polite">
         {found === 'none' && <>No {unit} found for <b>{who.trim().replace(/^@/, '')}</b> yet.</>}

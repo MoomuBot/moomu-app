@@ -38,7 +38,7 @@ function Row({ c }: { c: PublicCommand }) {
       <td className={c.level === 'everyone' ? 'cmd-who all' : 'cmd-who'}>
         {c.level !== 'everyone' && <Icon id="lock" />}{WHO[c.level]}
       </td>
-      <td className="cmd-cd">{c.cooldown ? wait(c.cooldown) : <span className="faint">None</span>}</td>
+      <td className={c.cooldown ? 'cmd-cd' : 'cmd-cd none'}>{c.cooldown ? wait(c.cooldown) : <span className="faint">None</span>}</td>
     </tr>
   );
 }
