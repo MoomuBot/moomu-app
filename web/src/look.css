@@ -492,7 +492,7 @@ a.tag:hover { background: var(--bar-hover); color: var(--ink); }
 .notice.warn { --ht: var(--sun-text); --notice-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M236.8 188.09 149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19 23.51 23.51 0 0 0 .02-23.72ZM120 104a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0Zm8 88a12 12 0 1 1 12-12 12 12 0 0 1-12 12Z'/%3E%3C/svg%3E"); }
 .notice.danger { --ht: var(--danger); color: var(--danger); }
 .notice, .notice.danger { --notice-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24Zm-4 48a12 12 0 1 1-12 12 12 12 0 0 1 12-12Zm12 112a16 16 0 0 1-16-16v-40a8 8 0 0 1 0-16 16 16 0 0 1 16 16v40a8 8 0 0 1 0 16Z'/%3E%3C/svg%3E"); }
-.notice.reconnect, .notice.role-note { margin: 16px auto 0; width: calc(100% - 64px); max-width: 1116px; }
+.notice.reconnect, .notice.role-note, .notice.perm-note { margin: 16px auto 0; width: calc(100% - 64px); max-width: 1116px; }
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 20px; }
 .empty svg { width: 20px; height: 20px; color: var(--muted); }

@@ -53,7 +53,7 @@ export function AnnouncementsPage() {
     for (const a of g.alerts) if (alerts[a.id]) alerts[a.id] = { ...alerts[a.id], enabled: on };
     return { ...s, alerts };
   }, true);
-  const wantsGrant = !!view && !!chat.value && view.permission !== 'ok' &&
+  const wantsGrant = !!view && !!chat.value && view.permission === 'missing' &&
     groups.some((g) => view.needsGrant.includes(g.id) && g.alerts.some((a) => chat.value!.alerts[a.id]?.enabled));
 
   return (
@@ -68,9 +68,7 @@ export function AnnouncementsPage() {
           <span>
             {!ch.can.own
               ? `Some announcements need ${ch.name} to allow them on this page.`
-              : view!.permission === 'expired'
-                ? 'Twitch no longer accepts Moomu’s permission to see charity, ad breaks, hype trains, predictions and polls. Allow it again so those announcements keep working.'
-                : 'Charity, ad break, hype train, prediction and poll announcements need your permission on Twitch first.'}
+              : 'Charity, ad break, hype train, prediction and poll announcements need your permission on Twitch first.'}
           </span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow on Twitch</a>}
         </div>

@@ -629,6 +629,10 @@ impl DurableObject for ChannelDo {
                     Err(Invalid(message)) => Response::error(message, 400),
                 }
             }
+            (Method::Get, ["permissions"]) => {
+                self.remember_site(&url)?;
+                Response::from_json(&self.grant_states().await?)
+            }
             (Method::Get, ["bot"]) => {
                 // `!commands` links to the commands page on this site.
                 self.remember_site(&url)?;

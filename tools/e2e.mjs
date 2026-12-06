@@ -1486,6 +1486,27 @@ if (!fake || !usesFake) {
     assert.equal(acts().length, n);
   });
 
+  await check('the one-tap link from chat sends the owner to Twitch for what is missing', async () => {
+    const out = await fetch(`${BASE}/app/reconnect?for=commands`, { redirect: 'manual' });
+    assert.equal(out.status, 302);
+    assert.equal(out.headers.get('location'), '/auth/twitch/start?next=%2Fapp%2Freconnect%3Ffor%3Dcommands',
+      'signed out, it signs in first and comes back');
+    const states = await getJson(`/v1/channels/${ownKey}/permissions`);
+    assert.deepEqual(Object.keys(states).sort(), ['alerts', 'commands', 'loyalty', 'moderation']);
+    assert.equal(states.moderation, 'ok');
+    const go = async (q) => (await fetch(`${BASE}/app/reconnect${q}`, { redirect: 'manual', headers: asOwner() })).headers.get('location');
+    const expired = Object.keys(states).filter((k) => states[k] === 'expired');
+    if (!expired.length) assert.equal(await go(''), '/app?allowed=already', 'nothing to fix goes back to the dashboard');
+    if (states.commands === 'missing') {
+      const to = new URL(await go('?for=commands'), BASE);
+      assert.equal(to.pathname, '/auth/twitch/start');
+      assert.equal(to.searchParams.get('scopes'), 'commands');
+      assert.equal(to.searchParams.get('next'), '/app?allowed=1');
+      const twitch = await fetch(`${BASE}${to.pathname}${to.search}`, { redirect: 'manual' });
+      assert.match(new URL(twitch.headers.get('location')).searchParams.get('scope'), /clips:edit/);
+    }
+    assert.equal(await go('?for=nonsense'), expired.length ? (await go('')) : '/app?allowed=already', 'an unknown permission is ignored');
+  });
   await check('with the chatter list allowed, viewers who only watch earn too', async () => {
     const tid = FAKE_USER.id;
     const path = `/v1/channels/twitch:${tid}/loyalty`;

@@ -15,6 +15,7 @@ import { HomePage } from './home';
 import { ModerationPage } from './moderation';
 import { OverlayPage } from './overlay';
 import { ActivityPage, NotFoundPage } from './pages';
+import { PermissionNotice } from './permissionNotice';
 import { PointsPage } from './points';
 import { Link, navigate } from './router';
 import { SettingsWindow, type SettingsSection } from './settings';
@@ -98,6 +99,12 @@ export function Shell({ path }: { path: string }) {
   useEffect(() => {
     const to = MOVED[clean] ?? alertsMoved(clean);
     if (to) navigate(to + (to.includes('?') ? '' : location.search) + location.hash, true);
+  }, [clean]);
+
+  // The one-tap link from chat is the server's, so a click inside the
+  // dashboard loads it for real.
+  useEffect(() => {
+    if (clean === '/app/reconnect') location.replace(location.pathname + location.search);
   }, [clean]);
 
   // /app/settings opens the Settings window over Home, for older links.
@@ -260,6 +267,7 @@ export function Shell({ path }: { path: string }) {
                 : <span>You can see everything on {ch.name}&apos;s channel, but only the owner and editors can change it.</span>}
             </div>
           )}
+          <PermissionNotice path={path} />
           <View />
         </main>
       </div>

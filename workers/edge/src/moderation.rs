@@ -300,7 +300,7 @@ impl ChannelDo {
                 .await?
         } else {
             match self.mod_token().await? {
-                Token::No(p) => Err(crate::grants::mod_words(p, &self.bot_login())),
+                Token::No(p) => Err(self.mod_words(p)),
                 Token::Ok(token) => {
                     let user = App::user(&self.env, &token)?;
                     let reason = format!("Moomu: {}", rule.notice());
@@ -479,7 +479,7 @@ impl ChannelDo {
         let moderator = self.moderator_id();
         let token = match self.mod_token().await? {
             Token::Ok(t) => t,
-            Token::No(p) => return Ok(Err((409, crate::grants::mod_words(p, &self.bot_login())))),
+            Token::No(p) => return Ok(Err((409, self.mod_words(p)))),
         };
         let (status, v) = App::user(&self.env, &token)?
             .helix(

@@ -161,14 +161,12 @@ export function ModerationPage() {
       ) : (
         <div className="notice"><span>MoomuBot is not set up to moderate yet, so your rules are paused. Moomu is fixing this, and nothing is needed from you.</span></div>
       ))}
-      {(view?.permission === 'missing' || view?.permission === 'expired') && (
+      {view?.permission === 'missing' && (
         <div className="notice">
           <span>
             {!ch.can.own
               ? `Moomu cannot moderate ${ch.name}'s chat until ${ch.name} allows it on this page.`
-              : view.permission === 'expired'
-                ? 'Twitch no longer accepts Moomu’s permission to moderate. Allow it again to keep your rules working.'
-                : 'Moomu needs your permission to remove messages and time out chatters in your chat.'}
+              : 'Moomu needs your permission to remove messages and time out chatters in your chat.'}
           </span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow moderation</a>}
         </div>
