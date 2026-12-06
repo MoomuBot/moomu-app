@@ -248,6 +248,10 @@ export interface Builtin {
   level: UserLevel; min: UserLevel; cooldown: number; on: boolean; needs: 'nothing' | 'commands' | 'moderation';
 }
 export type Permission = 'ok' | 'missing' | 'expired';
+/** The extra Twitch permissions a streamer gives one feature at a time. */
+export type Grant = 'commands' | 'moderation' | 'loyalty' | 'alerts';
+/** Each one's state on the open channel. Moderation can also be MoomuBot's. */
+export type GrantStates = Record<Grant, Permission | 'notMod' | 'botMissing'>;
 /** Moderation also knows whether MoomuBot is a moderator in the chat. */
 export type ModPermission = Permission | 'notMod' | 'botMissing';
 export interface Quote { id: number; text: string; by: string; game: string; at: number }
@@ -494,6 +498,7 @@ export const api = {
   apps: () => request<AppToken[]>('GET', '/v1/apps'),
   revokeApp: (id: string) => request<unknown>('POST', `/v1/apps/${encodeURIComponent(id)}/revoke`),
   bot: (key: string) => request<BotView>('GET', `${ch(key)}/bot`),
+  permissions: (key: string) => request<GrantStates>('GET', `${ch(key)}/permissions`),
   saveBot: (key: string, s: BotSettings) => request<BotView>('POST', `${ch(key)}/bot`, s),
   saveAsk: (key: string, a: AskUpdate) => request<BotView>('POST', `${ch(key)}/bot/ask`, a),
   saveShoutout: (key: string, s: ShoutoutSettings) => request<BotView>('POST', `${ch(key)}/bot/shoutout`, s),

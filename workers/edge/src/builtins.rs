@@ -712,15 +712,18 @@ impl ChannelDo {
     pub(crate) async fn commands_token(&self) -> Result<std::result::Result<String, String>> {
         Ok(match self.user_token("commands").await? {
             Token::Ok(t) => Ok(t),
-            Token::No(Permission::Expired) => Err(match self.site()? {
-                Some(site) => format!(
-                    "Twitch no longer accepts Moomu's permission. The streamer can allow it again on the Commands page at {site}/app/commands."
+            Token::No(p) => Err(match (p, self.site()?) {
+                (Permission::Expired, Some(site)) => format!(
+                    "Twitch needs the streamer to allow Moomu again for this. One tap fixes it: {}",
+                    crate::grants::reconnect_url(&site, "commands")
                 ),
-                None => "Twitch no longer accepts Moomu's permission. The streamer can allow it again on Moomu's Commands page.".into(),
+                (Permission::Expired, None) => "Twitch needs the streamer to allow Moomu again for this. The button is at the top of Moomu's dashboard.".into(),
+                (_, Some(site)) => format!(
+                    "The streamer has not allowed this yet. One tap turns it on: {}",
+                    crate::grants::reconnect_url(&site, "commands")
+                ),
+                (_, None) => "The streamer has not allowed this yet. They can on Moomu's Commands page.".into(),
             }),
-            Token::No(_) => Err(
-                "The streamer has not allowed this yet. They can on Moomu's Commands page.".into(),
-            ),
         })
     }
 
@@ -1149,7 +1152,7 @@ impl ChannelDo {
         let moderator = self.moderator_id();
         let token = match self.mod_token().await? {
             Token::Ok(t) => t,
-            Token::No(p) => return Ok(Err(crate::grants::mod_words(p, &self.bot_login()))),
+            Token::No(p) => return Ok(Err(self.mod_words(p))),
         };
         let (status, v) = App::user(&self.env, &token)?
             .helix(

@@ -287,7 +287,7 @@ function Earning({ onName }: { onName(n: string): void }) {
     <section className="sect earning" aria-labelledby="earn-title">
       <div className="sect-head"><div><h2 id="earn-title">How viewers earn</h2></div></div>
       {failed && !s && <div className="notice danger" role="alert">Could not load points. Refresh to try again.</div>}
-      {s && view && s.enabled && view.permission !== 'ok' && (
+      {s && view && s.enabled && view.permission === 'missing' && (
         <div className="notice">
           <span>{ch.can.own ? 'Only viewers who chat earn watch points right now. Let Moomu see who is in your chat so lurkers earn too.' : `Only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow chat list</a>}

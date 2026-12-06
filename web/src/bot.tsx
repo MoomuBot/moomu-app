@@ -162,7 +162,8 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
   const setBuiltinSetting = (b: Builtin, patch: Partial<BuiltinSetting>, done: string) => save({
     ...settings, builtins: view.builtins.map((x) => (x.name === b.name ? { ...mine(x), ...patch } : mine(x))),
   }, done);
-  const waiting = (needs: 'commands' | 'moderation') => view.permissions[needs] !== 'ok'
+  // A permission Twitch stopped accepting shows at the top of every page instead.
+  const waiting = (needs: 'commands' | 'moderation') => view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
     && view.builtins.some((b) => b.needs === needs && mine(b).enabled && !replaced(b));
   const commands = settings.commands.map((c, i) => ({ c, i })).filter(({ c }) => match(c.name, c.aliases, c.reply));
   // Song request commands live on the Song requests page.
@@ -212,7 +213,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
         <div className="sect-head"><div><h2 id="builtin-title">Built in</h2><p>Ready in every channel. A command of yours with the same name takes its place. Song request commands are on the <Link href="/app/songs">Song requests</Link> page.</p></div></div>
         {waiting('commands') && (
           <div className="notice">
-            <span>Some built-in commands need {ch.can.own ? 'your' : `${ch.name}'s`} permission{view.permissions.commands === 'expired' ? ' again, because Twitch no longer accepts the old one.' : ' to make clips, change the title and category, and see followers.'}</span>
+            <span>Some built-in commands need {ch.can.own ? 'your' : `${ch.name}'s`} permission to make clips, change the title and category, and see followers.</span>
             {ch.can.own && <a className="btn primary sm" href={ALLOW_COMMANDS_URL}><Icon id="twitch" />Allow</a>}
           </div>
         )}

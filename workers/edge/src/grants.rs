@@ -331,12 +331,53 @@ impl ChannelDo {
 /// Why moderation cannot act, in words for chat and the dashboard.
 pub(crate) fn mod_words(p: Permission, login: &str) -> String {
     match p {
-        Permission::Expired => "Twitch no longer accepts Moomu's permission to moderate. Allow it again on the Moderation page.",
+        Permission::Expired => "Twitch needs the streamer to allow Moomu to moderate again. The button is at the top of Moomu's dashboard.",
         Permission::BotMissing => "MoomuBot is not set up to moderate yet.",
         Permission::NotMod => return format!("MoomuBot is not a moderator here. Type /mod {login} in chat."),
         _ => "Moomu is not allowed to moderate yet. Allow moderation on the Moderation page.",
     }
     .into()
+}
+
+impl ChannelDo {
+    /// Why moderation cannot act, with the one-tap link when Moomu knows its
+    /// own address.
+    pub(crate) fn mod_words(&self, p: Permission) -> String {
+        let link = self.site().ok().flatten();
+        match (p, link) {
+            (Permission::Expired, Some(site)) => format!(
+                "Twitch needs the streamer to allow Moomu to moderate again. One tap fixes it: {}",
+                reconnect_url(&site, "moderation")
+            ),
+            (Permission::Missing, Some(site)) => format!(
+                "Moomu is not allowed to moderate yet. Allow moderation in one tap: {}",
+                reconnect_url(&site, "moderation")
+            ),
+            (p, _) => mod_words(p, &self.bot_login()),
+        }
+    }
+
+    /// Every extra permission's state, for the notice at the top of the
+    /// dashboard and for `/app/reconnect`. Moderation reports only the token,
+    /// with no call to Twitch, so this stays cheap enough for every page.
+    pub(crate) async fn grant_states(&self) -> Result<serde_json::Value> {
+        let state = |t: Token| match t {
+            Token::Ok(_) => Permission::Ok,
+            Token::No(p) => p,
+        };
+        Ok(serde_json::json!({
+            "commands": state(self.user_token("commands").await?),
+            "moderation": state(self.mod_token().await?),
+            "loyalty": state(self.user_token("loyalty").await?),
+            "alerts": state(self.user_token("alerts").await?),
+        }))
+    }
+}
+
+/// The page that sends the streamer to Twitch for `purpose` and back, the
+/// link chat replies give.
+pub(crate) fn reconnect_url(site: &str, purpose: &str) -> String {
+    format!("{site}/app/reconnect?for={purpose}")
 }
 
 /// Twitch's refusal of a moderation call, in words. A 403 means the bot is

@@ -49,6 +49,7 @@ const NEXT_COOKIE: &str = "moomu_next";
 fn safe_next(next: &str) -> Option<&str> {
     let ok_path = next == "/app"
         || next.starts_with("/app/")
+        || next.starts_with("/app?")
         || next == "/device"
         || next.starts_with("/device?");
     let ok_chars = next

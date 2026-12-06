@@ -152,7 +152,7 @@ impl ChannelDo {
     async fn mod_app(&self) -> Result<std::result::Result<App, String>> {
         Ok(match self.mod_token().await? {
             Token::Ok(t) => Ok(App::user(&self.env, &t)?),
-            Token::No(p) => Err(crate::grants::mod_words(p, &self.bot_login())),
+            Token::No(p) => Err(self.mod_words(p)),
         })
     }
 

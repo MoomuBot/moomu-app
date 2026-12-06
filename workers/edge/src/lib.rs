@@ -149,6 +149,13 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Response::redirect_with_status(site::moved(&req, &env).unwrap(), 302)
         }
         (Method::Get, ["auth", "twitch", "start"]) => auth::start(&req, &env).await,
+        (Method::Get, ["app", "reconnect"]) => {
+            // The session cookie lives on the public address.
+            if let Some(to) = site::moved(&req, &env) {
+                return Response::redirect_with_status(to, 302);
+            }
+            reconnect(&req, &env).await
+        }
         (Method::Get, ["auth", "twitch", "callback"]) => auth::callback(&req, &env).await,
         (Method::Get, ["auth", "twitch", "bot"]) => auth::bot_start(&req, &env).await,
         (Method::Get, ["auth", "spotify", "callback"]) => spotify_callback(&req, &env).await,
@@ -352,6 +359,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Post, ["widget-settings"])
                 | (Method::Post, ["alert-settings"])
                 | (Method::Get, ["bot"])
+                | (Method::Get, ["permissions"])
                 | (Method::Get, ["bot", "quotes"])
                 | (Method::Post, ["bot", ..])
                 | (Method::Get, ["chat-alerts"])
@@ -407,6 +415,76 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         }
         _ => Response::error("Not found", 404),
     }
+}
+
+/// `GET /app/reconnect[?for=commands]`, the one-tap link chat replies give
+/// when Twitch stopped accepting one of Moomu's permissions. Signed in, it
+/// sends the streamer straight to Twitch for every permission of their own
+/// channel that Twitch no longer accepts (and the one named in `for` when it
+/// was never allowed), then back to the dashboard. Signed out, it signs in
+/// first and comes back here. It changes nothing itself: Twitch asks the
+/// person, and only their own channel's permissions are ever asked for.
+async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
+    let url = req.url()?;
+    let wanted = url
+        .query_pairs()
+        .find(|(k, _)| k == "for")
+        .map(|(_, v)| v.into_owned())
+        .filter(|w| moomu_core::auth::GRANTS.iter().any(|(p, _)| p == w));
+    let go = |to: &str| -> Result<Response> {
+        let mut res = Response::empty()?.with_status(302);
+        res.headers_mut().set("Location", to)?;
+        res.headers_mut().set("Cache-Control", "no-store")?;
+        Ok(res)
+    };
+    let Some(s) = auth::session(req, env).await? else {
+        let back = match &wanted {
+            Some(w) => format!("%2Fapp%2Freconnect%3Ffor%3D{w}"),
+            None => "%2Fapp%2Freconnect".into(),
+        };
+        return go(&format!("/auth/twitch/start?next={back}"));
+    };
+    let Some(own) =
+        s.me.identities
+            .iter()
+            .find(|i| i.platform == "twitch")
+            .map(|i| twitch::channel_key(&i.id))
+            .filter(|k| s.me.role(k) == Some(Role::Owner))
+    else {
+        return go("/app");
+    };
+    let headers = Headers::new();
+    headers.set(ACCESS_HEADER, "owner")?;
+    headers.set(CHANNEL_HEADER, &own)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let mut res = stub(env, &own)?
+        .fetch_with_request(Request::new_with_init(
+            "https://channel/permissions",
+            &init,
+        )?)
+        .await?;
+    let states: serde_json::Value = if res.status_code() == 200 {
+        res.json().await?
+    } else {
+        json!({})
+    };
+    let asked: Vec<&str> = moomu_core::auth::GRANTS
+        .iter()
+        .map(|(p, _)| *p)
+        .filter(|p| match states[*p].as_str() {
+            Some("expired") => true,
+            Some("missing") => wanted.as_deref() == Some(*p),
+            _ => false,
+        })
+        .collect();
+    if asked.is_empty() {
+        return go("/app?allowed=already");
+    }
+    go(&format!(
+        "/auth/twitch/start?scopes={}&next=%2Fapp%3Fallowed%3D1",
+        asked.join(",")
+    ))
 }
 
 fn no_store(mut res: Response) -> Result<Response> {
