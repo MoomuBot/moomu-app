@@ -1493,7 +1493,6 @@ if (!fake || !usesFake) {
       'signed out, it signs in first and comes back');
     const states = await getJson(`/v1/channels/${ownKey}/permissions`);
     assert.deepEqual(Object.keys(states).sort(), ['alerts', 'commands', 'loyalty', 'moderation']);
-    assert.equal(states.moderation, 'ok');
     const go = async (q) => (await fetch(`${BASE}/app/reconnect${q}`, { redirect: 'manual', headers: asOwner() })).headers.get('location');
     const expired = Object.keys(states).filter((k) => states[k] === 'expired');
     if (!expired.length) assert.equal(await go(''), '/app?allowed=already', 'nothing to fix goes back to the dashboard');

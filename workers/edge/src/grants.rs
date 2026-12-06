@@ -350,7 +350,7 @@ impl ChannelDo {
                 reconnect_url(&site, "moderation")
             ),
             (Permission::Missing, Some(site)) => format!(
-                "Moomu is not allowed to moderate yet. One tap turns it on: {}",
+                "Moomu is not allowed to moderate yet. Allow moderation in one tap: {}",
                 reconnect_url(&site, "moderation")
             ),
             (p, _) => mod_words(p, &self.bot_login()),
