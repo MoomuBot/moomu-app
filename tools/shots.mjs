@@ -77,7 +77,7 @@ await sleep(1000);
 
 const APP = ['', 'activity', 'overlays', 'platforms', 'tips', 'songs', 'commands', 'announcements', 'moderation', 'points', 'giveaways'];
 const TIP_TABS = ['page', 'safety', 'voice', 'stripe'];
-const SETTINGS = ['Team', 'Connected apps', 'Import from another service', 'Appearance'];
+const SETTINGS = ['Team', 'Connected apps', 'Import', 'Appearance'];
 const SITE = [['privacy', '/privacy'], ['terms', '/terms'], ['chatstats-home', '/c'], ['chatstats', '/c/moomutester'], ['channel', '/moomutester'],
   ['channel-leaderboard', '/moomutester/leaderboard'], ['channel-commands', '/moomutester/commands'], ['tip-page', '/tip/moomutester'], ['store', '/s/moomutester'], ['device', '/device']];
 

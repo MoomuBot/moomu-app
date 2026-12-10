@@ -63,20 +63,21 @@ html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) {
   overflow-x: auto; scrollbar-width: none;
 }
 html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)::-webkit-scrollbar { display: none; }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button {
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button {
   height: 44px; padding: 0 16px; border-radius: var(--radius-sm); background: none; color: var(--ink-2);
   font: 500 15px/20px var(--sans); box-shadow: none;
 }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm button,
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm[class] button,
 html:is([data-area="app"], [data-area="site"]) .settings .seg button { height: 32px; font-size: 14px; }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:hover:not(:disabled) { background: var(--bar-hover); color: var(--ink); }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled) {
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:hover:not(:disabled) { background: var(--bar-hover); color: var(--ink); }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled),
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm[class] button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]) {
   background: var(--ink); color: var(--paper); font-weight: 500; box-shadow: none;
 }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:focus-visible { outline-offset: -2px; }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:disabled { color: var(--muted); }
-html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-checked="true"]):disabled {
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:focus-visible { outline-offset: -2px; }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:disabled { color: var(--muted); }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)[class] button:is([aria-pressed="true"], [aria-checked="true"]):disabled {
   background: color-mix(in srgb, var(--ink) 40%, var(--bar)); color: var(--paper);
 }
 
@@ -117,8 +118,7 @@ html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) :is(.grp, .card
   border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); padding: 0 16px;
 }
 html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .grp.ta-hero { padding: 24px; }
-html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .card:not(:has(.grp)):not(.home *, .studio-page *, .drawer *, .modal *) > :first-child:is(.card-body, .card-head) { padding-top: 16px; }
-html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .card:not(:has(.grp)):not(.home *, .studio-page *, .drawer *, .modal *) > :last-child:is(.card-body, .card-foot, .card-pad) { padding-bottom: 16px; }
+html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .card:not(:has(.grp)):not(.home *, .studio-page *, .drawer *, .modal *, .grp *) { padding: 16px; }
 /* A row's hover fill reaches the panel's sides and keeps its corners */
 html:is([data-area="app"], [data-area="site"]) .page .grp > :first-child:is(.gr, .setting, .ta-tip, .item, .type) { border-top-left-radius: 7px; border-top-right-radius: 7px; }
 html:is([data-area="app"], [data-area="site"]) .page .grp > :last-child:is(.gr, .setting, .ta-tip, .item, .type) { border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
@@ -196,7 +196,9 @@ html:is([data-area="app"], [data-area="site"]) .page :is(.tbl-head, .cols-head) 
 .settings-body { padding: 24px 32px 32px; }
 .settings-body > * { max-width: 560px; }
 .settings .grp, .settings .card { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
-.settings .sect + .sect, .settings .stack > .sect + .sect { margin-top: 24px; }
+.settings .stack { gap: 24px; }
+.settings .stack > .sect + .sect { margin-top: 0; }
+.settings-body > .sect + .sect { margin-top: 24px; }
 .settings .sect-head h2, .settings .gl { font: 500 14px/20px var(--sans); color: var(--ink); }
 .settings .btn:not(.link) { height: 32px; font-size: 14px; }
 @media (max-width: 640px) {
@@ -213,12 +215,16 @@ html:is([data-area="app"], [data-area="site"]) .page :is(.tbl-head, .cols-head) 
   .settings-body { padding: 16px; }
 }
 
-/* ---------- Public channel pages ---------- */
+/* ---------- Public pages ---------- */
+/* The header lines up with the page and the footer under it */
+html[data-area="site"] .site-nav { padding-inline: max(32px, calc((100% - 1056px) / 2)); }
+@media (max-width: 720px) { html[data-area="site"] .site-nav { padding-inline: 16px; } }
 html[data-area="site"] .ch-tabs { margin-bottom: 32px; }
 
 /* ---------- Tables ----------
  * Columns start on the panel's 16px edge; one hairline above each row. */
 html:is([data-area="app"], [data-area="site"]) .data-table :is(th, td) { border-bottom: 0; }
 html:is([data-area="app"], [data-area="site"]) .data-table :is(th, td):first-child { padding-left: 0; }
-html:is([data-area="app"], [data-area="site"]) .data-table tbody th { border-top: 1px solid var(--line); padding: 8px 16px 8px 0; }
+html:is([data-area="app"], [data-area="site"]) .data-table tbody th { border-top: 1px solid var(--line); padding: 8px 16px 8px 0; background: none; position: static; }
+html:is([data-area="app"], [data-area="site"]) .pf-matrix :is(th, td):last-child { text-align: center; }
 html:is([data-area="app"], [data-area="site"]) .data-table thead th { background: var(--raised); }
