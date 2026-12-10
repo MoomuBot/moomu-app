@@ -240,3 +240,49 @@ html[data-area="app"] .sect-head .btn:not(.link) { height: 32px; padding: 0 16px
 /* ---------- Numbered steps in a panel ---------- */
 html[data-area="app"] .grp.steps { display: block; gap: 0; font-size: 15px; line-height: 20px; color: var(--ink); }
 html[data-area="app"] .grp.steps .gr { min-height: 0; padding-block: 16px; align-items: baseline; }
+
+/* ---------- Toasts ----------
+ * A short message that drops in at the top, centred over the page just under
+ * the top bar, never over the sidebar. Newest first, three at most. A check in
+ * blue for done, a warning in red for a problem (those stay until closed). */
+.toast-stack {
+  position: fixed; z-index: 120; top: 16px; left: 50%; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 8px; width: min(480px, calc(100vw - 32px)); pointer-events: none;
+}
+html:is([data-area="app"], [data-area="site"]) .toast-stack { top: 72px; }
+@media (min-width: 1024px) {
+  html[data-area="app"]:has(.shell:not(.shrunk)) .toast-stack { left: calc(50% + 128px); }
+  html[data-area="app"]:has(.shell.shrunk) .toast-stack { left: calc(50% + 38px); }
+}
+@media (min-width: 721px) and (max-width: 1023px) {
+  html[data-area="app"]:has(.shell) .toast-stack { left: calc(50% + 38px); }
+}
+.toast-card {
+  display: flex; align-items: flex-start; gap: 8px; width: max-content; min-width: min(240px, 100%); max-width: 100%;
+  min-height: 48px; padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop); pointer-events: auto;
+  animation: toast-drop .18s ease-out;
+}
+.toast-icon { flex: none; display: grid; place-items: center; width: 20px; height: 32px; color: var(--accent-text); }
+.toast-icon svg { width: 20px; height: 20px; }
+.toast-card.bad .toast-icon { color: var(--danger); }
+.toast-text { flex: 1 1 auto; min-width: 0; padding: 6px 0; font: 500 14px/20px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.toast-action {
+  flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: var(--bar);
+  color: var(--ink); font: 500 14px/20px var(--sans); cursor: pointer;
+}
+.toast-action:hover { background: var(--bar-hover); }
+.toast-close {
+  position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+  border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer;
+}
+.toast-close::after { content: ""; position: absolute; inset: -6px; }
+.toast-close:hover { background: var(--bar); color: var(--ink); }
+.toast-close svg { width: 16px; height: 16px; }
+.toast-card.leaving { animation: toast-lift .16s ease-in forwards; pointer-events: none; }
+@keyframes toast-drop { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes toast-lift { to { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .toast-card { animation: none; }
+  .toast-card.leaving { animation: none; opacity: 0; }
+}

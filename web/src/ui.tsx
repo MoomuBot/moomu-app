@@ -37,50 +37,73 @@ export function ago(iso: string): string {
 }
 
 export interface ToastAction { label: string; run(): void }
-interface Toast { id: number; text: string; bad: boolean; action?: ToastAction }
+interface Toast { id: number; text: string; bad: boolean; action?: ToastAction; leaving?: boolean; bump: number }
 type ShowToast = (text: string, bad?: boolean, action?: ToastAction) => void;
 const ToastContext = createContext<ShowToast>(() => {});
 
+// How long a toast stays: long enough to read it. Errors stay until closed.
+function toastLife(t: Toast): number {
+  const read = 4000 + Math.max(0, t.text.length - 40) * 50;
+  return Math.min(t.action ? Math.max(read, 8000) : read, 10000);
+}
+
+// Toasts drop in at the top, centred over the page under the top bar.
+// Newest first, three at most; the same message again refreshes the one
+// already showing. Hover or focus holds a toast until you move away.
 export function Toasts({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const dismiss = useCallback((id: number) => {
-    const t = timers.current.get(id);
-    if (t !== undefined) clearTimeout(t);
-    timers.current.delete(id);
-    setToasts((list) => list.filter((x) => x.id !== id));
+    setToasts((list) => list.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    setTimeout(() => setToasts((list) => list.filter((x) => x.id !== id)), 160);
   }, []);
   const show = useCallback<ShowToast>((text, bad = false, action) => {
-    const id = Date.now() + Math.random();
-    // Newest on top, three at most.
-    setToasts((list) => [{ id, text, bad, action }, ...list].slice(0, 3));
-    // An error stays until it is dismissed; a toast with Undo stays long enough
-    // to reach the button; the rest go after four seconds.
-    if (!bad) timers.current.set(id, setTimeout(() => dismiss(id), action ? 8000 : 4000));
-  }, [dismiss]);
-  useEffect(() => {
-    const all = timers.current;
-    return () => { all.forEach((t) => clearTimeout(t)); all.clear(); };
+    setToasts((list) => {
+      const same = list.find((x) => !x.leaving && x.text === text && x.bad === bad);
+      if (same) return list.map((x) => (x === same ? { ...x, action: action ?? x.action, bump: x.bump + 1 } : x));
+      const id = Date.now() + Math.random();
+      return [{ id, text, bad, action, bump: 0 }, ...list.filter((x) => !x.leaving)].slice(0, 3);
+    });
   }, []);
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div className="toasts">
-        {toasts.map((t) => (
-          <div key={t.id} className={'toast' + (t.bad ? ' bad' : '')} role={t.bad ? 'alert' : 'status'}>
-            <span className="toast-text" title={t.text}>{t.text}</span>
-            {t.action && (
-              <button className="toast-action" type="button" onClick={() => { dismiss(t.id); t.action!.run(); }}>
-                {t.action.label}
-              </button>
-            )}
-            <button className="toast-close" type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
-              <Icon id="x" />
-            </button>
-          </div>
-        ))}
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map((t) => <ToastCard key={t.id} t={t} onClose={() => dismiss(t.id)} />)}
       </div>
     </ToastContext.Provider>
+  );
+}
+
+function ToastCard({ t, onClose }: { t: Toast; onClose: () => void }) {
+  const [held, setHeld] = useState(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (t.bad || held || t.leaving) return;
+    const timer = setTimeout(() => close.current(), toastLife(t));
+    return () => clearTimeout(timer);
+  }, [t, held]);
+  return (
+    <div
+      className={'toast-card' + (t.bad ? ' bad' : '') + (t.leaving ? ' leaving' : '')}
+      role={t.bad ? 'alert' : 'status'}
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+    >
+      <span className="toast-icon"><Icon id={t.bad ? 'warning' : 'check'} /></span>
+      <span className="toast-text">{t.text}</span>
+      {t.action && (
+        <button className="toast-action" type="button" onClick={() => { onClose(); t.action!.run(); }}>
+          {t.action.label}
+        </button>
+      )}
+      <button className="toast-close" type="button" aria-label="Dismiss" onClick={onClose}>
+        <Icon id="x" />
+      </button>
+    </div>
   );
 }
 

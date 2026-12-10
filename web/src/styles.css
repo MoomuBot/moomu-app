@@ -618,9 +618,6 @@ h1, h2, h3, p { margin: 0; }
 .menu-item:hover { background: var(--surface-3); }
 .menu-item.danger, .menu-item.danger svg { color: var(--danger); }
 
-.toasts { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
-.toast { background: var(--surface-3); border: 1px solid var(--border-3); color: var(--text); padding: 9px 14px; border-radius: var(--r); font-size: 13px; line-height: 1.45; animation: pop .15s var(--ease); }
-.toast.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface-2)); border-color: color-mix(in srgb, var(--danger) 40%, var(--border-2)); }
 
 .loading { display: grid; place-items: center; min-height: 60vh; color: var(--faint); font-size: 13px; }
 .not-found { text-align: center; padding: 96px 20px; }
@@ -722,9 +719,6 @@ h1, h2, h3, p { margin: 0; }
 .test-line .bot-name svg { width: 14px; height: 14px; }
 .test-line.note { color: var(--faint); font-size: 12.5px; }
 .test-form { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
-.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
-.toast-action { background: none; border: 0; padding: 0; color: var(--focus); font-weight: 600; cursor: pointer; }
-.toast-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 @media (max-width: 860px) {
   .cmd-edit { grid-template-columns: minmax(0, 1fr); }
 }
@@ -1251,7 +1245,6 @@ body::before {
 /* Popovers stay opaque so text behind them never shows through */
 .menu { background: var(--pop); border: 0; border-radius: var(--r-lg); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); }
 .menu-item { border-radius: var(--r-sm); }
-.toast { background: var(--pop); border: 0; border-radius: var(--pill); padding: 9px 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
 .chart-tip { background: var(--pop); border: 0; border-radius: var(--r); box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
 
 /* ---------- App frame: icon rail + app bar ---------- */
