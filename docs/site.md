@@ -10,6 +10,7 @@ What Moomu is, what it does, and three steps to start, with Continue with Twitch
 
 ## Other public pages
 
+* `/terms`: the terms of service: accounts, fair use, tips through Stripe, no warranty, contact@moomu.live. Linked from every public page's footer.
 * `/privacy`: what Moomu keeps, why, who can see it, where it is stored, and how to delete it. Linked from every public page's footer and from Delete account.
 * `/device`: where a streamer approves an app such as Moomu Control (see [api.md](api.md)).
 

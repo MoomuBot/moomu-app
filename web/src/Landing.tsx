@@ -329,7 +329,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Product</span><a href="#features" style={{ color: '#9b9fa5' }}>Features</a><a href="#tips" style={{ color: '#9b9fa5' }}>Tips</a><a href="#desktop" style={{ color: '#9b9fa5' }}>Apps</a><a href="#switching" style={{ color: '#9b9fa5' }}>Switching</a></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href={home} style={{ color: '#9b9fa5' }}>Sign in</a><a href="/app" style={{ color: '#9b9fa5' }}>Dashboard</a></div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Legal</span><a href="/privacy" style={{ color: '#9b9fa5' }}>Privacy</a></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Legal</span><a href="/privacy" style={{ color: '#9b9fa5' }}>Privacy</a><a href="/terms" style={{ color: '#9b9fa5' }}>Terms</a><a href="mailto:contact@moomu.live" style={{ color: '#9b9fa5' }}>contact@moomu.live</a></div>
           </div>
           <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Moomu.</span><span>Not affiliated with Twitch.</span></div>
         </div>

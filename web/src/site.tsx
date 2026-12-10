@@ -1,5 +1,5 @@
-// Pieces shared by the public pages (home, /device, /privacy), and the
-// privacy page itself.
+// Pieces shared by the public pages (home, /device, /privacy, /terms), and
+// the privacy and terms pages themselves.
 
 import { useEffect, type ReactNode } from 'react';
 import { Link } from './router';
@@ -22,13 +22,30 @@ export function SiteFooter() {
       <span>© {new Date().getFullYear()} Moomu</span>
       <nav className="footer-links" aria-label="About Moomu">
         <Link href="/privacy">Privacy</Link>
+        <Link href="/terms">Terms</Link>
+        <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
         <span>Not affiliated with Twitch.</span>
       </nav>
     </footer>
   );
 }
 
-const UPDATED = '25 November 2026';
+/** Where questions about data and these terms go. */
+export const CONTACT = 'contact@moomu.live';
+
+const UPDATED = '10 December 2026';
+
+/** The header of the privacy and terms pages. */
+function LegalHeader({ signedIn }: { signedIn: boolean }) {
+  return (
+    <SiteHeader>
+      <span className="spacer" />
+      {signedIn
+        ? <Link className="btn primary" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link>
+        : <Link className="btn" href="/">Home</Link>}
+    </SiteHeader>
+  );
+}
 
 export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
   useEffect(() => {
@@ -37,12 +54,7 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
   return (
     <div className="site">
-      <SiteHeader>
-        <span className="spacer" />
-        {signedIn
-          ? <Link className="btn primary" href="/app"><span className="wide-only">Open dashboard</span><span className="phone-only">Dashboard</span></Link>
-          : <Link className="btn" href="/">Home</Link>}
-      </SiteHeader>
+      <LegalHeader signedIn={signedIn} />
       <main id="content" className="prose wrap">
         <h1>Privacy</h1>
         <p className="prose-lede">
@@ -86,15 +98,53 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
             company behind the model it uses. Moomu does not keep the questions.
           </li>
           <li>
+            <b>Translations, if you turn on !translate:</b> the line a viewer asks to translate is sent to Google
+            Translate, or to the AI company you set up for !ask if you choose that. Moomu does not keep it.
+          </li>
+          <li>
             <b>Tips, if a streamer takes them:</b> the tipper's name, message, amount, payment method type, country and
             IP address, and a coded form of their email and card that cannot be turned back into them. Moomu uses these
             to stop fraud and to answer chargebacks with evidence. Card details go only to Stripe; Moomu never sees them.
-            Someone who disputes a tip is blocked from tipping on every Moomu channel. Tip records are removed when the
-            streamer deletes their account.
+            Someone who disputes a tip is blocked from tipping on every Moomu channel. If the streamer has tips read
+            aloud, the tipper's name, the amount and the message are sent to Amazon Polly (or Cloudflare's own speech
+            model when Polly is unavailable) to make the audio, which is kept with the tip. Tip records are removed when
+            the streamer deletes their account.
           </li>
           <li>
             <b>Chat list permission, if you allow it:</b> a Twitch token that may read who is in your chat,
             encrypted the same way and used only to pay loyalty points to viewers who watch without chatting.
+          </li>
+          <li>
+            <b>Kick, if you link it:</b> your Kick account's id, name, channel name and profile picture, whether
+            you are live, and the access and refresh tokens Kick gives Moomu, encrypted the same way. Kick then sends
+            Moomu your chat, follows, subs, gifted subs, Kicks, reward redemptions and live status. Moomu uses the
+            tokens to answer commands in your Kick chat, to delete messages and time out chatters under your
+            moderation rules, and, only if you allow title edits, to change your Kick stream title.
+          </li>
+          <li>
+            <b>YouTube, if you link it:</b> your YouTube channel's id, name, handle, profile picture and subscriber
+            count (unless you hide it), and the access and refresh tokens Google gives Moomu, encrypted the same way.
+            While you are live, Moomu reads your live chat, including Super Chats, Super Stickers and memberships, and
+            checks every few minutes whether you went live. It uses the same access to answer commands in your live
+            chat as your channel, and to delete messages and time out chatters under your moderation rules.
+          </li>
+          <li>
+            <b>TikTok, if you link it:</b> your TikTok account's id, username, name, profile picture and follower
+            count, shown on your channel page. TikTok gives apps no access to LIVE, so Moomu reads nothing else.
+          </li>
+          <li>
+            <b>Spotify, if you connect it for song requests:</b> the tokens Spotify gives Moomu, encrypted the same
+            way, used to find requested songs, add them to your Spotify queue, read what is playing, skip a removed
+            request, and save a song to your library when you use <code>!songlike</code>. Moomu keeps the waiting and
+            recent requests with each requester's name, and the songs you ban.
+          </li>
+          <li>
+            <b>Your linked accounts in your own apps:</b> Moomu Chat and Moomu Control, signed in as you, can ask
+            Moomu for your Kick or YouTube access so they can show and send your chat. No one else can.
+          </li>
+          <li>
+            <b>Uploads:</b> the sounds and images you upload for alerts and overlays, kept with your channel until you
+            delete them or your account.
           </li>
           <li>
             <b>Your channel's activity:</b> follows, subs, gifted subs, cheers, raids, chat messages, and
@@ -133,9 +183,19 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>What Moomu does not do</h2>
         <ul>
-          <li>It posts in your chat only when you turn on the chat bot (to answer your commands, counters and quotes, and to post your timers) or moderation notices, and it removes messages or times out chatters only under moderation rules you turn on. It changes your title or category, or makes a clip, only when an allowed chatter runs a built-in command for it. It does not change anything else on your channel.</li>
+          <li>It posts in your chat (on Twitch, Kick or YouTube) only when you turn on the chat bot (to answer your commands, counters and quotes, and to post your timers) or moderation notices, and it removes messages or times out chatters only under moderation rules you turn on. It changes your title or category, or makes a clip, only when an allowed chatter runs a built-in command for it. It does not change anything else on your channel.</li>
           <li>It does not sell your data, show ads, or share data with anyone for advertising.</li>
-          <li>It has no analytics or tracking scripts, and loads nothing from other sites except Twitch profile pictures.</li>
+          <li>
+            It has no analytics or tracking scripts. Its pages load nothing from other sites except profile pictures
+            and emotes from Twitch, Kick, YouTube, TikTok, 7TV, BetterTTV and FrankerFaceZ, and Stripe's payment form
+            on tip pages.
+          </li>
+          <li>
+            Moomu's use of information received from Google APIs adheres to the Google API Services User Data Policy,
+            including the Limited Use requirements. YouTube data is used only to run the features above for the
+            channel that linked it, is never sold, never used for advertising, and never read by people except when
+            you ask for help with your own account.
+          </li>
         </ul>
 
         <h2>Cookies and browser storage</h2>
@@ -149,14 +209,16 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>Who can see what</h2>
         <ul>
-          <li>Your activity, chat and settings are visible only to you when signed in, and to apps you connected.</li>
+          <li>Your activity, chat and settings are visible only to you when signed in, to teammates you add, and to apps you connected.</li>
+          <li>Your channel page shows the Kick, YouTube and TikTok accounts you linked, with their names and links.</li>
           <li>Anyone with your overlay link sees what it puts on stream (alerts and the widgets you add), nothing else. You can replace the link at any time on the Overlay page.</li>
         </ul>
 
         <h2>Where it is stored</h2>
         <p>
           Moomu runs on Cloudflare Workers. Your data is stored with Cloudflare Durable Objects, and is
-          encrypted in transit and at rest by Cloudflare. Twitch tokens are also encrypted by Moomu itself.
+          encrypted in transit and at rest by Cloudflare. Every sign in token (Twitch, Kick, YouTube, TikTok and
+          Spotify) is also encrypted by Moomu itself.
         </p>
 
         <h2>How long it is kept</h2>
@@ -172,11 +234,92 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
           links and connected apps at once, and tells Twitch to forget its sign in. This cannot be undone. You can
           also remove Moomu's access on Twitch under Settings, Connections.
         </p>
+        <p>
+          To remove one linked account, choose <b>Unlink</b> on the <Link href="/app/platforms">Platforms</Link> page.
+          Moomu asks the platform to cancel its tokens where the platform allows it, and forgets the account and its
+          tokens. You can also remove Moomu's access from your Google, Kick, TikTok or Spotify account settings at any time.
+        </p>
 
         <h2>Contact</h2>
         <p>
-          Questions about your data: <span className="placeholder">[contact email to be added]</span>
+          Questions about your data, or a request to see or delete it: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
         </p>
+      </main>
+      <SiteFooter />
+    </div>
+  );
+}
+
+export function TermsPage({ signedIn }: { signedIn: boolean }) {
+  useEffect(() => {
+    document.title = 'Terms · Moomu';
+  }, []);
+
+  return (
+    <div className="site">
+      <LegalHeader signedIn={signedIn} />
+      <main id="content" className="prose wrap">
+        <h1>Terms of service</h1>
+        <p className="prose-lede">
+          The rules for using Moomu: the website at moomu.live, its dashboard, overlays, chat bot and tip pages, and
+          the Moomu Chat and Moomu Control apps. By using Moomu you agree to them.
+        </p>
+        <p className="prose-meta">Last updated {UPDATED}.</p>
+
+        <h2>Your account</h2>
+        <ul>
+          <li>You sign in with Twitch. You are responsible for what happens in your Moomu account and on the channels you link.</li>
+          <li>
+            When you link Kick, YouTube, TikTok or Spotify, you let Moomu act for you there as the
+            {' '}<Link href="/privacy">privacy page</Link> describes. Their own terms still apply to you, including
+            YouTube's Terms of Service and Twitch's, Kick's, TikTok's and Spotify's.
+          </li>
+          <li>You can unlink an account or delete your Moomu account at any time from the dashboard.</li>
+        </ul>
+
+        <h2>Using Moomu fairly</h2>
+        <ul>
+          <li>Use Moomu only for channels you own or are allowed to manage.</li>
+          <li>Do not use it to send spam, harass people, or post content that breaks the law or a platform's rules.</li>
+          <li>Do not try to break, overload or get around Moomu's limits and security, or reach other people's data.</li>
+          <li>Upload only sounds, images and widgets you have the right to use.</li>
+        </ul>
+        <p>Moomu may suspend or remove an account that breaks these rules.</p>
+
+        <h2>Tips</h2>
+        <p>
+          Tips are paid through the streamer's own Stripe account, so a tip is a payment from the tipper to the
+          streamer, not to Moomu. Stripe's terms apply to every payment. Refunds and disputes are between the tipper,
+          the streamer and Stripe. Someone who disputes a tip may be blocked from tipping on every Moomu channel.
+        </p>
+
+        <h2>Your content</h2>
+        <p>
+          What you put into Moomu (commands, quotes, uploads, overlay layouts and settings) stays yours. You let
+          Moomu store and show it only to run the features you use.
+        </p>
+
+        <h2>Other services</h2>
+        <p>
+          Moomu depends on Twitch, Kick, YouTube, TikTok, Spotify, Stripe, Cloudflare and the AI companies you choose
+          for !ask. If one of them changes or stops what it offers, a Moomu feature may change or stop with it.
+        </p>
+
+        <h2>No warranty</h2>
+        <p>
+          Moomu is provided as it is, without any warranty. Alerts, chat, song requests and tips may be late, missing
+          or wrong at times. To the extent the law allows, Moomu is not liable for lost revenue, lost data or other
+          indirect losses from using it.
+        </p>
+
+        <h2>Changes</h2>
+        <p>
+          These terms may change as Moomu does. The date at the top shows the last change. Using Moomu after a change
+          means you accept the new terms.
+        </p>
+
+        <h2>Contact</h2>
+        <p>Questions about these terms: <a href={`mailto:${CONTACT}`}>{CONTACT}</a></p>
       </main>
       <SiteFooter />
     </div>
