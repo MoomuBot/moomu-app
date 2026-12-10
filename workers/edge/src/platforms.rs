@@ -50,6 +50,9 @@ struct Pending {
     /// Also kept in the [`LINK_COOKIE`] of the browser that started the link.
     nonce: String,
     at: i64,
+    /// The Kick scopes asked for, kept when Kick's answer names none.
+    #[serde(default)]
+    scope: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -109,6 +112,8 @@ pub struct PlatformView {
     pub capabilities: moomu_core::platforms::Capabilities,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<LinkedAccount>,
+    /// Kick only: the link also lets the streamer's apps change the title.
+    pub can_edit_title: bool,
 }
 
 /// What moderation does to a line on Kick or YouTube.
@@ -273,6 +278,7 @@ impl ChannelDo {
                     ready: self.platform_client(p).is_some(),
                     capabilities: capabilities(p),
                     account: self.linked(p)?,
+                    can_edit_title: p == Platform::Kick && self.kick_can_edit()?,
                 })
             })
             .collect()
@@ -296,12 +302,21 @@ impl ChannelDo {
         Ok(out)
     }
 
+    /// Whether the saved Kick link lets the apps change the title.
+    fn kick_can_edit(&self) -> Result<bool> {
+        Ok(self
+            .tokens(Platform::Kick)?
+            .is_some_and(|t| kick::can_edit(&t.scope)))
+    }
+
     /// Start a link: the platform's page to send the streamer to, and the
-    /// nonce for the browser's [`LINK_COOKIE`].
+    /// nonce for the browser's [`LINK_COOKIE`]. `edits` also asks Kick to let
+    /// the apps change the title; linking again keeps that once it is allowed.
     pub(crate) fn link_start(
         &self,
         p: Platform,
         origin: &str,
+        edits: bool,
     ) -> Result<std::result::Result<(String, String), String>> {
         let Some(client) = self.platform_client(p) else {
             return Ok(Err(format!(
@@ -312,14 +327,22 @@ impl ChannelDo {
         let Some(key) = self.key() else {
             return Ok(Err("Open the dashboard once more, then try again.".into()));
         };
-        let pending = Pending {
+        let edits = p == Platform::Kick && (edits || self.kick_can_edit()?);
+        let mut pending = Pending {
             platform: p,
             verifier: random_hex(32)?,
             state: moomu_core::platforms::link_state(&key, p, &random_hex(16)?),
             redirect: format!("{origin}/auth/{}/callback", p.as_str()),
             nonce: random_hex(16)?,
             at: now(),
+            scope: String::new(),
         };
+        if p == Platform::Kick {
+            pending.scope = kick::scope_string();
+            if edits {
+                pending.scope = format!("{} {}", pending.scope, kick::EDIT_SCOPE);
+            }
+        }
         let challenge = pkce_challenge(&pending.verifier);
         let url = match p {
             Platform::Kick => kick::authorize_url(
@@ -328,6 +351,7 @@ impl ChannelDo {
                 &pending.redirect,
                 &pending.state,
                 &challenge,
+                edits,
             ),
             Platform::Youtube => {
                 youtube::authorize_url(&client.id, &pending.redirect, &pending.state, &challenge)
@@ -398,9 +422,12 @@ impl ChannelDo {
                 ("redirect_uri", &pending.redirect),
             ]),
         };
-        let Some(tokens) = self.token_request(p, body, None).await? else {
+        let Some(mut tokens) = self.token_request(p, body, None).await? else {
             return Ok(fail("token"));
         };
+        if tokens.scope.is_empty() {
+            tokens.scope = pending.scope.clone();
+        }
         if p == Platform::Youtube && !youtube::scope_granted(&tokens.scope) {
             console_error!(
                 "YouTube link: Google granted only \"{}\", not the YouTube scope",
@@ -579,7 +606,7 @@ impl ChannelDo {
 
     /// `GET /v1/channels/{key}/platforms/{p}/token`, for Moomu Chat and
     /// Moomu Control only (the owner's API token): a working access token for
-    /// Twitch or a linked Kick account, which Moomu renews. The apps never
+    /// Twitch or a linked Kick or YouTube account, which Moomu renews. The apps never
     /// hold a refresh token, so they never lose the sign in when one runs
     /// out or two copies renew at once.
     pub(crate) async fn app_platform_token(&self, platform: &str, fresh: bool) -> Result<Response> {
@@ -619,21 +646,29 @@ impl ChannelDo {
                     ),
                 }
             }
-            "kick" => {
-                let p = Platform::Kick;
-                let platforms = format!("{site}/app/platforms");
+            "kick" | "youtube" => {
+                let p = if platform == "kick" {
+                    Platform::Kick
+                } else {
+                    Platform::Youtube
+                };
+                let label = p.label();
+                let platforms = format!("{site}/app/platforms?connect={platform}");
                 let Some(account) = self.linked(p)? else {
                     return needs(
                         "not_linked",
                         platforms,
-                        "Link Kick on Moomu once, and Moomu keeps the apps signed in to it.",
+                        &format!(
+                            "Link {label} on Moomu once, and Moomu keeps the apps signed in to it."
+                        ),
                     );
                 };
+                let client = self.platform_client(p).map(|c| c.id).unwrap_or_default();
                 match self.platform_tokens(p, fresh).await? {
                     Some(t) => Response::from_json(&serde_json::json!({
-                        "platform": "kick",
+                        "platform": platform,
                         "accessToken": t.access,
-                        "clientId": self.var("KICK_CLIENT_ID").unwrap_or_default(),
+                        "clientId": client,
                         "userId": account.id,
                         "login": account.login,
                         "name": account.name,
@@ -645,10 +680,10 @@ impl ChannelDo {
                     None if self.linked(p)?.is_some_and(|a| a.needs_relink) => needs(
                         "needs_relink",
                         platforms,
-                        "Kick stopped accepting Moomu's sign-in. Link Kick again on Moomu.",
+                        &format!("{label} stopped accepting Moomu's sign-in. Link {label} again on Moomu."),
                     ),
-                    // Kick could not be reached. Nothing is lost: ask again later.
-                    None => Response::error("Kick could not be reached. Try again soon.", 503),
+                    // It could not be reached. Nothing is lost: ask again later.
+                    None => Response::error(format!("{label} could not be reached. Try again soon."), 503),
                 }
             }
             _ => Response::error("Not found", 404),

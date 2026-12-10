@@ -722,8 +722,9 @@ fn linkable(p: &str) -> Option<Platform> {
     Platform::parse(p).filter(|p| Platform::LINKABLE.contains(p))
 }
 
-/// `POST /v1/channels/{key}/platforms/{p}/link` (owner only): the platform's
-/// page to send the streamer to. A cookie ties the link to this browser, so
+/// `POST /v1/channels/{key}/platforms/{p}/link[?edits=1]` (owner only): the
+/// platform's page to send the streamer to. `edits=1` also asks Kick to let
+/// the streamer's apps change the title. A cookie ties the link to this browser, so
 /// a link page sent to someone else cannot link their account to this
 /// channel.
 async fn platform_link(req: &Request, env: &Env, key: &str, p: Platform) -> Result<Response> {
@@ -733,10 +734,15 @@ async fn platform_link(req: &Request, env: &Env, key: &str, p: Platform) -> Resu
     headers.set(CHANNEL_HEADER, key)?;
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_headers(headers);
+    let edits = req
+        .url()?
+        .query_pairs()
+        .any(|(k, v)| k == "edits" && v == "1");
     let mut url = Url::parse("https://channel/platforms-link")?;
     url.query_pairs_mut()
         .append_pair("platform", p.as_str())
-        .append_pair("origin", &origin);
+        .append_pair("origin", &origin)
+        .append_pair("edits", if edits { "1" } else { "0" });
     let mut res = stub(env, key)?
         .fetch_with_request(Request::new_with_init(url.as_str(), &init)?)
         .await?;

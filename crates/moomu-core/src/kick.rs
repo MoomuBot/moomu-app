@@ -52,6 +52,16 @@ pub fn scope_string() -> String {
     SCOPES.iter().map(|(s, _)| *s).collect::<Vec<_>>().join(" ")
 }
 
+/// The scope that lets the streamer's apps change the Kick title and
+/// category. Asked only when the streamer allows title edits, so a plain
+/// link never asks for more than Moomu itself uses.
+pub const EDIT_SCOPE: &str = "channel:write";
+
+/// Whether a granted scope string lets the title be changed.
+pub fn can_edit(granted: &str) -> bool {
+    granted.split_whitespace().any(|s| s == EDIT_SCOPE)
+}
+
 /// The Kick page that asks the streamer to let Moomu use their channel.
 /// `auth_base` is `https://id.kick.com` in production.
 pub fn authorize_url(
@@ -60,14 +70,20 @@ pub fn authorize_url(
     redirect_uri: &str,
     state: &str,
     code_challenge: &str,
+    edits: bool,
 ) -> String {
+    let mut scope = scope_string();
+    if edits {
+        scope.push(' ');
+        scope.push_str(EDIT_SCOPE);
+    }
     format!(
         "{auth_base}/oauth/authorize?{}",
         form(&[
             ("client_id", client_id),
             ("response_type", "code"),
             ("redirect_uri", redirect_uri),
-            ("scope", &scope_string()),
+            ("scope", &scope),
             ("state", state),
             ("code_challenge", code_challenge),
             ("code_challenge_method", "S256"),
@@ -572,9 +588,33 @@ mod tests {
 
     #[test]
     fn authorize_url_asks_with_pkce() {
-        let u = authorize_url("https://id.kick.com", "cid", "https://s/cb", "st", "ch");
+        let u = authorize_url(
+            "https://id.kick.com",
+            "cid",
+            "https://s/cb",
+            "st",
+            "ch",
+            false,
+        );
         assert!(u.starts_with("https://id.kick.com/oauth/authorize?client_id=cid"));
         assert!(u.contains("code_challenge_method=S256"));
         assert!(u.contains("scope=user%3Aread%20channel%3Aread"));
+        assert!(!u.contains("channel%3Awrite"));
+        let e = authorize_url(
+            "https://id.kick.com",
+            "cid",
+            "https://s/cb",
+            "st",
+            "ch",
+            true,
+        );
+        assert!(e.contains("moderation%3Aban%20channel%3Awrite"));
+    }
+
+    #[test]
+    fn title_edits_need_channel_write() {
+        assert!(can_edit("user:read channel:write"));
+        assert!(!can_edit("user:read channel:read"));
+        assert!(!can_edit(""));
     }
 }

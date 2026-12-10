@@ -62,6 +62,8 @@ export interface PlatformView {
   /** Whether this Moomu server has the platform's keys. */
   ready: boolean;
   capabilities: PlatformCaps;
+  /** Kick only: Moomu Chat and Moomu Control may change the title too. */
+  canEditTitle?: boolean;
   account?: LinkedAccount;
 }
 export interface PublicPlatform { platform: LinkPlatform; label: string; login: string; name: string; url: string; live: boolean }
@@ -564,7 +566,8 @@ export const api = {
   spotifyConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/songs/spotify/connect`),
   spotifyDisconnect: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/spotify/disconnect`),
   platforms: (key: string) => request<PlatformView[]>('GET', `${ch(key)}/platforms`),
-  linkPlatform: (key: string, p: LinkPlatform) => request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link`),
+  linkPlatform: (key: string, p: LinkPlatform, edits = false) =>
+    request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link${edits ? '?edits=1' : ''}`),
   unlinkPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/unlink`),
   refreshPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/refresh`),
   publicSongs: (login: string) => request<PublicSongs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`),
