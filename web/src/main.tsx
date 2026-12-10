@@ -12,6 +12,7 @@ import './studio.css';
 import './tip.css';
 import './site.css';
 import './home.css';
+import './system.css';
 
 watchTheme();
 

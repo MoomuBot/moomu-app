@@ -10,7 +10,7 @@ import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
 import { PageHead } from './pages';
 import { Link, navigate, useSearch } from './router';
-import { ArmedButton, Drawer, errorText, Gate, Icon, MOD_BADGE, num, Seg, Skel, Switch, Tile, useToast } from './ui';
+import { ArmedButton, Drawer, errorText, Gate, Icon, MOD_BADGE, num, Seg, Skel, Switch, Tabs, Tile, useToast } from './ui';
 
 export const LEVELS: { id: UserLevel; label: string; short: string }[] = [
   { id: 'everyone', label: 'Everyone', short: 'Everyone' },
@@ -93,9 +93,7 @@ export function CommandsPage() {
 
   return (
     <div className="page commands-page">
-      <PageHead title="Commands" desc="Words viewers type in chat, and what Moomu replies with.">
-        <Seg label="Show" options={TABS} value={tab} onChange={go} />
-      </PageHead>
+      <PageHead title="Commands" desc="Words viewers type in chat, and what Moomu replies with." />
 
       <div className="grp link-card">
         <Tile icon="bot" />
@@ -112,6 +110,8 @@ export function CommandsPage() {
             onChange={(v) => void save({ ...settings, enabled: v }, v ? 'The bot is on' : 'The bot is off')} /> : <Skel w={40} h={22} round />}
         </div>
       </div>
+
+      <Tabs<Tab> label="Commands sections" tabs={TABS} value={tab} onChange={go} />
 
       {failed && !view && <div className="notice danger" role="alert">Could not load your commands. Refresh to try again.</div>}
       {tab === 'commands' && <CommandsTab view={view} save={save} sender={sender} onView={setView} />}

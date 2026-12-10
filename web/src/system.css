@@ -1,0 +1,224 @@
+/*
+ * One system for the dashboard and the website (2026-12-10).
+ *
+ * Loaded last, so it settles what the older layers left uneven. The landing
+ * page keeps its own look; everything else follows these rules.
+ *
+ * The signature: every group of settings or rows sits in a contained panel, a
+ * hairline box with 8px corners and 16px sides, with its title above it. The
+ * rest supports that:
+ * - Controls (buttons, fields, chips, tabs, segments, menu items) have 4px
+ *   corners. Containers (panels, menus, windows) have 8px.
+ * - One button type style: Stack Sans Text 500, 15px in a 44px button, 14px
+ *   in a 32px one, 16px on the sides.
+ * - What is selected is ink on paper: chips, toggles and segments invert. Tabs
+ *   are text with a 2px ink line under the open one.
+ * - Royal blue stays for the main action, what is switched on, focus and links.
+ */
+
+/* ---------- Buttons ---------- */
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .btn:not(.link) {
+  border-radius: var(--radius-sm); font: 500 15px/20px var(--sans); letter-spacing: 0;
+}
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .btn.sm:not(.link) { height: 32px; padding: 0 16px; font-size: 14px; }
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .btn.icon.sm { width: 32px; padding: 0; }
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .btn.lg { height: 44px; padding: 0 24px; font-size: 15px; line-height: 20px; }
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .btn:not(.link) svg { width: 16px; height: 16px; }
+/* Disabled is the same key, faded, so a row of keys keeps its shape */
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) :is(.btn:disabled, .btn[aria-disabled="true"]):not(.ghost):not(.bare):not(.link) {
+  background: var(--bar); color: var(--muted); opacity: .64;
+}
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) :is(.btn.primary, .btn.sage):disabled { background: var(--bar); color: var(--muted); }
+html:is([data-area="app"], [data-area="site"]) .overlay-card .btn.primary { background: var(--accent); }
+html:is([data-area="app"], [data-area="site"]) .overlay-card .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* Icon buttons and the top bar */
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) .icon-btn { border-radius: var(--radius-sm); }
+html[data-area="app"] .top-actions .icon-btn { border-radius: var(--radius-sm); }
+html[data-area="app"] .top-actions .btn.top-new { border-radius: var(--radius-sm); font: 500 15px/20px var(--sans); }
+html[data-area="app"] .top-search { border-radius: var(--radius-sm); border-color: var(--line); background: var(--sunk); }
+html[data-area="app"] .top-search:hover { border-color: var(--edge); }
+html[data-area="app"] .top-search .kbd { border-radius: var(--radius-sm); }
+@media (max-width: 720px) {
+  html[data-area="app"] .top-search { background: none; border: 0; }
+}
+
+/* Fields share the key's corner */
+html:is([data-area="app"], [data-area="site"], [data-area="tip"]) :is(.input, .prefixed, .select, textarea.input) { border-radius: var(--radius-sm); }
+
+/* The sidebar's pages: 4px corners like every other control */
+html[data-area="app"] .shell .side .si, html[data-area="app"] .shell .side-label { border-radius: var(--radius-sm); }
+
+/* ---------- What is selected: ink on paper ---------- */
+html:is([data-area="app"], [data-area="site"]) .chip[aria-pressed="true"],
+html:is([data-area="app"], [data-area="site"]) .chip[aria-pressed="true"]:hover,
+html:is([data-area="app"], [data-area="site"]) .btn[aria-pressed="true"]:not(.primary),
+html:is([data-area="app"], [data-area="site"]) .btn[aria-pressed="true"]:not(.primary):hover:not(:disabled) {
+  background: var(--ink); color: var(--paper); font-weight: 500;
+}
+
+/* Segments: one bar track, the chosen part inverted */
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) {
+  gap: 0; padding: 0; background: var(--bar); border-radius: var(--radius-sm); flex-wrap: nowrap;
+  overflow-x: auto; scrollbar-width: none;
+}
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg)::-webkit-scrollbar { display: none; }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button {
+  height: 44px; padding: 0 16px; border-radius: var(--radius-sm); background: none; color: var(--ink-2);
+  font: 500 15px/20px var(--sans); box-shadow: none;
+}
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg).sm button,
+html:is([data-area="app"], [data-area="site"]) .settings .seg button { height: 32px; font-size: 14px; }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:hover:not(:disabled) { background: var(--bar-hover); color: var(--ink); }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]),
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]):hover:not(:disabled) {
+  background: var(--ink); color: var(--paper); font-weight: 500; box-shadow: none;
+}
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:focus-visible { outline-offset: -2px; }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:disabled { color: var(--muted); }
+html:is([data-area="app"], [data-area="site"]) :is(.segmented, .seg) button:is([aria-pressed="true"], [aria-checked="true"]):disabled {
+  background: color-mix(in srgb, var(--ink) 40%, var(--bar)); color: var(--paper);
+}
+
+/* Chips: the same key at 32px */
+html:is([data-area="app"], [data-area="site"]) .chip { border-radius: var(--radius-sm); }
+
+/* ---------- Tabs: text with a line under the open one ---------- */
+.tabs-line, html:is([data-area="app"], [data-area="site"]) .ch-tabs {
+  display: flex; gap: 8px; margin: 0 0 32px; padding: 0; border: 0; box-shadow: inset 0 -1px 0 var(--line);
+  overflow-x: auto; scrollbar-width: none;
+}
+.tabs-line::-webkit-scrollbar, .ch-tabs::-webkit-scrollbar { display: none; }
+.tabs-line [role="tab"], html:is([data-area="app"], [data-area="site"]) .ch-tabs a {
+  position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; height: 44px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: none; color: var(--muted);
+  font: 500 15px/20px var(--sans); white-space: nowrap; text-decoration: none; cursor: pointer;
+  transition: color .12s linear, background-color .12s linear;
+}
+.tabs-line [role="tab"]:hover, html:is([data-area="app"], [data-area="site"]) .ch-tabs a:hover { color: var(--ink); background: none; }
+.tabs-line [role="tab"][aria-selected="true"],
+html:is([data-area="app"], [data-area="site"]) .ch-tabs a[aria-current="page"],
+html:is([data-area="app"], [data-area="site"]) .ch-tabs a[aria-current="page"]:hover { color: var(--ink); background: none; }
+.tabs-line [role="tab"][aria-selected="true"]::after,
+html:is([data-area="app"], [data-area="site"]) .ch-tabs a[aria-current="page"]::after {
+  content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink);
+}
+.tabs-line [role="tab"]:focus-visible, .ch-tabs a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tabs-line .tab-count {
+  min-width: 20px; height: 20px; padding: 0 4px; border-radius: var(--radius-sm); display: inline-grid; place-items: center;
+  background: var(--accent); color: var(--on-accent); font: 500 12px/16px var(--sans); font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) { .tabs-line [role="tab"] { transition: none; } }
+
+/* ---------- Panels: the signature ----------
+ * .pnl below stands for every panel; the overlay editor, drawers and windows
+ * keep their own surfaces, and panels never nest. */
+html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) :is(.grp, .card:not(:has(.grp))):not(.overlay-card, .home *, .studio-page *, .drawer *, .modal *, .grp *) {
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); padding: 0 16px;
+}
+html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .grp.ta-hero { padding: 24px; }
+html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .card:not(:has(.grp)):not(.home *, .studio-page *, .drawer *, .modal *) > :first-child:is(.card-body, .card-head) { padding-top: 16px; }
+html:is([data-area="app"], [data-area="site"]) :is(.page, .wrap) .card:not(:has(.grp)):not(.home *, .studio-page *, .drawer *, .modal *) > :last-child:is(.card-body, .card-foot, .card-pad) { padding-bottom: 16px; }
+/* A row's hover fill reaches the panel's sides and keeps its corners */
+html:is([data-area="app"], [data-area="site"]) .page .grp > :first-child:is(.gr, .setting, .ta-tip, .item, .type) { border-top-left-radius: 7px; border-top-right-radius: 7px; }
+html:is([data-area="app"], [data-area="site"]) .page .grp > :last-child:is(.gr, .setting, .ta-tip, .item, .type) { border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+html:is([data-area="app"], [data-area="site"]) .page .grp > .empty { padding: 32px 16px; }
+/* A panel that holds one link or status, over the rest of the page */
+html:is([data-area="app"], [data-area="site"]) .page .grp.link-card { margin-bottom: 24px; padding: 8px 16px; }
+/* Fields inside a panel sit on the page colour so they read as fields */
+:root:is([data-area="app"], [data-area="site"]):not([data-theme="light"]) .page .grp :is(.input, .prefixed, textarea.input) { background: var(--paper); }
+/* The section title sits 8px over its panel */
+html:is([data-area="app"], [data-area="site"]) .page .sect-head { margin-bottom: 8px; }
+/* Column heads over a panel line up with the rows inside it */
+html:is([data-area="app"], [data-area="site"]) .page :is(.tbl-head, .cols-head) { padding-left: 17px; padding-right: 17px; }
+
+/* ---------- The page head ---------- */
+.page-actions { gap: 8px; }
+.save-state-row { gap: 16px; }
+.save-state-row .faint { font-size: 14px; line-height: 20px; }
+
+/* ---------- Tips ---------- */
+.ta-page-link { margin-bottom: 24px; }
+.ta-page-link .t1.mono { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-state { color: var(--ink-2); }
+.ta-state.on { color: var(--ink); font-weight: 500; }
+.ta-state.on::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 8px 1px 0; border-radius: 50%; background: var(--accent);
+}
+.ta .tabs-line { margin-bottom: 24px; }
+.ta-tips { list-style: none; margin: 0; }
+.ta-tips .ta-tip { padding: 16px 0; }
+.ta-tip-actions .btn { min-width: 72px; }
+.ta-empty { margin: 0; padding: 32px 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 20px; }
+@media (max-width: 720px) {
+  .ta-tip-actions { padding-left: 0; }
+}
+
+/* ---------- Activity ---------- */
+.act-chips { gap: 8px; }
+
+/* ---------- Settings window ---------- */
+.modal.settings { width: min(880px, 100%); height: min(640px, calc(100vh - 48px)); border-radius: var(--radius-md); }
+.settings-side {
+  width: 232px; gap: 0; padding: 16px; background: var(--sunk); border-right: 1px solid var(--line);
+}
+:root:not([data-theme="light"]) .settings-side { background: var(--paper); }
+.settings-me { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px 16px; }
+.settings-me .avatar { width: 32px; height: 32px; flex: none; border-radius: var(--radius-sm); }
+.settings-me-name {
+  min-width: 0; font: 500 14px/20px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.settings-me-name small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
+.settings-search { margin: 0 0 8px; }
+.settings-search .input { height: 32px; border-color: var(--line); background: var(--paper); }
+:root:not([data-theme="light"]) .settings-search .input { background: var(--sunk); }
+.settings-side nav { gap: 0; }
+.settings-group { display: flex; flex-direction: column; padding: 8px 0; }
+.settings-group + .settings-group { border-top: 1px solid var(--line); }
+.settings-label { padding: 0 8px; height: 24px; display: flex; align-items: center; font: 500 12px/16px var(--sans); color: var(--muted); }
+.settings-side .si {
+  height: 32px; padding: 0 8px; border-radius: var(--radius-sm); color: var(--ink-2); font: 400 14px/20px var(--sans);
+}
+.settings-side .si::before { content: none; }
+.settings-side .si svg { color: var(--muted); }
+.settings-side .si:hover { background: var(--bar); color: var(--ink); }
+.settings-side .si:hover svg { color: var(--ink); }
+.settings-side .si:active { background: var(--bar-pressed); }
+.settings-side .si[aria-current="page"], .settings-side .si[aria-current="page"]:hover { background: var(--bar-hover); color: var(--ink); font-weight: 500; }
+.settings-side .si[aria-current="page"] svg { color: var(--ink); }
+.settings-side .si:focus-visible { outline-offset: -2px; }
+.settings-side .settings-out { margin-top: auto; }
+.settings-main { background: var(--paper); }
+.settings-head { align-items: flex-start; gap: 16px; padding: 24px 16px 16px 32px; min-height: 0; border-bottom: 1px solid var(--line); }
+.settings-head > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.settings-head h3 { font: 500 24px/32px var(--head); }
+.settings-head p { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+.settings-body { padding: 24px 32px 32px; }
+.settings-body > * { max-width: 560px; }
+.settings .grp, .settings .card { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.settings .sect + .sect, .settings .stack > .sect + .sect { margin-top: 24px; }
+.settings .sect-head h2, .settings .gl { font: 500 14px/20px var(--sans); color: var(--ink); }
+.settings .btn:not(.link) { height: 32px; font-size: 14px; }
+@media (max-width: 640px) {
+  .modal.settings { width: 100vw; height: 100%; border-radius: 0; }
+  .settings-side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-me { display: none; }
+  .settings-side nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+  .settings-group { flex-direction: row; gap: 4px; padding: 0; }
+  .settings-group + .settings-group { border-top: 0; }
+  .settings-label { display: none; }
+  .settings-side .si { width: auto; flex: none; }
+  .settings-side .settings-out { margin-top: 8px; }
+  .settings-head { padding: 16px 8px 16px 16px; }
+  .settings-body { padding: 16px; }
+}
+
+/* ---------- Public channel pages ---------- */
+html[data-area="site"] .ch-tabs { margin-bottom: 32px; }
+
+/* ---------- Tables ----------
+ * Columns start on the panel's 16px edge; one hairline above each row. */
+html:is([data-area="app"], [data-area="site"]) .data-table :is(th, td) { border-bottom: 0; }
+html:is([data-area="app"], [data-area="site"]) .data-table :is(th, td):first-child { padding-left: 0; }
+html:is([data-area="app"], [data-area="site"]) .data-table tbody th { border-top: 1px solid var(--line); padding: 8px 16px 8px 0; }
+html:is([data-area="app"], [data-area="site"]) .data-table thead th { background: var(--raised); }

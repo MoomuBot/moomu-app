@@ -8,7 +8,7 @@ import { useChannel } from './channel';
 import { ImageEditor, type ImageKind } from './imageEditor';
 import { countryName, methodName, money } from './tips';
 import { PageHead } from './pages';
-import { ArmedButton, errorText, Gate, Icon, SaveState, Seg as UiSeg, Sect, SkelCard, Switch as UiSwitch, Tile, useAutosave, useToast } from './ui';
+import { ArmedButton, errorText, Gate, Icon, SaveState, Seg as UiSeg, Sect, SkelCard, Switch as UiSwitch, Tabs, Tile, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 import { createPortal } from 'react-dom';
 
@@ -147,21 +147,24 @@ export function TipsPage() {
     <div className="page ta">
       <PageHead title="Tips" desc="Your own tip page. Viewers pay by card, and the money goes straight to your Stripe account.">
         <SaveState saving={tips.saving} savedAt={tips.savedAt} canUndo={tips.canUndo} onUndo={tips.undo} />
-        {acct?.chargesEnabled && view?.pageUrl && <a className="btn" href={view.pageUrl} target="_blank" rel="noreferrer"><Icon id="external" />Open tip page</a>}
       </PageHead>
-      <div className="grp link-card">
+      <div className="grp link-card ta-page-link">
         <Tile icon="link" />
         <div className="gr-main">
           {view?.pageUrl && acct?.chargesEnabled
             ? <div className="t1 mono">{view.pageUrl.replace(/^https?:\/\//, '')}</div>
             : <div className="t1">Your tip page</div>}
-          <div className="t2">{!view ? '\u00a0' : status[0]}{view?.testMode ? '. Test mode, so no real money moves and test tips stay out of your stats and lists' : acct?.chargesEnabled && draft?.enabled ? '. Put it in your panels and chat commands' : ''}</div>
+          <div className="t2">
+            <span className={'ta-state' + (acct?.chargesEnabled && draft?.enabled ? ' on' : '')}>{!view ? '\u00a0' : status[0]}</span>
+            {view?.testMode ? '. Test mode, so no real money moves and test tips stay out of your stats and lists' : acct?.chargesEnabled && draft?.enabled ? '. Put it in your panels and chat commands' : ''}
+          </div>
         </div>
-        <div className="link-ctl">
-          {acct?.chargesEnabled && view?.pageUrl && (
-            <button className="btn sm primary" type="button" onClick={() => { void navigator.clipboard.writeText(view.pageUrl!).then(() => toast('Link copied'), () => toast('Could not copy the link.', true)); }}><Icon id="copy" />Copy link</button>
-          )}
-        </div>
+        {acct?.chargesEnabled && view?.pageUrl && (
+          <div className="link-ctl">
+            <a className="btn" href={view.pageUrl} target="_blank" rel="noreferrer"><Icon id="external" />Open</a>
+            <button className="btn primary" type="button" onClick={() => { void navigator.clipboard.writeText(view.pageUrl!).then(() => toast('Link copied'), () => toast('Could not copy the link.', true)); }}><Icon id="copy" />Copy link</button>
+          </div>
+        )}
       </div>
 
       {failed && !view && <div className="notice danger" role="alert">Could not load tips. Refresh to try again.</div>}
@@ -198,27 +201,26 @@ export function TipsPage() {
           </section>
         )}
 
-        <div className="ta-tabs">
-          <UiSeg<Tab> label="Tips sections" options={([['tips', 'Tips'], ['page', 'Tip page'], ['safety', 'Protection'], ['voice', 'Voice'], ['stripe', 'Payouts']] as [Tab, string][]).map(([id, label]) => ({
-            id, label: <>{label}{id === 'tips' && held.length > 0 && <span className="ta-count">{held.length}</span>}</>,
-          }))} value={tab} onChange={pick} />
-        </div>
+        <Tabs<Tab> label="Tips sections" value={tab} onChange={pick}
+          tabs={([['tips', 'Tips'], ['page', 'Tip page'], ['safety', 'Protection'], ['voice', 'Voice'], ['stripe', 'Payouts']] as [Tab, string][]).map(([id, label]) => ({
+            id, label, count: id === 'tips' ? held.length : 0,
+          }))} />
 
         {tab === 'tips' && (
           <div className="ta-stack">
             {held.length > 0 && (
               <Sect title="Waiting for you" desc="Paid, not shown yet. Send them to the stream or refund them in full.">
-                <ul className="ta-tips">{held.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>
+                <ul className="grp ta-tips">{held.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>
               </Sect>
             )}
             <Sect title="Recent" action={(showTest || (view.testTips ?? 0) > 0) && (
-              <button className="btn ghost sm" type="button" aria-pressed={showTest} onClick={() => setShowTest((v) => !v)}>
+              <button className="btn sm" type="button" aria-pressed={showTest} onClick={() => setShowTest((v) => !v)}>
                 {showTest ? 'Hide test tips' : `Show test tips (${view.testTips})`}
               </button>
             )}>
               {recent.length === 0
-                ? <p className="ta-empty">{!showTest && (view.testTips ?? 0) > 0 ? 'No real tips yet. Test tips are hidden.' : 'No tips yet. Share your tip page link to get the first one.'}</p>
-                : <ul className="ta-tips">{recent.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>}
+                ? <div className="grp"><p className="ta-empty">{!showTest && (view.testTips ?? 0) > 0 ? 'No real tips yet. Test tips are hidden.' : 'No tips yet. Share your tip page link to get the first one.'}</p></div>
+                : <ul className="grp ta-tips">{recent.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>}
             </Sect>
           </div>
         )}
@@ -667,9 +669,9 @@ function TipItem({ t, canMod, canEdit, act }: { t: Tip; canMod: boolean; canEdit
           <button className="btn primary sm" type="button" onClick={() => act(t, 'approve')}>Show it</button>
           <button className="btn sm" type="button" onClick={() => act(t, 'reject')}>Refund</button>
         </>}
-        {t.status === 'shown' && canEdit && <button className="btn ghost sm" type="button" onClick={() => act(t, 'refund')}>Refund</button>}
+        {t.status === 'shown' && canEdit && <button className="btn sm" type="button" onClick={() => act(t, 'refund')}>Refund</button>}
         {canEdit && t.status !== 'failed' && (
-          <button className="btn ghost sm" type="button" onClick={() => act(t, t.blocked ? 'unblock' : 'block')}>{t.blocked ? 'Unblock' : 'Block'}</button>
+          <button className="btn sm" type="button" onClick={() => act(t, t.blocked ? 'unblock' : 'block')}>{t.blocked ? 'Unblock' : 'Block'}</button>
         )}
       </div>
     </li>
