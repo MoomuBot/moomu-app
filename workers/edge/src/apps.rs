@@ -251,7 +251,18 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
     if res.status_code() >= 300 {
         return Response::error("That code has expired or was already used.", 404);
     }
-    Response::from_json(&json!({ "approved": true, "appName": pending.app_name }))
+    // Moomu Chat and Moomu Control get their Twitch token from Moomu, so
+    // approving one also asks Twitch for the apps' permission when Moomu
+    // does not have it yet: the page goes on to Twitch and back.
+    let allow = match crate::own_grant_states(env, &session).await {
+        Ok(Some(states)) if states["apps"].as_str() != Some("ok") => {
+            Some("/auth/twitch/start?scopes=apps&next=%2Fapp%3Fallowed%3D1")
+        }
+        _ => None,
+    };
+    Response::from_json(
+        &json!({ "approved": true, "appName": pending.app_name, "allowTwitch": allow }),
+    )
 }
 
 pub async fn list(env: &Env, session: &Session) -> Result<Response> {

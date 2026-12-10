@@ -104,8 +104,64 @@ impl ChannelDo {
             key,
             |s| has_grant(purpose, s),
             Permission::Missing,
+            false,
         )
         .await
+    }
+
+    /// A working Twitch token for Moomu Chat and Moomu Control, from the
+    /// streamer's `apps` grant, and when Moomu stops using it (Unix ms).
+    /// Moomu renews it with its own client secret, one renewal at a time, so
+    /// the apps never hold a Twitch refresh token and never sign in to Twitch.
+    /// `fresh` says the app's copy was refused: Moomu asks Twitch whether its
+    /// own copy still works and renews it only when it does not.
+    pub(crate) async fn app_token(
+        &self,
+        fresh: bool,
+    ) -> Result<std::result::Result<(String, i64), Permission>> {
+        const PURPOSE: &str = "apps";
+        let expiry = |this: &Self| {
+            this.tokens
+                .borrow()
+                .get(PURPOSE)
+                .map(|(_, e)| *e)
+                .unwrap_or(0)
+        };
+        if fresh {
+            self.forget_token(PURPOSE);
+        }
+        let (Some(account), Some(key)) = (self.owner_account().await?, self.grant_key(PURPOSE))
+        else {
+            return Ok(Err(Permission::Missing));
+        };
+        let enough = |s: &[String]| has_grant(PURPOSE, s);
+        let token = match self
+            .sealed_token(
+                PURPOSE,
+                &account,
+                key.clone(),
+                enough,
+                Permission::Missing,
+                false,
+            )
+            .await?
+        {
+            Token::Ok(t) => t,
+            Token::No(p) => return Ok(Err(p)),
+        };
+        if !fresh || twitch_api::validate(&self.env, &token).await.is_ok() {
+            return Ok(Ok((token, expiry(self))));
+        }
+        self.forget_token(PURPOSE);
+        Ok(
+            match self
+                .sealed_token(PURPOSE, &account, key, enough, Permission::Missing, true)
+                .await?
+            {
+                Token::Ok(t) => Ok((t, expiry(self))),
+                Token::No(p) => Err(p),
+            },
+        )
     }
 
     /// Who moderates this chat: MoomuBot, or the streamer only when Moomu
@@ -159,8 +215,15 @@ impl ChannelDo {
             refresh_token: String::new(),
             expires_at: 0,
         };
-        self.sealed_token(&cache, &account, key, can_moderate, Permission::BotMissing)
-            .await
+        self.sealed_token(
+            &cache,
+            &account,
+            key,
+            can_moderate,
+            Permission::BotMissing,
+            false,
+        )
+        .await
     }
 
     /// MoomuBot's token for making clips, when the bot approved `clips:edit`.
@@ -191,6 +254,7 @@ impl ChannelDo {
                 key,
                 |s| s.iter().any(|x| x == CLIP_SCOPE),
                 Permission::BotMissing,
+                false,
             )
             .await?;
         Ok(match token {
@@ -237,7 +301,9 @@ impl ChannelDo {
     }
 
     /// Open a sealed grant from `account`, refreshing it with Twitch and
-    /// saving it back when it ran out.
+    /// saving it back when it ran out, or right away with `force`. One
+    /// refresh of a grant runs at a time: a request that comes in meanwhile
+    /// waits for it and uses the new token.
     async fn sealed_token(
         &self,
         cache: &str,
@@ -245,7 +311,15 @@ impl ChannelDo {
         key: Grant,
         enough: impl Fn(&[String]) -> bool,
         missing: Permission,
+        force: bool,
     ) -> Result<Token> {
+        let waited = crate::util::wait_turn(&self.refreshing, cache).await;
+        if waited && !force {
+            if let Some(t) = self.cached_token(cache) {
+                return Ok(Token::Ok(t));
+            }
+        }
+        let _turn = crate::util::Turn::take(&self.refreshing, cache);
         let now = Date::now().as_millis() as i64;
         let mut res = crate::auth::post(account, "/grant", &key).await?;
         if res.status_code() != 200 {
@@ -257,7 +331,7 @@ impl ChannelDo {
         }
         let keys = crate::util::SealKeys::from_env(&self.env)?;
         // A minute of margin, so a call never starts with a token about to lapse.
-        if grant.expires_at > now + 60_000 {
+        if grant.expires_at > now + 60_000 && !(force && !waited) {
             if let Some(token) = keys.open(&grant.access_token) {
                 self.tokens.borrow_mut().insert(
                     cache.to_string(),
@@ -370,6 +444,7 @@ impl ChannelDo {
             "moderation": state(self.mod_token().await?),
             "loyalty": state(self.user_token("loyalty").await?),
             "alerts": state(self.user_token("alerts").await?),
+            "apps": state(self.user_token("apps").await?),
         }))
     }
 }

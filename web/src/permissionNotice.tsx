@@ -16,8 +16,9 @@ const WHAT: Record<Grant, string> = {
   moderation: 'moderation',
   loyalty: 'points for viewers who only watch',
   alerts: 'charity, hype train, poll and ad break announcements',
+  apps: 'Moomu Chat and Moomu Control',
 };
-const ORDER: Grant[] = ['commands', 'moderation', 'alerts', 'loyalty'];
+const ORDER: Grant[] = ['commands', 'moderation', 'alerts', 'loyalty', 'apps'];
 
 function list(items: string[]): string {
   if (items.length < 2) return items[0] ?? '';

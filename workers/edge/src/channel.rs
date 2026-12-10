@@ -375,6 +375,9 @@ pub struct ChannelDo {
     pub(crate) bot: RefCell<Option<moomu_core::bot::BotSettings>>,
     /// The streamer's tokens per grant and when to stop using each. Memory only.
     pub(crate) tokens: RefCell<std::collections::HashMap<String, (String, i64)>>,
+    /// Tokens being renewed right now, by grant or platform, so two requests
+    /// never renew the same one at once. Memory only.
+    pub(crate) refreshing: RefCell<std::collections::HashSet<String>>,
     /// When the last moderation notice went to chat.
     pub(crate) last_notice: Cell<i64>,
     /// Highest seq in the log. Kept in memory so assigning the next one needs no read.
@@ -426,6 +429,7 @@ impl DurableObject for ChannelDo {
             env,
             bot: RefCell::new(None),
             tokens: RefCell::new(std::collections::HashMap::new()),
+            refreshing: RefCell::new(std::collections::HashSet::new()),
             last_notice: Cell::new(0),
         }
     }
@@ -690,6 +694,10 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Get, ["platforms"]) => self.platforms_route(false, &[]).await,
+            (Method::Get, ["platforms", p, "token"]) => {
+                let fresh = q.get("fresh").is_some_and(|v| v == "1");
+                self.app_platform_token(p, fresh).await
+            }
             (Method::Post, ["platforms", rest @ ..]) => self.platforms_route(true, rest).await,
             (Method::Get, ["public", "chatstats"]) => Response::from_json(&self.chat_stats()?),
             (Method::Get, ["public", "profile"]) => {

@@ -1492,7 +1492,7 @@ if (!fake || !usesFake) {
     assert.equal(out.headers.get('location'), '/auth/twitch/start?next=%2Fapp%2Freconnect%3Ffor%3Dcommands',
       'signed out, it signs in first and comes back');
     const states = await getJson(`/v1/channels/${ownKey}/permissions`);
-    assert.deepEqual(Object.keys(states).sort(), ['alerts', 'commands', 'loyalty', 'moderation']);
+    assert.deepEqual(Object.keys(states).sort(), ['alerts', 'apps', 'commands', 'loyalty', 'moderation']);
     const go = async (q) => (await fetch(`${BASE}/app/reconnect${q}`, { redirect: 'manual', headers: asOwner() })).headers.get('location');
     const expired = Object.keys(states).filter((k) => states[k] === 'expired');
     if (!expired.length) assert.equal(await go(''), '/app?allowed=already', 'nothing to fix goes back to the dashboard');
@@ -1713,6 +1713,53 @@ if (!fake || !usesFake) {
     assert.equal(byApp.status, 401, 'an app cannot approve another app');
     const wrong = apiToken.slice(0, -4) + 'aaaa';
     assert.equal((await fetch(`${BASE}/v1/me`, { headers: { Authorization: `Bearer ${wrong}` } })).status, 401);
+  });
+
+  await check('the owner\'s apps get Twitch and Kick tokens from Moomu, which renews them', async () => {
+    const bearer = { Authorization: `Bearer ${apiToken}` };
+    const token = (p, q = '', headers = bearer) => fetch(`${BASE}/v1/channels/${ownKey}/platforms/${p}/token${q}`, { headers });
+    assert.equal((await token('twitch', '', asOwner())).status, 403, 'only an app can ask');
+    assert.equal((await token('twitch', '', { Authorization: `Bearer ${ADMIN}` })).status, 403);
+    assert.equal((await fetch(`${BASE}/v1/channels/${key}/platforms/twitch/token`, { headers: bearer })).status, 403);
+
+    const before = await token('twitch');
+    if (before.status === 409) {
+      const body = await before.json();
+      assert.equal(body.error, 'needs_permission');
+      assert.match(body.url, /\/app\/reconnect\?for=apps$/);
+      const start = await fetch(`${BASE}/auth/twitch/start?scopes=apps&next=%2Fapp%3Fallowed%3D1`, { redirect: 'manual' });
+      const scope = new URL(start.headers.get('location')).searchParams.get('scope');
+      assert.match(scope, /user:write:chat/);
+      assert.match(scope, /channel:manage:broadcast/);
+      const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
+      const done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${cookieOf(start, 'moomu_oauth')}; moomu_next=${cookieOf(start, 'moomu_next')}` } });
+      assert.equal(done.headers.get('location'), '/app?allowed=1');
+    }
+    const got = await token('twitch');
+    assert.equal(got.status, 200);
+    const t = await got.json();
+    assert.equal(t.platform, 'twitch');
+    assert.equal(t.clientId, 't9z14i1qdp044der47bq7lpu5w0eru');
+    assert.equal(t.userId, FAKE_USER.id);
+    assert.ok(t.accessToken && t.expiresAt > Date.now() / 1000);
+    assert.ok(!('refreshToken' in t), 'the renewal token stays on Moomu');
+    const again = await (await token('twitch')).json();
+    assert.equal(again.accessToken, t.accessToken, 'a good token is reused');
+
+    // Twitch forgets the token: a fresh ask renews it once, for both callers at the same time.
+    fake.state.userTokens.delete(t.accessToken);
+    const [a, b] = await Promise.all([token('twitch', '?fresh=1'), token('twitch', '?fresh=1')]);
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    const [ta, tb] = [await a.json(), await b.json()];
+    assert.notEqual(ta.accessToken, t.accessToken);
+    assert.equal(ta.accessToken, tb.accessToken, 'one renewal, shared');
+    assert.equal((await (await fetch(`${BASE}/v1/channels/${ownKey}/permissions`, { headers: asOwner() })).json()).apps, 'ok');
+
+    const kick = await token('kick');
+    assert.equal(kick.status, 409);
+    assert.equal((await kick.json()).error, 'not_linked');
+    assert.equal((await token('nonsense')).status, 404);
   });
 
   await check('denying an app, and removing one, both stop it', async () => {

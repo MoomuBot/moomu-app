@@ -249,7 +249,7 @@ export interface Builtin {
 }
 export type Permission = 'ok' | 'missing' | 'expired';
 /** The extra Twitch permissions a streamer gives one feature at a time. */
-export type Grant = 'commands' | 'moderation' | 'loyalty' | 'alerts';
+export type Grant = 'commands' | 'moderation' | 'loyalty' | 'alerts' | 'apps';
 /** Each one's state on the open channel. Moderation can also be MoomuBot's. */
 export type GrantStates = Record<Grant, Permission | 'notMod' | 'botMissing'>;
 /** Moderation also knows whether MoomuBot is a moderator in the chat. */
@@ -494,7 +494,7 @@ export const api = {
   deviceLookup: (code: string) =>
     request<{ userCode: string; appName: string }>('GET', `/v1/device?code=${encodeURIComponent(code)}`),
   deviceDecide: (userCode: string, approve: boolean) =>
-    request<{ approved: boolean }>('POST', '/v1/device', { userCode, approve }),
+    request<{ approved: boolean; appName?: string; allowTwitch?: string }>('POST', '/v1/device', { userCode, approve }),
   apps: () => request<AppToken[]>('GET', '/v1/apps'),
   revokeApp: (id: string) => request<unknown>('POST', `/v1/apps/${encodeURIComponent(id)}/revoke`),
   bot: (key: string) => request<BotView>('GET', `${ch(key)}/bot`),
