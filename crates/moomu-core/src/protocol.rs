@@ -122,6 +122,12 @@ pub enum ServerFrame {
         held: u32,
     },
     Songs(Box<crate::songs::SongsView>),
+    /// A platform was linked or unlinked (sent to Moomu Chat and Moomu Control,
+    /// which then borrow its token again or stop using it).
+    Platforms {
+        platform: String,
+        linked: bool,
+    },
     #[serde(rename_all = "camelCase")]
     Error {
         message: String,
@@ -187,6 +193,19 @@ mod tests {
         .unwrap();
         assert_eq!(s["type"], "state");
         assert_eq!(s["paused"], true);
+    }
+
+    #[test]
+    fn platforms_frame_is_what_the_apps_read() {
+        let s = serde_json::to_value(ServerFrame::Platforms {
+            platform: "kick".into(),
+            linked: false,
+        })
+        .unwrap();
+        assert_eq!(
+            s,
+            serde_json::json!({"type": "platforms", "platform": "kick", "linked": false})
+        );
     }
 
     #[test]
