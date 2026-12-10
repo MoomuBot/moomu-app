@@ -178,8 +178,36 @@ pub(crate) fn loginish(name: &str) -> String {
         .collect()
 }
 
+/// Why a platform's token endpoint turned a sign in down, from its OAuth
+/// `error` code (RFC 6749), as the code the Platforms page explains:
+///
+/// * `client`: it does not accept Moomu's client id and secret together,
+///   usually because the secret saved on the server belongs to another client.
+/// * `redirect`: the return address is not one the client allows.
+/// * `grant`: the sign in expired or was already used. Trying again works.
+/// * `token`: anything else, or no code at all.
+pub fn token_problem(error: &str) -> &'static str {
+    match error {
+        "invalid_client" | "unauthorized_client" => "client",
+        "redirect_uri_mismatch" => "redirect",
+        "invalid_grant" => "grant",
+        _ => "token",
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn token_problems() {
+        use super::token_problem;
+        assert_eq!(token_problem("invalid_client"), "client");
+        assert_eq!(token_problem("unauthorized_client"), "client");
+        assert_eq!(token_problem("redirect_uri_mismatch"), "redirect");
+        assert_eq!(token_problem("invalid_grant"), "grant");
+        assert_eq!(token_problem(""), "token");
+        assert_eq!(token_problem("server_error"), "token");
+    }
+
     use super::*;
 
     #[test]

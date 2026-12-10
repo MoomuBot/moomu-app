@@ -36,6 +36,10 @@ const ABOUT: Record<LinkPlatform, string> = {
 const FAIL: Record<string, string> = {
   off: 'is not set up on this Moomu server yet.',
   token: 'did not finish signing in. Try again.',
+  // The token endpoint's own reason (OAuth error codes), read by the server.
+  client: 'did not accept Moomu’s client id and secret together. Check that the client secret saved in Cloudflare belongs to the same OAuth client, then link again.',
+  redirect: 'did not accept the return address. Add the redirect address from the setup steps to the OAuth client, then link again.',
+  grant: 'sign in expired or was already used. Link again.',
   profile: 'signed in, but Moomu could not read the account. Try again.',
   channel: 'did not link because the channel was not found. Try again.',
   events: 'is linked, but its events did not start. Press Refresh to try again.',

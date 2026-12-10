@@ -72,8 +72,9 @@ struct Tokens {
 /// What a platform's token endpoint said.
 enum Answer {
     Tokens(Tokens),
-    /// It said no: the refresh token or code is no good.
-    Refused,
+    /// It said no: the refresh token or code is no good, or the client is
+    /// not accepted. Holds the platform's OAuth `error` code, if it gave one.
+    Refused(String),
     /// No answer, or a busy or broken one: try again later.
     Unreachable,
 }
@@ -422,8 +423,9 @@ impl ChannelDo {
                 ("redirect_uri", &pending.redirect),
             ]),
         };
-        let Some(mut tokens) = self.token_request(p, body, None).await? else {
-            return Ok(fail("token"));
+        let mut tokens = match self.token_request(p, body, None).await? {
+            Ok(t) => t,
+            Err((why, detail)) => return Ok(fail_with(why, &detail)),
         };
         if tokens.scope.is_empty() {
             tokens.scope = pending.scope.clone();
@@ -475,15 +477,18 @@ impl ChannelDo {
     /// Ask a platform's token endpoint. Saves nothing; keeps the old
     /// refresh token when the answer has none. `Ok(None)` when it could not
     /// be asked or said no; [`Self::token_answer`] tells the two apart.
+    /// `Err` holds why, as a code the dashboard explains (see
+    /// [`moomu_core::platforms::token_problem`]) and the platform's own error.
     async fn token_request(
         &self,
         p: Platform,
         body: String,
         old_refresh: Option<&str>,
-    ) -> Result<Option<Tokens>> {
+    ) -> Result<std::result::Result<Tokens, (&'static str, String)>> {
         Ok(match self.token_answer(p, body, old_refresh).await? {
-            Answer::Tokens(t) => Some(t),
-            _ => None,
+            Answer::Tokens(t) => Ok(t),
+            Answer::Refused(e) => Err((moomu_core::platforms::token_problem(&e), e)),
+            Answer::Unreachable => Err(("token", String::new())),
         })
     }
 
@@ -505,15 +510,21 @@ impl ChannelDo {
         // TikTok answers 200 with an `error` field when it says no.
         let access = v["access_token"].as_str().filter(|t| !t.is_empty());
         let (200, Some(access)) = (status, access) else {
+            let error = v["error"].as_str().unwrap_or("").to_string();
             console_error!(
-                "{} token request failed ({status}): {}",
+                "{} token request failed ({status}): {} {}",
                 p.label(),
-                v["error"].as_str().or(v["message"].as_str()).unwrap_or("")
+                if error.is_empty() {
+                    v["message"].as_str().unwrap_or("")
+                } else {
+                    &error
+                },
+                v["error_description"].as_str().unwrap_or("")
             );
             // Only a clear no ends the link. A busy or broken token endpoint
             // (429, 5xx) is tried again on the next call.
             return Ok(if matches!(status, 400 | 401 | 403) || status == 200 {
-                Answer::Refused
+                Answer::Refused(error)
             } else {
                 Answer::Unreachable
             });
@@ -590,7 +601,7 @@ impl ChannelDo {
                 // Keep using the old token while it lasts.
                 Ok((t.exp > now()).then_some(t))
             }
-            Answer::Refused => {
+            Answer::Refused(_) => {
                 // Saved meanwhile by a renewal that started elsewhere (a
                 // relink, or an older copy of this object): use that.
                 if let Some(saved) = self.tokens(p)? {
