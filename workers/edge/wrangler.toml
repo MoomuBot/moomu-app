@@ -100,7 +100,7 @@ MOOMU_SE_URL = ""
 # secrets (KICK_CLIENT_SECRET, GOOGLE_CLIENT_SECRET, TIKTOK_CLIENT_SECRET) are
 # Worker secrets.
 KICK_CLIENT_ID = "01M92E24C1872H4RNHE7492TRF"
-GOOGLE_CLIENT_ID = "944212933266-2clvpq9n7kgerq7sfud3v1l2ud90c04n.apps.googleusercontent.com"
+GOOGLE_CLIENT_ID = "830222612780-08rr9duldq0f5jk9a46k1m1q2ocraor8.apps.googleusercontent.com"
 TIKTOK_CLIENT_KEY = ""
 # Leave empty. The end to end tests point these at a local fake Kick.
 KICK_AUTH_URL = ""
