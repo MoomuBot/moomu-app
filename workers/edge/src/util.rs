@@ -92,3 +92,46 @@ impl SealKeys {
         ))
     }
 }
+
+/// Waits while another request renews the token named `key` (up to ten
+/// seconds). True when it had to wait, so the caller can use the token that
+/// request just saved instead of renewing it again.
+pub(crate) async fn wait_turn(
+    busy: &std::cell::RefCell<std::collections::HashSet<String>>,
+    key: &str,
+) -> bool {
+    let mut waited = false;
+    for _ in 0..100 {
+        if !busy.borrow().contains(key) {
+            break;
+        }
+        waited = true;
+        worker::Delay::from(std::time::Duration::from_millis(100)).await;
+    }
+    waited
+}
+
+/// Marks the token named `key` as being renewed until dropped.
+pub(crate) struct Turn<'a> {
+    busy: &'a std::cell::RefCell<std::collections::HashSet<String>>,
+    key: String,
+}
+
+impl<'a> Turn<'a> {
+    pub(crate) fn take(
+        busy: &'a std::cell::RefCell<std::collections::HashSet<String>>,
+        key: &str,
+    ) -> Self {
+        busy.borrow_mut().insert(key.to_string());
+        Self {
+            busy,
+            key: key.to_string(),
+        }
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.busy.borrow_mut().remove(&self.key);
+    }
+}

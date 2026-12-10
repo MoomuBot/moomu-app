@@ -26,6 +26,12 @@ const ALERT_TYPES = new Set(['channel.charity_campaign.donate', 'channel.ad_brea
   'channel.hype_train.progress', 'channel.hype_train.end', 'channel.prediction.begin', 'channel.prediction.lock',
   'channel.prediction.end', 'channel.poll.begin', 'channel.poll.end']);
 export const COMMAND_SCOPES = ['clips:edit', 'channel:manage:broadcast', 'moderator:read:followers'];
+// What Moomu Chat and Moomu Control use, through Moomu (moomu_core::auth::APP_SCOPES).
+export const APP_SCOPES = ['chat:read', 'user:write:chat', 'moderator:manage:banned_users', 'moderator:manage:chat_messages',
+  'channel:manage:vips', 'channel:manage:moderators', 'moderator:manage:shoutouts', 'moderator:read:suspicious_users',
+  'channel:read:redemptions', 'channel:read:hype_train', 'channel:read:polls', 'channel:read:predictions',
+  'channel:read:subscriptions', 'moderator:read:followers', 'moderator:read:chatters', 'channel:manage:broadcast',
+  'channel:read:ads', 'channel:edit:commercial', 'channel:manage:ads'];
 
 export function startFakeTwitch(port = FAKE_PORT) {
   const state = {
@@ -48,7 +54,7 @@ export function startFakeTwitch(port = FAKE_PORT) {
     shoutouts: [],
     // Scopes authorize may grant: what was asked for, limited to these.
     // Tests narrow it to check "scopes".
-    grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES],
+    grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES, ...APP_SCOPES],
     // The channel's title and category, changed by !settitle and !setgame.
     channelInfo: { title: 'Cozy builds', game_id: '509658', game_name: 'Just Chatting' },
     // user id -> followed_at, for !followage.

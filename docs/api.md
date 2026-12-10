@@ -75,6 +75,27 @@ Send `Authorization: Bearer moomu_...` on every request. API tokens do not expir
 
 An app cannot approve other apps or list or remove them; those need the streamer in the browser.
 
+## Twitch and Kick tokens for the owner's apps
+
+Moomu Chat and Moomu Control talk to Twitch and Kick directly, but they never sign in to either on their own. Moomu keeps the sign-ins and renews them, and an app asks for a working access token with its API token:
+
+`GET /v1/channels/{key}/platforms/{twitch|kick}/token`
+
+Only an API token of the channel's owner may ask (others get 403). The reply:
+
+```json
+{ "platform": "twitch", "accessToken": "...", "clientId": "...", "userId": "12826", "expiresAt": 1765400000 }
+```
+
+Kick's reply also has `login`, `name`, `avatar` and `scopes`. `expiresAt` is in Unix seconds, a minute early. Ask again shortly before then, or when Twitch or Kick refuses the token: add `?fresh=1` and Moomu checks its copy, renews it once (one renewal at a time, shared by every app asking) and returns the new one. Renewal tokens never leave Moomu.
+
+A 409 says what the streamer has to do once, in `error`, `message` and `url` (a page to open in the browser):
+
+- `needs_permission`: Twitch has not allowed the apps yet, or stopped. `url` is `/app/reconnect?for=apps`, which asks Twitch for the `apps` permission and comes back. Approving the first app on `/device` already goes there.
+- `not_linked` / `needs_relink`: Kick is not linked on the Platforms page, or Kick stopped accepting Moomu's sign-in. `url` is that page.
+
+Network trouble reaching Twitch or Kick is a 5xx; keep the token you have and try again later.
+
 ## Kick, YouTube and TikTok
 
 A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it from the dashboard's Platforms page, and their events arrive in the same feed, history and socket as Twitch's. Apps tell them apart by:

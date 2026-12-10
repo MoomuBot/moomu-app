@@ -61,6 +61,18 @@ struct Tokens {
     exp: i64,
     #[serde(default)]
     scope: String,
+    /// When these tokens came (Unix ms); 0 for tokens saved before this was kept.
+    #[serde(default)]
+    at: i64,
+}
+
+/// What a platform's token endpoint said.
+enum Answer {
+    Tokens(Tokens),
+    /// It said no: the refresh token or code is no good.
+    Refused,
+    /// No answer, or a busy or broken one: try again later.
+    Unreachable,
 }
 
 /// Where YouTube polling stands.
@@ -434,20 +446,34 @@ impl ChannelDo {
     }
 
     /// Ask a platform's token endpoint. Saves nothing; keeps the old
-    /// refresh token when the answer has none.
+    /// refresh token when the answer has none. `Ok(None)` when it could not
+    /// be asked or said no; [`Self::token_answer`] tells the two apart.
     async fn token_request(
         &self,
         p: Platform,
         body: String,
         old_refresh: Option<&str>,
     ) -> Result<Option<Tokens>> {
+        Ok(match self.token_answer(p, body, old_refresh).await? {
+            Answer::Tokens(t) => Some(t),
+            _ => None,
+        })
+    }
+
+    async fn token_answer(
+        &self,
+        p: Platform,
+        body: String,
+        old_refresh: Option<&str>,
+    ) -> Result<Answer> {
         let url = match p {
             Platform::Kick => format!("{}/oauth/token", self.kick_auth()),
             Platform::Youtube => self.google_token_url(),
             _ => tiktok::TOKEN_URL.into(),
         };
         let Some((status, v)) = post_form(&url, body).await else {
-            return Ok(None);
+            console_error!("{} token request did not get an answer", p.label());
+            return Ok(Answer::Unreachable);
         };
         // TikTok answers 200 with an `error` field when it says no.
         let access = v["access_token"].as_str().filter(|t| !t.is_empty());
@@ -457,9 +483,15 @@ impl ChannelDo {
                 p.label(),
                 v["error"].as_str().or(v["message"].as_str()).unwrap_or("")
             );
-            return Ok(None);
+            // Only a clear no ends the link. A busy or broken token endpoint
+            // (429, 5xx) is tried again on the next call.
+            return Ok(if matches!(status, 400 | 401 | 403) || status == 200 {
+                Answer::Refused
+            } else {
+                Answer::Unreachable
+            });
         };
-        Ok(Some(Tokens {
+        Ok(Answer::Tokens(Tokens {
             access: access.into(),
             refresh: v["refresh_token"]
                 .as_str()
@@ -469,18 +501,33 @@ impl ChannelDo {
                 .into(),
             exp: now() + v["expires_in"].as_i64().unwrap_or(3600) * 1000,
             scope: v["scope"].as_str().unwrap_or_default().into(),
+            at: now(),
         }))
     }
 
-    /// A working access token for a linked platform. Marks the link as
-    /// needing a new sign in when the platform no longer takes the refresh
-    /// token.
+    /// A working access token for a linked platform. `fresh` renews it even
+    /// when it has not run out, because the platform just refused it.
+    ///
+    /// One renewal of a platform's token runs at a time, and a request that
+    /// arrives meanwhile uses the token it brings: Kick's refresh tokens
+    /// work once, so two renewals at the same moment would end the link. A
+    /// renewal that gets no answer leaves the link as it is; only the
+    /// platform saying no marks it as needing a new sign in.
     async fn platform_access(&self, p: Platform, fresh: bool) -> Result<Option<String>> {
+        Ok(self.platform_tokens(p, fresh).await?.map(|t| t.access))
+    }
+
+    async fn platform_tokens(&self, p: Platform, fresh: bool) -> Result<Option<Tokens>> {
+        let turn = format!("platform:{}", p.as_str());
+        crate::util::wait_turn(&self.refreshing, &turn).await;
         let Some(t) = self.tokens(p)? else {
             return Ok(None);
         };
-        if !fresh && t.exp - now() > 120_000 {
-            return Ok(Some(t.access));
+        // Renewed in the last half minute (by another request, or just now):
+        // that token is as fresh as a renewal would give.
+        let just_renewed = t.at > 0 && now() - t.at < 30_000;
+        if t.exp - now() > 120_000 && (!fresh || just_renewed) {
+            return Ok(Some(t));
         }
         let Some(client) = self.platform_client(p) else {
             return Ok(None);
@@ -488,6 +535,7 @@ impl ChannelDo {
         if t.refresh.is_empty() {
             return Ok(None);
         }
+        let _turn = crate::util::Turn::take(&self.refreshing, &turn);
         let body = match p {
             Platform::Tiktok => form(&[
                 ("grant_type", "refresh_token"),
@@ -502,18 +550,108 @@ impl ChannelDo {
                 ("client_secret", &client.secret),
             ]),
         };
-        match self.token_request(p, body, Some(&t.refresh)).await? {
-            Some(mut new) => {
+        match self.token_answer(p, body, Some(&t.refresh)).await? {
+            Answer::Tokens(mut new) => {
                 if new.scope.is_empty() {
                     new.scope = t.scope;
                 }
                 self.save_tokens(p, &new)?;
-                Ok(Some(new.access))
+                self.set_needs_relink(p, false)?;
+                Ok(Some(new))
             }
-            None => {
+            Answer::Unreachable => {
+                // Keep using the old token while it lasts.
+                Ok((t.exp > now()).then_some(t))
+            }
+            Answer::Refused => {
+                // Saved meanwhile by a renewal that started elsewhere (a
+                // relink, or an older copy of this object): use that.
+                if let Some(saved) = self.tokens(p)? {
+                    if saved.refresh != t.refresh && saved.exp > now() {
+                        return Ok(Some(saved));
+                    }
+                }
                 self.set_needs_relink(p, true)?;
                 Ok(None)
             }
+        }
+    }
+
+    /// `GET /v1/channels/{key}/platforms/{p}/token`, for Moomu Chat and
+    /// Moomu Control only (the owner's API token): a working access token for
+    /// Twitch or a linked Kick account, which Moomu renews. The apps never
+    /// hold a refresh token, so they never lose the sign in when one runs
+    /// out or two copies renew at once.
+    pub(crate) async fn app_platform_token(&self, platform: &str, fresh: bool) -> Result<Response> {
+        let site = self
+            .site()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "https://moomu.live".into());
+        let needs = |code: &str, url: String, words: &str| -> Result<Response> {
+            Ok(Response::from_json(&serde_json::json!({
+                "error": code,
+                "url": url,
+                "message": words,
+            }))?
+            .with_status(409))
+        };
+        match platform {
+            "twitch" => {
+                let client_id = self.var("TWITCH_CLIENT_ID").unwrap_or_default();
+                match self.app_token(fresh).await? {
+                    Ok((token, until)) => Response::from_json(&serde_json::json!({
+                        "platform": "twitch",
+                        "accessToken": token,
+                        "clientId": client_id,
+                        "userId": self.broadcaster_id().unwrap_or_default(),
+                        "expiresAt": until / 1000,
+                    })),
+                    Err(crate::grants::Permission::Expired) => needs(
+                        "needs_permission",
+                        crate::grants::reconnect_url(&site, "apps"),
+                        "Twitch stopped accepting Moomu's permission for the apps. Allow it again on Twitch.",
+                    ),
+                    Err(_) => needs(
+                        "needs_permission",
+                        crate::grants::reconnect_url(&site, "apps"),
+                        "Allow Moomu Chat and Moomu Control on Twitch once, and Moomu keeps them signed in.",
+                    ),
+                }
+            }
+            "kick" => {
+                let p = Platform::Kick;
+                let platforms = format!("{site}/app/platforms");
+                let Some(account) = self.linked(p)? else {
+                    return needs(
+                        "not_linked",
+                        platforms,
+                        "Link Kick on Moomu once, and Moomu keeps the apps signed in to it.",
+                    );
+                };
+                match self.platform_tokens(p, fresh).await? {
+                    Some(t) => Response::from_json(&serde_json::json!({
+                        "platform": "kick",
+                        "accessToken": t.access,
+                        "clientId": self.var("KICK_CLIENT_ID").unwrap_or_default(),
+                        "userId": account.id,
+                        "login": account.login,
+                        "name": account.name,
+                        "avatar": account.avatar,
+                        "scopes": t.scope.split_whitespace().collect::<Vec<_>>(),
+                        "expiresAt": t.exp / 1000,
+                    })),
+                    // Kick refused the renewal: the link is marked for linking again.
+                    None if self.linked(p)?.is_some_and(|a| a.needs_relink) => needs(
+                        "needs_relink",
+                        platforms,
+                        "Kick stopped accepting Moomu's sign-in. Link Kick again on Moomu.",
+                    ),
+                    // Kick could not be reached. Nothing is lost: ask again later.
+                    None => Response::error("Kick could not be reached. Try again soon.", 503),
+                }
+            }
+            _ => Response::error("Not found", 404),
         }
     }
 

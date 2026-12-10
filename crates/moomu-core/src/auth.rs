@@ -72,6 +72,68 @@ pub const ALERT_SCOPES: &[(&str, &str)] = &[
     ("channel:read:polls", "Announce polls in chat"),
 ];
 
+/// Asked for when Moomu Chat or Moomu Control signs in to Moomu. Moomu keeps
+/// this permission and renews it, and hands the apps a working Twitch token
+/// whenever they ask, so they never sign in to Twitch themselves and never
+/// lose the sign-in.
+pub const APP_SCOPES: &[(&str, &str)] = &[
+    ("chat:read", "Show your chat in Moomu Chat"),
+    (
+        "user:write:chat",
+        "Send chat messages as you from Moomu Chat",
+    ),
+    (
+        "moderator:manage:banned_users",
+        "Time out and ban from Moomu Chat",
+    ),
+    (
+        "moderator:manage:chat_messages",
+        "Delete messages from Moomu Chat",
+    ),
+    ("channel:manage:vips", "Add and remove VIPs from Moomu Chat"),
+    (
+        "channel:manage:moderators",
+        "Add and remove moderators from Moomu Chat",
+    ),
+    (
+        "moderator:manage:shoutouts",
+        "Send shoutouts from Moomu Chat",
+    ),
+    (
+        "moderator:read:suspicious_users",
+        "Mark suspicious chatters in Moomu Chat",
+    ),
+    (
+        "channel:read:redemptions",
+        "Show channel point redemptions in Moomu Chat",
+    ),
+    ("channel:read:hype_train", "Show hype trains in Moomu Chat"),
+    ("channel:read:polls", "Show polls in Moomu Chat"),
+    ("channel:read:predictions", "Show predictions in Moomu Chat"),
+    (
+        "channel:read:subscriptions",
+        "Show subs in Moomu Chat and Control",
+    ),
+    (
+        "moderator:read:followers",
+        "Show follows in Moomu Chat and Control",
+    ),
+    (
+        "moderator:read:chatters",
+        "Show who is in chat in Moomu Control",
+    ),
+    (
+        "channel:manage:broadcast",
+        "Change your title and category from Moomu Control",
+    ),
+    (
+        "channel:read:ads",
+        "Show the next ad break in Moomu Control",
+    ),
+    ("channel:edit:commercial", "Run ads from Moomu Control"),
+    ("channel:manage:ads", "Snooze ads from Moomu Control"),
+];
+
 /// Extra permissions, each asked for only when its feature needs it, and
 /// kept as its own grant so a plain sign in does not take it away.
 pub const GRANTS: &[(&str, &[(&str, &str)])] = &[
@@ -79,6 +141,7 @@ pub const GRANTS: &[(&str, &[(&str, &str)])] = &[
     ("loyalty", LOYALTY_SCOPES),
     ("commands", COMMAND_SCOPES),
     ("alerts", ALERT_SCOPES),
+    ("apps", APP_SCOPES),
 ];
 
 /// True when `granted` holds every scope of `purpose`.

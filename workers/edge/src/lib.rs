@@ -322,6 +322,18 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     return Response::error(format!("{who} cannot do that on this channel"), 403);
                 }
             }
+            // Platform tokens go only to the owner's own apps (an API token).
+            if let (Method::Get, ["platforms", _, "token"]) = (&method, rest) {
+                if !matches!(
+                    caller,
+                    Caller::Member {
+                        role: Role::Owner,
+                        via_token: true
+                    }
+                ) {
+                    return Response::error("Only the channel owner's apps can do that", 403);
+                }
+            }
             if caller == Caller::Anonymous {
                 // Only an overlay link may open the socket without signing in.
                 let token = req
@@ -385,6 +397,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["songs"])
                 | (Method::Post, ["songs", ..])
                 | (Method::Get, ["platforms"])
+                | (Method::Get, ["platforms", _, "token"])
                 | (Method::Post, ["platforms", _, _])
                 | (Method::Post, ["tips", ..])
                 | (Method::Post, ["alerts", ..]) => forward(req, &env, key, rest, None).await,
@@ -444,30 +457,8 @@ async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
         };
         return go(&format!("/auth/twitch/start?next={back}"));
     };
-    let Some(own) =
-        s.me.identities
-            .iter()
-            .find(|i| i.platform == "twitch")
-            .map(|i| twitch::channel_key(&i.id))
-            .filter(|k| s.me.role(k) == Some(Role::Owner))
-    else {
+    let Some(states) = own_grant_states(env, &s).await? else {
         return go("/app");
-    };
-    let headers = Headers::new();
-    headers.set(ACCESS_HEADER, "owner")?;
-    headers.set(CHANNEL_HEADER, &own)?;
-    let mut init = RequestInit::new();
-    init.with_method(Method::Get).with_headers(headers);
-    let mut res = stub(env, &own)?
-        .fetch_with_request(Request::new_with_init(
-            "https://channel/permissions",
-            &init,
-        )?)
-        .await?;
-    let states: serde_json::Value = if res.status_code() == 200 {
-        res.json().await?
-    } else {
-        json!({})
     };
     let asked: Vec<&str> = moomu_core::auth::GRANTS
         .iter()
@@ -485,6 +476,39 @@ async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
         "/auth/twitch/start?scopes={}&next=%2Fapp%3Fallowed%3D1",
         asked.join(",")
     ))
+}
+
+/// Every extra permission's state on the signed in person's own channel
+/// (see `grants::grant_states`), or `None` when they own no channel.
+pub(crate) async fn own_grant_states(
+    env: &Env,
+    s: &auth::Session,
+) -> Result<Option<serde_json::Value>> {
+    let Some(own) =
+        s.me.identities
+            .iter()
+            .find(|i| i.platform == "twitch")
+            .map(|i| twitch::channel_key(&i.id))
+            .filter(|k| s.me.role(k) == Some(Role::Owner))
+    else {
+        return Ok(None);
+    };
+    let headers = Headers::new();
+    headers.set(ACCESS_HEADER, "owner")?;
+    headers.set(CHANNEL_HEADER, &own)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let mut res = stub(env, &own)?
+        .fetch_with_request(Request::new_with_init(
+            "https://channel/permissions",
+            &init,
+        )?)
+        .await?;
+    Ok(Some(if res.status_code() == 200 {
+        res.json().await?
+    } else {
+        json!({})
+    }))
 }
 
 fn no_store(mut res: Response) -> Result<Response> {

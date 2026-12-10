@@ -47,7 +47,13 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
     setBusy(true);
     setError(null);
     try {
-      await api.deviceDecide(step.code, approve);
+      const r = await api.deviceDecide(step.code, approve);
+      // The apps sign in to Twitch and Kick through Moomu, so the first app
+      // goes on to Twitch once to allow that. It comes back to the dashboard.
+      if (r.approved && r.allowTwitch?.startsWith('/auth/twitch/start')) {
+        location.assign(r.allowTwitch);
+        return;
+      }
       setStep({ at: 'done', app: step.app, approved: approve });
     } catch (x) {
       setError(errorText(x));
