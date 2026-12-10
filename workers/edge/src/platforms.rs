@@ -21,6 +21,7 @@
 //! `{site}/auth/{kick|youtube|tiktok}/callback`.
 
 use moomu_core::platforms::{capabilities, form, profile_url, LinkedAccount};
+use moomu_core::protocol::{Role, ServerFrame};
 use moomu_core::songs::pkce_challenge;
 use moomu_core::{kick, tiktok, youtube, Event, Platform};
 use serde::{Deserialize, Serialize};
@@ -455,6 +456,7 @@ impl ChannelDo {
         self.save_tokens(p, &tokens)?;
         self.save_link(&account)?;
         crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
+        self.platforms_changed(p, true);
         match p {
             Platform::Kick => {
                 if let Err(m) = self.kick_subscribe(&tokens.access).await {
@@ -961,11 +963,27 @@ impl ChannelDo {
         }
         self.set_config(&link_key(p), "")?;
         self.set_config(&tokens_key(p), "")?;
+        self.platforms_changed(p, false);
         if p == Platform::Youtube {
             self.set_config("link_youtube_state", "")?;
             self.schedule().await?;
         }
         Ok(())
+    }
+
+    /// Tell open feeds (Moomu Chat, Moomu Control) that `p` was linked or
+    /// unlinked, so they follow at once instead of at their next launch.
+    fn platforms_changed(&self, p: Platform, linked: bool) {
+        let frame = ServerFrame::Platforms {
+            platform: p.as_str().to_string(),
+            linked,
+        };
+        let Ok(text) = serde_json::to_string(&frame) else {
+            return;
+        };
+        for ws in self.sockets(Role::Feed) {
+            let _ = ws.send_with_str(&text);
+        }
     }
 
     /// Ask Kick to send this channel's events to Moomu's webhook.
