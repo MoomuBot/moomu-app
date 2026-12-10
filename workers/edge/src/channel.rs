@@ -683,8 +683,9 @@ impl DurableObject for ChannelDo {
                     .and_then(|p| moomu_core::Platform::parse(p))
                     .filter(|p| moomu_core::Platform::LINKABLE.contains(p));
                 let origin = q.get("origin").cloned().unwrap_or_default();
+                let edits = q.get("edits").is_some_and(|v| v == "1");
                 match p {
-                    Some(p) => match self.link_start(p, &origin)? {
+                    Some(p) => match self.link_start(p, &origin, edits)? {
                         Ok((url, nonce)) => {
                             Response::from_json(&serde_json::json!({ "url": url, "nonce": nonce }))
                         }

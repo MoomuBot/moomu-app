@@ -1824,6 +1824,24 @@ if (!fake || !usesFake) {
     assert.equal(refreshed.status, 200);
     assert.equal(k.subscriptions.length, 8, 'refreshing does not subscribe twice');
 
+    // A plain link reads the channel; allowing title edits links again with channel:write, and it sticks.
+    assert.ok(!k.asked.at(-1).includes('channel:write'), 'a plain link asks for no title edits');
+    assert.equal(after.find((p) => p.platform === 'kick').canEditTitle, false);
+    const linkAgain = async (q) => {
+      const r = await fetch(`${ch}/platforms/kick/link${q}`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
+      const n = cookieOf(r, 'moomu_link');
+      const b = await approve(r);
+      const d = await fetch(b.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_link=${n}` } });
+      assert.match(d.headers.get('location'), /link=done&platform=kick/);
+    };
+    await linkAgain('?edits=1');
+    assert.match(k.asked.at(-1), /moderation:ban channel:write$/);
+    const edits = await (await fetch(`${ch}/platforms`, { headers: asOwner() })).json();
+    assert.equal(edits.find((p) => p.platform === 'kick').canEditTitle, true);
+    await linkAgain('');
+    assert.match(k.asked.at(-1), /channel:write/, 'linking again keeps title edits');
+    assert.equal(k.subscriptions.length, 8, 'linking again does not subscribe twice');
+
     const hook = async (type, payload, { tamper = false } = {}) => {
       const id = randomUUID();
       const ts = new Date().toISOString();

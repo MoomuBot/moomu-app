@@ -99,7 +99,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
   state.kick = {
     user: { user_id: 777001, name: 'KickHaru', email: '', profile_picture: '' },
     slug: 'kickharu',
-    codes: new Map(),
+    codes: new Map(),     // code -> scope asked
+    asked: [],            // every scope string an authorize page was asked for
+    refreshScopes: new Map(),
     tokens: new Set(),
     subscriptions: [],
     chat: [],
@@ -118,7 +120,8 @@ export function startFakeTwitch(port = FAKE_PORT) {
       const redirect = new URL(url.searchParams.get('redirect_uri'));
       if (url.searchParams.get('code_challenge_method') !== 'S256') return json(res, 400, { message: 'PKCE needed' });
       const code = 'kick-code-' + randomUUID();
-      k.codes.set(code, url.searchParams.get('code_challenge'));
+      k.codes.set(code, url.searchParams.get('scope') || '');
+      k.asked.push(url.searchParams.get('scope') || '');
       redirect.searchParams.set('code', code);
       redirect.searchParams.set('state', url.searchParams.get('state'));
       res.writeHead(302, { Location: redirect.toString() });
@@ -130,12 +133,18 @@ export function startFakeTwitch(port = FAKE_PORT) {
       if (p.get('grant_type') === 'authorization_code') {
         if (!k.codes.has(p.get('code'))) return json(res, 400, { error: 'bad code' });
         k.verifiers.push(p.get('code_verifier'));
-        k.codes.delete(p.get('code'));
       }
+      // Kick grants what was asked, and a renewal keeps it.
+      const scope = p.get('grant_type') === 'authorization_code'
+        ? k.codes.get(p.get('code'))
+        : (k.refreshScopes.get(p.get('refresh_token')) ?? 'user:read chat:write');
+      k.codes.delete(p.get('code'));
       const token = 'kick-token-' + randomUUID();
+      const refresh = 'kick-refresh-' + randomUUID();
       k.tokens.add(token);
-      return json(res, 200, { access_token: token, refresh_token: 'kick-refresh-' + randomUUID(),
-                              expires_in: 7200, scope: 'user:read chat:write', token_type: 'Bearer' });
+      k.refreshScopes.set(refresh, scope);
+      return json(res, 200, { access_token: token, refresh_token: refresh,
+                              expires_in: 7200, scope, token_type: 'Bearer' });
     }
     if (req.method === 'POST' && path === '/oauth/revoke') return json(res, 200, {});
     if (path === '/api/public-key') return json(res, 200, { data: { public_key: k.publicKey } });

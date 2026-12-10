@@ -46,9 +46,19 @@ const FAIL: Record<string, string> = {
   yt_no_channel: 'signed in, but that Google account has no YouTube channel. Link again and pick the account or Brand Account that owns your channel.',
 };
 
+/** `?connect=` from Moomu Chat or Moomu Control: the row to point at, and
+ * whether the app wants to change the Kick title too. */
+function connectAsk(): { platform: LinkPlatform | null; edits: boolean } {
+  const c = new URL(location.href).searchParams.get('connect');
+  if (c === 'kick' || c === 'youtube') return { platform: c, edits: false };
+  if (c === 'kick-edits') return { platform: 'kick', edits: true };
+  return { platform: null, edits: false };
+}
+
 export function PlatformsPage() {
   const ch = useChannel();
   const toast = useToast();
+  const [ask] = useState(connectAsk);
   const [view, setView] = useState<PlatformView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -75,10 +85,15 @@ export function PlatformsPage() {
     history.replaceState(null, '', u.pathname);
   }, [toast]);
 
-  const link = async (p: LinkPlatform) => {
-    setBusy(p);
+  // Bring the row the app asked about into view once it is drawn.
+  useEffect(() => {
+    if (view && ask.platform) document.getElementById(`pf-${ask.platform}`)?.scrollIntoView({ block: 'center' });
+  }, [view, ask.platform]);
+
+  const link = async (p: LinkPlatform, edits = false) => {
+    setBusy(edits ? `${p}:edits` : p);
     try {
-      location.href = (await api.linkPlatform(ch.key, p)).url;
+      location.href = (await api.linkPlatform(ch.key, p, edits)).url;
     } catch (x) {
       toast(errorText(x), true);
       setBusy(null);
@@ -105,7 +120,9 @@ export function PlatformsPage() {
           {!view && !failed && <SkelRows n={3} />}
           {view?.map((v) => (
             <PlatformRow key={v.platform} v={v} own={ch.can.own} busy={busy}
-              onLink={() => void link(v.platform)}
+              focus={ask.platform === v.platform} wantsEdits={ask.platform === v.platform && ask.edits}
+              onLink={() => void link(v.platform, ask.platform === v.platform && ask.edits)}
+              onAllowEdits={() => void link(v.platform, true)}
               onRefresh={() => void run(v.platform, api.refreshPlatform(ch.key, v.platform), `${v.label} is up to date`)}
               onUnlink={() => void run(v.platform, api.unlinkPlatform(ch.key, v.platform), `${v.label} unlinked`)} />
           ))}
@@ -116,13 +133,18 @@ export function PlatformsPage() {
   );
 }
 
-function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
-  v: PlatformView; own: boolean; busy: string | null; onLink(): void; onRefresh(): void; onUnlink(): void;
+function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, onRefresh, onUnlink }: {
+  v: PlatformView; own: boolean; busy: string | null; focus: boolean; wantsEdits: boolean;
+  onLink(): void; onAllowEdits(): void; onRefresh(): void; onUnlink(): void;
 }) {
   const a = v.account;
   const mine = busy === v.platform;
+  // Kick: Moomu Chat and Moomu Control can change the title only once Kick allows it.
+  const canAllowEdits = v.platform === 'kick' && !!a && !a.needsRelink && v.ready && !v.canEditTitle;
   let status: string;
   if (a?.needsRelink) status = `${v.label} signed Moomu out. Link it again to keep it working.`;
+  else if (focus && wantsEdits && canAllowEdits) status = 'Allow title edits so Moomu Control can change your Kick title and category.';
+  else if (focus && !a && v.ready) status = `Link ${v.label} here once, and Moomu Chat and Moomu Control stay signed in to it through Moomu.`;
   else if (a) {
     status = [a.login ? '@' + a.login : a.name, a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '']
       .filter(Boolean).join(' · ');
@@ -130,7 +152,7 @@ function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
   else status = ABOUT[v.platform];
 
   return (
-    <div className={'gr tall pf-row' + (a?.needsRelink ? ' pf-warn' : '')}>
+    <div id={`pf-${v.platform}`} className={'gr tall pf-row' + (a?.needsRelink ? ' pf-warn' : '') + (focus ? ' pf-focus' : '')}>
       {a && a.avatar ? <Avatar name={a.name} url={a.avatar} /> : <span className={`pf-mark pf-${v.platform}`}><Icon id={v.platform} /></span>}
       <div className="gr-main">
         <div className="t1">
@@ -146,6 +168,11 @@ function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
               {mine ? 'Checking' : 'Refresh'}
             </button>
           )}
+          {canAllowEdits && (
+            <button className={'btn sm' + (wantsEdits ? ' primary' : '')} type="button" disabled={busy !== null} onClick={onAllowEdits}>
+              {busy === 'kick:edits' ? 'Opening Kick' : 'Allow title edits'}
+            </button>
+          )}
           {a?.needsRelink && v.ready && (
             <button className="btn sm primary" type="button" disabled={busy !== null} onClick={onLink}>Link again</button>
           )}
@@ -155,7 +182,7 @@ function PlatformRow({ v, own, busy, onLink, onRefresh, onUnlink }: {
             </button>
           )}
           {!a && v.ready && (
-            <button className="btn sm" type="button" disabled={busy !== null} onClick={onLink}>
+            <button className={'btn sm' + (focus ? ' primary' : '')} type="button" disabled={busy !== null} onClick={onLink}>
               {mine ? `Opening ${v.label}` : `Link ${v.label}`}
             </button>
           )}
