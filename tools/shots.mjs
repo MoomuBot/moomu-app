@@ -38,7 +38,7 @@ function day(start) {
   const streamed = d.getDay() !== 4 && rnd(k + 's') > 0.12;
   // Viewers grow over two years, with a lift each December.
   const age = (start - new Date(2025, 0, 1).getTime()) / (365 * DAY);
-  const base = 9 + 21 * Math.max(0, age) + 6 * Math.max(0, age - 1) + (d.getMonth() === 11 ? 4 : 0);
+  const base = 20 + 11 * Math.max(0, age) + (d.getMonth() === 11 ? 4 : 0);
   const avg = Math.round(base * (0.8 + 0.45 * rnd(k + 'v')));
   const live = start === TODAY;
   const begin = live ? LIVE_START : start + (17 * 60 + Math.floor(rnd(k + 'b') * 20)) * 60_000;
@@ -56,10 +56,10 @@ function day(start) {
   const realAvg = viewers.length ? Math.round(viewers.reduce((a, v) => a + v.viewers, 0) / viewers.length) : null;
   const f = streamed ? 1 : 0.06;
   const totals = {
-    follows: Math.round(avg * (0.35 + 0.3 * rnd(k + 'f')) * f),
+    follows: Math.round(avg * (0.18 + 0.18 * rnd(k + 'f')) * f),
     subs: Math.round(avg * (0.05 + 0.05 * rnd(k + 'u')) * f),
     gifted: rnd(k + 'g') > 0.7 && streamed ? Math.round(1 + avg * 0.12 * rnd(k + 'gg')) : 0,
-    bits: streamed ? Math.round(avg * 14 * rnd(k + 'i')) * 10 : 0,
+    bits: streamed ? Math.round(avg * 4 * rnd(k + 'i')) * 10 : 0,
     raids: streamed && rnd(k + 'r') > 0.6 ? 1 : 0,
     raiders: 0,
     tips: streamed && rnd(k + 't') > 0.45 ? Math.round((3 + 22 * rnd(k + 'tt')) * 100) / 100 : 0,
@@ -115,7 +115,7 @@ function stats(days, end) {
     series: list.map((d) => ({ start: d.start, ...d.totals })),
     totals: sum(list), previous: sum(prev),
     previousSeries: prev.map((d) => ({ start: d.start, ...d.totals })),
-    topChatters: ranked('c', 1400 * span), topCheerers: ranked('b', 3200 * span), topGifters: ranked('g', 14 * span).slice(0, 6),
+    topChatters: ranked('c', 600 * span), topCheerers: ranked('b', 1500 * span), topGifters: ranked('g', 14 * span).slice(0, 6),
     topRaiders: ranked('r', 22 + 6 * span).slice(0, 5),
     commands: [['!lurk', 610], ['!discord', 340], ['!so', 260], ['!uptime', 190], ['!song', 150], ['!followage', 120], ['!clip', 96], ['!ask', 74]]
       .map(([name, n]) => ({ name, amount: Math.round(n * span) })),
@@ -169,12 +169,12 @@ async function report(page, name) {
 
 // The dashboard itself, for the hero. Dark, as the landing page is.
 for (const theme of label === 'before' ? ['dark', 'light'] : []) {
-  const { ctx, page } = await signIn(theme, { width: 1280, height: 800 }, 2);
+  const { ctx, page } = await signIn(theme, { width: 1280, height: 1072 }, 2);
   await page.goto(`${BASE}/app`);
   await page.waitForSelector('.home-live', { timeout: 15000 }).catch(() => bad('no live band'));
   await page.waitForSelector('.home-chart svg', { timeout: 15000 }).catch(() => bad('no chart'));
   await page.evaluate(() => document.fonts.ready);
-  await page.mouse.move(1279, 799);
+  await page.mouse.move(1279, 1071);
   await page.waitForTimeout(2500);
   const notes = await page.locator('.main .notice, .perm-note').allInnerTexts().catch(() => []);
   console.log('notices: ' + JSON.stringify(notes));
