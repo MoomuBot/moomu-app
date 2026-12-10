@@ -206,7 +206,7 @@ html:is([data-area="app"], [data-area="site"]) .page :is(.tbl-head, .cols-head) 
   .settings-side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .settings-me { display: none; }
   .settings-side nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; }
-  .settings-group { flex-direction: row; gap: 4px; padding: 0; }
+  .settings-group { display: contents; }
   .settings-group + .settings-group { border-top: 0; }
   .settings-label { display: none; }
   .settings-side .si { width: auto; flex: none; }
@@ -228,3 +228,15 @@ html:is([data-area="app"], [data-area="site"]) .data-table :is(th, td):first-chi
 html:is([data-area="app"], [data-area="site"]) .data-table tbody th { border-top: 1px solid var(--line); padding: 8px 16px 8px 0; background: none; position: static; }
 html:is([data-area="app"], [data-area="site"]) .pf-matrix :is(th, td):last-child { text-align: center; }
 html:is([data-area="app"], [data-area="site"]) .data-table thead th { background: var(--raised); }
+
+/* ---------- Notices with a button: icon sits on the first line of text ---------- */
+html:is([data-area="app"], [data-area="site"]) .notice:has(> .btn) { align-items: flex-start; }
+html:is([data-area="app"], [data-area="site"]) .notice:has(> .btn) > span:first-child { padding-top: 6px; }
+html:is([data-area="app"], [data-area="site"]) .notice:has(> .btn)::before { top: 14px; }
+
+/* ---------- Section heads: their buttons are all the small size ---------- */
+html[data-area="app"] .sect-head .btn:not(.link) { height: 32px; padding: 0 16px; font-size: 14px; }
+
+/* ---------- Numbered steps in a panel ---------- */
+html[data-area="app"] .grp.steps { display: block; gap: 0; font-size: 15px; line-height: 20px; color: var(--ink); }
+html[data-area="app"] .grp.steps .gr { min-height: 0; padding-block: 16px; align-items: baseline; }
