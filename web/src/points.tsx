@@ -10,7 +10,7 @@ import { useChannel } from './channel';
 import { GamesTab } from './games';
 import { PageHead } from './pages';
 import { Link, navigate, useSearch } from './router';
-import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, useAutosave, useToast } from './ui';
+import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tabs, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
 type Tab = 'rewards' | 'viewers' | 'games';
@@ -43,9 +43,8 @@ export function PointsPage() {
       <PageHead
         title="Points"
         desc={<>Viewers earn {name ? <b className="strong">{name}</b> : 'points'} by watching and chatting, then spend them on rewards.</>}
-      >
-        <Seg label="Show" options={TABS} value={tab} onChange={go} />
-      </PageHead>
+      />
+      <Tabs<Tab> label="Points sections" tabs={TABS} value={tab} onChange={go} />
       {tab === 'rewards' && (
         <div className="points-cols">
           <Rewards />

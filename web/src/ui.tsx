@@ -1,7 +1,7 @@
 // Small shared pieces: icons from the sprite, avatars, toasts and formatting.
 // Behavior matches Moomu Control's ui/app.js helpers.
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKey, type ReactNode } from 'react';
 import { MARK } from './wordmark';
 
 export function Icon({ id }: { id: string }) {
@@ -234,6 +234,33 @@ export function Seg<T extends string | number>({ label, options, value, onChange
   );
 }
 
+/** Tabs for the parts of one page: the open one in ink with a line under it.
+ * Arrow keys, Home and End move between them; on a phone they scroll sideways. */
+export function Tabs<T extends string>({ label, tabs, value, onChange }: {
+  label: string; tabs: readonly { id: T; label: ReactNode; count?: number }[]; value: T; onChange(v: T): void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const key = (e: ReactKey<HTMLDivElement>) => {
+    const i = tabs.findIndex((t) => t.id === value);
+    const to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    const t = tabs[(to + tabs.length) % tabs.length];
+    onChange(t.id);
+    requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab="${t.id}"]`)?.focus());
+  };
+  return (
+    <div className="tabs-line" role="tablist" aria-label={label} ref={list} onKeyDown={key}>
+      {tabs.map((t) => (
+        <button key={t.id} type="button" role="tab" data-tab={t.id} aria-selected={t.id === value} tabIndex={t.id === value ? 0 : -1}
+          onClick={() => t.id !== value && onChange(t.id)}>
+          {t.label}{t.count ? <span className="tab-count">{t.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** An on and off switch. */
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange(v: boolean): void; label: string; disabled?: boolean }) {
   return <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} />;
@@ -351,7 +378,7 @@ export function SaveState({ saving, savedAt, canUndo, onUndo }: { saving: boolea
   return (
     <div className="save-state-row">
       <span className="faint" role="status">{text}</span>
-      <button className="btn sm" type="button" disabled={!canUndo || saving} onClick={onUndo}><Icon id="undo" />Undo</button>
+      <button className="btn" type="button" disabled={!canUndo || saving} onClick={onUndo}><Icon id="undo" />Undo</button>
     </div>
   );
 }

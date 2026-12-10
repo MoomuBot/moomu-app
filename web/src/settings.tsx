@@ -15,13 +15,14 @@ import { ago, Avatar, errorText, Icon, Row, Sect, Seg, SkelRows, Switch, useToas
 
 export type SettingsSection = 'account' | 'team' | 'apps' | 'import' | 'appearance';
 
-const SECTIONS: { id: SettingsSection; label: string; icon: string; owner?: boolean; words: string }[] = [
-  { id: 'account', label: 'Account', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
-  { id: 'team', label: 'Team', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
-  { id: 'apps', label: 'Connected apps', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
-  { id: 'import', label: 'Import from another service', icon: 'import', owner: true, words: 'move migrate switch streamelements streamlabs nightbot fossabot moobot wizebot csv commands timers points watch time tips history jwt' },
-  { id: 'appearance', label: 'Appearance', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
+const SECTIONS: { id: SettingsSection; label: string; title: string; desc: string; group: 'you' | 'channel'; icon: string; owner?: boolean; words: string }[] = [
+  { id: 'account', label: 'Account', title: 'Account', desc: 'Your sign-ins, what Moomu may do on your channel, and leaving Moomu.', group: 'you', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
+  { id: 'apps', label: 'Connected apps', title: 'Connected apps', desc: 'Moomu Chat, Moomu Control and anything else signed in as you.', group: 'you', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
+  { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'How the dashboard looks on this device.', group: 'you', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
+  { id: 'team', label: 'Team', title: 'Team', desc: 'People who help run your channel, and what each of them can change.', group: 'channel', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
+  { id: 'import', label: 'Import', title: 'Import from another service', desc: 'Bring commands, timers, points and more over from the bot you used before.', group: 'channel', icon: 'import', owner: true, words: 'import move migrate switch streamelements streamlabs nightbot fossabot moobot wizebot csv commands timers points watch time tips history jwt' },
 ];
+const GROUPS = [{ id: 'you', label: 'You' }, { id: 'channel', label: 'Channel' }] as const;
 
 export function SettingsWindow({ section, onSection, onClose }: { section: SettingsSection; onSection(s: SettingsSection): void; onClose(): void }) {
   const ch = useChannel();
@@ -31,7 +32,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
   const back = useRef<HTMLElement | null>(null);
   const list = SECTIONS.filter((s) => !s.owner || ch.can.own);
   const needle = q.trim().toLowerCase();
-  const shown = needle ? list.filter((s) => (s.label + ' ' + s.words).toLowerCase().includes(needle)) : list;
+  const shown = needle ? list.filter((s) => (s.title + ' ' + s.words).toLowerCase().includes(needle)) : list;
   const current = list.find((s) => s.id === section) ?? list[0];
 
   // Escape closes; focus stays inside the window and goes back where it was.
@@ -59,18 +60,31 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} className="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="settings-side">
-          <h2 id="settings-title">Settings</h2>
+          <h2 id="settings-title" className="sr-only">Settings</h2>
+          <div className="settings-me">
+            <Avatar name={ch.you} url={ch.twitch?.avatar} />
+            <span className="settings-me-name">{ch.you}<small>{ch.twitch?.login ? 'Signed in with Twitch' : 'Settings'}</small></span>
+          </div>
           <label className="search settings-search">
             <Icon id="search" />
             <span className="sr-only">Search settings</span>
-            <input className="input" type="search" placeholder="Search settings" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            <input className="input" type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
           </label>
           <nav aria-label="Settings sections">
-            {shown.map((s) => (
-              <button key={s.id} type="button" className="si" aria-current={s.id === current.id ? 'page' : undefined} onClick={() => onSection(s.id)}>
-                <Icon id={s.icon} /><span>{s.label}</span>
-              </button>
-            ))}
+            {GROUPS.map((g) => {
+              const items = shown.filter((s) => s.group === g.id);
+              if (!items.length) return null;
+              return (
+                <div key={g.id} className="settings-group">
+                  <div className="settings-label">{g.label}</div>
+                  {items.map((s) => (
+                    <button key={s.id} type="button" className="si" aria-current={s.id === current.id ? 'page' : undefined} onClick={() => onSection(s.id)}>
+                      <Icon id={s.icon} /><span>{s.label}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
             {shown.length === 0 && <p className="settings-none">Nothing matches.</p>}
           </nav>
           <button className="si settings-out" type="button" disabled={signingOut} onClick={() => { setSigningOut(true); void ch.signOut(); }}>
@@ -79,7 +93,10 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
         </div>
         <div className="settings-main">
           <div className="settings-head">
-            <h3>{current.label}</h3>
+            <div>
+              <h3>{current.title}</h3>
+              <p>{current.desc}</p>
+            </div>
             <button className="icon-btn" type="button" aria-label="Close settings" onClick={onClose}><Icon id="x" /></button>
           </div>
           <div className="settings-body">
