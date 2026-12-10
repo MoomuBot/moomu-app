@@ -1,7 +1,7 @@
 // The public home page: what Moomu is and how to start. The look follows
 // the landing design doc: a near black page lit by a moving royal blue glow
-// (glow.ts), Geist type, mono section tags and blank product frames until
-// the dashboard is remade.
+// (glow.ts), Geist type, mono section tags and real product pictures: the
+// dashboard in the hero, Moomu Chat and Moomu Control in the apps section.
 
 import { useEffect, useRef } from 'react';
 import { startGlow } from './glow';
@@ -117,10 +117,16 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <rect x="4" y="7.76" width="56" height="48.48" fill="url(#moomuDots)" mask="url(#moomuMark)"></rect>
         </svg>
 
-        <div aria-label="Product preview, coming soon" style={{ position: 'relative', zIndex: '1', borderRadius: '16px', background: 'rgba(28,29,31,.9)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 40px 120px -30px rgba(0,0,0,.8), 0 0 0 6px rgba(255,255,255,.025)', overflow: 'hidden' }}>
-          <div style={{ height: '44px', borderBottom: '1px solid rgba(255,255,255,.07)' }}></div>
-          <div className="lp-blank-hero" style={{ height: '560px' }}></div>
-        </div>
+        <figure className="lp-hero-shot">
+          <div className="lp-hero-bar" aria-hidden="true"><i></i><i></i><i></i><span className="lp-mono">moomu.live/app</span></div>
+          <img
+            src="/apps/moomu-dashboard-1280.webp"
+            srcSet="/apps/moomu-dashboard-1280.webp 1280w, /apps/moomu-dashboard-2560.webp 2560w"
+            sizes="(max-width: 1180px) calc(100vw - 32px), 1132px"
+            width={1280} height={1048} decoding="async" fetchPriority="high"
+            alt="The Moomu dashboard: a live stream band, this year's average viewers, followers, subs, bits, tips and chatters, and a chart of viewers per month"
+          />
+        </figure>
       </div>
       <div style={{ height: '96px' }}></div>
     </section>

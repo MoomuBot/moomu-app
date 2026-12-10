@@ -24,6 +24,8 @@ const FILES: &[&str] = &[
     "mod-badge.png",
     "apps/moomu-chat.webp",
     "apps/moomu-control.webp",
+    "apps/moomu-dashboard-1280.webp",
+    "apps/moomu-dashboard-2560.webp",
     "LICENSE-Phosphor.txt",
     "fonts/inter-latin-wght.woff2",
     "fonts/LICENSE-Inter.txt",
