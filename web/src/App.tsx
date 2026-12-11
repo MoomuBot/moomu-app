@@ -10,6 +10,7 @@ import { DevicePage } from './device';
 import { Landing } from './Landing';
 import { navigate, usePath } from './router';
 import { Shell } from './Shell';
+import { SignInPage } from './signin';
 import { PrivacyPage, TermsPage } from './site';
 import { PublicStorePage } from './store';
 import { PublicTipPage } from './tips';
@@ -24,7 +25,7 @@ const SIGNIN_ERRORS: Record<string, string> = {
 };
 
 /** First path words the site uses itself, so they are never channel pages. */
-const RESERVED = new Set(['app', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health']);
+const RESERVED = new Set(['app', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health']);
 
 export function App() {
   const path = usePath();
@@ -61,6 +62,7 @@ export function App() {
   useLayoutEffect(() => setArea(area), [area]);
 
   if (path === '/device') return <DevicePage me={me} />;
+  if (path === '/signin') return <SignInPage me={me} />;
   if (path === '/privacy') return <PrivacyPage signedIn={!!me} />;
   if (path === '/terms') return <TermsPage signedIn={!!me} />;
   const store = STORE.exec(path);
@@ -95,7 +97,7 @@ const CHANNEL = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/
  * before the page paints. */
 function areaOf(path: string): Area {
   if (path === '/app' || path.startsWith('/app/')) return 'app';
-  if (path === '/device' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
+  if (path === '/device' || path === '/signin' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
   if (TIP.test(path)) return 'tip';
   if (STORE.test(path) || STATS.test(path)) return 'site';
   const channel = CHANNEL.exec(path);

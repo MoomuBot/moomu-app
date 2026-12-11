@@ -7,16 +7,18 @@ import { api, ApiError, type AppToken, type FeatureStatus } from './api';
 import { useChannel } from './channel';
 import { MigrateCard } from './migrate';
 import { Link } from './router';
+import { SignInSection } from './signinSettings';
 import { TeamCard } from './team';
 import {
   getDensity, getMotion, getTheme, setDensity, setMotion, setTheme, type Density, type Theme,
 } from './theme';
 import { ago, Avatar, errorText, Icon, Row, Sect, Seg, SkelRows, Switch, useToast } from './ui';
 
-export type SettingsSection = 'account' | 'team' | 'apps' | 'import' | 'appearance';
+export type SettingsSection = 'account' | 'security' | 'team' | 'apps' | 'import' | 'appearance';
 
 const SECTIONS: { id: SettingsSection; label: string; title: string; desc: string; group: 'you' | 'channel'; icon: string; owner?: boolean; words: string }[] = [
   { id: 'account', label: 'Account', title: 'Account', desc: 'Your sign-ins, what Moomu may do on your channel, and leaving Moomu.', group: 'you', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
+  { id: 'security', label: 'Sign-in & security', title: 'Sign-in & security', desc: 'How you sign in to Moomu: email, password, passkeys and two-factor.', group: 'you', icon: 'lock', words: 'sign in login email magic link password passkey two-factor 2fa authenticator totp recovery codes security sessions sign out everywhere' },
   { id: 'apps', label: 'Connected apps', title: 'Connected apps', desc: 'Moomu Chat, Moomu Control and anything else signed in as you.', group: 'you', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
   { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'How the dashboard looks on this device.', group: 'you', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
   { id: 'team', label: 'Team', title: 'Team', desc: 'People who help run your channel, and what each of them can change.', group: 'channel', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
@@ -101,6 +103,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
           </div>
           <div className="settings-body">
             {current.id === 'account' && <AccountSection />}
+            {current.id === 'security' && <SignInSection />}
             {current.id === 'team' && <TeamCard />}
             {current.id === 'apps' && <ConnectedApps />}
             {current.id === 'import' && <MigrateCard />}

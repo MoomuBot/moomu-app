@@ -67,6 +67,10 @@ const RECENT: i64 = 10 * MINUTE;
 const MAX_PASSKEYS: usize = 10;
 
 /// Platforms that can sign in. Kick and YouTube join when they can.
+/// Platforms the sign-in page offers a button for: each has a GET
+/// `/auth/<platform>/start?next=` that signs in (or makes an account).
+/// Kick and YouTube join this list when their sign-in routes land.
+const SIGN_IN_STARTS: &[&str] = &["twitch"];
 const SIGN_IN_PLATFORMS: &[&str] = &["twitch", "kick", "youtube"];
 
 const TOO_MANY: &str = "Too many tries. Wait a few minutes and try again.";
@@ -765,7 +769,11 @@ pub async fn public(mut req: Request, env: &Env, rest: &[&str]) -> Result<Respon
     let method = req.method();
     if method == Method::Get {
         return match rest {
-            ["options"] => reply(json!({ "email": email_ready(env).await? }), 200, &[]),
+            ["options"] => reply(
+                json!({ "email": email_ready(env).await?, "platforms": SIGN_IN_STARTS }),
+                200,
+                &[],
+            ),
             _ => fail(404, "Not found"),
         };
     }

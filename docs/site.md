@@ -14,6 +14,29 @@ What Moomu is, what it does, and three steps to start, with Continue with Twitch
 * `/privacy`: what Moomu keeps, why, who can see it, where it is stored, and how to delete it. Linked from every public page's footer and from Delete account.
 * `/device`: where a streamer approves an app such as Moomu Control (see [api.md](api.md)).
 
+## Signing in
+
+`/signin` shows every way in on one page: a button for each streaming platform the server lists (`GET /v1/login/options` answers `{"email": bool, "platforms": [...]}`), a passkey button (passkeys also show in the email field's autofill where the browser can), and, once Moomu can send email, an email address with a sign-in link and code or a password. The landing page's Sign in links go here.
+
+Every account starts from a streaming account. Email, a password and passkeys are added in **Settings > Sign-in & security** (`/app/settings?section=security`), which also turns on two-factor and signs out other browsers. An email address that is not on an account gets the same "sent" answer, and the email itself says the address isn't on an account, so the page never reveals who has one.
+
+| Way in | How it works |
+| --- | --- |
+| Email link or code | `POST /v1/login/email` sends a link (`/signin?token=`, which asks for one press so mail scanners can't use it) and a 6-digit code. Both work once, for 15 minutes; the code allows 5 tries. |
+| Password | Needs a confirmed email address. Argon2id (19 MiB, 2 passes). At least 10 characters, checked against leaked passwords through Have I Been Pwned's range API (only 5 characters of the SHA-1 hash leave Moomu). Wrong address and wrong password get the same answer. |
+| Passkey | WebAuthn with user verification required, discoverable credentials, signature counter checks. Skips two-factor. |
+| Two-factor | TOTP (6 digits, 30 s, one step either side, each code once) with 10 recovery codes. Asked after a password, an email link or a platform sign-in (`/signin?step=2fa`). |
+
+Rules that keep accounts safe:
+
+* Every POST needs Moomu's own Origin. Settings routes take only the browser session, never an app's API token.
+* Changing how you sign in needs a sign-in in the last 10 minutes, or a fresh check with a passkey, the password or a two-factor code.
+* The last way in can't be removed. Removing the email address removes its password too.
+* Rate limits per IP, per address and per account; a daily cap on email sent (`MOOMU_EMAIL_DAILY_LIMIT`, 500).
+* Each change emails the account's address, and changing the address tells the old one.
+
+Email goes through Cloudflare Email Service (the `EMAIL` send_email binding, from `MOOMU_EMAIL_FROM`). Until a send works, email sign-in stays hidden; the operator's **Send a test email** in Settings turns it on. Tests use `MOOMU_EMAIL_OUTBOX_URL` and `MOOMU_PWNED_URL` to point at the fake server instead (`tools/e2e-login.mjs`).
+
 ## Deleting an account
 
 Settings, Delete account, then type the Twitch name to confirm. `POST /v1/account/delete` (browser session and same origin only; the body is `{"confirm": "<twitch login>"}`):
