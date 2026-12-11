@@ -689,7 +689,7 @@
 
   /* ---------------- One overlay ---------------- */
   // The overlay's widget fills the page; sounds play when its events come in.
-  function overlayPage(page, id) {
+  function overlayPage(page, id, alertLink) {
     const builtin = id === 'alerts' || id === 'chat';
     let w = null, sig = null, alertConn = null, rules = [], alerts = false;
     // What the widget is drawn in: the whole source, or the 1920 by 1080
@@ -728,10 +728,16 @@
       stop: (x) => { if (live && live.alertId === x) live = null; if (w) w.stop(x); },
       mute: (m) => { if (w && w.mute) w.mute(m); },
     };
+    const playsAlerts = (x) => x.builtin === 'alerts' || !!(x.code && x.code.alerts);
     const resolve = (list) => {
       // Until the streamer saves overlays, the plain link and &widget=chat
       // show Moomu's defaults. After that, a deleted overlay stays deleted.
-      const o = list ? list.find((x) => x.id === id) : builtin ? { id, builtin: id } : null;
+      let o = list ? list.find((x) => x.id === id) : builtin ? { id, builtin: id } : null;
+      // Every alert link shows the active alert, picked on the dashboard's
+      // Alerts page: the plain link, and an older link to one alert overlay.
+      if (list && (alertLink || (o && playsAlerts(o)))) {
+        o = list.find((x) => x.active && playsAlerts(x)) || list.find(playsAlerts) || null;
+      }
       if (!o) return null;
       // Alerts can run the streamer's own code in place of Moomu's design.
       const own = o.builtin === 'alerts' && o.code ? Object.assign({}, o.code, { alerts: true }) : null;
@@ -746,7 +752,7 @@
       if (s === sig) return;
       sig = s;
       if (w) { w.remove(); w = null; }
-      if (!o) { setState('overlay', 'this overlay was deleted'); return; }
+      if (!o) { setState('overlay', alertLink ? 'no alert to show, make one on the Alerts page' : 'this overlay was deleted'); return; }
       // The overlay's own sounds ring with the alert's visual, not before it.
       w = customWidget(host, { widget: 'custom', code: o.code }, ack, (f) => ring(f.event && f.event.kind));
       if (soundOff) w.mute(true);
@@ -772,9 +778,10 @@
     // `&overlay=<id>` shows one of the streamer's overlays. The plain link is
     // the built-in alerts overlay and `&widget=chat` the built-in chat, so
     // links made before overlays existed keep working.
+    // The plain link is also the one alert link: it shows the active alert.
     const overlayId = params.get('overlay') || (widget === 'chat' ? 'chat' : !WIDGETS[widget] ? 'alerts' : null);
     if (DEFAULTS && overlayId) {
-      overlayPage(host, overlayId);
+      overlayPage(host, overlayId, !params.get('overlay') && overlayId === 'alerts');
     } else if (!WIDGETS[widget]) {
       let conn = null;
       const box = alertBox((id) => { if (conn.send({ type: 'ack', alertId: id })) window.moomu.acked.push(id); });

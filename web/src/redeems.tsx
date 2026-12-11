@@ -101,7 +101,7 @@ export function RedeemsPage() {
         ) : !failed && <Sect title="Text to speech"><SkelRows n={4} /></Sect>}
         <Sect title="Other redeems" desc="Rewards that show as an alert when someone redeems them, like Hydrate or Pick my next game."
           action={<button className="btn sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button>}
-          foot={<>Redemptions show in <Link href="/app/activity">Activity</Link>, and as alerts when channel point alerts are on in <Link href="/app/overlays">Overlays</Link>.</>}>
+          foot={<>Redemptions show in <Link href="/app/activity">Activity</Link>, and as alerts when channel point alerts are on in <Link href="/app/alerts">Alerts</Link>.</>}>
           {!s && <SkelRows n={2} />}
           {s && others.length === 0 && <div className="empty">No other redeems yet.</div>}
           {view && others.map((r) => {

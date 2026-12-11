@@ -1,0 +1,24 @@
+# TEMPORARY: screenshots of the Alerts and Overlays pages. Removed before merge.
+name: shots
+on:
+  push:
+    branches: [claude/project-thread-3fnv9m]
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:web
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: |
+          npx vite preview web --port 4173 --strictPort &
+          sleep 4
+          node tools/shots.mjs shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
