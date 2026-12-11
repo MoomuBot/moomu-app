@@ -1858,7 +1858,8 @@ if (!fake || !usesFake) {
     const broadcaster = { is_anonymous: false, user_id: k.user.user_id, username: 'KickHaru', is_verified: false,
                           profile_picture: '', channel_slug: 'kickharu' };
     const viewer = { is_anonymous: false, user_id: 990001, username: 'Bramble', is_verified: false, profile_picture: '',
-                     channel_slug: 'bramble', identity: { username_color: '#31A2F2', badges: [] } };
+                     channel_slug: 'bramble', identity: { username_color: '#31A2F2',
+                       badges: [{ text: 'Moderator', type: 'moderator' }, { text: 'Sub Gifter', type: 'sub_gifter', count: 60 }] } };
     const followBody = { broadcaster, follower: viewer };
     assert.equal((await hook('channel.followed', followBody, { tamper: true })).status, 401, 'a bad signature is refused');
     assert.equal((await hook('channel.followed', followBody)).status, 200);
@@ -1885,6 +1886,13 @@ if (!fake || !usesFake) {
     assert.equal(chatLineEv.message, '!kickhi KEKW');
     assert.equal(chatLineEv.chat.color, '#31A2F2');
     assert.equal(chatLineEv.chat.emotes[0].url, 'https://files.kick.com/emotes/37226/fullsize');
+    // Kick lines carry Kick's own badges, which Moomu serves.
+    assert.deepEqual(chatLineEv.chat.badges.map((b) => b.url), ['/badges/kick/moderator.svg', '/badges/kick/sub_gifter-50.svg']);
+    const icon = await fetch(`${BASE}${chatLineEv.chat.badges[0].url}`);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+    assert.match(await icon.text(), /^<svg/);
+    assert.equal((await fetch(`${BASE}/badges/kick/nope.svg`)).status, 404);
     for (let i = 0; i < 20 && !k.chat.length; i++) await sleep(100);
     assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Moomu');
     assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');

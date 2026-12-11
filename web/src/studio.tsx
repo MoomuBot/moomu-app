@@ -142,7 +142,7 @@ function StageFrame({ slot, hidden, title, onLoaded, onFields }: {
       if (m.source !== frame.contentWindow || !m.data || m.data.moomuFrame !== true) return;
       if (m.data.type === 'ready' && !ready) {
         ready = true;
-        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: c.values, alerts: c.alerts, data: SAMPLE_DATA, channel: '', preview: true });
+        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: c.values, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true });
         // Code that never finishes loading still gets shown.
         timer = setTimeout(finish, 4000);
       } else if (m.data.type === 'loaded') finish();
