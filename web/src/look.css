@@ -1422,7 +1422,22 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
 .lp { font-size: 14px; line-height: 1.5; font-feature-settings: normal; }
 
 /* ---------- Point redeems ---------- */
-.rd-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px 44px; gap: 16px; align-items: center; }
+.rd-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 88px 44px; gap: 16px; align-items: center; }
+.rd-row-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--bar); color: var(--ink); }
+.rd-glyph { width: 20px; height: 20px; }
+.rd-icons { display: grid; grid-template-columns: repeat(8, 44px); gap: 4px; }
+.rd-icon { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.rd-icon:hover:not(:disabled) { background: var(--bar); color: var(--ink); }
+.rd-icon.on { border-color: var(--ink); background: var(--bar); color: var(--ink); }
+.rd-icon:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rd-icon:disabled { cursor: default; opacity: .5; }
+.rd-icon .rd-glyph { width: 22px; height: 22px; }
+.drawer .field .rd-icons { margin-top: 8px; }
+.rd-preview { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.rd-stage { width: 100%; }
+.rd-preview-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rd-preview-bar .btn { min-height: 44px; }
+.rd-link-btns { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .rd-row:hover { background: var(--bar); box-shadow: -16px 0 0 var(--bar), 16px 0 0 var(--bar); }
 .rd-row.off .rw-name .t1 { color: var(--muted); }
 .rd-cost { text-align: right; }
@@ -1440,5 +1455,6 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
 .rd-words textarea { width: 100%; resize: vertical; }
 @media (max-width: 640px) {
   .rd-text, .rd-range { width: 100%; }
+  .rd-icons { grid-template-columns: repeat(auto-fill, 44px); width: 100%; }
   .rd-hear-form { flex-direction: column; align-items: stretch; }
 }

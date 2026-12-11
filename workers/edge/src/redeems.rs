@@ -1,6 +1,6 @@
 //! The Point redeems page: channel point rewards Moomu makes on Twitch and
 //! Kick, and the built-in text to speech redeem that reads a viewer's
-//! message aloud on the alerts overlay.
+//! message aloud on the redeems overlay.
 //!
 //! Rewards are made with the streamer's own permission: the `redeems` grant
 //! on Twitch (`channel:manage:redemptions`), and `channel:rewards:write` on
@@ -9,8 +9,8 @@
 //!
 //! A text to speech redemption is cleaned first ([`TtsRules::speech`]). When
 //! nothing safe is left, or the voice fails, the viewer gets their points
-//! back; otherwise the message is read after the alert sound, in the alert
-//! queue like any other alert, and the redemption is marked done.
+//! back; otherwise the message is read on the redeems overlay, in its queue
+//! like any other redemption, and the redemption is marked done.
 
 use moomu_core::redeems::{
     kick_refusal, twitch_refusal, PlatformReward, Redeem, RedeemKind, RedeemSettings,
@@ -85,8 +85,13 @@ impl ChannelDo {
             }
         };
         let kick_linked = self.linked(Platform::Kick)?.is_some();
+        let icons: Vec<Value> = moomu_core::redeems::ICONS
+            .iter()
+            .map(|(id, name, svg)| json!({ "id": id, "name": name, "svg": svg }))
+            .collect();
         Ok(json!({
             "settings": self.redeem_settings()?,
+            "icons": icons,
             "twitch": twitch,
             "kick": {
                 "linked": kick_linked,
@@ -349,29 +354,34 @@ impl ChannelDo {
         }
     }
 
+    /// The Moomu redeem a redemption is for, if Moomu made its reward. A
+    /// test from the dashboard names its redeem, or is text to speech.
+    pub(crate) fn redeem_of<'a>(&self, event: &Event, s: &'a RedeemSettings) -> Option<&'a Redeem> {
+        if event.kind != EventKind::Redemption {
+            return None;
+        }
+        match event.platform {
+            Platform::Moomu if event.raw_type == TEST_TYPE => {
+                match event.raw["moomuRedeem"].as_str() {
+                    Some(id) => s.redeems.iter().find(|r| r.id == id),
+                    None => s.tts_redeem(),
+                }
+            }
+            Platform::Twitch | Platform::Kick => {
+                let reward = id_text(&event.raw["reward"]["id"])?;
+                s.by_reward(event.platform == Platform::Twitch, &reward)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether an event is a redemption of the text to speech redeem.
     pub(crate) fn is_tts_redemption(&self, event: &Event) -> bool {
-        if event.kind != EventKind::Redemption {
-            return false;
-        }
-        if event.platform == Platform::Moomu {
-            return event.raw_type == TEST_TYPE;
-        }
-        let twitch = match event.platform {
-            Platform::Twitch => true,
-            Platform::Kick => false,
-            _ => return false,
-        };
-        let Some(reward) = id_text(&event.raw["reward"]["id"]) else {
+        let Ok(s) = self.redeem_settings() else {
             return false;
         };
-        self.redeem_settings()
-            .ok()
-            .and_then(|s| {
-                s.by_reward(twitch, &reward)
-                    .map(|r| r.kind == RedeemKind::Tts)
-            })
-            .unwrap_or(false)
+        self.redeem_of(event, &s)
+            .is_some_and(|r| r.kind == RedeemKind::Tts)
     }
 
     /// Read a text to speech redemption aloud, or give the points back.
@@ -408,6 +418,9 @@ impl ChannelDo {
         };
         if !test && !r.enabled {
             return Ok(Err("text to speech is switched off"));
+        }
+        if !s.overlay.enabled {
+            return Ok(Err("redemptions are not shown on stream"));
         }
         // Kick has no cooldown of its own, so Moomu keeps it for both.
         let last: i64 = self
@@ -473,8 +486,11 @@ impl ChannelDo {
             self.set_config("redeem_tts_last", &at.to_string())?;
         }
         self.sql.exec(
-            "INSERT INTO alerts (event_seq) VALUES (?)",
-            vec![(stored.seq as i64).into()],
+            "INSERT INTO alerts (event_seq, lane) VALUES (?, ?)",
+            vec![
+                (stored.seq as i64).into(),
+                crate::channel::LANE_REDEEM.into(),
+            ],
         )?;
         if self.dispatch().await?.is_none() {
             self.broadcast_state()?;
@@ -558,26 +574,54 @@ impl ChannelDo {
         })
     }
 
-    /// The dashboard's Try it button: read a message as a redemption would
-    /// be read, on the overlay. Returns what is read.
+    /// The dashboard's Try it buttons: show a redeem on the redeems overlay
+    /// as a viewer's redemption would show, reading the message aloud for
+    /// text to speech. `redeem` is the redeem's id, or None for text to
+    /// speech. Returns what is read.
     pub(crate) async fn test_redeem(
         &self,
         message: &str,
+        redeem: Option<&str>,
     ) -> Result<std::result::Result<String, String>> {
         let s = self.redeem_settings()?;
-        let banned = self.mod_settings()?.words;
-        let message: String = message.chars().take(1000).collect();
-        let Some(text) = s.tts.speech(&banned, "Moomu", &message) else {
+        if !s.overlay.enabled {
             return Ok(Err(
-                "Nothing in that message would be read, so the viewer would get their points back."
+                "Redemptions are switched off for the stream. Switch on Show on stream first."
                     .into(),
             ));
+        }
+        let message: String = message.chars().take(1000).collect();
+        let picked = match redeem {
+            Some(id) => match s.redeems.iter().find(|r| r.id == id) {
+                Some(r) => Some(r),
+                None => return Ok(Err("Save this redeem first, then try it.".into())),
+            },
+            None => None,
+        };
+        let plain = picked.filter(|r| r.kind != RedeemKind::Tts);
+        let text = if plain.is_some() {
+            String::new()
+        } else {
+            let banned = self.mod_settings()?.words;
+            let Some(text) = s.tts.speech(&banned, "Moomu", &message) else {
+                return Ok(Err(
+                    "Nothing in that message would be read, so the viewer would get their points back."
+                        .into(),
+                ));
+            };
+            text
         };
         let at = now();
-        let title = s
-            .tts_redeem()
+        let title = plain
+            .or(s.tts_redeem())
             .map(|r| r.title.clone())
             .unwrap_or_else(|| "Text to speech".into());
+        let cost = plain.or(s.tts_redeem()).map(|r| f64::from(r.cost));
+        // A plain redeem's test shows a message only when viewers type one.
+        let message = match plain {
+            Some(r) if !r.input || message.trim().is_empty() => None,
+            _ => Some(message),
+        };
         let event = Event {
             id: format!("sylva:test:redeem:{at}:{}", random_hex(6)?),
             channel: self.key().unwrap_or_default(),
@@ -590,18 +634,21 @@ impl ChannelDo {
                 login: "moomu".into(),
                 display_name: "Moomu".into(),
             }),
-            amount: s.tts_redeem().map(|r| f64::from(r.cost)),
+            amount: cost,
             currency: None,
-            message: Some(message),
+            message,
             tier: None,
             gifted: false,
             sender: None,
             redemption: Some(title),
             chat: None,
-            raw: Value::Null,
+            raw: plain.map_or(Value::Null, |r| json!({ "moomuRedeem": r.id })),
         };
         let probe = event.clone();
         self.ingest(event).await?;
+        if plain.is_some() {
+            return Ok(Ok(text));
+        }
         if self.redeem_speech(&probe).is_none() {
             return Ok(Err(
                 "The voice did not answer, so nothing played. Try again in a minute.".into(),

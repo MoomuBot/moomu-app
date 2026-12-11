@@ -18,12 +18,15 @@
 //
 // The code gets `Moomu`:
 //   Moomu.fields        the widget's settings, by key
+//   Moomu.site          Moomu's own address, for its fonts and files
 //   Moomu.data          what the overlay knows now: recent, latest, top, chat, goal
 //   Moomu.on(type, fn)  type: 'event' (every live event), a kind such as
 //                       'follow', 'subscriber', 'cheer', 'raid', 'chat',
 //                       'communityGift', 'tip', 'redemption'; 'data', 'top';
-//                       'alert' when the widget plays alerts; and 'fields'
-//                       (new settings from the editor, applied in place)
+//                       'alert' when the widget plays alerts; 'speaking'
+//                       when an alert's message starts being read aloud;
+//                       and 'fields' (new settings from the editor,
+//                       applied in place)
 //   Moomu.done()        an alert is over: the queue moves on
 //   Moomu.shown()       an alert is on screen now: its sound plays. Only for
 //                       widgets that set Moomu.paced = true, which also means
@@ -53,6 +56,7 @@
   window.Moomu = window.Sylva = {
     fields: {},
     data: null,
+    site: '',
     paced: false,
     on(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
     done(id) {
@@ -271,6 +275,8 @@
         const id = f.id;
         setTimeout(() => { if (current === id) window.Moomu.done(id); }, (f.view && f.view.durationMs) || 5000);
       }
+    } else if (f.type === 'speaking') {
+      emit('speaking', { id: f.id });
     } else if (f.type === 'stop') {
       emit('stop', { id: f.id });
       if (current === f.id) current = null;
@@ -305,6 +311,7 @@
   let placeholders = false;
   const load = async (f) => {
     if (typeof f.site === 'string' && /^https?:\/\/[\w.:-]+$/.test(f.site)) site = f.site;
+    window.Moomu.site = site;
     alertsMode = !!f.alerts;
     fieldsText = f.fields || '';
     placeholders = /\{\{\s*[\w.-]+\s*\}\}/.test([f.html, f.css, f.js].join('\n'));

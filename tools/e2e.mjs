@@ -1823,7 +1823,7 @@ if (!fake || !usesFake) {
     assert.equal(tryIt.status, 400);
     assert.match(await tryIt.text(), /points back/);
 
-    // A redemption of a reward Moomu did not make is a plain alert and is left alone.
+    // A redemption of a reward Moomu did not make shows on the redeems overlay and is left alone.
     const other = randomUUID();
     await sendEventSub({ subType: 'channel.channel_points_custom_reward_redemption.add', condition: { broadcaster_user_id: tid },
       event: { id: other, broadcaster_user_id: tid, broadcaster_user_login: FAKE_USER.login, broadcaster_user_name: FAKE_USER.display_name,
@@ -1835,6 +1835,70 @@ if (!fake || !usesFake) {
     // Switched off: the reward is paused on Twitch, not deleted.
     v = await (await post(`${base}/redeems`, { ...v.settings, redeems: [{ ...v.settings.redeems[0], enabled: false }] })).json();
     assert.equal(fake.state.rewards.get(rewardId).is_enabled, false);
+  });
+
+  await check('point redeems play on their own overlay link, one at a time, never on the alert link', async () => {
+    const tid = FAKE_USER.id;
+    const key = `twitch:${tid}`;
+    const base = `/v1/channels/${key}`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    const alerts = new Client(key, 'overlay');
+    const redeems = new Client(key, 'redeems');
+    await Promise.all([alerts.opened, redeems.opened]);
+    await Promise.all([alerts.ready(), redeems.ready()]);
+
+    // The redemption that waited (a reward Moomu did not make) plays on the redeems link.
+    const first = await redeems.next((f) => f.type === 'redeem');
+    assert.equal(first.view.reward, 'Posture check');
+    assert.equal(first.view.platform, 'twitch');
+    assert.equal(first.view.icon, 'gem', 'a reward Moomu did not make gets the gem');
+    assert.equal(first.view.cost, '10');
+    assert.match(first.view.iconSvg, /<(path|circle|polyline|rect|line)/);
+    const state = await getJson(`${base}/state`);
+    assert.equal(state.redeemPlaying, first.alertId);
+    assert.equal(state.redeemOverlaysConnected, 1);
+    alerts.ack(first.alertId); // the alert link cannot end a redemption
+    await sleep(200);
+    assert.equal((await getJson(`${base}/state`)).redeemPlaying, first.alertId);
+    redeems.ack(first.alertId);
+    await redeems.next((f) => f.type === 'state' && f.redeemPlaying == null);
+
+    // A redeem with its own icon, shown icon only, from the dashboard's Try on stream.
+    let v = await getJson(`${base}/redeems`);
+    assert.ok(v.icons.some((i) => i.id === 'heart'), 'the page gets the icons to pick from');
+    assert.equal(v.settings.overlay.enabled, true, 'redemptions show by default');
+    v = await (await post(`${base}/redeems`, { ...v.settings, redeems: [...v.settings.redeems,
+      { id: '', kind: 'plain', title: 'Stretch', prompt: '', cost: 50, enabled: true, input: false, cooldown: 0, twitch: true, kick: false,
+        onTwitch: { id: '', error: '' }, onKick: { id: '', error: '' }, icon: 'heart', iconOnly: true },
+      { id: '', kind: 'plain', title: 'Bad icon', prompt: '', cost: 50, enabled: false, input: false, cooldown: 0, twitch: false, kick: false,
+        onTwitch: { id: '', error: '' }, onKick: { id: '', error: '' }, icon: '<script>', iconOnly: false }] })).json();
+    const stretch = v.settings.redeems.find((r) => r.title === 'Stretch');
+    assert.equal(stretch.icon, 'heart');
+    assert.equal(v.settings.redeems.find((r) => r.title === 'Bad icon').icon, '', 'an unknown icon is dropped');
+    const tryIt = await post(`${base}/redeems/test`, { message: '', redeem: stretch.id });
+    assert.equal(tryIt.status, 200);
+    const shown = await redeems.next((f) => f.type === 'redeem' && f.view.reward === 'Stretch');
+    assert.equal(shown.view.icon, 'heart');
+    assert.equal(shown.view.iconOnly, true);
+    assert.equal(shown.view.platform, 'moomu');
+    redeems.ack(shown.alertId);
+
+    // Nothing from the redeems queue reached the alert link.
+    await sleep(200);
+    assert.ok(!alerts.frames.some((f) => f.type === 'redeem' || (f.type === 'play' && f.event?.kind === 'redemption')),
+      'the alert link never plays a redemption');
+
+    // Switched off for the stream: tries are refused in plain words.
+    v = await (await post(`${base}/redeems`, { ...v.settings, overlay: { ...v.settings.overlay, enabled: false } })).json();
+    const off = await post(`${base}/redeems/test`, { message: '', redeem: stretch.id });
+    assert.equal(off.status, 400);
+    assert.match(await off.text(), /Show on stream/);
+    await post(`${base}/redeems`, { ...v.settings, overlay: { ...v.settings.overlay, enabled: true },
+      redeems: v.settings.redeems.filter((r) => r.kind === 'tts' || r.title === 'Stretch') });
+    await Promise.all([alerts.close(), redeems.close()]);
   });
 
   await check('sign in can return to the device page, and only to Moomu pages', async () => {

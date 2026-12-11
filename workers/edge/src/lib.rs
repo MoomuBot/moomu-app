@@ -100,7 +100,8 @@ const OVERLAY_FRAME_HTML: &str = include_str!("../overlay/frame.html");
 
 /// The built-in alerts and chat widgets, the same code the editor adds. The
 /// overlay shows them for its alert box and chat box, and for a channel that
-/// has not published a layout yet.
+/// has not published a layout yet. The redeems widget is the redeems
+/// overlay (`&widget=redeems`).
 fn overlay_html() -> &'static str {
     static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PAGE.get_or_init(|| {
@@ -120,6 +121,7 @@ fn overlay_html() -> &'static str {
         let defaults = serde_json::json!({
             "alerts": widget!("pill-alerts", "Pill alerts", true),
             "chat": widget!("twitch-chat", "Chat", false),
+            "redeems": widget!("moomu-redeems", "Point redeems", true),
         });
         // Inside a script tag, "</" could end the script early.
         let json = defaults.to_string().replace("</", "<\\/");

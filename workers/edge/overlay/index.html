@@ -186,21 +186,23 @@
   const preloadSound = (view) => { if (view && view.sound && !soundOff) audioFor(view.sound); };
   // A tip's message read aloud, after the alert's own sound.
   let speaking = null, speakTimer = null;
-  const speak = (view) => {
+  // `onStart` hears when the voice starts, so words on screen can follow it.
+  const speak = (view, onStart) => {
     if (!view || !view.tts || soundOff) return;
     const t = new Audio(`${location.origin}/tts/${key}/${encodeURIComponent(view.tts)}`);
     const vol = view.ttsVolume === undefined ? view.volume : view.ttsVolume;
     t.volume = Math.min(1, Math.max(0, (vol === undefined ? 70 : vol) / 100));
+    if (onStart) t.addEventListener('playing', () => { if (speaking === t) onStart(); }, { once: true });
     speaking = t;
     const p = t.play();
     if (p && p.catch) p.catch(() => {});
   };
-  const playSound = (view) => {
+  const playSound = (view, onSpeak) => {
     stopSound();
     if (!view || soundOff) return;
     // The streamer's chosen wait between the alert sound and the message.
     const wait = Math.min(10000, Math.max(0, Number(view.ttsDelayMs) || 0));
-    if (!view.sound) { speakTimer = setTimeout(() => speak(view), 400 + wait); return; }
+    if (!view.sound) { speakTimer = setTimeout(() => speak(view, onSpeak), 400 + wait); return; }
     const a = audioFor(view.sound);
     a.volume = Math.min(1, Math.max(0, (view.volume === undefined ? 70 : view.volume) / 100));
     try { a.currentTime = 0; } catch (x) { /* not loaded yet */ }
@@ -210,7 +212,7 @@
         if (done || playing !== a) return;
         done = true;
         clearTimeout(speakTimer);
-        speakTimer = setTimeout(() => { if (playing === a) speak(view); }, wait);
+        speakTimer = setTimeout(() => { if (playing === a) speak(view, onSpeak); }, wait);
       };
       a.onended = next;
       // A long sound should not hold the message back for ever.
@@ -516,7 +518,9 @@
           const id = m.data.id;
           timer = setTimeout(() => finish(id), 38000);
         }
-        playSound(p.view);
+        // The widget hears when the message starts being read aloud.
+        const aid = p.f.alertId;
+        playSound(p.view, () => { if (current === aid) post({ type: 'speaking', id: aid }); });
         if (onShown) onShown(p.f);
       } else if (m.data.type === 'done') finish(m.data.id);
     };
@@ -648,21 +652,39 @@
   };
   const setState = (role, s) => { states[role] = s; showStatus(); };
 
-  // The alert connection, for the alert box.
-  function alertConnection(box) {
-    const conn = socket('overlay', (f) => {
-      if (f.type === 'play') box.play(f);
+  // The alert connection, for the alert box. The redeems overlay uses the
+  // same with role `redeems`: it gets `redeem` frames from a queue of its own.
+  function alertConnection(box, role = 'overlay') {
+    const label = role === 'redeems' ? 'redeems' : 'alerts';
+    const conn = socket(role, (f) => {
+      if (f.type === 'play' || f.type === 'redeem') box.play(f);
       else if (f.type === 'stop') box.stop(f.alertId);
       else if (f.type === 'ready' || f.type === 'state') {
         const s = f.state || f;
         soundOff = !!s.muted;
         if (soundOff) stopSound();
         if (box.mute) box.mute(!!s.muted);
-        setState('alerts', `${s.queued} queued${s.paused ? ', paused' : ''}${s.muted ? ', muted' : ''}`);
-      } else if (f.type === 'open') setState('alerts', 'connected');
-      else if (f.type === 'closed') setState('alerts', f.replaced ? 'this link was replaced' : 'reconnecting');
+        const queued = role === 'redeems' ? (s.redeemsQueued || 0) : s.queued;
+        setState(label, `${queued} queued${s.paused ? ', paused' : ''}${s.muted ? ', muted' : ''}`);
+      } else if (f.type === 'open') setState(label, 'connected');
+      else if (f.type === 'closed') setState(label, f.replaced ? 'this link was replaced' : 'reconnecting');
     });
     return conn;
+  }
+
+  /* ---------------- Redeems overlay ---------------- */
+  // `&widget=redeems`: channel point redemptions and text to speech, one at
+  // a time, drawn by Moomu's built-in redeems widget.
+  function redeemsPage(page) {
+    const host = el('div', 'stage-fill');
+    page.appendChild(host);
+    let conn = null;
+    const ack = (aid) => { if (conn && conn.send({ type: 'ack', alertId: aid })) window.moomu.acked.push(aid); };
+    const code = Object.assign({}, DEFAULTS.redeems, { alerts: true });
+    const w = customWidget(host, { widget: 'custom', code }, ack);
+    conn = alertConnection(w, 'redeems');
+    window.moomu.overlay = 'redeems';
+    setState('overlay', 'Point redeems');
   }
 
   // The widget connection: data on connect, then live events, fanned out
@@ -775,6 +797,10 @@
     // One widget filling the source.
     const host = el('div', 'fill-page');
     root.appendChild(host);
+    if (widget === 'redeems' && DEFAULTS && DEFAULTS.redeems) {
+      redeemsPage(host);
+      return;
+    }
     // `&overlay=<id>` shows one of the streamer's overlays. The plain link is
     // the built-in alerts overlay and `&widget=chat` the built-in chat, so
     // links made before overlays existed keep working.
