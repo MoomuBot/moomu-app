@@ -78,7 +78,7 @@ export function TipsPage() {
     if (ch.can.own) api.media(ch.key).then(setFiles).catch(() => {});
   }, [ch.key, ch.can.own]);
 
-  // The Twitch offline image, the default banner (the public page knows it).
+  // The channel's offline image, the default banner (the public page knows it).
   useEffect(() => {
     if (ch.login) api.publicTip(ch.login).then((p) => setTwitchBanner(p.banner || '')).catch(() => {});
   }, [ch.login]);
@@ -429,7 +429,7 @@ function PageTab({ draft, set, files, upload, channel, name, twitchAvatar, twitc
       {menu && (
         <ImageMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}
           title={menu.target === 'avatar' ? 'Picture' : menu.target === 'banner' ? 'Banner' : 'Background'}
-          defaults={menu.target === 'avatar' ? [['', 'Twitch picture']] : menu.target === 'banner' ? [['', 'Twitch offline image'], ['none', 'No banner']] : [['', 'No image']]}
+          defaults={menu.target === 'avatar' ? [['', 'Channel picture']] : menu.target === 'banner' ? [['', 'Channel offline image'], ['none', 'No banner']] : [['', 'No image']]}
           value={menu.target === 'avatar' ? draft.avatar : menu.target === 'banner' ? draft.banner : draft.background}
           images={images} channel={channel}
           onPick={(v) => choose(menu.target, v)}

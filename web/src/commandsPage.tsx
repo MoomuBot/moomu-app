@@ -78,7 +78,7 @@ export function CommandsBody({ data }: { data: PublicCommands }) {
       </div>
       <p className="cmds-count" aria-live="polite">
         {shown.length === all.length ? `${num(all.length)} commands` : `${num(shown.length)} of ${num(all.length)} commands`}
-        <span className="faint"> · type them in {data.channel}’s Twitch chat</span>
+        <span className="faint"> · type them in {data.channel}’s chat</span>
       </p>
       {shown.length === 0
         ? <p className="empty">{all.length === 0 ? 'No commands yet.' : 'No command matches that.'}</p>

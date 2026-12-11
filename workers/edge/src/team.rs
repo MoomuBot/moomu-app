@@ -88,7 +88,10 @@ async fn apply(env: &Env, change: TeamChange, remove: bool) -> Result<()> {
 }
 
 /// Add someone by their Twitch name, or change their role.
-pub async fn add(mut req: Request, env: &Env, key: &str) -> Result<Response> {
+///
+/// `own` is the owner as their channel shows them, for a channel made with
+/// Kick or YouTube (Twitch has no account for them to look up).
+pub async fn add(mut req: Request, env: &Env, key: &str, own: Option<Person>) -> Result<Response> {
     let Ok(body) = req.json::<AddRequest>().await else {
         return Response::error("Send a Twitch name and a role", 400);
     };
@@ -99,13 +102,12 @@ pub async fn add(mut req: Request, env: &Env, key: &str) -> Result<Response> {
     };
     let owner_id = key.strip_prefix("twitch:").unwrap_or_default();
     let app = App::new(env).await?;
-    let (status, v) = app
-        .helix(
-            Method::Get,
-            &format!("/users?id={owner_id}&login={login}"),
-            None,
-        )
-        .await?;
+    let query = if owner_id.is_empty() {
+        format!("/users?login={login}")
+    } else {
+        format!("/users?id={owner_id}&login={login}")
+    };
+    let (status, v) = app.helix(Method::Get, &query, None).await?;
     if status != 200 {
         return Response::error("Twitch did not answer. Try again in a minute.", 502);
     }
@@ -113,7 +115,7 @@ pub async fn add(mut req: Request, env: &Env, key: &str) -> Result<Response> {
         .as_array()
         .map(|a| a.iter().filter_map(person).collect())
         .unwrap_or_default();
-    let Some(owner) = people.iter().find(|p| p.id == owner_id).cloned() else {
+    let Some(owner) = own.or_else(|| people.iter().find(|p| p.id == owner_id).cloned()) else {
         return Response::error("Twitch did not answer. Try again in a minute.", 502);
     };
     let Some(member) = people.iter().find(|p| p.login == login).cloned() else {

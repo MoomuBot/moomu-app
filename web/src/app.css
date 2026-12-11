@@ -299,3 +299,4 @@ html .ta-swatch.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--accent)
 .evbox.pf-kick { --h: #53fc18; --hd: #0b0e0f; }
 .evbox.pf-youtube { --h: #ff0000; --hd: #ffffff; }
 .evbox.pf-moomu { --h: var(--accent); --hd: var(--on-accent); }
+.device-signin { display: flex; flex-direction: column; gap: 8px; }

@@ -99,3 +99,6 @@ html:has(.lp){scroll-behavior:smooth}
 
 /* Nothing keeps moving while the tab is hidden */
 :root[data-hidden] .lp *, :root[data-hidden] .lp { animation-play-state: paused !important; }
+/* Sign in: three equal choices, one per platform. The platform's own colour
+   sits only on its mark, so no choice reads as the main one. */
+.lp-faint a{color:#ececed;text-decoration:underline;text-underline-offset:3px}

@@ -2,7 +2,7 @@
 // a code. Signed out visitors sign in first and come back here.
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Me } from './api';
+import { api, PLATFORM_NAMES, SIGNIN_PLATFORMS, type Me } from './api';
 import { Link } from './router';
 import { SiteFooter } from './site';
 import { errorText, Icon, Logo, SkelRows } from './ui';
@@ -48,8 +48,9 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
     setError(null);
     try {
       const r = await api.deviceDecide(step.code, approve);
-      // The apps sign in to Twitch and Kick through Moomu, so the first app
-      // goes on to Twitch once to allow that. It comes back to the dashboard.
+      // The apps borrow the channel's Twitch sign in from Moomu, so when Twitch
+      // is linked the first app goes on to Twitch once to allow that. It comes
+      // back to the dashboard.
       if (r.approved && r.allowTwitch?.startsWith('/auth/twitch/start')) {
         location.assign(r.allowTwitch);
         return;
@@ -68,7 +69,7 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
   };
 
   const next = `/device${code.trim() ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : ''}`;
-  const signIn = `/auth/twitch/start?next=${encodeURIComponent(next)}`;
+  const signIn = (p: string) => `/auth/${p}/start?next=${encodeURIComponent(next)}`;
 
   return (
     <div className="site">
@@ -88,7 +89,11 @@ export function DevicePage({ me }: { me: Me | null | undefined }) {
             <>
               <h1 id="device-title">Connect an app</h1>
               <p className="card-text">Sign in to Moomu first, then you can approve the app that showed you a code.</p>
-              <a className="btn primary lg full" href={signIn}><Icon id="twitch" />Continue with Twitch</a>
+              <div className="device-signin" role="group" aria-label="Sign in with">
+                {SIGNIN_PLATFORMS.map((p) => (
+                  <a key={p} className="btn lg full" href={signIn(p)}><Icon id={p} />Continue with {PLATFORM_NAMES[p]}</a>
+                ))}
+              </div>
             </>
           )}
 

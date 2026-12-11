@@ -234,7 +234,7 @@ function OtherImport({ service }: { service: Exclude<Service, 'streamelements'> 
         <Row title="Stays behind" desc={honest.stays} />
       </Sect>
       {byName ? (
-        <Sect title={`Your channel on ${label}`} foot="Usually the same as your Twitch name.">
+        <Sect title={`Your channel on ${label}`} foot="Usually the same as your channel name.">
           <form className="gr" onSubmit={(e) => { e.preventDefault(); void run(); }}>
             <label className="sr-only" htmlFor="migrate-login">{`Channel name on ${label}`}</label>
             <input id="migrate-login" className="input" autoComplete="off" spellCheck={false} placeholder="Channel name" value={login} onChange={(e) => setLogin(e.target.value)} style={{ flex: 1, minWidth: 0 }} />

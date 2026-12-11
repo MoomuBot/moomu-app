@@ -16,6 +16,7 @@ pub mod games;
 pub mod giveaway;
 pub mod import;
 pub mod kick;
+pub mod login;
 pub mod loyalty;
 pub mod media;
 pub mod migrate;
@@ -33,6 +34,7 @@ pub mod tiktok;
 pub mod tips;
 pub mod translate;
 pub mod twitch;
+pub mod weather;
 pub mod widgets;
 pub mod youtube;
 

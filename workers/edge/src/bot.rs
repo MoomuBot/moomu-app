@@ -247,9 +247,17 @@ pub(crate) fn badges(raw: &serde_json::Value) -> Vec<String> {
 }
 
 impl ChannelDo {
+    /// The channel's Twitch user id: the one it was made with, or the
+    /// Twitch account linked to a channel made with another platform.
     pub(crate) fn broadcaster_id(&self) -> Option<String> {
-        self.key()
-            .and_then(|k| k.strip_prefix("twitch:").map(String::from))
+        let key = self.key()?;
+        if let Some(id) = key.strip_prefix("twitch:") {
+            return Some(id.into());
+        }
+        self.linked(moomu_core::Platform::Twitch)
+            .ok()
+            .flatten()
+            .map(|a| a.id)
     }
 
     pub(crate) fn bot_settings(&self) -> Result<BotSettings> {

@@ -32,9 +32,18 @@ export interface MoomuEvent {
 }
 
 export type EventPlatform = 'twitch' | 'sylva' | 'stripe' | LinkPlatform;
-/** Platforms a channel can link next to Twitch. */
-export type LinkPlatform = 'kick' | 'youtube';
-export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', youtube: 'YouTube' };
+/** Platforms a channel can link. None is the main one: a channel is made
+ * with whichever the streamer signed in with, and links the rest. */
+export type LinkPlatform = 'kick' | 'twitch' | 'youtube';
+export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube' };
+/** The platforms someone can sign in to Moomu with, in alphabetical order. */
+export const SIGNIN_PLATFORMS = ['kick', 'twitch', 'youtube'] as const;
+export type SignInPlatform = typeof SIGNIN_PLATFORMS[number];
+/** The platform a channel was made with, read from its key. */
+export function homePlatform(key: string): SignInPlatform | null {
+  const p = key.split(':')[0];
+  return (SIGNIN_PLATFORMS as readonly string[]).includes(p) ? p as SignInPlatform : null;
+}
 export interface ChatMeta {
   messageId?: string;
   /** `#rrggbb`. */
@@ -50,7 +59,7 @@ export interface ChatMeta {
 
 /** What Moomu can do on a platform through its official API. */
 export interface PlatformCaps {
-  platform: LinkPlatform | 'twitch';
+  platform: LinkPlatform;
   chatRead: boolean; chatSend: boolean; follows: boolean; subs: boolean; tips: boolean;
   raids: boolean; redemptions: boolean; moderation: boolean; liveStatus: boolean;
 }
@@ -66,6 +75,8 @@ export interface PlatformView {
   capabilities: PlatformCaps;
   /** Kick only: Moomu Chat and Moomu Control may change the title too. */
   canEditTitle?: boolean;
+  /** The platform the channel was made with. Its link stays while the account does. */
+  home?: boolean;
   account?: LinkedAccount;
   /** Off: the link stays, but Moomu ignores the platform until it is switched on. */
   enabled: boolean;
@@ -440,6 +451,30 @@ export type Feature = 'follows' | 'subs' | 'cheers' | 'chat' | 'raids' | 'stream
 export interface FeatureStatus { feature: Feature; on: boolean; problems: string[] }
 
 /** An error with the server's own words, ready for a toast. */
+/** What a sign-in step answers: where to go next, or that a second step is needed. */
+export interface LoginResult { next?: string; twoFactor?: boolean; sent?: boolean }
+export interface SignInPasskey { id: string; name: string; synced: boolean; createdAt: number; lastUsedAt: number | null }
+export interface SignInOverview {
+  email: string | null;
+  emailVerifiedAt: number | null;
+  password: boolean;
+  passwordUpdatedAt: number | null;
+  totp: boolean;
+  totpSince: number | null;
+  recoveryLeft: number;
+  passkeys: SignInPasskey[];
+  platforms: { platform: string; login: string; displayName: string }[];
+  emailReady: boolean;
+  /** Until when changes need no new check that it's you. */
+  recentUntil: number | null;
+  /** Ways in: linked platforms, the email address and each passkey. */
+  methods: number;
+  sessions: number;
+  operator: boolean;
+  rpId: string;
+  recoveryCodes?: string[];
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly body?: unknown) {
     super(message);
@@ -462,7 +497,8 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   let data: unknown = text;
   try { data = text ? JSON.parse(text) : null; } catch { /* plain text error */ }
   if (!res.ok) {
-    const message = typeof data === 'string' && data ? data : `Request failed (${res.status})`;
+    const said = data && typeof data === 'object' ? (data as { error?: unknown }).error : undefined;
+    const message = typeof data === 'string' && data ? data : typeof said === 'string' && said ? said : `Request failed (${res.status})`;
     throw new ApiError(message, res.status, data);
   }
   return data as T;
@@ -472,6 +508,13 @@ const ch = (key: string) => `/v1/channels/${encodeURIComponent(key)}`;
 
 export const api = {
   me: () => request<Me>('GET', '/v1/me'),
+  /** Sign-in without a platform: workers/edge/src/login.rs. */
+  login: <T = LoginResult>(path: string, body?: unknown) =>
+    body === undefined ? request<T>('GET', `/v1/login/${path}`) : request<T>('POST', `/v1/login/${path}`, body),
+  /** Settings > Sign-in & security. Every change answers the new overview. */
+  signInSettings: <T = SignInOverview>(path = '', body?: unknown) =>
+    body === undefined ? request<T>('GET', `/v1/account/sign-in${path ? '/' + path : ''}`)
+      : request<T>('POST', `/v1/account/sign-in/${path}`, body),
   signOut: () => request<unknown>('POST', '/auth/sign-out'),
   deleteAccount: (confirm: string) => request<{ deleted: boolean }>('POST', '/v1/account/delete', { confirm }),
   history: (key: string, filter: 'alerts' | 'chat', limit: number, before?: number, q?: string) => {
@@ -600,7 +643,8 @@ export const api = {
   restoreScene: (key: string, version: number) => request<SceneState>('POST', `${ch(key)}/scene/restore/${version}`),
   overlay: (key: string) => request<{ url: string }>('GET', `${ch(key)}/overlay`),
   rotateOverlay: (key: string) => request<{ url: string }>('POST', `${ch(key)}/overlay/rotate`),
-  twitch: (key: string) => request<{ features: FeatureStatus[] }>('GET', `${ch(key)}/twitch`),
+  /** `linked` is false when the channel has no Twitch linked. */
+  twitch: (key: string) => request<{ features: FeatureStatus[]; linked?: boolean }>('GET', `${ch(key)}/twitch`),
   twitchSubscribe: (key: string) => request<{ features: FeatureStatus[] }>('POST', `${ch(key)}/twitch/subscribe`),
   socketUrl: (key: string) =>
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${ch(key)}/ws`,

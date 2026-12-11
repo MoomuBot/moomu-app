@@ -9,7 +9,8 @@ import { Logo, Wordmark } from './ui';
 import { MARK64 } from './wordmark';
 import './landing.css';
 
-const START = '/auth/twitch/start';
+/** The sign in page, where the streamer picks the platform they use. */
+const START = '/signin';
 
 /** Where the Moomu Control download buttons point: the latest GitHub
  * Release, which lists the installer for each system. */
@@ -31,7 +32,8 @@ export function Landing({ signedIn, error, notice, notFound }: {
   }, [notFound]);
 
   useEffect(() => {
-    document.title = notFound ? 'Page not found \u00b7 Moomu' : 'Moomu \u00b7 Alerts, chat bot and tips for Twitch';
+    document.title = notFound ? 'Page not found \u00b7 Moomu'
+      : 'Moomu \u00b7 Alerts, chat bot and tips for Kick, Twitch and YouTube';
   }, [notFound]);
 
   const header = (
@@ -92,15 +94,15 @@ export function Landing({ signedIn, error, notice, notFound }: {
         <p style={{ margin: '22px 0 0', fontSize: '18px', lineHeight: '28px', color: '#c7cacd', maxWidth: '620px' }}>Moomu brings your alerts, overlays, chat bot and tips together, so you can stop juggling tools and get back to your stream.</p>
         <div className="lp-stack-m" style={{ marginTop: '32px', display: 'flex', gap: '10px', alignItems: 'center', justifyContent: 'center' }}>
           <a className="lp-btn lp-btn-primary" href={home}>
-            <svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"></path></svg>
-            {signedIn ? 'Open dashboard' : 'Continue with Twitch'}
+            <svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+            {signedIn ? 'Open dashboard' : 'Get started'}
           </a>
           <a className="lp-btn lp-btn-dark" href="#desktop">
             <svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
             Get Moomu Control
           </a>
         </div>
-        <p className="lp-faint" style={{ margin: '16px 0 0', fontSize: '13px' }}>Free, always. Sign in with Twitch to get started.</p>
+        <p className="lp-faint" style={{ margin: '16px 0 0', fontSize: '13px' }}>Free, always. Sign in with Kick, Twitch or YouTube to get started.</p>
         {error && <p className="lp-alert" role="alert">{error}</p>}
         {notice && <p className="lp-note" role="status">{notice}</p>}
       </div>
@@ -259,13 +261,13 @@ export function Landing({ signedIn, error, notice, notFound }: {
             <a className="lp-btn lp-btn-primary" href={DESKTOP_DOWNLOAD}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>Download for Windows</a>
             <a className="lp-btn lp-btn-dark" href={DESKTOP_DOWNLOAD}>macOS and Linux</a>
           </div>
-          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Moomu Chat is out too: Twitch, Kick and YouTube chat in one light window, with mod tools built in. <a href={CHAT_DOWNLOAD}>Get Moomu Chat</a></p>
+          <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '14px', lineHeight: '22px' }}>Moomu Chat is out too: Kick, Twitch and YouTube chat in one light window, with mod tools built in. <a href={CHAT_DOWNLOAD}>Get Moomu Chat</a></p>
         </div>
         <div style={{ position: 'relative' }}>
           <div aria-hidden="true" className="lp-blob lp-b2" style={{ width: '520px', height: '360px', left: '50%', top: '50%', margin: '-180px 0 0 -260px', background: 'radial-gradient(closest-side, rgba(58,95,217,.35), rgba(58,95,217,0))' }}></div>
           <div className="lp-apps">
-            <figure className="lp-shot lp-shot-back"><img src="/apps/moomu-chat.webp" width={420} height={820} loading="lazy" decoding="async" alt="Moomu Chat with Twitch, YouTube and Kick chat in one list and a poll pinned on top" /></figure>
-            <figure className="lp-shot lp-shot-front"><img src="/apps/moomu-control.webp" width={420} height={760} loading="lazy" decoding="async" alt="Moomu Control with viewers on Twitch, Kick and YouTube, the next ad break and recent activity" /></figure>
+            <figure className="lp-shot lp-shot-back"><img src="/apps/moomu-chat.webp" width={420} height={820} loading="lazy" decoding="async" alt="Moomu Chat with Kick, Twitch and YouTube chat in one list and a poll pinned on top" /></figure>
+            <figure className="lp-shot lp-shot-front"><img src="/apps/moomu-control.webp" width={420} height={760} loading="lazy" decoding="async" alt="Moomu Control with viewers on Kick, Twitch and YouTube, the next ad break and recent activity" /></figure>
           </div>
         </div>
       </div>
@@ -298,7 +300,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <details className="lp-card" open><summary>Is Moomu free?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes, and it stays free.</p></details>
           <details className="lp-card"><summary>Does Moomu take a cut of my tips?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Tips go straight to your Stripe account. Only Stripe's standard processing fees apply.</p></details>
           <details className="lp-card"><summary>Do I need to download anything?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>No. Moomu runs in your browser and works with OBS or any streaming software that supports browser sources. Moomu Control is optional.</p></details>
-          <details className="lp-card"><summary>Which platforms does Moomu support?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Twitch, with more on the way.</p></details>
+          <details className="lp-card"><summary>Which platforms does Moomu support?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Kick, Twitch and YouTube. Sign in with the one you stream on most and link the others, so your alerts, chat and commands follow you everywhere.</p></details>
           <details className="lp-card"><summary>Can my moderators help run things?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes. Invite them and choose what each person can see and change.</p></details>
           <details className="lp-card"><summary>Can I bring my StreamElements setup?<svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></summary><p>Yes. Commands, timers, loyalty points and stream history come over in one step.</p></details>
         </div>
@@ -315,8 +317,8 @@ export function Landing({ signedIn, error, notice, notFound }: {
       <div aria-hidden="true" className="lp-wordmark" style={{ position: 'absolute', left: '0', right: '0', top: '40px', display: 'flex', justifyContent: 'center', fontSize: '300px', color: 'rgba(255,255,255,.035)' }}><Wordmark /></div>
       <div className="lp-wrap" style={{ position: 'relative', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <h2 className="lp-h2" style={{ margin: '60px 0 0', fontSize: '44px', lineHeight: '50px', fontWeight: '500', letterSpacing: '-0.03em' }}>Your whole stream, in one calm place.</h2>
-        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px' }}>Sign in with Twitch and have Moomu running on your stream in minutes.</p>
-        <a className="lp-btn lp-btn-primary" href={home} style={{ marginTop: '28px' }}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"></path></svg>{signedIn ? 'Open dashboard' : 'Continue with Twitch'}</a>
+        <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '17px' }}>Sign in with Kick, Twitch or YouTube and have Moomu running on your stream in minutes.</p>
+        <a className="lp-btn lp-btn-primary" href={home} style={{ marginTop: '28px' }}><svg className="lp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>{signedIn ? 'Open dashboard' : 'Get started'}</a>
       </div>
 
       {/* Footer */}
@@ -325,13 +327,13 @@ export function Landing({ signedIn, error, notice, notFound }: {
           <div className="lp-g4" style={{ gap: '32px' }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', color: '#fff', fontSize: '26px' }}><Logo /></div>
-              <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '14px', lineHeight: '22px', maxWidth: '240px' }}>The streamer toolkit for Twitch, on the web and on your desktop.</p>
+              <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '14px', lineHeight: '22px', maxWidth: '240px' }}>The streamer toolkit for Kick, Twitch and YouTube, on the web and on your desktop.</p>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Product</span><a href="#features" style={{ color: '#9b9fa5' }}>Features</a><a href="#tips" style={{ color: '#9b9fa5' }}>Tips</a><a href="#desktop" style={{ color: '#9b9fa5' }}>Apps</a><a href="#switching" style={{ color: '#9b9fa5' }}>Switching</a></div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href={home} style={{ color: '#9b9fa5' }}>Sign in</a><a href="/app" style={{ color: '#9b9fa5' }}>Dashboard</a></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href="/signin" style={{ color: '#9b9fa5' }}>Sign in</a><a href="/app" style={{ color: '#9b9fa5' }}>Dashboard</a></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Legal</span><a href="/privacy" style={{ color: '#9b9fa5' }}>Privacy</a><a href="/terms" style={{ color: '#9b9fa5' }}>Terms</a><a href="mailto:contact@moomu.live" style={{ color: '#9b9fa5' }}>contact@moomu.live</a></div>
           </div>
-          <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Moomu.</span><span>Not affiliated with Twitch.</span></div>
+          <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Moomu.</span><span>Not affiliated with Kick, Twitch or YouTube.</span></div>
         </div>
       </footer>
     </section>

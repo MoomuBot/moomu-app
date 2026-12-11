@@ -322,7 +322,8 @@ impl ChannelDo {
         let Some(login) = self.channel_login()? else {
             return Ok(());
         };
-        let Some(key) = self.broadcaster_id().map(|id| format!("twitch:{id}")) else {
+        // The list names channels by their Twitch login.
+        let Some(key) = self.key().filter(|k| k.starts_with("twitch:")) else {
             return Ok(());
         };
         let total = self.chat_meta()?.map_or(0.0, |m| m.total)

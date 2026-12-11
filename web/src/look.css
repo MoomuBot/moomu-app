@@ -1253,6 +1253,34 @@ fieldset.grp:disabled .gr-main { opacity: .5; }
 .device-form { display: flex; flex-direction: column; gap: 16px; }
 .code-input { height: 56px; text-align: center; font: 500 32px/40px var(--mono); letter-spacing: .04em; }
 .device-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* Sign in (/signin) */
+.signin .device-form { gap: 8px; }
+.signin .device-form > .btn.primary { margin-top: 8px; }
+.signin-platforms { display: flex; flex-direction: column; gap: 8px; }
+.signin-platforms .btn svg { width: 20px; height: 20px; }
+.signin-or { display: flex; align-items: center; gap: 16px; color: var(--muted); font-size: 13px; line-height: 20px; }
+.signin-or::before, .signin-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.signin-row { display: flex; justify-content: space-between; gap: 8px; }
+.signin-secret { display: flex; gap: 8px; align-items: center; }
+.signin-secret .input { flex: 1; }
+.row-label { display: inline-flex; align-items: center; gap: 8px; }
+.field-label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ink); }
+
+/* Settings > Sign-in & security */
+.sec-form { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-top: 1px solid var(--line); }
+.sec-form .sec-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.sec-form .input { width: 100%; }
+.sec-check { display: flex; gap: 8px; align-items: center; font-size: 14px; line-height: 20px; color: var(--ink-2); min-height: 44px; }
+.sec-qr { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.sec-qr svg { width: 176px; height: 176px; flex: none; border-radius: var(--radius-sm); background: #fff; }
+.sec-qr .sec-qr-text { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 8px; }
+.sec-key { font: 400 14px/20px var(--mono); word-break: break-all; color: var(--ink); }
+.sec-codes { list-style: none; margin: 0; padding: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font: 400 15px/22px var(--mono); color: var(--ink); background: var(--sunk); border-radius: var(--radius-sm); }
+.sec-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.sec-on { color: var(--accent-text); font-weight: 500; }
+.sec-tile { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--bar); color: var(--ink); }
+.sec-tile svg { width: 20px; height: 20px; }
+@media (max-width: 560px) { .sec-codes { grid-template-columns: 1fr; } .sec-qr svg { width: 160px; height: 160px; } }
 .signin-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .signin-list li { display: flex; gap: 8px; align-items: center; }
 .signin-list svg { width: 20px; height: 20px; color: var(--moss-text); }

@@ -58,8 +58,8 @@ export function RankLookup({ login, unit, onFound }: { login: string; unit: stri
   return (
     <div className="lookup">
       <form className="pub-look" onSubmit={(e) => { e.preventDefault(); void look(); }}>
-        <label className="sr-only" htmlFor="rank-who">Your Twitch name</label>
-        <input id="rank-who" className="input" placeholder="Your Twitch name" maxLength={26} autoComplete="off" spellCheck={false}
+        <label className="sr-only" htmlFor="rank-who">Your name in chat</label>
+        <input id="rank-who" className="input" placeholder="Your name in chat" maxLength={26} autoComplete="off" spellCheck={false}
           value={who} onChange={(e) => { setWho(e.target.value); setFound(null); }} />
         <button className="btn" type="submit" disabled={busy || !who.trim()}>Find my rank</button>
       </form>

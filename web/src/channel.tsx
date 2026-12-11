@@ -6,7 +6,7 @@
 // remembered in this browser, and switching remounts everything below.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type AlertState, type ChannelRef, type Identity, type Me, type Role, type Summary, type MoomuEvent } from './api';
+import { api, homePlatform, type AlertState, type ChannelRef, type Identity, type Me, type Role, type Summary, type MoomuEvent } from './api';
 import { connect } from './realtime';
 import { errorText, useToast } from './ui';
 
@@ -34,11 +34,14 @@ export const ROLE_NAMES: Record<Role, string> = { owner: 'Owner', editor: 'Edito
 export interface Channel {
   key: string;
   me: Me;
-  /** The signed in person's own Twitch identity. */
+  /** The signed in person's own Twitch identity, if they linked one. */
   twitch?: Identity;
+  /** The account the signed in person goes by here: the one on the open
+   * channel's platform when they have it, otherwise the one they signed in with. */
+  identity?: Identity;
   /** The signed in person's own name. */
   you: string;
-  /** The open channel's name, Twitch login and picture. */
+  /** The open channel's name, login on its platform and picture. */
   name: string;
   login: string;
   avatar: string;
@@ -97,9 +100,10 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
 }) {
   const key = open.key;
   const twitch = me.identities.find((i) => i.platform === 'twitch');
-  const you = twitch?.displayName || twitch?.login || 'Streamer';
+  const identity = me.identities.find((i) => i.platform === homePlatform(key)) ?? me.identities[0];
+  const you = identity?.displayName || identity?.login || 'Streamer';
   const name = open.name || open.login || you;
-  const login = open.login || twitch?.login || '';
+  const login = open.login || identity?.login || '';
   const avatar = open.avatar;
   const role = open.role;
   const can = useMemo(() => permissions(role), [role]);
@@ -227,10 +231,10 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
   }, [onSignedOut]);
 
   const value = useMemo<Channel>(() => ({
-    key, me, twitch, you, name, login, avatar, role, can, channels: me.channels, switchTo,
+    key, me, twitch, identity, you, name, login, avatar, role, can, channels: me.channels, switchTo,
     events, chat, summary, alerts, setAlerts, connected, loaded,
     freshFrom, hasMore, loadingMore, loadMore, replay, signOut,
-  }), [key, me, twitch, you, name, login, avatar, role, can, switchTo, events, chat, summary, alerts, connected, loaded, freshFrom, hasMore, loadingMore, loadMore, replay, signOut]);
+  }), [key, me, twitch, identity, you, name, login, avatar, role, can, switchTo, events, chat, summary, alerts, connected, loaded, freshFrom, hasMore, loadingMore, loadMore, replay, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

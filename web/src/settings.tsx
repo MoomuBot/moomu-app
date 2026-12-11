@@ -3,20 +3,22 @@
 // StreamElements and Appearance; Sign out at the foot.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, type AppToken, type FeatureStatus } from './api';
+import { api, ApiError, PLATFORM_NAMES, type AppToken, type SignInPlatform, type FeatureStatus } from './api';
 import { useChannel } from './channel';
 import { MigrateCard } from './migrate';
 import { Link } from './router';
+import { SignInSection } from './signinSettings';
 import { TeamCard } from './team';
 import {
   getDensity, getMotion, getTheme, setDensity, setMotion, setTheme, type Density, type Theme,
 } from './theme';
 import { ago, Avatar, errorText, Icon, Row, Sect, Seg, SkelRows, Switch, useToast } from './ui';
 
-export type SettingsSection = 'account' | 'team' | 'apps' | 'import' | 'appearance';
+export type SettingsSection = 'account' | 'security' | 'team' | 'apps' | 'import' | 'appearance';
 
 const SECTIONS: { id: SettingsSection; label: string; title: string; desc: string; group: 'you' | 'channel'; icon: string; owner?: boolean; words: string }[] = [
   { id: 'account', label: 'Account', title: 'Account', desc: 'Your sign-ins, what Moomu may do on your channel, and leaving Moomu.', group: 'you', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
+  { id: 'security', label: 'Sign-in & security', title: 'Sign-in & security', desc: 'How you sign in to Moomu: email, password, passkeys and two-factor.', group: 'you', icon: 'lock', words: 'sign in login email magic link password passkey two-factor 2fa authenticator totp recovery codes security sessions sign out everywhere' },
   { id: 'apps', label: 'Connected apps', title: 'Connected apps', desc: 'Moomu Chat, Moomu Control and anything else signed in as you.', group: 'you', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
   { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'How the dashboard looks on this device.', group: 'you', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
   { id: 'team', label: 'Team', title: 'Team', desc: 'People who help run your channel, and what each of them can change.', group: 'channel', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
@@ -62,8 +64,8 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
         <div className="settings-side">
           <h2 id="settings-title" className="sr-only">Settings</h2>
           <div className="settings-me">
-            <Avatar name={ch.you} url={ch.twitch?.avatar} />
-            <span className="settings-me-name">{ch.you}<small>{ch.twitch?.login ? 'Signed in with Twitch' : 'Settings'}</small></span>
+            <Avatar name={ch.you} url={ch.identity?.avatar} />
+            <span className="settings-me-name">{ch.you}<small>{ch.identity ? `Signed in with ${PLATFORM_NAMES[ch.identity.platform as SignInPlatform] ?? 'Moomu'}` : 'Settings'}</small></span>
           </div>
           <label className="search settings-search">
             <Icon id="search" />
@@ -101,6 +103,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
           </div>
           <div className="settings-body">
             {current.id === 'account' && <AccountSection />}
+            {current.id === 'security' && <SignInSection />}
             {current.id === 'team' && <TeamCard />}
             {current.id === 'apps' && <ConnectedApps />}
             {current.id === 'import' && <MigrateCard />}
@@ -124,10 +127,10 @@ function AccountSection() {
     <div className="stack">
       <Sect title="Profile">
         <div className="gr">
-          <Avatar name={ch.you} url={ch.twitch?.avatar} />
+          <Avatar name={ch.you} url={ch.identity?.avatar} />
           <div className="gr-main">
             <div className="t1">{ch.you}</div>
-            <div className="t2">Signed in with Twitch as {ch.twitch?.login}</div>
+            <div className="t2">{ch.identity ? `Signed in with ${PLATFORM_NAMES[ch.identity.platform as SignInPlatform] ?? 'Moomu'} as ${ch.identity.login}` : 'Signed in'}</div>
           </div>
         </div>
       </Sect>
@@ -144,9 +147,11 @@ function TwitchEvents() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  // A channel without Twitch linked has no Twitch events to show.
+  const [linked, setLinked] = useState(true);
 
   useEffect(() => {
-    api.twitch(ch.key).then((r) => setFeatures(r.features)).catch(() => setFailed(true));
+    api.twitch(ch.key).then((r) => { setFeatures(r.features); setLinked(r.linked !== false); }).catch(() => setFailed(true));
   }, [ch.key]);
 
   const turnOn = async () => {
@@ -166,6 +171,7 @@ function TwitchEvents() {
 
   const off = features?.filter((f) => !f.on) || [];
   const fix = (off.length > 0 || failed) && ch.can.edit;
+  if (!linked) return null;
   return (
     <Sect
       title="Twitch events"
@@ -192,7 +198,8 @@ function TwitchEvents() {
 
 function DeleteAccount() {
   const ch = useChannel();
-  const login = ch.twitch?.login ?? '';
+  // Any account they sign in with confirms it; show the one they go by here.
+  const login = ch.identity?.login ?? '';
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -219,7 +226,7 @@ function DeleteAccount() {
       {!open ? (
         <Row
           title="Delete your Moomu account"
-          desc={<>Your activity, settings, overlay links and connected apps are deleted at once, and Twitch stops sending Moomu your events. This cannot be undone. <Link href="/privacy">What Moomu keeps</Link></>}
+          desc={<>Your activity, settings, overlay links and connected apps are deleted at once, and the platforms you linked stop sending Moomu your events. This cannot be undone. <Link href="/privacy">What Moomu keeps</Link></>}
         >
           <button className="btn sm danger" type="button" onClick={() => setOpen(true)}>Delete account</button>
         </Row>
