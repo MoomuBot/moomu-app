@@ -453,6 +453,7 @@ impl DurableObject for ChannelDo {
                 | ["public", "chatstats"]
                 | ["public", "profile"]
                 | ["public", "songs"]
+                | ["play"]
                 | ["spotify-callback"]
                 | ["link-callback"]
                 | ["adopt-link"]
@@ -551,6 +552,12 @@ impl DurableObject for ChannelDo {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or_else(|| Date::now().as_millis() as i64 - 86_400_000);
                 Response::from_json(&self.summary(since)?)
+            }
+            (Method::Post, ["play"]) => {
+                let Ok(ask) = req.json::<crate::page_games::PlayAsk>().await else {
+                    return Response::error("That play could not be read", 400);
+                };
+                self.play_page(ask, Date::now().as_millis() as i64)
             }
             (Method::Get, ["public", "media", id]) => self.media_file(id),
             (Method::Get, ["public", "tts", id]) => self.tts_file(id),

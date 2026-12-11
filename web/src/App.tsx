@@ -109,7 +109,7 @@ export function App() {
 const STORE = /^\/s\/([A-Za-z0-9_.-]{1,30})\/?$/;
 const TIP = /^\/tip\/([A-Za-z0-9_.-]{1,30})\/?$/;
 const STATS = /^\/c\/([A-Za-z0-9_.-]{1,30})\/?$/;
-const CHANNEL = /^\/([A-Za-z0-9_.-]{1,30})(?:\/(leaderboard|commands|songs))?\/?$/;
+const CHANNEL = /^\/([A-Za-z0-9_.-]{1,30})(?:\/(leaderboard|commands|songs|games))?\/?$/;
 
 /** Which part of Moomu a path shows: the dashboard, a website page, the tip
  * page, or the landing page (which the not found page is too). index.html does the same

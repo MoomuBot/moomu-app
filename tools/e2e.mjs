@@ -1742,6 +1742,125 @@ if (!fake || !usesFake) {
     return { status: res.status, body: await res.json() };
   };
 
+  await check('the games page plays slots and blackjack with points, decided and paid on the server', async () => {
+    const tid = FAKE_USER.id;
+    const base = `/v1/channels/twitch:${tid}`;
+    const admin = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    const say = (text, who) => sendEventSub(chatLine(tid, { text, ...who }));
+    const mod = { id: '8109', name: 'Modly', badges: ['moderator'] };
+    const gamer = { id: '8121', login: 'gamer', display_name: 'Gamer', profile_image_url: '' };
+    fake.state.users.set(gamer.login, gamer);
+    const points = (await getJson(`${base}/loyalty`)).settings;
+    const bot = (await getJson(`${base}/bot`)).settings;
+    const games = { ...points.games, slots: true, blackjack: true, page: true, pageCooldown: 1 };
+    await admin(`${base}/loyalty`, { ...points, enabled: true, name: 'leaves', games });
+    await admin(`${base}/bot`, { ...bot, enabled: true });
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      fake.state.as = gamer;
+      let cookie;
+      try { cookie = cookieOf(await signIn(), 'moomu_session'); } finally { fake.state.as = null; }
+      const look = async (c) => (await fetch(`${BASE}/v1/public/${FAKE_USER.login}/games`, c ? { headers: { Cookie: `moomu_session=${c}` } } : {})).json();
+      const anon = await look();
+      assert.equal(anon.on, true);
+      assert.equal(anon.me, null, 'nobody is signed in');
+      assert.equal(anon.key, `twitch:${tid}`);
+      assert.equal((await (await fetch(`${BASE}/v1/public/${FAKE_USER.login}/profile`)).json()).games, true);
+      const play = (game, body, c = cookie, origin = BASE) => fetch(`${BASE}/v1/games/${anon.key}/${game}`, {
+        method: 'POST', headers: { ...(c ? { Cookie: `moomu_session=${c}` } : {}), ...(origin ? { Origin: origin } : {}), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal((await play('slots', { bet: 10 }, null)).status, 401, 'signed out cannot play');
+      assert.equal((await play('slots', { bet: 10 }, cookie, 'https://evil.example')).status, 403, 'another site cannot play for you');
+      assert.equal((await play('roulette', { bet: 10 })).status, 404, 'only slots and blackjack are on the page');
+      const none = await play('slots', { bet: 10 });
+      assert.equal(none.status, 409);
+      assert.match((await none.json()).error, /no leaves on this channel yet/);
+
+      // Start from 1000 leaves, whatever an earlier run left.
+      const start = (await look(cookie)).me.balance;
+      await say(`!addpoints @gamer ${1000 - start}`, mod);
+      let me = (await look(cookie)).me;
+      assert.equal(me.balance, 1000);
+      assert.equal(me.platform, 'twitch');
+      if (me.hand) { await sleep(300); await play('blackjack', { action: 'stand' }); me = (await look(cookie)).me; }
+
+      const small = await play('slots', { bet: 1 });
+      assert.equal(small.status, 400);
+      assert.match((await small.json()).error, /smallest bet/);
+      const big = await play('slots', { bet: me.balance + 1 });
+      assert.equal(big.status, 400);
+      assert.match((await big.json()).error, /You only have/);
+
+      // Slots: the server picks the reels and pays only what the table says.
+      const odds = (await look(cookie)).odds;
+      let balance = me.balance;
+      const spun = await play('slots', { bet: 10 });
+      assert.equal(spun.status, 200);
+      const s1 = await spun.json();
+      assert.equal(s1.result.reels.length, 3);
+      assert.ok(s1.result.reels.every((r) => Number.isInteger(r) && r >= 0 && r < 6));
+      const [a, b, c] = s1.result.reels;
+      const want = a === b && b === c ? (a === 5 ? odds.slotsJackpot : odds.slotsTriple) * 10 / 100 : (a === b || b === c || a === c) ? odds.slotsPair * 10 / 100 : 0;
+      assert.equal(s1.result.back, Math.floor(want));
+      assert.equal(s1.view.me.balance, balance - 10 + s1.result.back);
+      balance = s1.view.me.balance;
+      const again = await play('slots', { bet: 10 });
+      assert.equal(again.status, 429, 'a viewer waits between spins');
+      assert.equal((await again.json()).view.me.balance, balance);
+
+      // Many spins at once: one goes through, none spends twice or goes below zero.
+      await sleep(1100);
+      const all = await Promise.all(Array.from({ length: 6 }, () => play('slots', { bet: balance })));
+      assert.equal(all.filter((r) => r.status === 200).length, 1);
+      assert.ok(all.every((r) => r.status === 200 || r.status === 429));
+      const after = (await look(cookie)).me.balance;
+      assert.ok(after >= 0);
+      assert.ok(after === 0 || after >= balance, 'all in either lost or paid');
+      await say(`!addpoints @gamer ${1000 - after}`, mod);
+      balance = 1000;
+
+      // Blackjack: the dealer's second card stays on the server until the end.
+      assert.equal((await play('blackjack', { action: 'hit' })).status, 409, 'no hand to hit yet');
+      await sleep(300);
+      const dealt = await (await play('blackjack', { action: 'deal', bet: 20 })).json();
+      let hand = dealt.result.hand;
+      assert.equal(hand.bet, 20);
+      assert.equal(hand.player.length, 2);
+      if (!hand.outcome) {
+        assert.equal(hand.dealer.length, 1, 'the hole card is hidden');
+        assert.equal(dealt.view.me.balance, balance - 20, 'the bet is taken when dealt');
+        const twice = await play('blackjack', { action: 'deal', bet: 20 });
+        assert.equal(twice.status, 409);
+        await sleep(300);
+        const stood = await (await play('blackjack', { action: 'stand' })).json();
+        hand = stood.result.hand;
+        assert.ok(hand.dealer.length >= 2);
+        assert.ok(hand.outcome);
+        assert.equal(stood.view.me.hand, null);
+        assert.equal(stood.view.me.balance, balance - 20 + hand.back);
+      } else {
+        assert.equal(dealt.view.me.balance, balance - 20 + hand.back);
+      }
+      assert.ok([0, 20, 40, 50].includes(hand.back), `a hand pays 0, 1x, 2x or 2.5x, not ${hand.back}`);
+      await sleep(300);
+      assert.equal((await play('blackjack', { action: 'stand' })).status, 409, 'a finished hand cannot be played again');
+
+      // Off in the dashboard means off on the page.
+      await admin(`${base}/loyalty`, { ...points, enabled: true, name: 'leaves', games: { ...games, page: false } });
+      assert.equal((await look(cookie)).on, false);
+      assert.equal((await (await fetch(`${BASE}/v1/public/${FAKE_USER.login}/profile`)).json()).games, false);
+      await sleep(1100);
+      assert.equal((await play('slots', { bet: 10 })).status, 409);
+    } finally {
+      await admin(`${base}/loyalty`, points);
+      await admin(`${base}/bot`, bot);
+    }
+  });
+
   await check('point redeems: text to speech is made on Twitch once allowed, and unsafe messages get points back', async () => {
     const tid = FAKE_USER.id;
     const base = `/v1/channels/twitch:${tid}`;

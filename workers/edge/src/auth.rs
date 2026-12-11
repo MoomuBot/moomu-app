@@ -60,8 +60,22 @@ const SIGNIN_COOKIE: &str = "moomu_signin";
 /// in hex. Set by `POST /v1/channels/{key}/platforms/twitch/link`.
 pub const TWITCH_LINK_COOKIE: &str = "moomu_twlink";
 
-/// Where a sign in may return to: Moomu's own dashboard or device page.
+/// Where a sign in may return to: Moomu's own dashboard or device page, or
+/// a channel's Games page (`/{name}/games`).
 pub(crate) fn safe_next(next: &str) -> Option<&str> {
+    let games_page = next
+        .strip_prefix('/')
+        .and_then(|r| r.strip_suffix("/games"))
+        .is_some_and(|n| {
+            !n.is_empty()
+                && n.len() <= 30
+                && !n.starts_with('.')
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+        });
+    if games_page {
+        return Some(next);
+    }
     let ok_path = next == "/app"
         || next.starts_with("/app/")
         || next.starts_with("/app?")

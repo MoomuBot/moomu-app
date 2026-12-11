@@ -65,6 +65,7 @@ mod migrate;
 mod moderation;
 mod nuke;
 mod overlays;
+mod page_games;
 mod platforms;
 mod polly;
 mod redeems;
@@ -278,6 +279,25 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         (Method::Get, ["v1", "public", login, "chatstats"]) => public_chat_stats(&env, login).await,
         (Method::Get, ["v1", "public", login, "profile"]) => public_profile(&env, login).await,
         (Method::Get, ["v1", "public", login, "songs"]) => public_songs(&env, login).await,
+        (Method::Get, ["v1", "public", login, "games"]) => match public_key(&env, login).await? {
+            Ok(key) => {
+                let mut res = page_games::view(&req, &env, &key).await?;
+                if res.status_code() == 200 {
+                    // The page plays by key, which spares a Twitch lookup per spin.
+                    let mut v: serde_json::Value = res.json().await?;
+                    v["key"] = json!(key);
+                    return no_store(Response::from_json(&v)?);
+                }
+                Ok(res)
+            }
+            Err(res) => Ok(res),
+        },
+        (Method::Post, ["v1", "games", key, game]) => {
+            if !valid_key(key) {
+                return Response::error("Unknown channel", 404);
+            }
+            page_games::play(req, &env, key, game).await
+        }
         (Method::Get, ["v1", "chat-assets", key]) => {
             if !valid_key(key) {
                 return Response::error("Unknown channel", 404);
@@ -620,7 +640,7 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn stub(env: &Env, key: &str) -> Result<Stub> {
+pub(crate) fn stub(env: &Env, key: &str) -> Result<Stub> {
     env.durable_object("CHANNEL")?.get_by_name(key)
 }
 

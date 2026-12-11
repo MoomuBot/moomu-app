@@ -350,6 +350,10 @@ export interface GameSettings {
   minBet: number; maxBet: number; cooldown: number;
   rules: Record<'gamble' | 'roulette' | 'slots' | 'blackjack' | 'duel', GameRule>;
   odds: GameOdds;
+  /** Slots and blackjack on the channel's public Games page. */
+  page: boolean;
+  /** Seconds between spins or deals on the page, per viewer. */
+  pageCooldown: number;
 }
 export interface GameRule { level: UserLevel; cooldown: number | null; globalCooldown: number; minBet: number | null; maxBet: number | null }
 /** Payouts as the percent of a bet that comes back (200 doubles it). */
@@ -431,8 +435,30 @@ export interface PublicSongs { enabled: boolean; who: SongWho; current: PublicSo
 export interface PublicProfile {
   login: string; name: string; avatar: string; banner: string; description: string;
   bot: boolean; points: boolean; tips: boolean; live: boolean;
+  /** Slots or blackjack can be played on the channel's Games tab. */
+  games?: boolean;
   platforms?: PublicPlatform[];
 }
+/** The Games tab on a channel page: workers/edge/src/page_games.rs. */
+export interface PageGameLimits { on: boolean; minBet: number; maxBet: number }
+export interface PageHand {
+  bet: number; player: number[]; playerTotal: number; dealer: number[]; dealerTotal: number;
+  outcome: 'blackjack' | 'win' | 'push' | 'lose' | 'bust' | null; back: number;
+}
+export interface PageGamesView {
+  key: string; on: boolean; pointsName: string; cooldown: number;
+  slots: PageGameLimits; blackjack: PageGameLimits;
+  odds: { slotsPair: number; slotsTriple: number; slotsJackpot: number; slotsPayback: number; blackjackNatural: number };
+  seats: { platform: string; name: string | null; balance: number }[];
+  me: null | {
+    platform: string; name: string | null; balance: number; hand: PageHand | null;
+    wait: { slots: number; blackjack: number };
+  };
+}
+export type PagePlayResult =
+  | { game: 'slots'; reels: [number, number, number]; bet: number; back: number }
+  | { game: 'blackjack'; hand: PageHand };
+export interface PagePlay { result: PagePlayResult; view: Omit<PageGamesView, 'key'> }
 export interface ChatEmote { id: string; name: string; uses: number; url: string }
 export interface ChatStats {
   channel: { login: string; name: string; avatar: string; banner: string };
@@ -645,6 +671,10 @@ export const api = {
     request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/${on ? 'on' : 'off'}`),
   publicSongs: (login: string) => request<PublicSongs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`),
   publicProfile: (login: string) => request<PublicProfile>('GET', `/v1/public/${encodeURIComponent(login)}/profile`),
+  pageGames: (login: string, as?: string) =>
+    request<PageGamesView>('GET', `/v1/public/${encodeURIComponent(login)}/games${as ? `?as=${encodeURIComponent(as)}` : ''}`),
+  pagePlay: (key: string, game: 'slots' | 'blackjack', body: { platform?: string; action?: 'deal' | 'hit' | 'stand'; bet?: number }) =>
+    request<PagePlay>('POST', `/v1/games/${encodeURIComponent(key)}/${game}`, body),
   chatTop: () => request<ChatTopRow[]>('GET', '/v1/chatstats/top'),
   chatStats: (login: string) => request<ChatStats>('GET', `/v1/public/${encodeURIComponent(login)}/chatstats`),
   publicCommands: (login: string) => request<PublicCommands>('GET', `/v1/public/${encodeURIComponent(login)}/commands`),
