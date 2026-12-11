@@ -144,6 +144,49 @@ export async function loginChecks({ check, fake, signIn, cookieOf, BASE }) {
     assert.equal((await (await fetch(`${BASE}/v1/login/options`)).json()).email, true);
   });
 
+  await check('a username and password work before email does, and a taken username is refused', async () => {
+    const other = { id: String(8_500_000 + randomBytes(2).readUInt16BE()), login: `Pass.Word_${suffix}`, display_name: 'Pass Word', profile_image_url: '' };
+    let second;
+    fake.state.as = other;
+    try { second = cookieOf(await signIn(), 'moomu_session'); } finally { fake.state.as = null; }
+    const mine = (path, body) => fetch(`${BASE}/v1/account/sign-in${path}`, body === undefined
+      ? { headers: { Cookie: `moomu_session=${second}`, 'CF-Connecting-IP': ip } }
+      : { method: 'POST', headers: { ...ORIGIN, Cookie: `moomu_session=${second}` }, body: JSON.stringify(body) });
+    const name = `pw-${suffix}`;
+    // Its own address, so these tries don't use up the password limit that the
+    // checks below count on.
+    const ip2 = `10.${randomBytes(3).join('.')}`;
+    const login = (path, body) => fetch(`${BASE}/v1/login${path}`,
+      { method: 'POST', headers: { ...ORIGIN, 'CF-Connecting-IP': ip2 }, body: JSON.stringify(body) });
+    assert.match(await (await mine('/password', { password })).text(), /Choose a username/);
+    assert.match(await (await mine('/password', { username: 'a@b', password })).text(), /3 to 30/);
+    assert.match(await (await mine('/password', { username: name, password: name })).text(), /other than your email address or username/);
+    const set = await mine('/password', { username: ` ${name.toUpperCase()} `, password });
+    assert.equal(set.status, 200);
+    const st = await set.json();
+    assert.equal(st.username, name, 'usernames are kept trimmed and lower-cased');
+    assert.equal(st.password, true);
+    assert.equal(st.email, null);
+    assert.equal(st.methods, 2);
+    // Someone else can't take it.
+    assert.match(await (await settings('/username', { username: name })).text(), /taken/);
+
+    const wrong = await login('/password', { login: name, password: 'not the password' });
+    assert.equal(wrong.status, 401);
+    const nobody = await login('/password', { login: `nobody-${suffix}`, password });
+    assert.deepEqual(await wrong.json(), await nobody.json());
+    const right = await login('/password', { login: name.toUpperCase(), password });
+    assert.equal(right.status, 200);
+    assert.match(cookieOf(right, 'moomu_session'), new RegExp(`^${second.split('.')[0]}\\.`));
+
+    // A new username frees the old one, and the password stays.
+    const renamed = await mine('/username', { username: `${name}-2` });
+    assert.equal((await renamed.json()).username, `${name}-2`);
+    assert.equal((await login('/password', { login: name, password })).status, 401);
+    assert.equal((await login('/password', { login: `${name}-2`, password })).status, 200);
+    assert.equal((await (await fetch(`${BASE}/v1/login/options`)).json()).password, true);
+  });
+
   await check('an email address is added with a code sent to it', async () => {
     const start = await settings('/email', { email: `  ${email.toUpperCase()} ` });
     assert.equal(start.status, 200);
@@ -300,7 +343,7 @@ export async function loginChecks({ check, fake, signIn, cookieOf, BASE }) {
     const st = await added.json();
     assert.equal(st.passkeys.length, 1);
     assert.equal(st.passkeys[0].name, 'Chrome on Mac');
-    assert.equal(st.methods, 3);
+    assert.equal(st.methods, 4, 'Twitch, the email link, the password and the passkey');
 
     const signInWithKey = async (answer) => {
       const opts = await login('/passkey/options', {});

@@ -139,6 +139,25 @@
 			]
 		},
 		{
+			"Name": "Skip video",
+			"UUID": "live.moomu.streamdeck.skip-video",
+			"Icon": "imgs/actions/skip-video/icon",
+			"Tooltip": "Skips the viewer's video playing on the media overlay.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/skip-video/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Skip video"
+				}
+			]
+		},
+		{
 			"Name": "Pause alerts",
 			"UUID": "live.moomu.streamdeck.pause-alerts",
 			"Icon": "imgs/actions/pause-alerts/icon",

@@ -1,6 +1,6 @@
 import streamDeck from "@elgato/streamdeck";
 
-import { Ad, Chat, Clip, MuteAlerts, PauseAlerts, Shoutout, SkipAlert, SkipRedeem, SkipSong } from "./keys";
+import { Ad, Chat, Clip, MuteAlerts, PauseAlerts, Shoutout, SkipAlert, SkipRedeem, SkipSong, SkipVideo } from "./keys";
 
 // "info" keeps the sign-in token out of the log: "trace" would write every message, settings included.
 streamDeck.logger.setLevel("info");
@@ -13,6 +13,7 @@ for (const key of [
 	new SkipSong(),
 	new SkipAlert(),
 	new SkipRedeem(),
+	new SkipVideo(),
 	new PauseAlerts(),
 	new MuteAlerts(),
 ]) {

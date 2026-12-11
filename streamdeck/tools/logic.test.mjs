@@ -21,7 +21,7 @@ test("the channel picked before stays, else the first one owned", () => {
 });
 
 test("moderators get the keys they could do in chat, editors get all", () => {
-	for (const k of ["shoutout", "clip", "skip-song", "skip-alert", "skip-redeem", "pause-alerts", "mute-alerts"]) {
+	for (const k of ["shoutout", "clip", "skip-song", "skip-alert", "skip-redeem", "skip-video", "pause-alerts", "mute-alerts"]) {
 		assert.ok(roleAllows("moderator", k), k);
 	}
 	assert.ok(!roleAllows("moderator", "ad"));
@@ -51,6 +51,7 @@ test("each key calls its own path, and toggles flip what Moomu says", () => {
 	assert.deepEqual(keyRequest("ad", { length: 120 }), { path: "deck/ad", body: { length: 120 } });
 	assert.deepEqual(keyRequest("chat", { text: 5 }), { path: "deck/chat", body: { text: "" } });
 	assert.equal(keyRequest("skip-redeem", {}).path, "alerts/skip-redeem");
+	assert.equal(keyRequest("skip-video", {}).path, "viewer-media/skip");
 	assert.equal(keyRequest("pause-alerts", {}, { paused: false }).path, "alerts/pause");
 	assert.equal(keyRequest("pause-alerts", {}, { paused: true }).path, "alerts/resume");
 	assert.equal(keyRequest("mute-alerts", {}, { muted: true }).path, "alerts/unmute");

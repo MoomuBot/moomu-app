@@ -84,6 +84,8 @@ DROP TABLE IF EXISTS tip_voice";
 pub(crate) fn migrate(sql: &SqlStorage) {
     // Fails harmlessly when the column is already there.
     let _ = sql.exec("ALTER TABLE tips ADD COLUMN livemode INTEGER", None);
+    // What the tip asked to play on the media overlay, as JSON.
+    let _ = sql.exec("ALTER TABLE tips ADD COLUMN media TEXT", None);
     let _ = sql.exec(
         "UPDATE tips SET livemode = 0 WHERE livemode IS NULL AND id LIKE 'tip_test_%'",
         None,
@@ -406,6 +408,8 @@ pub(crate) struct TipRow {
     note: Option<String>,
     livemode: Option<f64>,
     event_seq: Option<f64>,
+    #[serde(default)]
+    media: Option<String>,
 }
 
 /// A tip as the dashboard and Moomu Control see it. No IP address or email.
@@ -526,6 +530,9 @@ struct NewTip {
     #[serde(default)]
     agreed: bool,
     confirmation_token: String,
+    /// A video or clip to play on the media overlay.
+    #[serde(default)]
+    media: moomu_core::viewer_media::TipMedia,
 }
 
 #[derive(Deserialize, Default)]
@@ -681,6 +688,8 @@ impl ChannelDo {
         let account = self.stripe_account()?;
         let open = s.enabled && account.as_ref().is_some_and(|a| a.charges_enabled);
         let base = rules::currency(&s.currency).unwrap_or(&rules::CURRENCIES[0]);
+        let media = self.media_settings()?;
+        let clips: Vec<&moomu_core::viewer_media::Clip> = media.tip_clips().collect();
         let currencies: Vec<Value> = rules::CURRENCIES
             .iter()
             .map(|c| {
@@ -693,6 +702,9 @@ impl ChannelDo {
                     "min": pick(s.min, true),
                     "max": (if exact { s.max } else { rules::nice(conv(s.max), c, false).min(conv(s.max)) }).min(rules::stripe_max(c)),
                     "suggested": s.suggested.iter().map(|x| pick(*x, false)).collect::<Vec<_>>(),
+                    // What a tip must be to add a video or play each clip.
+                    "video": media.video_tip().map(|x| pick(x, true)),
+                    "clips": clips.iter().map(|c| pick(c.tip, true)).collect::<Vec<_>>(),
                 })
             })
             .collect();
@@ -755,6 +767,7 @@ impl ChannelDo {
             "messageMax": rules::MESSAGE_MAX,
             "nameMax": rules::NAME_MAX,
             "note": s.note,
+            "clips": clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             "look": {
                 "avatar": s.avatar,
                 "banner": s.banner,
@@ -908,6 +921,17 @@ impl ChannelDo {
         if let Err(m) = rules::precheck(&s, &attempt) {
             return error(&m, if blocked { 403 } else { 400 });
         }
+        // Prices on the tip page are rounded up in other currencies: allow
+        // a little either way of the streamer's own price.
+        let media = if t.media.is_empty() {
+            None
+        } else {
+            let settings = self.media_settings()?;
+            match moomu_core::viewer_media::tip_media(&settings, &t.media, base * 1.02) {
+                Ok(m) => Some(serde_json::to_string(&m)?),
+                Err(m) => return error(&m, 400),
+            }
+        };
 
         // Clear out abandoned attempts now and then.
         self.sql.exec(
@@ -944,6 +968,9 @@ impl ChannelDo {
             ],
         )?;
 
+        if let Some(m) = &media {
+            self.set_tip(&id, "media = ?", vec![m.as_str().into()])?;
+        }
         let channel = self.channel_name()?;
         let mut form = Form::new()
             .add("amount", minor)
@@ -1355,6 +1382,12 @@ impl ChannelDo {
         };
         let result = self.ingest(event).await?;
         self.set_tip(&t.id, "event_seq = ?", vec![(result.seq as f64).into()])?;
+        if let Some(m) = t.media.as_deref().filter(|_| t.blocked == 0.0) {
+            let amount = format!("{} {}", t.paid_amount(), t.currency);
+            if let Err(e) = self.media_from_tip(m, &t.name, &amount).await {
+                console_error!("A tip's video or clip could not be queued: {e}");
+            }
+        }
         if t.status == "held" {
             self.tips_changed()?;
         }

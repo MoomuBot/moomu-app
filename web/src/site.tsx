@@ -180,8 +180,8 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
             of its secret, when it was made and when an app was last used. Moomu cannot recover the secret from it.
           </li>
           <li>
-            <b>Ways to sign in, if you add them in Settings:</b> your email address and when you confirmed it; a
-            password as a slow one way hash (Argon2id), never the password itself; each passkey's public key, name,
+            <b>Ways to sign in, if you add them in Settings:</b> your email address and when you confirmed it; the
+            username you choose to sign in with; a password as a slow one way hash (Argon2id), never the password itself; each passkey's public key, name,
             and when it was added and last used (the private key never leaves your device or password manager);
             and for two-factor, the authenticator secret encrypted by Moomu and a one way hash of each recovery
             code. Emailed sign-in links and codes are kept as hashes for 15 minutes, until used. Moomu emails you

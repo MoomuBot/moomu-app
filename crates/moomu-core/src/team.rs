@@ -86,6 +86,9 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
                 // Moderators run the song queue; settings stay with editors.
                 | ["songs", "skip" | "add" | "clear" | "unban"]
                 | ["songs", _, "remove"]
+                // And the viewer media queue the same way.
+                | ["viewer-media", "skip" | "skip-clip" | "pause" | "resume" | "clear" | "add"]
+                | ["viewer-media", _, "approve" | "remove"]
                 | ["bot", "counters", _, "set"]
                 // Stream Deck keys a moderator could do in chat (!so, !clip).
                 | ["deck", "shoutout" | "clip"]
@@ -137,6 +140,10 @@ mod tests {
         assert!(can(Role::Moderator, true, "bot/try"));
         assert!(can(Role::Moderator, true, "deck/shoutout"));
         assert!(can(Role::Moderator, true, "deck/clip"));
+        assert!(can(Role::Moderator, true, "viewer-media/skip"));
+        assert!(can(Role::Moderator, true, "viewer-media/a1b2c3/approve"));
+        assert!(!can(Role::Moderator, true, "viewer-media"));
+        assert!(!can(Role::Moderator, true, "viewer-media/bonk/test"));
         assert!(!can(Role::Moderator, true, "deck/ad"));
         assert!(!can(Role::Moderator, true, "deck/chat"));
         assert!(can(Role::Editor, true, "deck/ad"));

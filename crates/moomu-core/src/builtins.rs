@@ -27,6 +27,8 @@ pub enum Group {
     Moderation,
     /// Song requests, also listed on the Song requests page.
     Music,
+    /// Viewer media, also listed on the Viewer media page.
+    Media,
 }
 
 /// A permission the streamer gives on the Bot page before a command works.
@@ -698,6 +700,50 @@ pub const BUILTINS: &[Builtin] = &[
             Music,
             "Turns song requests on or off",
             "!togglesr",
+            Moderator,
+            0,
+        )
+    },    Builtin {
+        aliases: &["videorequest", "video"],
+        ..b(
+            "vr",
+            Media,
+            "Adds a YouTube video to the viewer media queue, played on stream",
+            "!vr https://youtu.be/dQw4w9WgXcQ",
+            Everyone,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["removevideo"],
+        ..b(
+            "wrongvideo",
+            Media,
+            "Takes your newest waiting video out and gives back what it cost",
+            "!wrongvideo",
+            Everyone,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["sfx", "sounds"],
+        ..b(
+            "sound",
+            Media,
+            "Plays one of the streamer's sound or video clips on stream. Alone, lists them",
+            "!sound airhorn",
+            Everyone,
+            0,
+        )
+    },
+    Builtin {
+        aliases: &["skipmedia", "skipvid"],
+        min: Moderator,
+        ..b(
+            "skipvideo",
+            Media,
+            "Skips the video playing on the viewer media overlay",
+            "!skipvideo",
             Moderator,
             0,
         )

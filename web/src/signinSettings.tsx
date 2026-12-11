@@ -1,6 +1,6 @@
-// Settings > Sign-in & security: the ways into this account (streaming
-// accounts, email, password, passkeys), two-factor with recovery codes, and
-// signing out other browsers. Server side: workers/edge/src/login.rs.
+// Settings > Sign-in & security: one list of the ways into this account
+// (streaming accounts, a username and password, email, passkeys), then
+// two-factor with recovery codes, and signing out other browsers. Server side: workers/edge/src/login.rs.
 //
 // Changes that could lock someone out need a recent sign-in. When the server
 // says "confirm it's you" (403 with confirm: true), a panel asks for a
@@ -89,6 +89,48 @@ export function SignInSection() {
           <Row key={p.platform + p.login} title={<Labelled icon={p.platform}>{PLATFORM_LABEL[p.platform] ?? p.platform}</Labelled>} desc={`Signed in as ${p.displayName || p.login}`} />
         ))}
 
+        <Row
+          title={<Labelled icon="lock">Password</Labelled>}
+          desc={passwordDesc(st)}
+        >
+          {form !== 'password' && (
+            <>
+              <button className="btn sm" type="button" disabled={busy} onClick={() => { setForm('password'); setError(null); }}>
+                {st.password ? 'Change' : 'Set up'}
+              </button>
+              {st.password && (
+                <button
+                  className={'btn sm' + (armed === 'password' ? ' armed' : ' danger')}
+                  type="button"
+                  disabled={busy || lastOne}
+                  title={lastOne ? 'Add another way in first' : undefined}
+                  onBlur={() => setArmed(null)}
+                  onClick={() => arm('password', guarded(async () => { await call('password/remove'); toast('Password removed'); }))}
+                >
+                  {armed === 'password' ? 'Click again to remove' : 'Remove'}
+                </button>
+              )}
+            </>
+          )}
+        </Row>
+        {form === 'password' && (
+          <PasswordForm
+            changing={st.password}
+            username={st.username ?? suggestUsername(st)}
+            hasUsername={!!st.username}
+            others={st.sessions > 1}
+            busy={busy}
+            error={err}
+            onSave={(username, password, signOutOthers) => guarded(async () => {
+              if (password) await call('password', { username, password, signOutOthers });
+              else await call('username', { username });
+              setForm(null);
+              toast(!password ? 'Username changed' : st.password ? 'Password changed' : 'Password set');
+            })()}
+            onCancel={() => { setForm(null); setError(null); }}
+          />
+        )}
+
         {showEmail && (
           <Row
             title={<Labelled icon="mail">Email</Labelled>}
@@ -106,7 +148,7 @@ export function SignInSection() {
                     onBlur={() => setArmed(null)}
                     onClick={() => arm('email', guarded(async () => { await call('email/remove'); toast('Email removed'); }))}
                   >
-                    {armed === 'email' ? (st.password ? 'Remove email and password' : 'Click again to remove') : 'Remove'}
+                    {armed === 'email' ? (st.password && !st.username ? 'Remove email and password' : 'Click again to remove') : 'Remove'}
                   </button>
                 </>
               ) : (
@@ -127,61 +169,22 @@ export function SignInSection() {
           />
         )}
 
-        {st.email && (
-          <Row
-            title={<Labelled icon="lock">Password</Labelled>}
-            desc={st.password ? `Set ${day(st.passwordUpdatedAt)}. Signs in with your email address.` : 'Sign in with your email address and a password.'}
-          >
-            {form !== 'password' && (
-              <>
-                <button className="btn sm" type="button" disabled={busy} onClick={() => { setForm('password'); setError(null); }}>
-                  {st.password ? 'Change' : 'Set password'}
-                </button>
-                {st.password && (
-                  <button
-                    className={'btn sm' + (armed === 'password' ? ' armed' : ' danger')}
-                    type="button"
-                    disabled={busy}
-                    onBlur={() => setArmed(null)}
-                    onClick={() => arm('password', guarded(async () => { await call('password/remove'); toast('Password removed'); }))}
-                  >
-                    {armed === 'password' ? 'Click again to remove' : 'Remove'}
-                  </button>
-                )}
-              </>
-            )}
-          </Row>
-        )}
-        {form === 'password' && (
-          <PasswordForm
-            changing={st.password}
-            others={st.sessions > 1}
-            busy={busy}
-            error={err}
-            onSave={(password, signOutOthers) => guarded(async () => {
-              await call('password', { password, signOutOthers });
-              setForm(null);
-              toast(st.password ? 'Password changed' : 'Password set');
-            })()}
-            onCancel={() => { setForm(null); setError(null); }}
-          />
-        )}
+        <PasskeyRows
+          st={st}
+          busy={busy}
+          form={form}
+          setForm={setForm}
+          armed={armed}
+          arm={arm}
+          setArmed={setArmed}
+          guarded={guarded}
+          call={call}
+          lastOne={lastOne}
+          toast={toast}
+        />
         {!form && err}
       </Sect>
 
-      <Passkeys
-        st={st}
-        busy={busy}
-        form={form}
-        setForm={setForm}
-        armed={armed}
-        arm={arm}
-        setArmed={setArmed}
-        guarded={guarded}
-        call={call}
-        lastOne={lastOne}
-        toast={toast}
-      />
 
       <Sect
         title="Two-factor"
@@ -409,15 +412,39 @@ function EmailForm({ current, guarded, call, busy, error, onDone, onCancel }: {
   );
 }
 
-function PasswordForm({ changing, others, busy, error, onSave, onCancel }: {
-  changing: boolean; others: boolean; busy: boolean; error: ReactNode; onSave(password: string, signOutOthers: boolean): void; onCancel(): void;
+function PasswordForm({ changing, username: initial, hasUsername, others, busy, error, onSave, onCancel }: {
+  changing: boolean; username: string; hasUsername: boolean; others: boolean; busy: boolean; error: ReactNode;
+  onSave(username: string, password: string, signOutOthers: boolean): void; onCancel(): void;
 }) {
+  const [username, setUsername] = useState(initial);
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [signOutOthers, setSignOutOthers] = useState(changing);
   const short = password.length > 0 && password.length < 10;
+  const nameOk = USERNAME.test(username.trim().toLowerCase());
+  // Changing only the username leaves the password as it is.
+  const renameOnly = changing && !password && username.trim().toLowerCase() !== initial;
+  const ready = nameOk && (password.length >= 10 || renameOnly);
   return (
-    <form className="sec-form" onSubmit={(e) => { e.preventDefault(); if (password.length >= 10) onSave(password, others && signOutOthers); }}>
+    <form className="sec-form" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(username.trim(), password, others && signOutOthers && !!password); }}>
+      <label className="field-label" htmlFor="password-username">Username</label>
+      <input
+        id="password-username"
+        className="input"
+        value={username}
+        onChange={(e) => setUsername(e.target.value)}
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
+        maxLength={30}
+        required
+        autoFocus={!hasUsername}
+      />
+      <p className="field-hint">
+        {username && !nameOk
+          ? '3 to 30 letters, numbers, dots, dashes or underscores, starting and ending with a letter or number.'
+          : 'You type this with your password. Only you see it.'}
+      </p>
       <label className="field-label" htmlFor="password-new">{changing ? 'New password' : 'Password'}</label>
       <div className="signin-secret">
         <input
@@ -427,17 +454,20 @@ function PasswordForm({ changing, others, busy, error, onSave, onCancel }: {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete="new-password"
-          minLength={10}
           maxLength={200}
-          required
-          autoFocus
+          required={!changing}
+          autoFocus={hasUsername}
         />
         <button className="btn ghost sm" type="button" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button>
       </div>
       <p className="field-hint" aria-live="polite">
-        {short ? `${10 - password.length} more characters.` : 'At least 10 characters. A few unrelated words work well. Moomu checks it against leaked passwords without sending it anywhere.'}
+        {short
+          ? `${10 - password.length} more characters.`
+          : changing
+            ? 'Leave it empty to keep your password. At least 10 characters; a few unrelated words work well.'
+            : 'At least 10 characters. A few unrelated words work well. Moomu checks it against leaked passwords without sending it anywhere.'}
       </p>
-      {others && (
+      {others && !!password && (
         <label className="sec-check">
           <input type="checkbox" checked={signOutOthers} onChange={(e) => setSignOutOthers(e.target.checked)} />
           Sign out my other browsers
@@ -446,15 +476,35 @@ function PasswordForm({ changing, others, busy, error, onSave, onCancel }: {
       {error}
       <div className="sec-actions">
         <button className="btn sm" type="button" onClick={onCancel}>Cancel</button>
-        <button className="btn sm primary" type="submit" disabled={busy || password.length < 10}>{busy ? 'Saving' : changing ? 'Change password' : 'Set password'}</button>
+        <button className="btn sm primary" type="submit" disabled={busy || !ready}>
+          {busy ? 'Saving' : renameOnly ? 'Change username' : changing ? 'Change password' : 'Set password'}
+        </button>
       </div>
     </form>
   );
 }
 
+/** What the username rules allow; the server checks again. */
+const USERNAME = /^[a-z0-9](?:[a-z0-9_.-]{1,28})[a-z0-9]$/;
+
+/** A first username to offer: the streaming account's name, tidied. */
+function suggestUsername(st: SignInOverview): string {
+  const raw = (st.platforms[0]?.login ?? '').toLowerCase().replace(/[^a-z0-9_.-]/g, '').replace(/\.{2,}/g, '.');
+  const trimmed = raw.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 30);
+  return trimmed.length >= 3 ? trimmed : '';
+}
+
+function passwordDesc(st: SignInOverview): ReactNode {
+  if (!st.password) return 'Sign in with a username and password. Handy on a computer without your phone.';
+  const with_ = st.username
+    ? <>Sign in with <b className="mono">{st.username}</b>{st.email ? ' or your email' : ''}</>
+    : <>Sign in with your email</>;
+  return <>{with_}. Set {day(st.passwordUpdatedAt)}.</>;
+}
+
 /* ---------------------------------------------------------------- passkeys */
 
-function Passkeys({ st, busy, form, setForm, armed, arm, setArmed, guarded, call, lastOne, toast }: {
+function PasskeyRows({ st, busy, form, setForm, armed, arm, setArmed, guarded, call, lastOne, toast }: {
   st: SignInOverview; busy: boolean; form: Form; setForm(f: Form): void; armed: string | null;
   arm(id: string, then: () => void): void; setArmed(a: string | null): void;
   guarded(work: () => Promise<void>): () => Promise<void>; call(path: string, body?: unknown): Promise<unknown>;
@@ -469,13 +519,15 @@ function Passkeys({ st, busy, form, setForm, armed, arm, setArmed, guarded, call
   });
   const full = st.passkeys.length >= 10;
   return (
-    <Sect
-      title="Passkeys"
-      desc="Sign in with your fingerprint, face or screen lock instead of a password. Each device or password manager keeps its own."
-      action={works ? <button className="btn sm" type="button" disabled={busy || full} title={full ? 'Remove one first' : undefined} onClick={add}><Icon id="plus" />Add passkey</button> : undefined}
-      foot={works ? undefined : 'This browser cannot make passkeys. Try a recent Chrome, Safari, Edge or Firefox.'}
-    >
-      {st.passkeys.length === 0 && <Row title="No passkeys yet" desc="Add one on each device you use. It takes a few seconds." />}
+    <>
+      <Row
+        title={<Labelled icon="key">Passkeys</Labelled>}
+        desc={works
+          ? 'Your fingerprint, face or screen lock, with no password to type. Add one on each device you use.'
+          : 'This browser cannot make passkeys. Try a recent Chrome, Safari, Edge or Firefox.'}
+      >
+        {works && <button className="btn sm" type="button" disabled={busy || full} title={full ? 'Remove one first' : undefined} onClick={add}>Add passkey</button>}
+      </Row>
       {st.passkeys.map((k: SignInPasskey) =>
         typeof form === 'object' && form?.rename === k.id ? (
           <RenameForm key={k.id} passkey={k} busy={busy} onSave={(name) => guarded(async () => { await call('passkeys/rename', { id: k.id, name }); setForm(null); })()} onCancel={() => setForm(null)} />
@@ -499,7 +551,7 @@ function Passkeys({ st, busy, form, setForm, armed, arm, setArmed, guarded, call
           </Row>
         ),
       )}
-    </Sect>
+    </>
   );
 }
 

@@ -1418,6 +1418,25 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
   .sr-by { max-width: 96px; }
 }
 
+/* ---------- Viewer media ---------- */
+.vm-page .sect-head .page-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.vm-now .gr-main { min-width: 0; }
+.vm-now .tile { flex: none; }
+.vm-quiet { color: var(--muted); font-weight: 400; }
+.vm-held .sr-num { color: var(--accent-text); }
+.vm-add { padding: 8px 0; }
+.vm-clip .gr-main, .vm-new .gr-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.vm-clip-fields { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.vm-price { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.vm-price .num-input { width: 96px; }
+.vm-word { display: inline-flex; align-items: center; gap: 8px; }
+.vm-word .input { width: 160px; }
+.vm-clip .gr-ctl, .vm-new .gr-ctl { align-self: flex-start; }
+@media (max-width: 640px) {
+  .vm-clip, .vm-new { flex-wrap: wrap; }
+  .vm-clip .gr-ctl, .vm-new .gr-ctl { width: 100%; justify-content: flex-end; }
+}
+
 /* ---------- The loading frame (BootSkeleton) ---------- */
 .shell.boot .side-nav .skel { height: 44px; }
 .shell.boot .side-brand .skel { height: 22px; }
