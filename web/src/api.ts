@@ -386,7 +386,7 @@ export interface PointRedeem {
   id: string; kind: 'tts' | 'plain'; title: string; prompt: string; cost: number; enabled: boolean;
   input: boolean; cooldown: number; twitch: boolean; kick: boolean; onTwitch: PlatformReward; onKick: PlatformReward;
 }
-export interface TtsRules { maxChars: number; words: string[]; wordMode: 'remove' | 'skip'; readName: boolean; volume: number; delayMs: number }
+export interface TtsRules { maxChars: number; words: string[]; wordMode: 'remove' | 'skip'; readName: boolean; volume: number; delayMs: number; alertSound: boolean }
 export interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules }
 export interface RedeemsView {
   settings: RedeemSettings;

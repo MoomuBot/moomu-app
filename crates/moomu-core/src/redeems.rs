@@ -135,6 +135,9 @@ pub struct TtsRules {
     pub volume: u8,
     /// The wait after the alert sound before the message is read.
     pub delay_ms: u32,
+    /// Play the redemption alert's sound before the message. Off: the
+    /// message is read straight away, with no sound and no wait.
+    pub alert_sound: bool,
 }
 
 impl Default for TtsRules {
@@ -146,6 +149,7 @@ impl Default for TtsRules {
             read_name: true,
             volume: 80,
             delay_ms: 500,
+            alert_sound: false,
         }
     }
 }
@@ -310,7 +314,7 @@ impl TtsRules {
             .map(|w| w.chars().filter(keep).collect::<String>())
             .filter(|w| !w.is_empty() && !is_link(w))
             .collect();
-        if has_banned_word(banned, &plain.join(" ")) {
+        if crate::blocklist::blocked(message) || has_banned_word(banned, &plain.join(" ")) {
             return None;
         }
         let filtered = |w: &str| {
@@ -346,6 +350,7 @@ impl TtsRules {
         if !self.read_name {
             return Some(msg);
         }
+        let raw_name = name;
         let name: String = name
             .chars()
             .filter(|c| c.is_alphanumeric() || *c == '_' || *c == ' ')
@@ -353,6 +358,7 @@ impl TtsRules {
             .collect();
         let name = name.trim();
         let name = if name.is_empty()
+            || crate::blocklist::blocked(raw_name)
             || has_banned_word(banned, name)
             || name.split(['_', ' ']).any(filtered)
         {
@@ -624,6 +630,27 @@ mod tests {
                 .as_deref(),
             Some("one two three four")
         );
+    }
+
+    #[test]
+    fn block_list_is_always_on() {
+        // A listed slur, spelled with numbers and spaces.
+        let slur: String = "avttre"
+            .chars()
+            .map(|c| match c {
+                'a'..='m' => (c as u8 + 13) as char,
+                _ => (c as u8 - 13) as char,
+            })
+            .collect();
+        let disguised = slur.replace('i', "1").replace('e', "3");
+        let r = TtsRules::default();
+        assert_eq!(r.speech(&[], "Mia", &format!("hey {disguised} lol")), None);
+        assert_eq!(
+            r.speech(&[], &format!("{slur}_fan"), "hello chat")
+                .as_deref(),
+            Some("Someone says: hello chat")
+        );
+        assert!(!r.alert_sound);
     }
 
     #[test]
