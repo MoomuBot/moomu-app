@@ -773,7 +773,7 @@
       stop: (x) => { if (live && live.alertId === x) live = null; if (w) w.stop(x); },
       mute: (m) => { if (w && w.mute) w.mute(m); },
     };
-    const playsAlerts = (x) => x.builtin === 'alerts' || !!(x.code && x.code.alerts);
+    const playsAlerts = (x) => x.builtin === 'alerts' || x.builtin === 'spotlight' || !!(x.code && x.code.alerts);
     const resolve = (list) => {
       // Until the streamer saves overlays, the plain link and &widget=chat
       // show Moomu's defaults. After that, a deleted overlay stays deleted.

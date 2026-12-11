@@ -54,6 +54,8 @@ export const TESTS: { kind: Kind; label: string; icon: string; name: string; amo
   { kind: 'cheer', label: 'Bits', icon: 'zap', name: 'Rowan', amount: 500, message: 'Testing, testing' },
   { kind: 'raid', label: 'Raid', icon: 'raid', name: 'Hazel', amount: 42 },
   { kind: 'tip', label: 'Tip', icon: 'tip', name: 'Willow', amount: 10, message: 'That clutch was unreal' },
+  { kind: 'charity', label: 'Charity', icon: 'heart', name: 'Linden', amount: 25, message: 'For the trees' },
+  { kind: 'hypeTrain', label: 'Hype train', icon: 'zap', name: 'Hype train', amount: 2 },
   { kind: 'redemption', label: 'Points redemption', icon: 'gem', name: 'Birch' },
 ];
 

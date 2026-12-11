@@ -22,7 +22,8 @@
 //   Moomu.data          what the overlay knows now: recent, latest, top, chat, goal
 //   Moomu.on(type, fn)  type: 'event' (every live event), a kind such as
 //                       'follow', 'subscriber', 'cheer', 'raid', 'chat',
-//                       'communityGift', 'tip', 'redemption'; 'data', 'top';
+//                       'communityGift', 'tip', 'charity', 'hypeTrain',
+//                       'redemption'; 'data', 'top';
 //                       'alert' when the widget plays alerts; 'speaking'
 //                       when an alert's message starts being read aloud;
 //                       and 'fields' (new settings from the editor,
@@ -198,6 +199,7 @@
       case 'cheer': return { listener: 'cheer-latest', event: { name, amount: e.amount || 0, message: e.message || '', type: 'cheer' } };
       case 'raid': return { listener: 'raid-latest', event: { name, amount: e.amount || 0, type: 'raid' } };
       case 'tip': return { listener: 'tip-latest', event: { name, amount: e.amount || 0, message: e.message || '', type: 'tip' } };
+      case 'charity': return { listener: 'charityCampaignDonation-latest', event: { name, amount: e.amount || 0, currency: e.currency || '', message: e.message || '', type: 'charityCampaignDonation' } };
       // Twitch channel points come through StreamElements' general listener.
       case 'redemption': return {
         listener: 'event',
@@ -271,7 +273,9 @@
       // Nothing says when the alert ends: let the queue go on after the
       // alert's time. StreamElements widgets that call resumeQueue end it
       // themselves; ones that keep their own queue get the next alert then.
-      if (!window.Moomu.paced && !(handlers.alert || []).length && !(window.__seListens && resumes)) {
+      // A kind StreamElements has no event for (a hype train, say) never
+      // reaches such a widget, so nothing would end it.
+      if (!window.Moomu.paced && !(handlers.alert || []).length && (!s || !(window.__seListens && resumes))) {
         const id = f.id;
         setTimeout(() => { if (current === id) window.Moomu.done(id); }, (f.view && f.view.durationMs) || 5000);
       }

@@ -2,16 +2,16 @@
 // form built from StreamElements-style fields, and its name.
 
 import { useEffect, useMemo, useState } from 'react';
-import { mediaUrl, type CustomCode, type MediaFile, type Overlay } from './api';
+import { mediaUrl, type CustomCode, type OverlayDesign, type MediaFile, type Overlay } from './api';
 import { useChannel } from './channel';
 import { STARTER, type Field } from './customWidget';
 import { Select } from './dropdown';
 import { MediaPick } from './mediaPick';
 import { ColorPick, FontRow, SRow, Slider, type Values } from './studio';
 import { Switch } from './ui';
-import { PILL_ALERTS, TWITCH_CHAT } from './widgets';
+import { PILL_ALERTS, SPOTLIGHT, TWITCH_CHAT } from './widgets';
 
-export const BUILTIN: Record<'alerts' | 'chat', CustomCode> = { alerts: PILL_ALERTS, chat: TWITCH_CHAT };
+export const BUILTIN: Record<OverlayDesign, CustomCode> = { alerts: PILL_ALERTS, spotlight: SPOTLIGHT, chat: TWITCH_CHAT };
 
 /**
  * The code an overlay runs: Moomu's for the built-in kinds, with the
@@ -27,7 +27,7 @@ export function codeOf(o: Overlay): CustomCode {
 }
 
 /** Whether an overlay plays alerts from the queue. These live on the Alerts page. */
-export const isAlertOverlay = (o: Overlay) => o.builtin === 'alerts' || !!o.code?.alerts;
+export const isAlertOverlay = (o: Overlay) => o.builtin === 'alerts' || o.builtin === 'spotlight' || !!o.code?.alerts;
 
 /**
  * The alert every alert link shows, as the server picks it

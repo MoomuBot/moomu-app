@@ -32,8 +32,24 @@ const META: Partial<Record<Kind, Meta>> = {
   cheer: { name: 'Bits', short: 'Bits', ev: 'ev-bits', hue: 'pf-twitch', unit: 'bits', smallest: 'Fewest bits', words: 'textCheer', said: 'cheered', message: true },
   raid: { name: 'Raid', short: 'Raid', ev: 'ev-raid', hue: 'pf-twitch', unit: 'viewers', smallest: 'Fewest raiders', words: 'textRaid', said: 'is raiding' },
   tip: { name: 'Tip', short: 'Tip', ev: 'ev-tip', hue: 'pf-moomu', unit: '', smallest: 'Smallest tip', words: 'textTip', said: 'sent a tip', message: true },
+  charity: { name: 'Charity', short: 'Charity', ev: 'ev-charity', hue: 'pf-twitch', unit: '', smallest: 'Smallest donation', words: 'textCharity', said: 'donated to charity', message: true },
+  hypeTrain: { name: 'Hype train', short: 'Hype', ev: 'ev-hype', hue: 'pf-twitch', words: 'textHype', said: 'Level {amount} and climbing' },
   redemption: { name: 'Points reward', short: 'Reward', ev: 'ev-redeem', hue: 'pf-twitch', words: 'textRedemption', said: 'redeemed' },
 };
+/**
+ * More samples for the preview, for designs that tell them apart (Spotlight):
+ * the same event kinds from other platforms and in other forms.
+ */
+const VARIANTS: { id: string; short: string; kind: Kind; event: Record<string, unknown>; view?: Record<string, unknown> }[] = [
+  { id: 'prime', short: 'Prime', kind: 'subscriber', event: { platform: 'twitch', tier: 'prime', amount: 1, message: undefined } },
+  { id: 'resub', short: 'Resub', kind: 'subscriber', event: { platform: 'twitch', tier: '1000', amount: 14, message: 'Fourteen months and still the best stream' } },
+  { id: 'bomb', short: 'Gift bomb', kind: 'communityGift', event: { platform: 'twitch', amount: 50 }, view: { detail: 'Gifted 50 subs to the community' } },
+  { id: 'member', short: 'Member', kind: 'subscriber', event: { platform: 'youtube', amount: 1, message: undefined } },
+  { id: 'gifted', short: 'Gifted members', kind: 'communityGift', event: { platform: 'youtube', amount: 5 } },
+  { id: 'superchat', short: 'Super Chat', kind: 'tip', event: { platform: 'youtube', rawType: 'superChatEvent', amount: 20, currency: 'USD', message: 'Saved my whole week, thank you' } },
+  { id: 'kicks', short: 'KICKs', kind: 'cheer', event: { platform: 'kick', amount: 250, currency: 'kicks', message: 'lets go' } },
+  { id: 'bigbits', short: 'Big cheer', kind: 'cheer', event: { platform: 'twitch', amount: 10000, message: 'Cheer10000 for the clutch' } },
+];
 // Redemptions play on the redeems overlay (Point redeems), not here.
 const ORDER = (Object.keys(META) as Kind[]).filter((k) => k !== 'redemption');
 const HOLD_MS = 3_600_000;
@@ -84,6 +100,7 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
   const [hold, setHold] = useState(() => readPref('moomu.alertHold', true));
   const [sound, setSound] = useState(() => readPref('moomu.alertSound', false));
   const [importing, setImporting] = useState(false);
+  const [variant, setVariant] = useState<string | null>(null);
   const [editing, setEditing] = useState<CustomCode | null>(null);
   const send = useRef<Send | null>(null);
   const shownId = useRef<number | null>(null);
@@ -130,17 +147,19 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
   const stageCode = useMemo(() => ({ ...code, values: { ...code.values, alertSound: '' } }), [code]);
 
   const settingsOf = (kind: Kind) => kinds.value?.kinds.find((k) => k.kind === kind);
-  const latest = useRef({ settingsOf, hold, sound, key: ch.key, pill });
-  latest.current = { settingsOf, hold, sound, key: ch.key, pill };
+  // Designs that wait for the alert's time, so the preview can keep one up.
+  const holds = pill || o.builtin === 'spotlight';
+  const latest = useRef({ settingsOf, hold, sound, key: ch.key, holds });
+  latest.current = { settingsOf, hold, sound, key: ch.key, holds };
 
   /** Play one sample of an event on the preview, as it will look on stream. */
-  const fire = useCallback((kind: Kind) => {
+  const fire = useCallback((kind: Kind, variant?: typeof VARIANTS[number]) => {
     const s = send.current;
     if (!s) return;
-    const { settingsOf: get, hold: h, sound: withSound, key, pill: design } = latest.current;
+    const { settingsOf: get, hold: h, sound: withSound, key, holds: design } = latest.current;
     const k = get(kind);
-    const e = sampleEvent(kind);
-    const base = VIEW[kind] ?? { label: kind, name: 'Maple', detail: '' };
+    const e = { ...sampleEvent(kind), ...(variant?.event ?? {}) };
+    const base = { ...(VIEW[kind] ?? { label: kind, name: 'Maple', detail: '' }), ...(k?.label ? { label: k.label } : {}), ...(variant?.view ?? {}) };
     if (shownId.current !== null) s({ type: 'stop', id: shownId.current });
     shownId.current = e.seq;
     s({
@@ -160,6 +179,7 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
   }, []);
 
   const show = useCallback((kind: Kind) => {
+    setVariant(null);
     setPreview(kind);
     try { localStorage.setItem(PREVIEW_KEY, kind); } catch { /* private window */ }
     fire(kind);
@@ -190,7 +210,10 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
   }, [shownSettings]);
 
   const useCode = (c: CustomCode, how: string) => {
-    onChange({ ...o, code: { ...c, alerts: true } }, true);
+    // Only Pill keeps its place as a built-in when it takes code; any other
+    // design becomes the streamer's own code.
+    if (o.builtin && o.builtin !== 'alerts') onChange({ ...o, builtin: undefined, values: undefined, code: { ...c, alerts: true } }, true);
+    else onChange({ ...o, code: { ...c, alerts: true } }, true);
     toast(how);
   };
 
@@ -220,16 +243,20 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
         <div className="studio-stage">
           <Stage code={stageCode} bg={bg} label={`Preview of a ${META[preview]?.name.toLowerCase() ?? 'test'} alert`} onActive={onActive} />
           <div className="stage-bar" role="group" aria-label="Play a test alert in the preview">
-            {ORDER.map((k) => (
-              <button key={k} type="button" className="chip" aria-pressed={preview === k} onClick={() => show(k)}>{META[k]!.short}</button>
+            {/* Pill has no look for a hype train, so it lets that alert pass. */}
+            {ORDER.filter((k) => !(pill && k === 'hypeTrain')).map((k) => (
+              <button key={k} type="button" className="chip" aria-pressed={preview === k && !variant} onClick={() => show(k)}>{META[k]!.short}</button>
+            ))}
+            {o.builtin === 'spotlight' && !own && VARIANTS.map((v) => (
+              <button key={v.id} type="button" className="chip" aria-pressed={variant === v.id} onClick={() => { setVariant(v.id); fire(v.kind, v); }}>{v.short}</button>
             ))}
             {buttons.map(([k, f]) => (
               <button key={k} className="chip" type="button" onClick={() => send.current?.({ type: 'button', field: k, value: f.value })}>{f.label || k}</button>
             ))}
           </div>
           <div className="stage-bar stage-foot">
-            <button className="btn sm" type="button" onClick={() => fire(preview)}><Icon id="replay" />Play again</button>
-            {pill && (
+            <button className="btn sm" type="button" onClick={() => { const v = VARIANTS.find((x) => x.id === variant); fire(v ? v.kind : preview, v); }}><Icon id="replay" />Play again</button>
+            {holds && (
               <label className="stage-toggle">
                 <Switch label="Keep on screen" on={hold} onChange={(v) => { setHold(v); writePref('moomu.alertHold', v); }} />
                 <span>Keep on screen</span>
@@ -261,7 +288,7 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
                       const words = META[kind]!.words!;
                       return (
                         <EventItem key={kind} k={k} meta={META[kind]!} open={open === kind} money={money} currency={currency} media={media}
-                          words={pill ? String(values[words] ?? '') : null}
+                          words={words in fields ? String(values[words] ?? '') : null}
                           onWords={(w) => put({ [words]: w })}
                           onToggle={() => { const next = open === kind ? null : kind; setOpen(next); if (next) show(next); }}
                           onKind={setKind} onUpload={upload}
@@ -353,7 +380,8 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
                     <ResetRow title="Start the design over" desc="Look, colors, motion and position go back to Moomu's. Your events, words and sounds stay."
                       label="Reset design"
                       onReset={() => {
-                        const kept = Object.fromEntries(Object.entries(o.values ?? {}).filter(([key]) => !LOOK_KEYS.includes(key)));
+                        // Words written on Events stay; the rest is the design.
+                        const kept = Object.fromEntries(Object.entries(o.values ?? {}).filter(([key]) => (pill ? !LOOK_KEYS.includes(key) : key.startsWith('text'))));
                         onChange({ ...o, values: kept }, true);
                         toast('Alert design is back to the default');
                       }} />
