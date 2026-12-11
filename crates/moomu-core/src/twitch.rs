@@ -463,6 +463,21 @@ pub fn normalize(
                 ev.created_at = t;
             }
         }
+        "channel.charity_campaign.donate" => {
+            ev.kind = EventKind::Charity;
+            ev.actor = actor(e, "user");
+            if let Some(a) = e.get("amount") {
+                let places = num_field(a, "decimal_places")
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 8.0);
+                ev.amount = num_field(a, "value").map(|v| v / 10f64.powi(places as i32));
+                ev.currency = str_field(a, "currency");
+            }
+        }
+        "channel.hype_train.begin" => {
+            ev.kind = EventKind::HypeTrain;
+            ev.amount = num_field(e, "level").or(Some(1.0));
+        }
         "channel.chat.message" => {
             ev.kind = EventKind::Chat;
             ev.actor = actor(e, "chatter_user");
@@ -733,12 +748,34 @@ mod tests {
     #[test]
     fn unknown_type_is_kept_as_other() {
         let e = notification(
-            "channel.hype_train.begin",
+            "channel.hype_train.end",
             json!({"broadcaster_user_id": "1"}),
             json!({"level": 2}),
         );
         assert_eq!(e.kind, EventKind::Other);
         assert_eq!(e.raw["level"], 2);
+    }
+
+    #[test]
+    fn hype_train_start_and_charity_are_alerts() {
+        let e = notification(
+            "channel.hype_train.begin",
+            json!({"broadcaster_user_id": "1"}),
+            json!({"level": 2}),
+        );
+        assert_eq!(e.kind, EventKind::HypeTrain);
+        assert_eq!(e.amount, Some(2.0));
+        assert!(e.kind.is_alert());
+        let c = notification(
+            "channel.charity_campaign.donate",
+            json!({"broadcaster_user_id": "1"}),
+            json!({"user_id": "5", "user_login": "kim", "user_name": "Kim", "charity_name": "Good",
+                   "amount": {"value": 1250, "decimal_places": 2, "currency": "USD"}}),
+        );
+        assert_eq!(c.kind, EventKind::Charity);
+        assert_eq!(c.amount, Some(12.5));
+        assert_eq!(c.currency.as_deref(), Some("USD"));
+        assert_eq!(c.actor.unwrap().display_name, "Kim");
     }
 
     #[test]

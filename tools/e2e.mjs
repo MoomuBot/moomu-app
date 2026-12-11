@@ -252,7 +252,7 @@ await check('alert settings: defaults, validation, switches, minimums and the vi
   const skey = `twitch:${sid}`;
   const defaults = await getJson(`/v1/channels/${skey}/alert-settings`);
   assert.deepEqual(defaults.kinds.map((k) => k.kind),
-    ['follow', 'subscriber', 'communityGift', 'cheer', 'raid', 'tip', 'redemption']);
+    ['follow', 'subscriber', 'communityGift', 'cheer', 'raid', 'tip', 'redemption', 'charity', 'hypeTrain']);
   assert.ok(defaults.kinds.every((k) => k.enabled && k.durationMs === 5000));
 
   const post = (body) => fetch(`${BASE}/v1/channels/${skey}/alert-settings`, {
