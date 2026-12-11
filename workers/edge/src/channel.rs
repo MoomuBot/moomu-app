@@ -704,6 +704,8 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["twitch-link"]) => {
                 let a: moomu_core::platforms::LinkedAccount = req.json().await?;
                 self.twitch_link(a).await?;
+                // A sign in may have just allowed channel points: make what waited.
+                self.sync_unsettled().await;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Get, ["twitch-id"]) => {

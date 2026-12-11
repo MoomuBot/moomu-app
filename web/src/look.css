@@ -1420,3 +1420,25 @@ img.ch-emote { width: 28px; height: 28px; object-fit: contain; flex: none; }
  * landing.css sets its colours and fonts on .lp; these keep the few things
  * it used to inherit from the page as they were. */
 .lp { font-size: 14px; line-height: 1.5; font-feature-settings: normal; }
+
+/* ---------- Point redeems ---------- */
+.rd-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px 44px; gap: 16px; align-items: center; }
+.rd-row:hover { background: var(--bar); box-shadow: -16px 0 0 var(--bar), 16px 0 0 var(--bar); }
+.rd-row.off .rw-name .t1 { color: var(--muted); }
+.rd-cost { text-align: right; }
+.rd-bad { color: var(--danger); }
+.rd-pf { display: inline-flex; align-items: center; gap: 8px; }
+.rd-text { width: 280px; max-width: 100%; }
+.rd-range { width: 280px; max-width: 100%; }
+.rd-hear .gr-main { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.rd-hear-form { display: flex; gap: 8px; align-items: center; }
+.rd-hear-form .input { flex: 1; min-width: 0; }
+.rd-hear-form .btn { min-height: 44px; }
+.rd-heard { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink); }
+.rd-heard q { font-style: normal; }
+.rd-words { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.rd-words textarea { width: 100%; resize: vertical; }
+@media (max-width: 640px) {
+  .rd-text, .rd-range { width: 100%; }
+  .rd-hear-form { flex-direction: column; align-items: stretch; }
+}

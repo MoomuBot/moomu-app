@@ -266,7 +266,7 @@ export interface Builtin {
 }
 export type Permission = 'ok' | 'missing' | 'expired';
 /** The extra Twitch permissions a streamer gives one feature at a time. */
-export type Grant = 'commands' | 'moderation' | 'loyalty' | 'alerts' | 'apps';
+export type Grant = 'commands' | 'moderation' | 'loyalty' | 'alerts' | 'apps' | 'redeems';
 /** Each one's state on the open channel. Moderation can also be MoomuBot's. */
 export type GrantStates = Record<Grant, Permission | 'notMod' | 'botMissing'>;
 /** Moderation also knows whether MoomuBot is a moderator in the chat. */
@@ -379,6 +379,20 @@ export interface StoreItem {
 export interface StoreSettings { enabled: boolean; items: StoreItem[] }
 export interface StoreView {
   settings: StoreSettings; pointsOn: boolean; pointsName: string; botOn: boolean; login?: string; pending: number;
+}
+/** A channel point redeem Moomu makes on Twitch and Kick (crates/moomu-core/src/redeems.rs). */
+export interface PlatformReward { id: string; error: string }
+export interface PointRedeem {
+  id: string; kind: 'tts' | 'plain'; title: string; prompt: string; cost: number; enabled: boolean;
+  input: boolean; cooldown: number; twitch: boolean; kick: boolean; onTwitch: PlatformReward; onKick: PlatformReward;
+}
+export interface TtsRules { maxChars: number; words: string[]; wordMode: 'remove' | 'skip'; readName: boolean; volume: number; delayMs: number }
+export interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules }
+export interface RedeemsView {
+  settings: RedeemSettings;
+  twitch: { linked: boolean; permission: Permission };
+  kick: { linked: boolean; allowed: boolean };
+  youtubeLinked: boolean;
 }
 export interface Redemption {
   id: number; itemId: string; itemName: string; cost: number; userId: string; login: string; name: string;
@@ -588,6 +602,9 @@ export const api = {
     request<{ entries: PointsEntry[] }>('GET', `${ch(key)}/loyalty/viewers/${encodeURIComponent(id)}/ledger`),
   store: (key: string) => request<StoreView>('GET', `${ch(key)}/loyalty/store`),
   saveStore: (key: string, s: StoreSettings) => request<StoreView>('POST', `${ch(key)}/loyalty/store`, s),
+  redeems: (key: string) => request<RedeemsView>('GET', `${ch(key)}/redeems`),
+  saveRedeems: (key: string, s: RedeemSettings) => request<RedeemsView>('POST', `${ch(key)}/redeems`, s),
+  tryRedeemTts: (key: string, message: string) => request<{ text: string }>('POST', `${ch(key)}/redeems/test`, { message }),
   redemptions: (key: string, status: 'pending' | 'done', before?: number) =>
     request<{ redemptions: Redemption[] }>('GET', `${ch(key)}/loyalty/redemptions?status=${status}&limit=${status === 'pending' ? 200 : 50}${before ? `&before=${before}` : ''}`),
   settle: (key: string, id: number, action: 'done' | 'reopen' | 'refund') =>
@@ -617,8 +634,8 @@ export const api = {
   spotifyConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/songs/spotify/connect`),
   spotifyDisconnect: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/spotify/disconnect`),
   platforms: (key: string) => request<PlatformView[]>('GET', `${ch(key)}/platforms`),
-  linkPlatform: (key: string, p: LinkPlatform, edits = false) =>
-    request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link${edits ? '?edits=1' : ''}`),
+  linkPlatform: (key: string, p: LinkPlatform, edits = false, rewards = false) =>
+    request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link${edits ? '?edits=1' : ''}${rewards ? `${edits ? '&' : '?'}rewards=1` : ''}`),
   unlinkPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/unlink`),
   refreshPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/refresh`),
   switchPlatform: (key: string, p: LinkPlatform, on: boolean) =>

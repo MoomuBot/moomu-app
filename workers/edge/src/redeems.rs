@@ -117,19 +117,61 @@ impl ChannelDo {
         for r in gone {
             self.remove_reward(&r).await;
         }
-        self.sync_redeems().await;
+        // Only what changed goes to the platforms, plus anything not made yet.
+        let changed: Vec<String> = next
+            .redeems
+            .iter()
+            .filter(|r| {
+                let old = before.redeems.iter().find(|o| o.id == r.id);
+                let unsettled =
+                    |p: &PlatformReward, on: bool| on && (p.id.is_empty() || !p.error.is_empty());
+                old.is_none_or(|o| !same_on_platforms(o, r))
+                    || unsettled(&r.on_twitch, r.twitch && r.enabled)
+                    || unsettled(&r.on_kick, r.kick && r.enabled)
+            })
+            .map(|r| r.id.clone())
+            .collect();
+        if !changed.is_empty() {
+            self.sync_some(Some(&changed)).await;
+        }
         Ok(Ok(self.redeems_view().await?))
     }
 
     /// Make, change or remove each reward on Twitch and Kick so they match
     /// the page. Errors are kept on each redeem for the page to show.
     pub(crate) async fn sync_redeems(&self) {
-        if let Err(e) = self.try_sync_redeems().await {
+        self.sync_some(None).await;
+    }
+
+    /// Make the rewards that are wanted but not on a platform yet, or that
+    /// failed last time, such as after Twitch permission was just given.
+    pub(crate) async fn sync_unsettled(&self) {
+        let Ok(s) = self.redeem_settings() else {
+            return;
+        };
+        let waiting: Vec<String> = s
+            .redeems
+            .iter()
+            .filter(|r| {
+                let unsettled =
+                    |p: &PlatformReward, on: bool| on && (p.id.is_empty() || !p.error.is_empty());
+                unsettled(&r.on_twitch, r.twitch && r.enabled)
+                    || unsettled(&r.on_kick, r.kick && r.enabled)
+            })
+            .map(|r| r.id.clone())
+            .collect();
+        if !waiting.is_empty() {
+            self.sync_some(Some(&waiting)).await;
+        }
+    }
+
+    async fn sync_some(&self, only: Option<&[String]>) {
+        if let Err(e) = self.try_sync_redeems(only).await {
             console_error!("Redeems could not be synced: {e}");
         }
     }
 
-    async fn try_sync_redeems(&self) -> Result<()> {
+    async fn try_sync_redeems(&self, only: Option<&[String]>) -> Result<()> {
         let s = self.redeem_settings()?;
         let twitch = match self.broadcaster_id() {
             None => None,
@@ -142,6 +184,9 @@ impl ChannelDo {
         };
         let mut done: Vec<(String, PlatformReward, PlatformReward)> = Vec::new();
         for r in &s.redeems {
+            if only.is_some_and(|ids| !ids.contains(&r.id)) {
+                continue;
+            }
             let on_twitch = match &twitch {
                 None => PlatformReward {
                     id: r.on_twitch.id.clone(),
@@ -555,9 +600,27 @@ impl ChannelDo {
             chat: None,
             raw: Value::Null,
         };
+        let probe = event.clone();
         self.ingest(event).await?;
+        if self.redeem_speech(&probe).is_none() {
+            return Ok(Err(
+                "The voice did not answer, so nothing played. Try again in a minute.".into(),
+            ));
+        }
         Ok(Ok(text))
     }
+}
+
+/// Whether two versions of a redeem look the same on Twitch and Kick.
+fn same_on_platforms(a: &Redeem, b: &Redeem) -> bool {
+    a.title == b.title
+        && a.prompt == b.prompt
+        && a.cost == b.cost
+        && a.enabled == b.enabled
+        && a.input == b.input
+        && a.cooldown == b.cooldown
+        && a.twitch == b.twitch
+        && a.kick == b.kick
 }
 
 fn twitch_body(r: &Redeem) -> Value {
