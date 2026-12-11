@@ -2,12 +2,13 @@
 //! Durable Objects. `login.rs` is the only caller.
 //!
 //! In each `AccountDo` (one per account): the verified email address, the
-//! password hash, the two-factor secret (sealed with `MOOMU_TOKEN_KEY`),
+//! username a password signs in with, the password hash, the two-factor secret (sealed with `MOOMU_TOKEN_KEY`),
 //! recovery code hashes, passkeys and when each session last confirmed it
 //! was really them.
 //!
-//! In the single `DirectoryDo`: email addresses map to accounts through the
-//! existing `identities` table (platform `email`); here are the passkey
+//! In the single `DirectoryDo`: email addresses and usernames map to
+//! accounts through the existing `identities` table (platforms `email` and
+//! `username`); here are the passkey
 //! index, short lived sign-in requests (email links and codes, two-factor
 //! steps, passkey challenges), rate limits and whether email can be sent.
 //!
@@ -22,6 +23,11 @@ pub const ACCOUNT_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS login_email (
     email       TEXT PRIMARY KEY,
     verified_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_username (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    username   TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS login_password (
     id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -88,8 +94,9 @@ CREATE TABLE IF NOT EXISTS login_meta (
 ";
 
 /// Tables `AccountDo`'s `/erase` empties.
-pub const ACCOUNT_TABLES: [&str; 7] = [
+pub const ACCOUNT_TABLES: [&str; 8] = [
     "login_email",
+    "login_username",
     "login_password",
     "login_totp",
     "login_recovery",
@@ -173,6 +180,7 @@ pub async fn account(sql: &SqlStorage, op: &str, mut req: Request) -> Result<Res
                 "SELECT email, verified_at FROM login_email LIMIT 1",
                 vec![],
             )?;
+            let username = first(sql, "SELECT username FROM login_username", vec![])?;
             let password = first(sql, "SELECT updated_at FROM login_password", vec![])?;
             let totp = first(sql, "SELECT enabled, created_at FROM login_totp", vec![])?;
             let recovery = first(
@@ -190,6 +198,7 @@ pub async fn account(sql: &SqlStorage, op: &str, mut req: Request) -> Result<Res
             Response::from_json(&json!({
                 "email": email.as_ref().map(|e| s(e, "email")),
                 "emailVerifiedAt": email.as_ref().map(|e| n(e, "verified_at")),
+                "username": username.as_ref().map(|u| s(u, "username")),
                 "password": password.is_some(),
                 "passwordUpdatedAt": password.as_ref().map(|p| n(p, "updated_at")),
                 "totp": totp.as_ref().is_some_and(|t| n(t, "enabled") == 1),
@@ -214,9 +223,15 @@ pub async fn account(sql: &SqlStorage, op: &str, mut req: Request) -> Result<Res
             ok()
         }
         "email/remove" => {
-            // A password belongs to the address: without it there is nothing to type.
             sql.exec("DELETE FROM login_email", None)?;
-            sql.exec("DELETE FROM login_password", None)?;
+            ok()
+        }
+        "username/set" => {
+            sql.exec(
+                "INSERT INTO login_username (id, username, updated_at) VALUES (1, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET username = excluded.username, updated_at = excluded.updated_at",
+                vec![s(&body, "username").into(), now.into()],
+            )?;
             ok()
         }
         "password/get" => {

@@ -409,8 +409,13 @@ fn method_count(v: &Value) -> usize {
         })
         .unwrap_or(0);
     let email = usize::from(v["email"].is_string());
+    // A password counts when there is a name to type with it.
+    let password = usize::from(
+        v["password"].as_bool() == Some(true)
+            && (v["email"].is_string() || v["username"].is_string()),
+    );
     let passkeys = v["passkeys"].as_array().map(Vec::len).unwrap_or(0);
-    platforms + email + passkeys
+    platforms + email + password + passkeys
 }
 
 async fn new_session(env: &Env, account_id: &str) -> Result<SessionToken> {
@@ -770,7 +775,7 @@ pub async fn public(mut req: Request, env: &Env, rest: &[&str]) -> Result<Respon
     if method == Method::Get {
         return match rest {
             ["options"] => reply(
-                json!({ "email": email_ready(env).await?, "platforms": SIGN_IN_STARTS }),
+                json!({ "email": email_ready(env).await?, "password": true, "platforms": SIGN_IN_STARTS }),
                 200,
                 &[],
             ),
@@ -968,14 +973,28 @@ async fn email_verify(req: &Request, env: &Env, v: &Value) -> Result<Response> {
     .await
 }
 
+/// The account a typed username or email address names, if any. `None`
+/// when it can be neither.
+fn sign_in_name(raw: &str) -> Option<(&'static str, String)> {
+    if raw.contains('@') {
+        core::normalize_email(raw).map(|e| ("email", e))
+    } else {
+        core::normalize_username(raw).map(|u| ("username", u))
+    }
+}
+
 async fn password_sign_in(req: &Request, env: &Env, v: &Value) -> Result<Response> {
     let password = s(v, "password");
-    let email = core::normalize_email(&s(v, "email"));
-    const WRONG: &str = "That email and password don't match.";
+    // `login` takes a username or an email address; `email` is the older name.
+    let typed = match s(v, "login") {
+        l if l.is_empty() => s(v, "email"),
+        l => l,
+    };
+    const WRONG: &str = "That username or email and password don't match.";
     if !allow(env, &format!("pw-ip:{}", client(req)), 20, 15 * MINUTE).await? {
         return fail(429, TOO_MANY);
     }
-    let Some(email) = email else {
+    let Some((kind, name)) = sign_in_name(&typed) else {
         return fail(401, WRONG);
     };
     if password.is_empty() || password.len() > core::PASSWORD_MAX {
@@ -983,7 +1002,7 @@ async fn password_sign_in(req: &Request, env: &Env, v: &Value) -> Result<Respons
     }
     if !allow(
         env,
-        &format!("pw-to:{}", hash_secret(&email)),
+        &format!("pw-to:{}", hash_secret(&name)),
         10,
         15 * MINUTE,
     )
@@ -995,7 +1014,7 @@ async fn password_sign_in(req: &Request, env: &Env, v: &Value) -> Result<Respons
         call(
             &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
             "https://directory/lookup",
-            &json!({ "platform": "email", "platformUserId": email }),
+            &json!({ "platform": kind, "platformUserId": name }),
         )
         .await?,
     )
@@ -1220,8 +1239,20 @@ pub async fn settings(mut req: Request, env: &Env, rest: &[&str]) -> Result<Resp
         ["email", "remove"] => email_remove(&req, env, &session).await,
         ["password"] => password_set(&req, env, &session, &v).await,
         ["password", "remove"] => {
+            if !keeps_a_way_in(env, &account, 1).await? {
+                return fail(
+                    400,
+                    "This is your only way to sign in. Add another before removing it.",
+                );
+            }
             acct(env, &account, "password/remove", json!({})).await?;
             notify(env, &account, "Your Moomu password was removed").await;
+            overview(&req, env, &session).await
+        }
+        ["username"] => {
+            if let Err(why) = set_username(env, &account, &s(&v, "username")).await? {
+                return fail(400, why);
+            }
             overview(&req, env, &session).await
         }
         ["totp", "setup"] => totp_setup(&req, env, &session).await,
@@ -1487,8 +1518,6 @@ async fn email_add_verify(
             json!({ "platform": "email", "id": old, "accountId": account }),
         )
         .await?;
-        // A password belongs to the address it was set with.
-        acct(env, account, "password/remove", json!({})).await?;
     }
     acct(env, account, "email/set", json!({ "email": email })).await?;
     match old {
@@ -1528,7 +1557,10 @@ async fn email_remove(req: &Request, env: &Env, session: &Session) -> Result<Res
     else {
         return overview(req, env, session).await;
     };
-    if !keeps_a_way_in(env, account, 1).await? {
+    let st = state(env, account).await?.unwrap_or(Value::Null);
+    // Without a username, the password has nothing left to be typed with.
+    let password_goes = st["password"].as_bool() == Some(true) && !st["username"].is_string();
+    if !keeps_a_way_in(env, account, 1 + usize::from(password_goes)).await? {
         return fail(
             400,
             "This is your only way to sign in. Add another before removing it.",
@@ -1541,10 +1573,17 @@ async fn email_remove(req: &Request, env: &Env, session: &Session) -> Result<Res
     )
     .await?;
     acct(env, account, "email/remove", json!({})).await?;
+    if password_goes {
+        acct(env, account, "password/remove", json!({})).await?;
+    }
     notify_address(
         env,
         &email,
-        "This address was removed from your Moomu account, along with its password",
+        if password_goes {
+            "This address was removed from your Moomu account, along with its password"
+        } else {
+            "This address was removed from your Moomu account"
+        },
     )
     .await;
     overview(req, env, session).await
@@ -1584,19 +1623,77 @@ async fn pwned(env: &Env, password: &str) -> bool {
     })
 }
 
+/// Claims a username for this account and lets go of its old one. `Err`
+/// says why it can't be used.
+async fn set_username(
+    env: &Env,
+    account: &str,
+    raw: &str,
+) -> Result<std::result::Result<String, &'static str>> {
+    let Some(name) = core::normalize_username(raw) else {
+        return Ok(Err(
+            "Use 3 to 30 letters, numbers, dots, dashes or underscores, starting and ending with a letter or number.",
+        ));
+    };
+    let old = state(env, account)
+        .await?
+        .and_then(|st| st["username"].as_str().map(str::to_string));
+    if old.as_deref() == Some(name.as_str()) {
+        return Ok(Ok(name));
+    }
+    // Each try says whether a name is taken, so keep tries few.
+    if !allow(env, &format!("username:{account}"), 10, 60 * MINUTE).await? {
+        return Ok(Err(TOO_MANY));
+    }
+    let put = dir(
+        env,
+        "identity/put",
+        json!({ "platform": "username", "id": name, "accountId": account }),
+    )
+    .await?;
+    if !ok(&put) {
+        return Ok(Err("That username is taken. Try another."));
+    }
+    acct(env, account, "username/set", json!({ "username": name })).await?;
+    if let Some(old) = old {
+        dir(
+            env,
+            "identity/remove",
+            json!({ "platform": "username", "id": old, "accountId": account }),
+        )
+        .await?;
+    }
+    Ok(Ok(name))
+}
+
 async fn password_set(req: &Request, env: &Env, session: &Session, v: &Value) -> Result<Response> {
     let account = &session.token.account_id;
-    let Some(email) = state(env, account)
-        .await?
-        .and_then(|st| st["email"].as_str().map(str::to_string))
-    else {
+    let st = state(env, account).await?.unwrap_or(Value::Null);
+    let email = st["email"].as_str().map(str::to_string);
+    let password = s(v, "password");
+    // The name it signs in with: a username sent along (new or changed),
+    // the one already set, or the email address.
+    let wanted = s(v, "username");
+    let name = if !wanted.is_empty() {
+        match core::normalize_username(&wanted) {
+            Some(n) => Some(n),
+            None => {
+                return fail(
+                    400,
+                    "Use 3 to 30 letters, numbers, dots, dashes or underscores, starting and ending with a letter or number.",
+                )
+            }
+        }
+    } else {
+        st["username"].as_str().map(str::to_string)
+    };
+    let Some(sign_in_name) = name.clone().or(email) else {
         return fail(
             400,
-            "Add an email address first: you'll sign in with it and this password.",
+            "Choose a username: you'll sign in with it and this password.",
         );
     };
-    let password = s(v, "password");
-    if let Some(problem) = core::password_problem(&password, Some(&email)) {
+    if let Some(problem) = core::password_problem(&password, Some(&sign_in_name)) {
         return fail(400, problem);
     }
     if pwned(env, &password).await {
@@ -1604,6 +1701,11 @@ async fn password_set(req: &Request, env: &Env, session: &Session, v: &Value) ->
             400,
             "That password has shown up in a data breach, so it's easy to guess. Pick another.",
         );
+    }
+    if let Some(name) = name.filter(|_| !wanted.is_empty()) {
+        if let Err(why) = set_username(env, account, &name).await? {
+            return fail(400, why);
+        }
     }
     let had = ok_json(acct(env, account, "password/get", json!({})).await?)
         .await?
