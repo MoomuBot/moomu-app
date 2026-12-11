@@ -64,7 +64,7 @@ export const isMoomuAlert = (o: Overlay) => o.builtin === 'spotlight' || (o.buil
  */
 export function builtinAlert(list: Overlay[]): Overlay | undefined {
   const mine = list.filter((o) => o.builtin === 'spotlight');
-  return mine.find((o) => o.id === 'spotlight') ?? mine[0];
+  return mine.find((o) => o.id === 'spotlight') ?? mine.find((o) => o.id === 'moomu-spotlight') ?? mine[0];
 }
 
 /** What an overlay is, in a few words, for lists and the editor's bar. */
