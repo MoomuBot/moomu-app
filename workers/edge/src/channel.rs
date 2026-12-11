@@ -54,8 +54,8 @@ fn test_cutoff() -> i64 {
 }
 
 /// How long an overlay may take to acknowledge an alert before the queue moves on.
-/// Overlays answer when an alert has fully left the screen, and the pill alerts
-/// can stay open for 30 seconds plus their animation, so leave room for that.
+/// Overlays answer when an alert has fully left the screen, and an alert can
+/// stay open for 30 seconds plus its animation, so leave room for that.
 /// A dead overlay is noticed by its own heartbeat well before this.
 pub const ALERT_TIMEOUT_MS: i64 = 40_000;
 

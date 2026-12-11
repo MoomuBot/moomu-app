@@ -250,9 +250,11 @@ fn default_overlay(id: &str, builtin: &str) -> Overlay {
     }
 }
 
-/// A new channel's overlays: Moomu's own alert (the active one) and the built-ins.
+/// A new channel's overlays: Moomu's own alert (the active one) and chat.
+/// The older Pill alert (`alerts`) isn't made any more: it is gone from the
+/// dashboard, and an `alerts` overlay a channel kept shows Spotlight.
 fn defaults() -> Vec<Overlay> {
-    let mut list = with_spotlight(BUILTINS.iter().map(|b| default_overlay(b, b)).collect());
+    let mut list = with_spotlight(vec![default_overlay("chat", "chat")]);
     list[0].active = true;
     list
 }

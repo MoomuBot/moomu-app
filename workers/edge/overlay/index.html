@@ -135,10 +135,14 @@
   // Exposed for automated tests.
   window.moomu = { widget, shown: [], acked: [], data: null, scene: null };
 
-  // The built-in widgets (pill alerts and Twitch-style chat), put in by the
-  // server. The alert box and chat box show them, and so does a channel that
-  // has not published a layout yet.
+  // The built-in widgets (Spotlight alerts and Twitch-style chat), put in by
+  // the server. The alert box and chat box show them, and so does a channel
+  // that has not published a layout yet. `alerts` was the older Pill design;
+  // Pill is gone, so it shows Spotlight.
   const DEFAULTS = /*MOOMU_DEFAULTS*/null;
+  if (DEFAULTS && DEFAULTS.spotlight) DEFAULTS.alerts = DEFAULTS.spotlight;
+  // Only Pill's words carry over: its other settings mean something else to Spotlight.
+  const fromPill = (v) => Object.fromEntries(Object.entries(v || {}).filter(([k]) => k.startsWith('text')));
   const DEFAULT_ITEMS = [
     { id: 'default-alerts', widget: 'alerts', x: 0, y: 0, w: 1920, h: 1080 },
     { id: 'default-chat', widget: 'chat', x: 1476, y: 120, w: 420, h: 840 },
@@ -787,7 +791,8 @@
       // Alerts can run the streamer's own code in place of Moomu's design.
       const own = o.builtin === 'alerts' && o.code ? Object.assign({}, o.code, { alerts: true }) : null;
       const base = o.builtin && !own ? DEFAULTS[o.builtin] : null;
-      const code = own || (base ? Object.assign({}, base, { values: Object.assign({}, base.values, o.values || {}) }) : o.code);
+      const values = o.builtin === 'alerts' ? fromPill(o.values) : o.values || {};
+      const code = own || (base ? Object.assign({}, base, { values: Object.assign({}, base.values, values) }) : o.code);
       return code ? { code, sounds: o.sounds || [], name: o.name, resolution: Number(o.resolution) || null } : null;
     };
     const show = (o) => {

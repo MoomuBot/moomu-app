@@ -1,6 +1,6 @@
-// The studio: a big live preview of an overlay that stays in view while its
-// settings change beside it. Alerts uses it for the built in alerts overlay,
-// and the overlay editor for every other overlay.
+// Pieces of the overlay editor (editor.tsx) and the Alerts and Overlays
+// pages: the live preview of an overlay, the inspector's tabs, and the rows
+// and controls its settings are made of.
 //
 // The preview runs the overlay's real code in the sandboxed frame. Settings
 // that only change values go to the running overlay ('fields' in
@@ -13,7 +13,7 @@ import type { CustomCode } from './api';
 import { useWidth } from './charts';
 import { SAMPLE_DATA, type Send } from './customWidget';
 import { Select } from './dropdown';
-import { ArmedButton, Icon, Seg, Switch } from './ui';
+import { ArmedButton, Icon, Seg } from './ui';
 
 /* ---------------------------------------------------------------- Stage */
 
@@ -252,87 +252,15 @@ export function ColorPick({ label, value, disabled, onChange }: { label: string;
   );
 }
 
-/** The color part way from `a` to `b`. */
-export function mix(a: string, b: string, t: number): string {
-  if (!HEX.test(a) || !HEX.test(b)) return a;
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const [ca, cb] = [p(a), p(b)];
-  return '#' + ca.map((v, i) => Math.round(v + (cb[i] - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
-}
-/** Black or white, whichever reads better on a color. */
-export function onColor(hex: string): string {
-  if (!HEX.test(hex)) return '#000000';
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? '#000000' : '#FFFFFF';
-}
-
-/* ---------------------------------------------------------------- The alert design */
+/* ---------------------------------------------------------------- Fonts and the source */
 
 export type Values = Record<string, unknown>;
-type Put = (patch: Values, now?: boolean) => void;
-
-/** Moomu's alert look, as web/src/widgets/pill-alerts.json starts it. */
-export const LOOK_DEFAULTS: Values = {
-  position: 'middle-center', layout: 'pill', radius: 20, padding: 18, showIcon: true, textSize: 'L', fontFamily: 'Inter',
-  animIn: 'pop', animOut: 'pop', speed: 'normal', styleKinds: '',
-  cardColor: '#161616', textColor: '#FFFFFF', accentColor: '#FFFFFF', mutedColor: '#A3A3A3', badgeTextColor: '#000000',
-};
-export const LOOK_KEYS = Object.keys(LOOK_DEFAULTS);
 
 const FONTS = [
   'Inter', 'Poppins', 'Montserrat', 'Nunito', 'Rubik', 'Outfit', 'Manrope', 'DM Sans', 'Lexend', 'Figtree',
   'Fredoka', 'Baloo 2', 'Oswald', 'Bebas Neue', 'Bricolage Grotesque', 'Press Start 2P', 'Roboto Mono',
 ];
 const OTHER_FONT = '__other';
-
-const PRESETS: { id: string; label: string; card: string; text: string; accent: string }[] = [
-  { id: 'night', label: 'Night', card: '#161616', text: '#FFFFFF', accent: '#FFFFFF' },
-  { id: 'paper', label: 'Paper', card: '#FFFFFF', text: '#111111', accent: '#111111' },
-  { id: 'royal', label: 'Royal', card: '#2F56D6', text: '#FFFFFF', accent: '#FFFFFF' },
-  { id: 'twitch', label: 'Twitch', card: '#18181B', text: '#EFEFF1', accent: '#9146FF' },
-  { id: 'kick', label: 'Kick', card: '#0B0E0F', text: '#FFFFFF', accent: '#53FC18' },
-  { id: 'youtube', label: 'YouTube', card: '#0F0F0F', text: '#FFFFFF', accent: '#FF0033' },
-];
-
-const POSITIONS = [
-  ['top-left', 'Top left'], ['top-center', 'Top'], ['top-right', 'Top right'],
-  ['middle-left', 'Left'], ['middle-center', 'Center'], ['middle-right', 'Right'],
-  ['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom'], ['bottom-right', 'Bottom right'],
-] as const;
-
-const STYLE_KINDS = [
-  { id: 'follow', label: 'Follows' }, { id: 'sub', label: 'Subs' }, { id: 'gift', label: 'Gifts' }, { id: 'tip', label: 'Tips' },
-  { id: 'cheer', label: 'Bits' }, { id: 'raid', label: 'Raids' }, { id: 'redemption', label: 'Rewards' },
-];
-
-const str = (v: Values, k: string) => String(v[k] ?? LOOK_DEFAULTS[k] ?? '');
-const numOf = (v: Values, k: string) => { const n = Number(v[k] ?? LOOK_DEFAULTS[k]); return Number.isFinite(n) ? n : Number(LOOK_DEFAULTS[k]); };
-
-export function LookPanel({ v, put, disabled }: { v: Values; put: Put; disabled?: boolean }) {
-  const pill = str(v, 'layout') === 'pill';
-  return (
-    <div className="grp">
-      <SRow title="Shape">
-        <Seg label="Shape" disabled={disabled} options={[{ id: 'pill', label: 'Pill' }, { id: 'card', label: 'Card' }, { id: 'banner', label: 'Banner' }]}
-          value={str(v, 'layout')} onChange={(x) => put({ layout: x }, true)} />
-      </SRow>
-      <SRow title="Size" desc="How much of the OBS source it fills">
-        <Seg label="Size" disabled={disabled} options={[{ id: 'S', label: 'Small' }, { id: 'M', label: 'Medium' }, { id: 'L', label: 'Large' }]}
-          value={str(v, 'textSize')} onChange={(x) => put({ textSize: x }, true)} />
-      </SRow>
-      <SRow title="Roundness" desc={pill ? 'A pill is always fully round' : undefined}>
-        <Slider label="Roundness" value={numOf(v, 'radius')} min={0} max={40} disabled={disabled || pill} onChange={(n) => put({ radius: n })} />
-      </SRow>
-      <SRow title="Padding">
-        <Slider label="Padding" value={numOf(v, 'padding')} min={6} max={40} disabled={disabled} onChange={(n) => put({ padding: n })} />
-      </SRow>
-      <SRow title="Icon">
-        <Switch label="Show the icon" on={v.showIcon !== false} disabled={disabled} onChange={(x) => put({ showIcon: x }, true)} />
-      </SRow>
-      <FontRow font={str(v, 'fontFamily') || 'Inter'} disabled={disabled} onChange={(f) => put({ fontFamily: f }, true)} />
-    </div>
-  );
-}
 
 /** A Google font from a short list, or any other by name. */
 export function FontRow({ id = 'look-font', font, disabled, onChange }: { id?: string; font: string; disabled?: boolean; onChange(f: string): void }) {
@@ -362,116 +290,17 @@ export function FontRow({ id = 'look-font', font, disabled, onChange }: { id?: s
   );
 }
 
-/** How far the second text sits from the text toward the background: the
- * defaults, white on #161616, give #A3A3A3. */
-const MUTED_MIX = 0.395;
-
-export function ColorsPanel({ v, put, disabled }: { v: Values; put: Put; disabled?: boolean }) {
-  const card = str(v, 'cardColor');
-  const text = str(v, 'textColor');
-  const accent = str(v, 'accentColor');
-  const autoMuted = mix(text, card, MUTED_MIX);
-  const autoBadge = onColor(accent);
-  const muted = str(v, 'mutedColor').toUpperCase();
-  const badge = str(v, 'badgeTextColor').toUpperCase();
-  const preset = PRESETS.find((p) => p.card === card.toUpperCase() && p.text === text.toUpperCase() && p.accent === accent.toUpperCase());
-  return (
-    <>
-      <div className="presets" role="group" aria-label="Color presets">
-        {PRESETS.map((p) => (
-          <button key={p.id} type="button" className="preset" aria-pressed={preset?.id === p.id} disabled={disabled}
-            onClick={() => put({ cardColor: p.card, textColor: p.text, accentColor: p.accent, mutedColor: mix(p.text, p.card, MUTED_MIX), badgeTextColor: onColor(p.accent) }, true)}>
-            <span className="preset-chip" style={{ background: p.card, color: p.text }}>
-              <span className="preset-dot" style={{ background: p.accent }} />
-              <span className="preset-line" style={{ background: p.text }} />
-            </span>
-            <span className="preset-name">{p.label}</span>
-          </button>
-        ))}
-      </div>
-      <div className="grp">
-        <SRow title="Background">
-          <ColorPick label="Background" value={card} disabled={disabled} onChange={(c) => put({ cardColor: c, mutedColor: muted === autoMuted ? mix(text, c, MUTED_MIX) : muted })} />
-        </SRow>
-        <SRow title="Text">
-          <ColorPick label="Text" value={text} disabled={disabled} onChange={(c) => put({ textColor: c, mutedColor: muted === autoMuted ? mix(c, card, MUTED_MIX) : muted })} />
-        </SRow>
-        <SRow title="Accent" desc="The icon and the amount">
-          <ColorPick label="Accent" value={accent} disabled={disabled} onChange={(c) => put({ accentColor: c, badgeTextColor: badge === autoBadge ? onColor(c) : badge })} />
-        </SRow>
-        <SRow title="Second text" desc={muted === autoMuted ? 'Set from the text and background' : <button type="button" className="btn link" disabled={disabled} onClick={() => put({ mutedColor: autoMuted }, true)}>Match the text again</button>}>
-          <ColorPick label="Second text" value={muted} disabled={disabled} onChange={(c) => put({ mutedColor: c })} />
-        </SRow>
-        <SRow title="Text on the accent" desc={badge === autoBadge ? 'Black or white, whichever reads better' : <button type="button" className="btn link" disabled={disabled} onClick={() => put({ badgeTextColor: autoBadge }, true)}>Pick it for me again</button>}>
-          <ColorPick label="Text on the accent" value={badge} disabled={disabled} onChange={(c) => put({ badgeTextColor: c })} />
-        </SRow>
-      </div>
-    </>
-  );
-}
-
-export function MotionPanel({ v, put, disabled, onReplay }: { v: Values; put: Put; disabled?: boolean; onReplay(): void }) {
-  const kinds = str(v, 'styleKinds').split(/[\s,]+/).filter(Boolean);
-  const ways = [{ id: 'fade', label: 'Fade' }, { id: 'slide', label: 'Slide' }, { id: 'pop', label: 'Pop' }];
-  const change = (patch: Values) => { put(patch, true); setTimeout(onReplay, 120); };
-  return (
-    <div className="grp">
-      <SRow title="Comes in"><Seg label="Comes in" disabled={disabled} options={ways} value={str(v, 'animIn')} onChange={(x) => change({ animIn: x })} /></SRow>
-      <SRow title="Goes out"><Seg label="Goes out" disabled={disabled} options={ways} value={str(v, 'animOut')} onChange={(x) => change({ animOut: x })} /></SRow>
-      <SRow title="Speed">
-        <Seg label="Speed" disabled={disabled} options={[{ id: 'slow', label: 'Slow' }, { id: 'normal', label: 'Normal' }, { id: 'fast', label: 'Fast' }]}
-          value={str(v, 'speed')} onChange={(x) => change({ speed: x })} />
-      </SRow>
-      <SRow title="This design is for" desc={kinds.length ? 'The others keep Moomu’s plain pill' : undefined}>
-        <Seg label="This design is for" disabled={disabled} options={[{ id: 'all', label: 'Every alert' }, { id: 'some', label: 'Some' }]} value={kinds.length ? 'some' : 'all'}
-          onChange={(x) => put({ styleKinds: x === 'all' ? '' : 'sub,gift,tip,cheer,raid' }, true)} />
-      </SRow>
-      {kinds.length > 0 && (
-        <div className="gr chips-row" role="group" aria-label="Alerts that use this design">
-          {STYLE_KINDS.map((k) => {
-            const on = kinds.includes(k.id);
-            return (
-              <button key={k.id} type="button" className="chip" aria-pressed={on} disabled={disabled || (on && kinds.length === 1)}
-                onClick={() => put({ styleKinds: (on ? kinds.filter((x) => x !== k.id) : [...kinds, k.id]).join(',') }, true)}>
-                {on && <Icon id="check" />}{k.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Where in the OBS source the alert sits when there is room around it. */
-export function PositionPick({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange(p: string): void }) {
-  return (
-    <div className="pos-grid" role="group" aria-label="Position in the source">
-      {POSITIONS.map(([id, name]) => (
-        <button key={id} type="button" aria-label={name} title={name} aria-pressed={value === id} disabled={disabled} onClick={() => value !== id && onChange(id)}>
-          <span />
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Resolutions an overlay can be made for: the height of the OBS canvas, 16:9. */
 export const RESOLUTIONS = [{ id: 720, label: '720p' }, { id: 1080, label: '1080p' }, { id: 1440, label: '1440p' }, { id: 2160, label: '4K' }] as const;
 export const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
 
-/** The source itself: where the overlay sits, its size, its link. */
-export function CanvasPanel({ resolution, onResolution, position, onPosition, link, linkTitle = 'OBS link', linkDesc, onCopy, disabled, children }: {
-  resolution: number; onResolution(h: number): void; position?: string; onPosition?(p: string): void;
+/** The source itself: its size and its link. */
+export function CanvasPanel({ resolution, onResolution, link, linkTitle = 'OBS link', linkDesc, onCopy, disabled, children }: {
+  resolution: number; onResolution(h: number): void;
   link: string | null; linkTitle?: string; linkDesc?: string; onCopy(): void; disabled?: boolean; children?: ReactNode;
 }) {
   return (
     <div className="grp">
-      {position !== undefined && onPosition && (
-        <SRow title="Position" desc="Where it sits in the source when there is room around it">
-          <PositionPick value={position} disabled={disabled} onChange={onPosition} />
-        </SRow>
-      )}
       <SRow title="Resolution" desc={`Match your OBS canvas. Set the Browser Source to ${sizeText(resolution)}.`}>
         <Seg label="Resolution" disabled={disabled} options={RESOLUTIONS} value={resolution} onChange={onResolution} />
       </SRow>

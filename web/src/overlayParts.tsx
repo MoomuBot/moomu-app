@@ -1,5 +1,7 @@
-// Pieces the overlay studios share: which code an overlay runs, its settings
-// form built from StreamElements-style fields, and its name.
+// Pieces the Alerts and Overlays pages and the editor share: which code an
+// overlay runs, which alert is Moomu's built-in one, the starting code for a
+// new alert, the settings form built from StreamElements-style fields, and
+// the overlay's name.
 
 import { useEffect, useMemo, useState } from 'react';
 import { mediaUrl, type CustomCode, type OverlayDesign, type MediaFile, type Overlay } from './api';
@@ -9,9 +11,17 @@ import { Select } from './dropdown';
 import { MediaPick } from './mediaPick';
 import { ColorPick, FontRow, SRow, Slider, type Values } from './studio';
 import { Switch } from './ui';
-import { PILL_ALERTS, SPOTLIGHT, TWITCH_CHAT } from './widgets';
+import { SPOTLIGHT, TWITCH_CHAT } from './widgets';
 
-export const BUILTIN: Record<OverlayDesign, CustomCode> = { alerts: PILL_ALERTS, spotlight: SPOTLIGHT, chat: TWITCH_CHAT };
+/**
+ * Moomu's own code for each built-in kind. `alerts` was the older Pill
+ * design; Pill is gone, so those overlays show Spotlight now, as they do on
+ * stream (workers/edge/src/lib.rs).
+ */
+export const BUILTIN: Record<OverlayDesign, CustomCode> = { alerts: SPOTLIGHT, spotlight: SPOTLIGHT, chat: TWITCH_CHAT };
+
+/** Only the words carry over from Pill's settings: its other keys mean something else to Spotlight. */
+export const fromPill = (v: Record<string, unknown> | undefined) => Object.fromEntries(Object.entries(v ?? {}).filter(([k]) => k.startsWith('text')));
 
 /**
  * The code an overlay runs: Moomu's for the built-in kinds, with the
@@ -21,7 +31,8 @@ export function codeOf(o: Overlay): CustomCode {
   if (o.builtin === 'alerts' && o.code) return { ...o.code, alerts: true };
   if (o.builtin) {
     const base = BUILTIN[o.builtin];
-    return { ...base, values: { ...base.values, ...(o.values ?? {}) } };
+    const own = o.builtin === 'alerts' ? fromPill(o.values) : o.values ?? {};
+    return { ...base, values: { ...base.values, ...own } };
   }
   return o.code ?? STARTER;
 }
@@ -43,15 +54,93 @@ export function activeAlert(list: Overlay[]): Overlay | undefined {
 export const withActive = (list: Overlay[], id: string): Overlay[] =>
   list.map((o) => ({ ...o, active: o.id === id && isAlertOverlay(o) }));
 
-/** The fields that make an overlay Moomu's alert design, edited with the Look, Colors and Motion panels. */
-export const PILL_KEYS = ['layout', 'cardColor', 'animIn'];
-/** The alert design's field groups those panels cover. */
-export const PILL_GROUPS = new Set(['Look', 'Style', 'Animation', 'Position']);
+/** Moomu's own alert design (Spotlight, `alerts` in older lists), not code the streamer brought. */
+export const isMoomuAlert = (o: Overlay) => o.builtin === 'spotlight' || (o.builtin === 'alerts' && !o.code);
+
+/**
+ * The built-in alert every channel keeps: Moomu's own Spotlight, which the
+ * server puts back whenever it's missing (workers/edge/src/overlays.rs,
+ * with_spotlight). It sits first on Alerts and can't be deleted from there.
+ */
+export function builtinAlert(list: Overlay[]): Overlay | undefined {
+  const mine = list.filter((o) => o.builtin === 'spotlight');
+  return mine.find((o) => o.id === 'spotlight') ?? mine[0];
+}
+
+/** What an overlay is, in a few words, for lists and the editor's bar. */
+export function kindText(o: Overlay, pinned: boolean): string {
+  if (pinned) return 'Built in';
+  if (isMoomuAlert(o)) return 'Moomu design';
+  if (o.builtin === 'chat') return 'Chat';
+  return 'Your code';
+}
+
+/**
+ * A new alert from scratch: the smallest alert that works, filling the
+ * canvas, written to be read and changed. Each alert arrives through
+ * Moomu.on('alert'); Moomu.done() lets the next one play.
+ */
+export const ALERT_STARTER: CustomCode = {
+  name: 'New alert',
+  alerts: true,
+  values: {},
+  html: `<main id="alert" class="alert" hidden>
+  <p id="label" class="label"></p>
+  <h1 id="name" class="name"></h1>
+  <p id="detail" class="detail"></p>
+  <p id="message" class="message"></p>
+</main>`,
+  css: `/* The alert fills the whole canvas. */
+.alert {
+  position: fixed; inset: 0; box-sizing: border-box;
+  display: grid; align-content: center; gap: 16px; padding: 0 160px;
+  background: {{background}}; color: {{text}};
+  font-family: "{{font}}", system-ui, sans-serif;
+}
+.label { margin: 0; font-size: 32px; font-weight: 600; color: {{accent}}; }
+.name { margin: 0; font-size: 160px; line-height: 1; font-weight: 800; }
+.detail { margin: 0; font-size: 48px; opacity: .8; }
+.message { margin: 0; font-size: 40px; max-width: 1400px; }
+.detail:empty, .message:empty { display: none; }
+
+.alert.in { animation: in .5s cubic-bezier(.2, .8, .2, 1) both; }
+.alert.out { animation: out .4s ease-in both; }
+@keyframes in { from { opacity: 0; transform: translateY(40px); } }
+@keyframes out { to { opacity: 0; } }`,
+  js: `// One alert at a time. Each has view.label (what happened), view.name,
+// view.detail (the amount), view.message and view.durationMs.
+// The raw event is there too: event.kind, event.amount, event.platform.
+const box = document.getElementById('alert');
+const font = document.createElement('link');
+font.rel = 'stylesheet';
+font.href = 'https://fonts.googleapis.com/css?family=' + encodeURIComponent(Moomu.fields.font || 'Inter') + ':400,600,800&display=swap';
+document.head.append(font);
+const put = (id, text) => { document.getElementById(id).textContent = text || ''; };
+
+Moomu.on('alert', ({ view }) => {
+  put('label', view.label);
+  put('name', view.name);
+  put('detail', view.detail);
+  put('message', view.message);
+  box.hidden = false;
+  box.className = 'alert in';
+  const time = view.durationMs || 5000;
+  setTimeout(() => { box.className = 'alert out'; }, time - 400);
+  // Tell Moomu it's over, so the next alert can play.
+  setTimeout(() => { box.hidden = true; Moomu.done(); }, time);
+});`,
+  fields: `{
+  "background": { "type": "colorpicker", "label": "Background", "value": "#141516", "group": "Colors" },
+  "text": { "type": "colorpicker", "label": "Text", "value": "#ececed", "group": "Colors" },
+  "accent": { "type": "colorpicker", "label": "Accent", "value": "#7d9bff", "group": "Colors" },
+  "font": { "type": "googleFont", "label": "Font", "value": "Inter", "group": "Text" }
+}`,
+};
 
 export interface MediaKit { files: MediaFile[] | null; upload(f: File): Promise<MediaFile | null>; remove(id: string): Promise<unknown> }
 
 /** An overlay's name, saved when you leave the box or press Enter. */
-export function NameField({ value, onChange }: { value: string; onChange(v: string): void }) {
+export function NameField({ value, label, className = '', onChange }: { value: string; label?: string; className?: string; onChange(v: string): void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const commit = () => {
@@ -60,7 +149,7 @@ export function NameField({ value, onChange }: { value: string; onChange(v: stri
     else if (t !== value) onChange(t);
   };
   return (
-    <input id="ov-name" className="input name-field" value={text} maxLength={60}
+    <input id="ov-name" className={'input name-field ' + className} aria-label={label} value={text} maxLength={60} spellCheck={false}
       onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
   );
 }
