@@ -1025,6 +1025,41 @@ if (!fake || !usesFake) {
     assert.ok(done.past[0].endedAt >= done.past[0].startedAt);
   });
 
+  await check('Discord gets one go-live post, a test post, and never the webhook token', async () => {
+    const did = randomChannelId();
+    const dpath = `/v1/channels/twitch:${did}/discord`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    const hookId = String(4100000000 + Math.floor(Math.random() * 1e8));
+    const token = 'tok_' + randomUUID().replaceAll('-', '');
+
+    const first = await getJson(dpath);
+    assert.equal(first.connected, false);
+    assert.equal((await post(`${dpath}/webhook`, { url: 'https://example.com/api/webhooks/1/abc' })).status, 400);
+    const linked = await (await post(`${dpath}/webhook`, { url: `https://discord.com/api/webhooks/${hookId}/${token}` })).json();
+    assert.equal(linked.connected, true);
+    assert.ok(!JSON.stringify(linked).includes(token), 'the token never comes back');
+
+    const before = (await (await fetch(`http://localhost:${FAKE_PORT}/_test/discord`)).json()).length;
+    assert.equal((await post(`${dpath}/test`)).status, 200);
+    const all = async () => (await (await fetch(`http://localhost:${FAKE_PORT}/_test/discord`)).json()).slice(before);
+    assert.equal((await all()).length, 1, 'one test post');
+    assert.deepEqual((await all())[0].allowed_mentions, { parse: [] }, 'a test post pings nobody');
+
+    await post(`${dpath}/settings`, { ...linked.settings, message: '{name} is live: {title}', mention: 'here' });
+    await streamState(did, true);
+    const live = await until(async () => (await all()).length === 2 && (await all())[1]);
+    assert.ok(live, 'going live posts once');
+    assert.match(live.content, /^@here PointsTester is live/);
+    assert.deepEqual(live.allowed_mentions, { parse: ['everyone'] });
+    assert.equal(live.embeds[0].footer.text, 'Live now');
+    await streamState(did, true);
+    await sleep(500);
+    assert.equal((await all()).length, 2, 'a repeat online event does not post again');
+  });
+
   await check('loyalty points pay viewers while live, and chat can check and move them', async () => {
     const lid = randomChannelId();
     const path = `/v1/channels/twitch:${lid}/loyalty`;

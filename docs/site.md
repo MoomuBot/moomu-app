@@ -62,6 +62,7 @@ A slim icon rail with the pages (a label shows on hover) and Settings at the bot
 | Loyalty | `/app/loyalty` | Turn points on, name them, set what each way of earning pays, the chat commands, a link to the games on the Chat bot page, and every viewer with their balance, history and a way to add or take away points. |
 | Store | `/app/store` | The queue of redemptions waiting (Done, Refund, and History with Not done), the rewards with their cost, stock, wait and message, opening the store, and the public page's link. |
 | Giveaways | `/app/giveaways` | Starting a giveaway (prize, chat word, who can enter, subscriber luck, entry cost), the current one with its entries, Close entries, Draw a winner, Draw another, Finish and Cancel, and past giveaways with the seed that proves each draw. |
+| Discord | `/app/discord` | Connect a Discord channel (Connect Discord, or paste a webhook link), the go-live post (message with `{name}`, `{title}`, `{category}`, `{platforms}`, `{link}`, who to ping, which platforms), the recap after a stream and how long a stream must run for one, Send a test post, and a preview of the live, ended and recap posts. One post per stream: a second platform going live edits it, it turns grey when the stream ends, and the recap follows five minutes later. |
 | Settings | `/app/settings` | The account and Sign out, the team (owner only), the theme (Dark, Light or System), connected apps, which Twitch events reach Moomu, and Delete account. |
 
 ![Overview](site/overview.png)

@@ -1,0 +1,608 @@
+//! The streamer's Discord, in the channel's Durable Object.
+//!
+//! When the streamer goes live on Twitch, Kick or YouTube, Moomu posts to
+//! one Discord channel. Going live on another platform during the same
+//! stream updates that post rather than posting again. When the last
+//! platform ends (and stays ended for `GRACE_MS`, so a dropped connection is
+//! not an end), the post turns grey with how long the stream ran, and a
+//! recap follows. The pure parts are in `moomu_core::discord`.
+//!
+//! Moomu posts through a webhook. The streamer connects it with one button
+//! (Discord's `webhook.incoming` sign in, where Discord asks which server
+//! and channel) or by pasting a webhook link. The webhook's token is sealed
+//! with `MOOMU_TOKEN_KEY` and never leaves this Durable Object.
+//!
+//! `DISCORD_CLIENT_ID` names Moomu's Discord application and the Worker
+//! secret `DISCORD_CLIENT_SECRET` is its secret. The application's redirect
+//! is `{site}/auth/discord/callback`. Without them the button stays hidden
+//! and pasting a link still works.
+
+use moomu_core::discord::{self as dc, DiscordSettings, Live, Online, Session, Spot, Webhook};
+use moomu_core::platforms::profile_url;
+use moomu_core::{Event, Platform};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use worker::*;
+
+use crate::channel::ChannelDo;
+use crate::util::random_hex;
+
+const AUTHORIZE: &str = "https://discord.com/oauth2/authorize";
+const API: &str = "https://discord.com/api/v10";
+const TIMEOUT_MS: u32 = 8_000;
+/// A sign in started this long ago is no longer accepted.
+const STATE_TTL_MS: i64 = 15 * 60_000;
+
+const K_HOOK: &str = "discord_webhook";
+const K_SETTINGS: &str = "discord_settings";
+const K_SESSION: &str = "discord_session";
+const K_PENDING: &str = "discord_pending";
+const K_ERROR: &str = "discord_error";
+const K_LAST: &str = "discord_last";
+
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    state: String,
+    redirect: String,
+    at: i64,
+}
+
+/// What the dashboard sees. Never the webhook's token.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DiscordView {
+    /// Moomu's Discord application is set up, so the button works.
+    ready: bool,
+    connected: bool,
+    /// The webhook's name, as Discord shows it on posts.
+    name: Option<String>,
+    /// Opens the channel in Discord.
+    channel_url: Option<String>,
+    settings: DiscordSettings,
+    /// Why the last post did not go, when it did not.
+    error: Option<String>,
+    /// What Moomu last posted: `live`, `recap` or `test`, and when.
+    last: Option<Value>,
+    /// Live right now, as Moomu follows it.
+    live: Vec<Platform>,
+    message_max: usize,
+}
+
+fn now() -> i64 {
+    Date::now().as_millis() as i64
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    let mut u = Url::parse("https://x/").expect("a valid address");
+    u.query_pairs_mut().extend_pairs(pairs);
+    u.query().unwrap_or("").to_string()
+}
+
+async fn send(req: Request) -> Option<(u16, Value)> {
+    let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS));
+    let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
+    let status = res.status_code();
+    let v = res.json().await.unwrap_or(Value::Null);
+    Some((status, v))
+}
+
+fn json_request(method: Method, url: &str, body: Option<&Value>) -> Result<Request> {
+    let headers = Headers::new();
+    headers.set("Content-Type", "application/json")?;
+    let mut init = RequestInit::new();
+    init.with_method(method).with_headers(headers);
+    if let Some(b) = body {
+        init.with_body(Some(serde_json::to_string(b)?.into()));
+    }
+    Request::new_with_init(url, &init)
+}
+
+/// The words for a Discord refusal.
+fn refusal(status: u16, v: &Value) -> String {
+    match status {
+        401 | 404 => "Discord says the webhook is gone. Connect Discord again.".into(),
+        403 => "Discord did not let Moomu post in that channel. Connect Discord again.".into(),
+        429 => "Discord asked Moomu to slow down. The next post will try again.".into(),
+        _ => {
+            let m = v["message"].as_str().unwrap_or("");
+            if m.is_empty() {
+                format!("Discord answered {status}.")
+            } else {
+                format!("Discord answered {status}: {m}")
+            }
+        }
+    }
+}
+
+impl ChannelDo {
+    fn discord_api(&self) -> String {
+        self.var("DISCORD_API_URL").unwrap_or_else(|| API.into())
+    }
+
+    fn discord_client_id(&self) -> Option<String> {
+        self.var("DISCORD_CLIENT_ID")
+    }
+
+    fn discord_ready(&self) -> bool {
+        self.discord_client_id().is_some()
+            && self
+                .env
+                .secret("DISCORD_CLIENT_SECRET")
+                .is_ok_and(|s| !s.to_string().is_empty())
+    }
+
+    fn discord_hook(&self) -> Result<Option<Webhook>> {
+        let Some(v) = self.config(K_HOOK)?.filter(|v| !v.is_empty()) else {
+            return Ok(None);
+        };
+        Ok(crate::util::SealKeys::from_env(&self.env)?
+            .open(&v)
+            .and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    fn save_hook(&self, h: &Webhook) -> Result<()> {
+        let sealed =
+            crate::util::SealKeys::from_env(&self.env)?.seal(&serde_json::to_string(h)?)?;
+        self.set_config(K_HOOK, &sealed)?;
+        self.set_config(K_ERROR, "")
+    }
+
+    pub(crate) fn discord_settings(&self) -> Result<DiscordSettings> {
+        Ok(self
+            .config(K_SETTINGS)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
+    fn discord_session(&self) -> Result<Session> {
+        Ok(self
+            .config(K_SESSION)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
+    fn save_session(&self, s: &Session) -> Result<()> {
+        self.set_config(K_SESSION, &serde_json::to_string(s)?)
+    }
+
+    fn note_post(&self, what: &str, result: &std::result::Result<(), String>) -> Result<()> {
+        match result {
+            Ok(()) => {
+                self.set_config(K_ERROR, "")?;
+                self.set_config(K_LAST, &json!({ "kind": what, "at": now() }).to_string())
+            }
+            Err(e) => self.set_config(K_ERROR, e),
+        }
+    }
+
+    pub(crate) fn discord_view(&self) -> Result<DiscordView> {
+        let hook = self.discord_hook()?;
+        Ok(DiscordView {
+            ready: self.discord_ready(),
+            connected: hook.is_some(),
+            name: hook
+                .as_ref()
+                .map(|h| h.name.clone())
+                .filter(|n| !n.is_empty()),
+            channel_url: hook
+                .as_ref()
+                .filter(|h| !h.guild_id.is_empty() && !h.channel_id.is_empty())
+                .map(|h| {
+                    format!(
+                        "https://discord.com/channels/{}/{}",
+                        h.guild_id, h.channel_id
+                    )
+                }),
+            settings: self.discord_settings()?,
+            error: self.config(K_ERROR)?.filter(|e| !e.is_empty()),
+            last: self
+                .config(K_LAST)?
+                .and_then(|v| serde_json::from_str(&v).ok()),
+            live: self.discord_session()?.on,
+            message_max: dc::MESSAGE_MAX,
+        })
+    }
+
+    /// Post, or with `edit` change a post. Returns the post's id.
+    async fn discord_send(
+        &self,
+        body: &Value,
+        edit: Option<&str>,
+    ) -> Result<std::result::Result<String, String>> {
+        let Some(hook) = self.discord_hook()? else {
+            return Ok(Err("Discord is not connected.".into()));
+        };
+        let base = hook.url(&self.discord_api());
+        let req = match edit {
+            Some(id) => json_request(Method::Patch, &format!("{base}/messages/{id}"), Some(body))?,
+            None => json_request(Method::Post, &format!("{base}?wait=true"), Some(body))?,
+        };
+        Ok(match send(req).await {
+            Some((200..=299, v)) => Ok(v["id"].as_str().unwrap_or_default().to_string()),
+            Some((status, v)) => {
+                console_error!("Discord refused a post ({status}): {v}");
+                Err(refusal(status, &v))
+            }
+            None => Err("Discord did not answer. The next post will try again.".into()),
+        })
+    }
+
+    /// The stream as the post shows it, from what Moomu knows of the channel.
+    fn discord_live_of(&self, p: Platform, raw: &Value) -> Result<(Spot, Live)> {
+        let linked = self.linked(p)?;
+        let mut url = linked.as_ref().map(|a| a.url.clone()).unwrap_or_default();
+        if p == Platform::Twitch && url.is_empty() {
+            url = profile_url(p, "", &self.channel_login()?.unwrap_or_default());
+        }
+        if let Some(b) = raw["broadcastId"].as_str().filter(|b| !b.is_empty()) {
+            url = format!("https://www.youtube.com/watch?v={b}");
+        }
+        let info = self.current_info(p)?.unwrap_or_default();
+        let title = raw["title"]
+            .as_str()
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .unwrap_or(info.title);
+        let mut name = linked
+            .as_ref()
+            .map(|a| a.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_default();
+        if name.is_empty() || p == Platform::Twitch {
+            let n = self.channel_name()?;
+            if n != "This channel" || name.is_empty() {
+                name = n;
+            }
+        }
+        let mut avatar = linked.map(|a| a.avatar).unwrap_or_default();
+        if avatar.is_empty() {
+            for q in dc::PLATFORMS {
+                if let Some(a) = self.linked(q)?.filter(|a| !a.avatar.is_empty()) {
+                    avatar = a.avatar;
+                    break;
+                }
+            }
+        }
+        Ok((
+            Spot { platform: p, url },
+            Live {
+                name,
+                avatar,
+                title,
+                category: info.category,
+                spots: Vec::new(),
+                started_at: 0,
+            },
+        ))
+    }
+
+    /// Follow a platform going live or ending. Called from ingest.
+    pub(crate) async fn discord_stream(&self, e: &Event, at: i64) -> Result<()> {
+        let live = match e.raw_type.as_str() {
+            "stream.online" | "kick.stream.online" | "youtube.stream.online" => true,
+            "stream.offline" | "kick.stream.offline" | "youtube.stream.offline" => false,
+            _ => return Ok(()),
+        };
+        if e.id.starts_with("sylva:test:") || !dc::PLATFORMS.contains(&e.platform) {
+            return Ok(());
+        }
+        let mut session = self.discord_session()?;
+        if !live {
+            if session.offline(e.platform, at) {
+                self.save_session(&session)?;
+                self.schedule().await?;
+            } else {
+                self.save_session(&session)?;
+            }
+            return Ok(());
+        }
+        let (spot, fresh) = self.discord_live_of(e.platform, &e.raw)?;
+        let started = session.online(spot, at, fresh.clone()) == Online::Started;
+        if !started {
+            // Keep the title and category current when another platform joins.
+            if session.live.title.is_empty() {
+                session.live.title = fresh.title;
+            }
+            if session.live.category.is_empty() {
+                session.live.category = fresh.category;
+            }
+        }
+        self.save_session(&session)?;
+        if self.discord_hook()?.is_none() {
+            return Ok(());
+        }
+        let settings = self.discord_settings()?;
+        if !settings.live {
+            return Ok(());
+        }
+        // Only the platforms the streamer chose are on the post.
+        let mut shown = session.live.clone();
+        shown
+            .spots
+            .retain(|s| settings.platforms.contains(&s.platform));
+        if shown.spots.is_empty() {
+            return Ok(());
+        }
+        let body = dc::live_post(&settings, &shown);
+        match session.message_id.clone() {
+            Some(id) => {
+                let mut edit = body;
+                // An edit pings nobody, and should not show @here as text again.
+                if let Some(c) = edit["content"].as_str() {
+                    edit["content"] = json!(c
+                        .trim_start_matches("@here ")
+                        .trim_start_matches("@everyone "));
+                }
+                let r = self.discord_send(&edit, Some(&id)).await?.map(|_| ());
+                self.note_post("live", &r)?;
+            }
+            None => {
+                let r = self.discord_send(&body, None).await?;
+                if let Ok(id) = &r {
+                    let mut s = self.discord_session()?;
+                    s.message_id = Some(id.clone()).filter(|i| !i.is_empty());
+                    self.save_session(&s)?;
+                }
+                self.note_post("live", &r.map(|_| ()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// When the stream's end has to be posted.
+    pub(crate) fn next_discord_at(&self) -> Result<Option<i64>> {
+        let s = self.discord_session()?;
+        Ok(if s.on.is_empty() { s.due_at() } else { None })
+    }
+
+    /// Post the end of a stream once its grace has passed. Called from the alarm.
+    pub(crate) async fn run_discord(&self, now: i64) -> Result<()> {
+        let session = self.discord_session()?;
+        let Some(ended_at) = session.ended_at.filter(|_| session.on.is_empty()) else {
+            return Ok(());
+        };
+        if ended_at + dc::GRACE_MS > now {
+            return Ok(());
+        }
+        // Done with this stream whatever happens to the posts.
+        self.save_session(&Session {
+            live: session.live.clone(),
+            ..Session::default()
+        })?;
+        if self.discord_hook()?.is_none() {
+            return Ok(());
+        }
+        let settings = self.discord_settings()?;
+        let mut live = session.live.clone();
+        live.spots
+            .retain(|s| settings.platforms.contains(&s.platform));
+        if live.spots.is_empty() {
+            live.spots = session.live.spots.clone();
+        }
+        if let Some(id) = &session.message_id {
+            let r = self
+                .discord_send(&dc::ended_post(&live, ended_at), Some(id))
+                .await?
+                .map(|_| ());
+            if r.is_err() {
+                self.note_post("live", &r)?;
+            }
+        }
+        let long_enough = ended_at - live.started_at >= settings.recap_min_minutes as i64 * 60_000;
+        if settings.recap && long_enough {
+            let numbers = self.discord_numbers(live.started_at, ended_at)?;
+            let r = self
+                .discord_send(&dc::recap_post(&live, ended_at, &numbers), None)
+                .await?
+                .map(|_| ());
+            self.note_post("recap", &r)?;
+        }
+        Ok(())
+    }
+
+    fn discord_numbers(&self, from: i64, to: i64) -> Result<dc::RecapNumbers> {
+        let r = self.recap(from, Some(to))?;
+        let top = |l: Option<crate::streams::Leader>| {
+            l.filter(|l| l.amount > 0.0).map(|l| dc::Top {
+                name: l.name,
+                amount: l.amount,
+            })
+        };
+        Ok(dc::RecapNumbers {
+            peak_viewers: r.peak_viewers,
+            avg_viewers: r.avg_viewers,
+            follows: r.follows,
+            subs: r.subs,
+            gifted: r.gifted,
+            bits: r.bits,
+            raids: r.raids,
+            raiders: r.raiders,
+            tips: (r.tips * 100.0).round() / 100.0,
+            tip_currency: self.tip_settings().map(|s| s.currency).unwrap_or_default(),
+            redemptions: r.redemptions,
+            chat_lines: r.chat_lines,
+            chatters: r.chatters,
+            top_chatter: top(r.top_chatter),
+            top_cheerer: top(r.top_cheerer),
+            top_gifter: top(r.top_gifter),
+        })
+    }
+
+    /// A test post, so the streamer sees what their server will see.
+    async fn discord_test(&self) -> Result<std::result::Result<(), String>> {
+        let settings = self.discord_settings()?;
+        let mut platform = Platform::Twitch;
+        for p in settings.platforms.iter().copied() {
+            if self.linked(p)?.is_some() {
+                platform = p;
+                break;
+            }
+        }
+        let (spot, mut live) = self.discord_live_of(platform, &Value::Null)?;
+        live.spots = vec![spot];
+        live.started_at = now();
+        let mut body = dc::live_post(
+            &DiscordSettings {
+                mention: dc::Mention::None,
+                ..settings
+            },
+            &live,
+        );
+        body["embeds"][0]["footer"] = json!({ "text": "A test post from Moomu" });
+        let r = self.discord_send(&body, None).await?.map(|_| ());
+        self.note_post("test", &r)?;
+        Ok(r)
+    }
+
+    /// Start the one-button connect: the Discord page to send the streamer to.
+    fn discord_connect(&self, origin: &str) -> Result<std::result::Result<String, String>> {
+        let Some(client_id) = self.discord_client_id().filter(|_| self.discord_ready()) else {
+            return Ok(Err(
+                "The Discord button is not ready yet. Paste a webhook link instead.".into(),
+            ));
+        };
+        let Some(key) = self.key() else {
+            return Ok(Err("Open the dashboard once more, then try again.".into()));
+        };
+        let p = Pending {
+            state: format!("{key}.{}", random_hex(16)?),
+            redirect: format!("{origin}/auth/discord/callback"),
+            at: now(),
+        };
+        let url = format!(
+            "{AUTHORIZE}?{}",
+            form(&[
+                ("client_id", &client_id),
+                ("response_type", "code"),
+                ("redirect_uri", &p.redirect),
+                ("scope", "webhook.incoming"),
+                ("state", &p.state),
+                ("prompt", "consent"),
+            ])
+        );
+        self.set_config(K_PENDING, &serde_json::to_string(&p)?)?;
+        Ok(Ok(url))
+    }
+
+    /// Discord sent the streamer back. Returns where to send them next.
+    pub(crate) async fn discord_callback(&self, code: &str, state: &str) -> Result<String> {
+        const BACK: &str = "/app/discord?discord=";
+        let pending: Option<Pending> = self
+            .config(K_PENDING)?
+            .and_then(|v| serde_json::from_str(&v).ok());
+        let Some(p) = pending.filter(|p| {
+            crate::constant_time_eq(p.state.as_bytes(), state.as_bytes())
+                && now() - p.at < STATE_TTL_MS
+        }) else {
+            return Ok(format!("{BACK}expired"));
+        };
+        self.set_config(K_PENDING, "")?;
+        let secret = self
+            .env
+            .secret("DISCORD_CLIENT_SECRET")
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let body = form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &p.redirect),
+            ("client_id", &self.discord_client_id().unwrap_or_default()),
+            ("client_secret", &secret),
+        ]);
+        let headers = Headers::new();
+        headers.set("Content-Type", "application/x-www-form-urlencoded")?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_body(Some(body.into()));
+        let req = Request::new_with_init(&format!("{}/oauth2/token", self.discord_api()), &init)?;
+        let Some((200, v)) = send(req).await else {
+            return Ok(format!("{BACK}failed"));
+        };
+        let w = &v["webhook"];
+        let (Some(id), Some(token)) = (w["id"].as_str(), w["token"].as_str()) else {
+            return Ok(format!("{BACK}failed"));
+        };
+        // Moomu only needs the webhook; the sign in's own token is not kept.
+        self.save_hook(&Webhook {
+            id: id.into(),
+            token: token.into(),
+            guild_id: w["guild_id"].as_str().unwrap_or_default().into(),
+            channel_id: w["channel_id"].as_str().unwrap_or_default().into(),
+            name: w["name"].as_str().unwrap_or_default().into(),
+        })?;
+        Ok(format!("{BACK}connected"))
+    }
+
+    /// Use a webhook link the streamer pasted, once Discord confirms it.
+    async fn discord_paste(&self, link: &str) -> Result<std::result::Result<(), String>> {
+        let Some((id, token)) = dc::parse_webhook_url(link) else {
+            return Ok(Err(
+                "That is not a Discord webhook link. It starts with https://discord.com/api/webhooks/."
+                    .into(),
+            ));
+        };
+        let url = format!("{}/webhooks/{id}/{token}", self.discord_api());
+        match send(json_request(Method::Get, &url, None)?).await {
+            Some((200, w)) => {
+                self.save_hook(&Webhook {
+                    id,
+                    token,
+                    guild_id: w["guild_id"].as_str().unwrap_or_default().into(),
+                    channel_id: w["channel_id"].as_str().unwrap_or_default().into(),
+                    name: w["name"].as_str().unwrap_or_default().into(),
+                })?;
+                Ok(Ok(()))
+            }
+            Some((401 | 404, _)) => Ok(Err(
+                "Discord does not know that webhook. Copy the link again from Discord.".into(),
+            )),
+            Some((status, v)) => Ok(Err(refusal(status, &v))),
+            None => Ok(Err("Discord did not answer. Try again.".into())),
+        }
+    }
+
+    fn discord_disconnect(&self) -> Result<()> {
+        for k in [K_HOOK, K_PENDING, K_ERROR, K_LAST] {
+            self.set_config(k, "")?;
+        }
+        Ok(())
+    }
+
+    /// `/discord/...` from the dashboard.
+    pub(crate) async fn discord_route(&self, mut req: Request, rest: &[&str]) -> Result<Response> {
+        let post = req.method() == Method::Post;
+        match (post, rest) {
+            (false, []) => {}
+            (true, ["settings"]) => {
+                let s: DiscordSettings = req.json().await?;
+                self.set_config(K_SETTINGS, &serde_json::to_string(&s.clean())?)?;
+            }
+            (true, ["connect"]) => {
+                let origin = crate::auth::origin(&req)?;
+                return match self.discord_connect(&origin)? {
+                    Ok(url) => Response::from_json(&json!({ "url": url })),
+                    Err(m) => Response::error(m, 400),
+                };
+            }
+            (true, ["webhook"]) => {
+                #[derive(Deserialize)]
+                struct Body {
+                    url: String,
+                }
+                let b: Body = req.json().await?;
+                if let Err(m) = self.discord_paste(&b.url).await? {
+                    return Response::error(m, 400);
+                }
+            }
+            (true, ["test"]) => {
+                if let Err(m) = self.discord_test().await? {
+                    return Response::error(m, 502);
+                }
+            }
+            (true, ["disconnect"]) => self.discord_disconnect()?,
+            _ => return Response::error("Not found", 404),
+        }
+        Response::from_json(&self.discord_view()?)
+    }
+}

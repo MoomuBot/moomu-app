@@ -10,6 +10,7 @@ import { api } from './api';
 import { AnnouncementsPage } from './announcements';
 import { ROLE_NAMES, useChannel } from './channel';
 import { CommandsPage } from './bot';
+import { DiscordPage } from './discord';
 import { GiveawaysPage } from './giveaways';
 import { HomePage } from './home';
 import { ModerationPage } from './moderation';
@@ -42,6 +43,7 @@ const PAGES: Page[] = [
   { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
   { path: '/app/redeems', label: 'Point redeems', icon: 'ev-redeem', view: RedeemsPage, group: 'Community' },
   { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community' },
+  { path: '/app/discord', label: 'Discord', icon: 'discord', view: DiscordPage, group: 'Community' },
 ];
 /** Pages that are not in the sidebar, shown under the page they belong to. */
 const SUBPAGES: Page[] = [];

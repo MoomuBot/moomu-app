@@ -70,6 +70,7 @@ binding = "AI"
 #   KICK_CLIENT_SECRET      Moomu's Kick app secret (Kick linking, chat, events)
 #   GOOGLE_CLIENT_SECRET    Moomu's Google OAuth client secret (YouTube)
 #   TIKTOK_CLIENT_SECRET    Moomu's TikTok app secret (TikTok profile link)
+#   DISCORD_CLIENT_SECRET   Moomu's Discord app secret (the Connect Discord button)
 
 [vars]
 # Moomu's public address, for links in chat and for moving page visits off the
@@ -110,11 +111,17 @@ MOOMU_SE_URL = ""
 KICK_CLIENT_ID = "01M92E24C1872H4RNHE7492TRF"
 GOOGLE_CLIENT_ID = "830222612780-08rr9duldq0f5jk9a46k1m1q2ocraor8.apps.googleusercontent.com"
 TIKTOK_CLIENT_KEY = ""
+# Not secret: the public id of Moomu's Discord application, for the one-button
+# Discord connect on the Discord page (go-live posts and recaps). Its redirect
+# is {site}/auth/discord/callback; its secret is DISCORD_CLIENT_SECRET. Empty
+# hides the button, and streamers can still paste a webhook link.
+DISCORD_CLIENT_ID = ""
 # Leave empty. The end to end tests point these at a local fake Kick.
 KICK_AUTH_URL = ""
 KICK_API_URL = ""
 YOUTUBE_API_URL = ""
 GOOGLE_TOKEN_URL = ""
+DISCORD_API_URL = ""
 
 # Email sign-in (see src/login.rs). Leave the two URLs empty: the end to end
 # tests point them at a local outbox and a fake Have I Been Pwned.

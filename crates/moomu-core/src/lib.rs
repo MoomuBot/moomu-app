@@ -12,6 +12,7 @@ pub mod bot;
 pub mod builtins;
 pub mod chat_alerts;
 pub mod community;
+pub mod discord;
 pub mod event;
 pub mod games;
 pub mod giveaway;

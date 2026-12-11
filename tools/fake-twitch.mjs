@@ -472,6 +472,28 @@ export function startFakeTwitch(port = FAKE_PORT) {
       return json(res, 404, { message: 'not faked: ' + path });
     }
 
+    // A fake Discord webhook API. Any numeric id with a long enough token is
+    // a webhook; posts are kept so the tests can read them with
+    // GET /_test/discord.
+    const hook = url.pathname.match(/^\/discord\/api\/webhooks\/(\d+)\/([\w-]+)(?:\/messages\/(\d+))?$/);
+    if (hook) {
+      const [, hid, , mid] = hook;
+      const posts = (state.discord ??= []);
+      if (req.method === 'GET' && !mid) return json(res, 200, { id: hid, name: 'Moomu', channel_id: '700', guild_id: '600' });
+      if (req.method === 'POST' && !mid) {
+        const id = String(900000 + posts.length);
+        posts.push({ id, edits: [], ...JSON.parse(body || '{}') });
+        return json(res, 200, { id });
+      }
+      if (req.method === 'PATCH' && mid) {
+        const post = posts.find((p) => p.id === mid);
+        if (!post) return json(res, 404, { message: 'Unknown Message', code: 10008 });
+        post.edits.push(JSON.parse(body || '{}'));
+        return json(res, 200, { id: mid });
+      }
+    }
+    if (req.method === 'GET' && url.pathname === '/_test/discord') return json(res, 200, state.discord ?? []);
+
     // Email sign-in: the Worker posts mail here instead of sending it, and
     // the tests read it back with GET /_test/outbox?to=.
     if (req.method === 'POST' && url.pathname === '/outbox') {
