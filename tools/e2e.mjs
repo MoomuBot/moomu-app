@@ -1999,11 +1999,44 @@ if (!fake || !usesFake) {
     assert.equal(v.settings.redeems.find((r) => r.title === 'Bad icon').icon, '', 'an unknown icon is dropped');
     const tryIt = await post(`${base}/redeems/test`, { message: '', redeem: stretch.id });
     assert.equal(tryIt.status, 200);
+    assert.deepEqual(await tryIt.json(), { text: '' }, 'a plain redeem reads nothing');
     const shown = await redeems.next((f) => f.type === 'redeem' && f.view.reward === 'Stretch');
     assert.equal(shown.view.icon, 'heart');
     assert.equal(shown.view.iconOnly, true);
     assert.equal(shown.view.platform, 'moomu');
+    assert.equal(shown.muted, false);
     redeems.ack(shown.alertId);
+    await redeems.next((f) => f.type === 'state' && f.redeemPlaying == null, 5000, false);
+
+    // Muting alerts silences redemptions too, and the dashboard can see it.
+    assert.equal((await post(`${base}/alerts/mute`)).status, 200);
+    assert.equal((await post(`${base}/redeems/test`, { message: '', redeem: stretch.id })).status, 200);
+    const hushed = await redeems.next((f) => f.type === 'redeem' && f.alertId > shown.alertId);
+    assert.equal(hushed.muted, true, 'a muted channel plays redemptions without sound');
+    assert.equal((await getJson(`${base}/state`)).muted, true);
+    redeems.ack(hushed.alertId);
+    await redeems.next((f) => f.type === 'state' && f.redeemPlaying == null, 5000, false);
+    assert.equal((await post(`${base}/alerts/unmute`)).status, 200);
+
+    // Text to speech from the dashboard says whether anything on stream heard
+    // it, so the dashboard can play the voice itself. Local runs have no voice.
+    const spoken = await post(`${base}/redeems/test`, { message: 'hello from the dashboard' });
+    if (spoken.status === 200) {
+      const body = await spoken.json();
+      assert.equal(typeof body.tts, 'string');
+      assert.equal(body.overlays, 1);
+      assert.equal(body.muted, false);
+      redeems.ack((await redeems.next((f) => f.type === 'redeem' && f.view.tts === body.tts)).alertId);
+    } else {
+      assert.equal(spoken.status, 400);
+      assert.match(await spoken.text(), /voice did not answer/);
+    }
+
+    // The overlay page asks for a click when a browser tab blocks its sound,
+    // instead of staying silent.
+    const page = await (await fetch((await getJson(`${base}/overlay`)).url + '&widget=redeems')).text();
+    assert.match(page, /NotAllowedError/);
+    assert.match(page, /sound-unlock/);
 
     // Nothing from the redeems queue reached the alert link.
     await sleep(200);

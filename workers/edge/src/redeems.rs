@@ -577,12 +577,13 @@ impl ChannelDo {
     /// The dashboard's Try it buttons: show a redeem on the redeems overlay
     /// as a viewer's redemption would show, reading the message aloud for
     /// text to speech. `redeem` is the redeem's id, or None for text to
-    /// speech. Returns what is read.
+    /// speech. Returns what is read, with the voice's id and length so the
+    /// dashboard can play it too.
     pub(crate) async fn test_redeem(
         &self,
         message: &str,
         redeem: Option<&str>,
-    ) -> Result<std::result::Result<String, String>> {
+    ) -> Result<std::result::Result<Value, String>> {
         let s = self.redeem_settings()?;
         if !s.overlay.enabled {
             return Ok(Err(
@@ -647,14 +648,22 @@ impl ChannelDo {
         let probe = event.clone();
         self.ingest(event).await?;
         if plain.is_some() {
-            return Ok(Ok(text));
+            return Ok(Ok(json!({ "text": text })));
         }
-        if self.redeem_speech(&probe).is_none() {
+        let Some(spoken) = self.redeem_speech(&probe) else {
             return Ok(Err(
                 "The voice did not answer, so nothing played. Try again in a minute.".into(),
             ));
-        }
-        Ok(Ok(text))
+        };
+        // Whether anything on stream will be heard, so the dashboard can
+        // play the voice itself when nothing would.
+        Ok(Ok(json!({
+            "text": text,
+            "tts": spoken.id,
+            "ms": spoken.ms,
+            "overlays": self.sockets(moomu_core::protocol::Role::Redeems).len(),
+            "muted": self.setting("muted")?,
+        })))
     }
 }
 
