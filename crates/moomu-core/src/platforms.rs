@@ -1,8 +1,8 @@
-//! Streaming platforms besides Twitch that a streamer links to their Moomu
-//! channel: Kick, YouTube and TikTok.
+//! The streaming platforms a streamer links to their Moomu channel: Kick,
+//! Twitch, YouTube and TikTok. None is the main one.
 //!
-//! A Moomu channel stays the one the streamer signed in with (`twitch:<id>`).
-//! Each linked account feeds the same channel: its chat, alerts, commands,
+//! A Moomu channel is named for the account it was made with (`twitch:<id>`,
+//! `kick:<id>` or `youtube:<id>`). Each linked account feeds the same channel: its chat, alerts, commands,
 //! points and overlays. This module says what each platform's official API
 //! lets Moomu do ([`capabilities`]) and how a linked account is shown
 //! ([`LinkedAccount`]). The per-platform details live in `kick`, `youtube`

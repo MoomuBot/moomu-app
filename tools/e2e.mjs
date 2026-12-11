@@ -1901,6 +1901,100 @@ if (!fake || !usesFake) {
     assert.equal((await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`)).length, count, 'nothing arrives once unlinked');
   });
 
+  await check('signing in with Kick makes a Kick channel, and Twitch links to it', async () => {
+    const k = fake.state.kick;
+    const kickKey = `kick:${k.user.user_id}`;
+    const kickIn = async () => {
+      const start = await fetch(`${BASE}/auth/kick/start`, { redirect: 'manual' });
+      assert.equal(start.status, 302);
+      const signin = cookieOf(start, 'moomu_signin');
+      assert.ok(signin, 'a sign in cookie is set');
+      const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
+      const back = approve.headers.get('location');
+      assert.match(back, /\/auth\/kick\/callback\?.*state=signin\./);
+      const wrong = await fetch(back, { redirect: 'manual' });
+      assert.equal(wrong.headers.get('location'), '/?signin=expired', 'only the browser that started it');
+      return fetch(back, { redirect: 'manual', headers: { Cookie: `moomu_signin=${signin}` } });
+    };
+    const kickSession = cookieOf(await kickIn(), 'moomu_session');
+    assert.ok(kickSession, 'Kick signs in');
+    const asKick = (extra = {}) => ({ Cookie: `moomu_session=${kickSession}`, ...extra });
+    const me = await (await fetch(`${BASE}/v1/me`, { headers: asKick() })).json();
+    assert.ok(me.identities.some((i) => i.platform === 'kick' && i.login === 'kickharu'));
+    const own = me.channels.find((c) => c.key === kickKey);
+    assert.equal(own?.role, 'owner', 'the Kick account owns a channel of its own');
+    assert.equal(own.name, 'KickHaru');
+
+    const ch = `${BASE}/v1/channels/${kickKey}`;
+    let rows = await (await fetch(`${ch}/platforms`, { headers: asKick() })).json();
+    assert.deepEqual(rows.map((r) => r.platform), ['kick', 'tiktok', 'twitch', 'youtube'], 'a neutral order');
+    assert.equal(rows.find((r) => r.platform === 'kick').home, true);
+    assert.equal(rows.find((r) => r.platform === 'kick').account.login, 'kickharu');
+    assert.equal(rows.find((r) => r.platform === 'twitch').account, undefined);
+    assert.equal(rows.find((r) => r.platform === 'twitch').ready, true);
+    assert.ok(k.subscriptions.length >= 8, 'Kick events are on from the first sign in');
+    const home = await fetch(`${ch}/platforms/kick/unlink`, { method: 'POST', headers: asKick({ Origin: BASE }) });
+    assert.equal(home.status, 409, 'the platform a channel was made with stays linked');
+
+    // Signing in again finds the same account.
+    const again = await (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${cookieOf(await kickIn(), 'moomu_session')}` } })).json();
+    assert.equal(again.accountId, me.accountId);
+
+    // Apps get no Twitch token on a channel without Twitch.
+    const noTwitch = await fetch(`${ch}/twitch`, { headers: asKick() });
+    assert.equal((await noTwitch.json()).linked, false);
+
+    // Link Twitch from the Platforms page.
+    const tw = { id: '555001', login: 'kicktw', display_name: 'KickTw', profile_image_url: '' };
+    fake.state.users.set(tw.login, tw);
+    fake.state.as = tw;
+    try {
+      const link = await fetch(`${ch}/platforms/twitch/link`, { method: 'POST', headers: asKick({ Origin: BASE }) });
+      assert.equal(link.status, 200);
+      const twlink = cookieOf(link, 'moomu_twlink');
+      assert.ok(twlink);
+      const start = await fetch(`${BASE}${(await link.json()).url}`, { redirect: 'manual', headers: { Cookie: `moomu_twlink=${twlink}` } });
+      assert.equal(cookieOf(start, 'moomu_twlink'), null, 'starting the link keeps its cookie');
+      const state = cookieOf(start, 'moomu_oauth');
+      const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
+      const done = await fetch(approve.headers.get('location'), {
+        redirect: 'manual',
+        headers: { Cookie: `moomu_oauth=${state}; moomu_twlink=${twlink}; moomu_session=${kickSession}` },
+      });
+      assert.equal(done.headers.get('location'), '/app/platforms?link=done&platform=twitch');
+    } finally {
+      fake.state.as = null;
+    }
+    rows = await (await fetch(`${ch}/platforms`, { headers: asKick() })).json();
+    assert.equal(rows.find((r) => r.platform === 'twitch').account.login, 'kicktw');
+
+    // Twitch events for that account land in the Kick channel.
+    const before = (await getJson(`/v1/channels/${kickKey}/events?after=0&limit=1000`)).length;
+    assert.equal((await sendEventSub(follow(tw.id, 1))).status, 204);
+    const evs = await getJson(`/v1/channels/${kickKey}/events?after=0&limit=1000`);
+    assert.equal(evs.length, before + 1, 'the follow arrives in the Kick channel');
+    assert.equal(evs.at(-1).platform, 'twitch');
+    assert.equal(evs.at(-1).channel, kickKey);
+
+    // Signing in with that Twitch account opens the same channel.
+    fake.state.as = tw;
+    try {
+      const twSession = cookieOf(await signIn(), 'moomu_session');
+      const twMe = await (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${twSession}` } })).json();
+      assert.equal(twMe.accountId, me.accountId);
+      assert.ok(!twMe.channels.some((c) => c.key === `twitch:${tw.id}`), 'no second channel');
+    } finally {
+      fake.state.as = null;
+    }
+
+    // Unlink Twitch: its events stop arriving here.
+    const off = await fetch(`${ch}/platforms/twitch/unlink`, { method: 'POST', headers: asKick({ Origin: BASE }) });
+    assert.equal(off.status, 200);
+    const count = (await getJson(`/v1/channels/${kickKey}/events?after=0&limit=1000`)).length;
+    await sendEventSub(follow(tw.id, 2));
+    assert.equal((await getJson(`/v1/channels/${kickKey}/events?after=0&limit=1000`)).length, count);
+  });
+
   await check('signing out ends the session', async () => {
     assert.equal((await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner() })).status, 403);
     const res = await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner({ Origin: BASE }) });

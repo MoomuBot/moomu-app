@@ -116,6 +116,106 @@ pub struct PlatformView {
     pub account: Option<LinkedAccount>,
     /// Kick only: the link also lets the streamer's apps change the title.
     pub can_edit_title: bool,
+    /// The platform this channel was made with. Its link stays while the
+    /// channel does, so it cannot be unlinked.
+    pub home: bool,
+}
+
+/// The platforms shown on the Platforms page, in a neutral order.
+const SHOWN: [Platform; 4] = [
+    Platform::Kick,
+    Platform::Tiktok,
+    Platform::Twitch,
+    Platform::Youtube,
+];
+
+/// The platform a channel key was made with: `kick:123` is Kick.
+pub(crate) fn home_platform(key: &str) -> Option<Platform> {
+    key.split_once(':').and_then(|(p, _)| Platform::parse(p))
+}
+
+/// A sign in with Kick or YouTube: the tokens it brought, kept for the
+/// channel, and the account they belong to.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Adopt {
+    tokens: Tokens,
+    pub(crate) account: LinkedAccount,
+}
+
+/// The page that asks the streamer to sign in with `p`, or `None` when this
+/// Moomu server has no keys for it. Asks for the same permissions as a link,
+/// so the account it signs in with also feeds the channel.
+pub(crate) fn signin_url(
+    env: &Env,
+    p: Platform,
+    redirect: &str,
+    state: &str,
+    verifier: &str,
+) -> Option<String> {
+    let client = client(env, p)?;
+    let challenge = pkce_challenge(verifier);
+    match p {
+        Platform::Kick => Some(kick::authorize_url(
+            &kick_auth(env),
+            &client.id,
+            redirect,
+            state,
+            &challenge,
+            false,
+        )),
+        Platform::Youtube => Some(youtube::authorize_url(
+            &client.id, redirect, state, &challenge,
+        )),
+        _ => None,
+    }
+}
+
+/// Trade a sign in's code for tokens and read whose account it is. `Err`
+/// holds a short reason for the sign in page.
+pub(crate) async fn signin_exchange(
+    env: &Env,
+    p: Platform,
+    code: &str,
+    redirect: &str,
+    verifier: &str,
+) -> Result<std::result::Result<Adopt, &'static str>> {
+    let Some(client) = client(env, p) else {
+        return Ok(Err("off"));
+    };
+    let body = form(&[
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("client_id", &client.id),
+        ("client_secret", &client.secret),
+        ("redirect_uri", redirect),
+        ("code_verifier", verifier),
+    ]);
+    let mut tokens = match token_answer_env(env, p, body, None).await? {
+        Answer::Tokens(t) => t,
+        Answer::Refused(e) => {
+            console_error!("{} sign in: token refused: {e}", p.label());
+            return Ok(Err("failed"));
+        }
+        Answer::Unreachable => return Ok(Err("failed")),
+    };
+    if tokens.scope.is_empty() && p == Platform::Kick {
+        tokens.scope = kick::scope_string();
+    }
+    if p == Platform::Youtube && !youtube::scope_granted(&tokens.scope) {
+        return Ok(Err("scopes"));
+    }
+    let account = match read_profile_env(env, p, &tokens.access).await? {
+        Ok(a) => a,
+        Err((why, detail)) => {
+            console_error!("{} sign in: profile not read: {why} {detail}", p.label());
+            return Ok(Err(if why == "yt_no_channel" {
+                "nochannel"
+            } else {
+                "failed"
+            }));
+        }
+    };
+    Ok(Ok(Adopt { tokens, account }))
 }
 
 /// What moderation does to a line on Kick or YouTube.
@@ -193,42 +293,216 @@ fn clip(text: &str, max: usize) -> String {
     out
 }
 
+fn env_var(env: &Env, name: &str) -> Option<String> {
+    env.var(name)
+        .ok()
+        .map(|v| v.to_string().trim().trim_end_matches('/').to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// The platform's OAuth client, when this Moomu server has one.
+fn client(env: &Env, p: Platform) -> Option<Client> {
+    let (id, secret) = match p {
+        Platform::Kick => ("KICK_CLIENT_ID", "KICK_CLIENT_SECRET"),
+        Platform::Youtube => ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+        Platform::Tiktok => ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
+        _ => return None,
+    };
+    let id = env_var(env, id)?;
+    let secret = env
+        .secret(secret)
+        .ok()
+        .map(|s| s.to_string().trim().to_string())
+        .filter(|s| !s.is_empty())?;
+    Some(Client { id, secret })
+}
+
+fn kick_auth(env: &Env) -> String {
+    env_var(env, "KICK_AUTH_URL").unwrap_or_else(|| "https://id.kick.com".into())
+}
+
+fn kick_api(env: &Env) -> String {
+    env_var(env, "KICK_API_URL").unwrap_or_else(|| "https://api.kick.com/public/v1".into())
+}
+
+fn youtube_api(env: &Env) -> String {
+    env_var(env, "YOUTUBE_API_URL").unwrap_or_else(|| youtube::API.into())
+}
+
+fn google_token_url(env: &Env) -> String {
+    env_var(env, "GOOGLE_TOKEN_URL").unwrap_or_else(|| youtube::TOKEN_URL.into())
+}
+
+async fn token_answer_env(
+    env: &Env,
+    p: Platform,
+    body: String,
+    old_refresh: Option<&str>,
+) -> Result<Answer> {
+    let url = match p {
+        Platform::Kick => format!("{}/oauth/token", kick_auth(env)),
+        Platform::Youtube => google_token_url(env),
+        _ => tiktok::TOKEN_URL.into(),
+    };
+    let Some((status, v)) = post_form(&url, body).await else {
+        console_error!("{} token request did not get an answer", p.label());
+        return Ok(Answer::Unreachable);
+    };
+    // TikTok answers 200 with an `error` field when it says no.
+    let access = v["access_token"].as_str().filter(|t| !t.is_empty());
+    let (200, Some(access)) = (status, access) else {
+        let error = v["error"].as_str().unwrap_or("").to_string();
+        console_error!(
+            "{} token request failed ({status}): {} {}",
+            p.label(),
+            if error.is_empty() {
+                v["message"].as_str().unwrap_or("")
+            } else {
+                &error
+            },
+            v["error_description"].as_str().unwrap_or("")
+        );
+        // Only a clear no ends the link. A busy or broken token endpoint
+        // (429, 5xx) is tried again on the next call.
+        return Ok(if matches!(status, 400 | 401 | 403) || status == 200 {
+            Answer::Refused(error)
+        } else {
+            Answer::Unreachable
+        });
+    };
+    Ok(Answer::Tokens(Tokens {
+        access: access.into(),
+        refresh: v["refresh_token"]
+            .as_str()
+            .filter(|r| !r.is_empty())
+            .or(old_refresh)
+            .unwrap_or_default()
+            .into(),
+        exp: now() + v["expires_in"].as_i64().unwrap_or(3600) * 1000,
+        scope: v["scope"].as_str().unwrap_or_default().into(),
+        at: now(),
+    }))
+}
+
+pub(crate) async fn read_profile_env(
+    env: &Env,
+    p: Platform,
+    token: &str,
+) -> Result<std::result::Result<LinkedAccount, (&'static str, String)>> {
+    let unread = || Ok(Err(("profile", String::new())));
+    let empty = |id: String| LinkedAccount {
+        platform: p,
+        id,
+        login: String::new(),
+        name: String::new(),
+        avatar: String::new(),
+        url: String::new(),
+        linked_at: 0,
+        live: false,
+        followers: None,
+        needs_relink: false,
+    };
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let account = match p {
+        Platform::Kick => {
+            let api = kick_api(env);
+            let Some((200, users)) = call(Method::Get, &format!("{api}/users"), token, None).await
+            else {
+                return unread();
+            };
+            let u = &users["data"][0];
+            let Some(id) = u["user_id"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .or_else(|| u["user_id"].as_str().map(String::from))
+            else {
+                return unread();
+            };
+            let mut a = empty(id);
+            a.name = s(&u["name"]);
+            a.avatar = s(&u["profile_picture"]);
+            if let Some((200, ch)) =
+                call(Method::Get, &format!("{api}/channels"), token, None).await
+            {
+                let c = &ch["data"][0];
+                a.login = s(&c["slug"]);
+                a.live = c["stream"]["is_live"].as_bool().unwrap_or(false);
+            }
+            if a.login.is_empty() {
+                a.login = a.name.to_lowercase();
+            }
+            a
+        }
+        Platform::Youtube => {
+            let url = format!(
+                "{}/channels?part=snippet,statistics&mine=true",
+                youtube_api(env)
+            );
+            let Some((status, v)) = call(Method::Get, &url, token, None).await else {
+                console_error!("YouTube channels.list did not answer");
+                return unread();
+            };
+            let c = &v["items"][0];
+            let id = c["id"].as_str().filter(|i| !i.is_empty());
+            let (200, Some(id)) = (status, id) else {
+                let why = youtube::profile_problem(status, &v);
+                let reasons = youtube::error_reasons(&v);
+                console_error!(
+                    "YouTube channels.list failed ({status}, {why}): {} {}",
+                    reasons.join(","),
+                    v["error"]["message"].as_str().unwrap_or("")
+                );
+                return Ok(Err((why, reasons.into_iter().next().unwrap_or_default())));
+            };
+            let mut a = empty(id.into());
+            a.name = s(&c["snippet"]["title"]);
+            a.login = s(&c["snippet"]["customUrl"])
+                .trim_start_matches('@')
+                .to_string();
+            a.avatar = s(&c["snippet"]["thumbnails"]["default"]["url"]);
+            if c["statistics"]["hiddenSubscriberCount"].as_bool() != Some(true) {
+                a.followers = c["statistics"]["subscriberCount"]
+                    .as_str()
+                    .and_then(|n| n.parse().ok());
+            }
+            a
+        }
+        _ => {
+            let url = format!("{}?fields={}", tiktok::USER_URL, tiktok::USER_FIELDS);
+            let Some((200, v)) = call(Method::Get, &url, token, None).await else {
+                return unread();
+            };
+            let Some(t) = tiktok::profile(&v) else {
+                return unread();
+            };
+            let mut a = empty(t.open_id);
+            a.login = t.username;
+            a.name = t.name;
+            a.avatar = t.avatar;
+            a.followers = t.followers;
+            a
+        }
+    };
+    let mut account = account;
+    account.url = profile_url(p, &account.id, &account.login);
+    Ok(Ok(account))
+}
+
 impl ChannelDo {
     fn platform_client(&self, p: Platform) -> Option<Client> {
-        let (id, secret) = match p {
-            Platform::Kick => ("KICK_CLIENT_ID", "KICK_CLIENT_SECRET"),
-            Platform::Youtube => ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
-            Platform::Tiktok => ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"),
-            _ => return None,
-        };
-        let id = self.var(id)?;
-        let secret = self
-            .env
-            .secret(secret)
-            .ok()
-            .map(|s| s.to_string().trim().to_string())
-            .filter(|s| !s.is_empty())?;
-        Some(Client { id, secret })
+        client(&self.env, p)
     }
 
     fn kick_auth(&self) -> String {
-        self.var("KICK_AUTH_URL")
-            .unwrap_or_else(|| "https://id.kick.com".into())
+        kick_auth(&self.env)
     }
 
     pub(crate) fn kick_api(&self) -> String {
-        self.var("KICK_API_URL")
-            .unwrap_or_else(|| "https://api.kick.com/public/v1".into())
+        kick_api(&self.env)
     }
 
     fn youtube_api(&self) -> String {
-        self.var("YOUTUBE_API_URL")
-            .unwrap_or_else(|| youtube::API.into())
-    }
-
-    fn google_token_url(&self) -> String {
-        self.var("GOOGLE_TOKEN_URL")
-            .unwrap_or_else(|| youtube::TOKEN_URL.into())
+        youtube_api(&self.env)
     }
 
     /// The linked account on a platform, if any.
@@ -271,25 +545,88 @@ impl ChannelDo {
 
     /// Every platform Moomu links to, for the dashboard and apps.
     pub(crate) fn platforms_view(&self) -> Result<Vec<PlatformView>> {
-        Platform::LINKABLE
+        let home = self.key().as_deref().and_then(home_platform);
+        SHOWN
             .iter()
             .map(|&p| {
                 Ok(PlatformView {
                     platform: p,
                     label: p.label(),
-                    ready: self.platform_client(p).is_some(),
+                    ready: p == Platform::Twitch || self.platform_client(p).is_some(),
                     capabilities: capabilities(p),
                     account: self.linked(p)?,
                     can_edit_title: p == Platform::Kick && self.kick_can_edit()?,
+                    home: home == Some(p),
                 })
             })
             .collect()
     }
 
+    /// Keep the Twitch account behind this channel: the one it was made
+    /// with, or one linked to a channel made with another platform. Its
+    /// tokens stay with the account (see `account::Grant`).
+    pub(crate) async fn twitch_link(&self, mut a: LinkedAccount) -> Result<()> {
+        let Some(key) = self.key() else {
+            return Err(Error::RustError("this channel has no key yet".into()));
+        };
+        let old = self.linked(Platform::Twitch)?;
+        a.linked_at = old.as_ref().map_or_else(now, |o| o.linked_at);
+        a.url = profile_url(Platform::Twitch, &a.id, &a.login);
+        if home_platform(&key) != Some(Platform::Twitch) {
+            if let Some(old) = old.filter(|o| o.id != a.id) {
+                self.twitch_unlink_from(&key, &old.id).await?;
+            }
+            crate::directory_platform(&self.env, "put", Platform::Twitch, &a.id, &key).await?;
+            crate::set_forward(&self.env, &a.id, &key).await?;
+        }
+        let fresh = self.linked(Platform::Twitch)?.is_none();
+        self.save_link(&a)?;
+        if fresh {
+            self.platforms_changed(Platform::Twitch, true);
+        }
+        Ok(())
+    }
+
+    async fn twitch_unlink_from(&self, key: &str, id: &str) -> Result<()> {
+        crate::directory_platform(&self.env, "remove", Platform::Twitch, id, key).await?;
+        crate::set_forward(&self.env, id, "").await
+    }
+
+    /// A sign in with Kick or YouTube made this channel: keep its tokens
+    /// and account as the channel's link and turn on its events.
+    pub(crate) async fn adopt_link(&self, a: Adopt) -> Result<()> {
+        let p = a.account.platform;
+        let Some(key) = self.key() else {
+            return Err(Error::RustError("this channel has no key yet".into()));
+        };
+        let mut account = a.account;
+        account.linked_at = now();
+        self.save_tokens(p, &a.tokens)?;
+        self.save_link(&account)?;
+        crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
+        self.platforms_changed(p, true);
+        match p {
+            Platform::Kick => {
+                if let Err(m) = self.kick_subscribe(&a.tokens.access).await {
+                    console_error!("Kick subscriptions for {key} failed: {m}");
+                }
+            }
+            Platform::Youtube => {
+                self.save_youtube_state(&YoutubeState {
+                    next_at: now(),
+                    ..Default::default()
+                })?;
+                self.schedule().await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// The linked accounts that anyone may see, for the channel page.
     pub(crate) fn platforms_public(&self) -> Result<Vec<Value>> {
         let mut out = Vec::new();
-        for p in Platform::LINKABLE {
+        for p in SHOWN {
             if let Some(a) = self.linked(p)? {
                 out.push(json!({
                     "platform": p,
@@ -500,49 +837,7 @@ impl ChannelDo {
         body: String,
         old_refresh: Option<&str>,
     ) -> Result<Answer> {
-        let url = match p {
-            Platform::Kick => format!("{}/oauth/token", self.kick_auth()),
-            Platform::Youtube => self.google_token_url(),
-            _ => tiktok::TOKEN_URL.into(),
-        };
-        let Some((status, v)) = post_form(&url, body).await else {
-            console_error!("{} token request did not get an answer", p.label());
-            return Ok(Answer::Unreachable);
-        };
-        // TikTok answers 200 with an `error` field when it says no.
-        let access = v["access_token"].as_str().filter(|t| !t.is_empty());
-        let (200, Some(access)) = (status, access) else {
-            let error = v["error"].as_str().unwrap_or("").to_string();
-            console_error!(
-                "{} token request failed ({status}): {} {}",
-                p.label(),
-                if error.is_empty() {
-                    v["message"].as_str().unwrap_or("")
-                } else {
-                    &error
-                },
-                v["error_description"].as_str().unwrap_or("")
-            );
-            // Only a clear no ends the link. A busy or broken token endpoint
-            // (429, 5xx) is tried again on the next call.
-            return Ok(if matches!(status, 400 | 401 | 403) || status == 200 {
-                Answer::Refused(error)
-            } else {
-                Answer::Unreachable
-            });
-        };
-        Ok(Answer::Tokens(Tokens {
-            access: access.into(),
-            refresh: v["refresh_token"]
-                .as_str()
-                .filter(|r| !r.is_empty())
-                .or(old_refresh)
-                .unwrap_or_default()
-                .into(),
-            exp: now() + v["expires_in"].as_i64().unwrap_or(3600) * 1000,
-            scope: v["scope"].as_str().unwrap_or_default().into(),
-            at: now(),
-        }))
+        token_answer_env(&self.env, p, body, old_refresh).await
     }
 
     /// A working access token for a linked platform. `fresh` renews it even
@@ -638,6 +933,13 @@ impl ChannelDo {
         };
         match platform {
             "twitch" => {
+                if self.broadcaster_id().is_none() {
+                    return needs(
+                        "not_linked",
+                        format!("{site}/app/platforms?connect=twitch"),
+                        "Link Twitch on Moomu once, and Moomu keeps the apps signed in to it.",
+                    );
+                }
                 let client_id = self.var("TWITCH_CLIENT_ID").unwrap_or_default();
                 match self.app_token(fresh).await? {
                     Ok((token, until)) => Response::from_json(&serde_json::json!({
@@ -743,104 +1045,7 @@ impl ChannelDo {
         p: Platform,
         token: &str,
     ) -> Result<std::result::Result<LinkedAccount, (&'static str, String)>> {
-        let unread = || Ok(Err(("profile", String::new())));
-        let empty = |id: String| LinkedAccount {
-            platform: p,
-            id,
-            login: String::new(),
-            name: String::new(),
-            avatar: String::new(),
-            url: String::new(),
-            linked_at: 0,
-            live: false,
-            followers: None,
-            needs_relink: false,
-        };
-        let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        let account = match p {
-            Platform::Kick => {
-                let api = self.kick_api();
-                let Some((200, users)) =
-                    call(Method::Get, &format!("{api}/users"), token, None).await
-                else {
-                    return unread();
-                };
-                let u = &users["data"][0];
-                let Some(id) = u["user_id"]
-                    .as_u64()
-                    .map(|n| n.to_string())
-                    .or_else(|| u["user_id"].as_str().map(String::from))
-                else {
-                    return unread();
-                };
-                let mut a = empty(id);
-                a.name = s(&u["name"]);
-                a.avatar = s(&u["profile_picture"]);
-                if let Some((200, ch)) =
-                    call(Method::Get, &format!("{api}/channels"), token, None).await
-                {
-                    let c = &ch["data"][0];
-                    a.login = s(&c["slug"]);
-                    a.live = c["stream"]["is_live"].as_bool().unwrap_or(false);
-                }
-                if a.login.is_empty() {
-                    a.login = a.name.to_lowercase();
-                }
-                a
-            }
-            Platform::Youtube => {
-                let url = format!(
-                    "{}/channels?part=snippet,statistics&mine=true",
-                    self.youtube_api()
-                );
-                let Some((status, v)) = call(Method::Get, &url, token, None).await else {
-                    console_error!("YouTube channels.list did not answer");
-                    return unread();
-                };
-                let c = &v["items"][0];
-                let id = c["id"].as_str().filter(|i| !i.is_empty());
-                let (200, Some(id)) = (status, id) else {
-                    let why = youtube::profile_problem(status, &v);
-                    let reasons = youtube::error_reasons(&v);
-                    console_error!(
-                        "YouTube channels.list failed ({status}, {why}): {} {}",
-                        reasons.join(","),
-                        v["error"]["message"].as_str().unwrap_or("")
-                    );
-                    return Ok(Err((why, reasons.into_iter().next().unwrap_or_default())));
-                };
-                let mut a = empty(id.into());
-                a.name = s(&c["snippet"]["title"]);
-                a.login = s(&c["snippet"]["customUrl"])
-                    .trim_start_matches('@')
-                    .to_string();
-                a.avatar = s(&c["snippet"]["thumbnails"]["default"]["url"]);
-                if c["statistics"]["hiddenSubscriberCount"].as_bool() != Some(true) {
-                    a.followers = c["statistics"]["subscriberCount"]
-                        .as_str()
-                        .and_then(|n| n.parse().ok());
-                }
-                a
-            }
-            _ => {
-                let url = format!("{}?fields={}", tiktok::USER_URL, tiktok::USER_FIELDS);
-                let Some((200, v)) = call(Method::Get, &url, token, None).await else {
-                    return unread();
-                };
-                let Some(t) = tiktok::profile(&v) else {
-                    return unread();
-                };
-                let mut a = empty(t.open_id);
-                a.login = t.username;
-                a.name = t.name;
-                a.avatar = t.avatar;
-                a.followers = t.followers;
-                a
-            }
-        };
-        let mut account = account;
-        account.url = profile_url(p, &account.id, &account.login);
-        Ok(Ok(account))
+        read_profile_env(&self.env, p, token).await
     }
 
     /// Read the profile again (name, picture, followers, live) and, on Kick,
@@ -1359,6 +1564,25 @@ impl ChannelDo {
         let p = rest.first().and_then(|p| Platform::parse(p));
         match (post, rest, p) {
             (false, [], _) => Response::from_json(&self.platforms_view()?),
+            (true, [_, "unlink"], Some(p))
+                if self.key().as_deref().and_then(home_platform) == Some(p) =>
+            {
+                Response::error(
+                    format!(
+                        "This channel was made with {}, so that link stays. Delete the Moomu account to remove it.",
+                        p.label()
+                    ),
+                    409,
+                )
+            }
+            (true, [_, "unlink"], Some(Platform::Twitch)) => {
+                if let (Some(a), Some(key)) = (self.linked(Platform::Twitch)?, self.key()) {
+                    self.twitch_unlink_from(&key, &a.id).await?;
+                }
+                self.set_config(&link_key(Platform::Twitch), "")?;
+                self.platforms_changed(Platform::Twitch, false);
+                Response::from_json(&self.platforms_view()?)
+            }
             (true, [_, "unlink"], Some(p)) if Platform::LINKABLE.contains(&p) => {
                 self.unlink(p).await?;
                 Response::from_json(&self.platforms_view()?)

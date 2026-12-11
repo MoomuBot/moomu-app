@@ -1,4 +1,14 @@
-//! Signing in to Moomu with Twitch, and web sessions.
+//! Signing in to Moomu with Kick, Twitch or YouTube, and web sessions.
+//!
+//! Every platform is a way in. The first sign in makes a channel named for
+//! that account (`twitch:<id>`, `kick:<id>`, `youtube:<id>`). Accounts linked
+//! later on the Platforms page sign in to the same Moomu account.
+//!
+//! * `GET /auth/kick/start` and `GET /auth/youtube/start` work like Twitch
+//!   below, with PKCE. Their callbacks are the same addresses that linking
+//!   uses; a `state` starting with `signin.` tells the two apart.
+//! * Twitch linked to a channel made with another platform comes back to the
+//!   Twitch callback with a link cookie (see [`TWITCH_LINK_COOKIE`]).
 //!
 //! * `GET /auth/twitch/start` sends the browser to Twitch with a fresh `state`
 //!   kept in a short lived cookie.
@@ -44,6 +54,11 @@ pub struct Session {
 }
 
 const NEXT_COOKIE: &str = "moomu_next";
+/// A sign in with Kick or YouTube under way: `<state>.<PKCE verifier>`.
+const SIGNIN_COOKIE: &str = "moomu_signin";
+/// Linking Twitch to a channel made with another platform: the channel key,
+/// in hex. Set by `POST /v1/channels/{key}/platforms/twitch/link`.
+pub const TWITCH_LINK_COOKIE: &str = "moomu_twlink";
 
 /// Where a sign in may return to: Moomu's own dashboard or device page.
 fn safe_next(next: &str) -> Option<&str> {
@@ -348,11 +363,25 @@ pub async fn start(req: &Request, env: &Env) -> Result<Response> {
         .find(|(k, _)| k == "next")
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
+    let linking = req
+        .url()?
+        .query_pairs()
+        .any(|(k, v)| k == "link" && v == "1");
     let mut cookies = vec![
         set_cookie(STATE_COOKIE, &state, "/auth", 600, is_https(req)),
         // A bot approval that was left unfinished must not catch this sign in.
         set_cookie(BOT_COOKIE, "", "/auth", 0, is_https(req)),
     ];
+    if !linking {
+        // Nor may an unfinished Twitch link.
+        cookies.push(set_cookie(
+            TWITCH_LINK_COOKIE,
+            "",
+            "/auth",
+            0,
+            is_https(req),
+        ));
+    }
     // Cookie values cannot hold every character, so the path goes in as hex.
     if let Some(next) = safe_next(&next) {
         cookies.push(set_cookie(
@@ -398,6 +427,22 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
     let Some(code) = q.get("code") else {
         return fail("expired");
     };
+
+    if let Some(key) = cookie(&header, TWITCH_LINK_COOKIE)
+        .and_then(|h| moomu_core::hex::decode(h).ok())
+        .and_then(|b| String::from_utf8(b).ok())
+    {
+        let clear_link = set_cookie(TWITCH_LINK_COOKIE, "", "/auth", 0, secure);
+        let to = match twitch_link_finish(req, env, code, &key).await {
+            Ok(Ok(())) => "/app/platforms?link=done&platform=twitch".to_string(),
+            Ok(Err(why)) => format!("/app/platforms?link=failed&platform=twitch&why={why}"),
+            Err(e) => {
+                console_error!("Linking Twitch failed: {e}");
+                "/app/platforms?link=failed&platform=twitch".into()
+            }
+        };
+        return redirect(&to, &[clear_state, clear_next, clear_link]);
+    }
 
     if cookie(&header, BOT_COOKIE).is_some() {
         return match bot_finish(req, env, code).await {
@@ -478,7 +523,12 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
     let account = account_stub(env, &resolved.account_id)?;
 
     let now = Date::now().as_millis() as i64;
-    let channel = moomu_core::twitch::channel_key(&who.user_id);
+    // Twitch linked to a channel made with Kick or YouTube signs in to that
+    // channel; otherwise the channel is this Twitch account's own.
+    let own = moomu_core::twitch::channel_key(&who.user_id);
+    let channel = crate::platform_channel(env, moomu_core::Platform::Twitch, &who.user_id)
+        .await?
+        .unwrap_or(own);
     let res = call(
         &account,
         "/link",
@@ -506,6 +556,12 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         )));
     }
 
+    // The channel keeps this Twitch account's name and picture.
+    let twitch = twitch_account(&who.user_id, &who.login, &display_name, &avatar);
+    if let Err(e) = crate::channel_post(env, &channel, "twitch-link", &twitch).await {
+        console_error!("Could not note Twitch on {channel}: {e}");
+    }
+
     // The channels this person helps run. A failure keeps what the account
     // already had, and the next sign in tries again.
     let person = crate::account::Person {
@@ -530,12 +586,18 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         Err(e) => console_error!("No app token for {channel}: {e}"),
     }
 
+    Ok(SignIn::Done(new_session(env, &resolved.account_id).await?))
+}
+
+/// Start a web session on an account.
+async fn new_session(env: &Env, account_id: &str) -> Result<SessionToken> {
+    let now = Date::now().as_millis() as i64;
     let token = SessionToken {
-        account_id: resolved.account_id,
+        account_id: account_id.into(),
         secret: random_hex(32)?,
     };
     let res = call(
-        &account,
+        &account_stub(env, account_id)?,
         "/sessions",
         &SessionRequest {
             hash: hash_secret(&token.secret),
@@ -546,7 +608,348 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
     if res.status_code() >= 300 {
         return Err(Error::RustError("could not start the session".into()));
     }
-    Ok(SignIn::Done(token))
+    Ok(token)
+}
+
+fn twitch_account(
+    id: &str,
+    login: &str,
+    name: &str,
+    avatar: &str,
+) -> moomu_core::platforms::LinkedAccount {
+    moomu_core::platforms::LinkedAccount {
+        platform: moomu_core::Platform::Twitch,
+        id: id.into(),
+        login: login.into(),
+        name: name.into(),
+        avatar: avatar.into(),
+        url: moomu_core::platforms::profile_url(moomu_core::Platform::Twitch, id, login),
+        linked_at: 0,
+        live: false,
+        followers: None,
+        needs_relink: false,
+    }
+}
+
+/// The account that holds a platform identity, if any.
+async fn lookup_account(env: &Env, platform: &str, id: &str) -> Result<Option<String>> {
+    let mut res = call(
+        &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
+        "/lookup",
+        &crate::account::Lookup {
+            platform: platform.into(),
+            platform_user_id: id.into(),
+        },
+    )
+    .await?;
+    if res.status_code() != 200 {
+        return Ok(None);
+    }
+    let v: serde_json::Value = res.json().await?;
+    Ok(v["accountId"].as_str().map(String::from))
+}
+
+async fn resolve(env: &Env, platform: &str, id: &str, new_account_id: String) -> Result<String> {
+    let mut res = call(
+        &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
+        "/resolve",
+        &ResolveRequest {
+            platform: platform.into(),
+            platform_user_id: id.into(),
+            new_account_id,
+        },
+    )
+    .await?;
+    if res.status_code() != 200 {
+        return Err(Error::RustError(format!(
+            "the directory answered {}",
+            res.status_code()
+        )));
+    }
+    let r: ResolveResult = res.json().await?;
+    Ok(r.account_id)
+}
+
+/// Save an identity on an account. `channel` is the channel it owns, or
+/// empty when it joins an account that has its channel already.
+async fn save_identity(
+    env: &Env,
+    account_id: &str,
+    channel: &str,
+    identity: IdentityRecord,
+) -> Result<()> {
+    let res = call(
+        &account_stub(env, account_id)?,
+        "/link",
+        &LinkRequest {
+            account_id: account_id.into(),
+            channel: channel.into(),
+            identity,
+        },
+    )
+    .await?;
+    if res.status_code() != 200 {
+        return Err(Error::RustError(format!(
+            "could not save the account ({})",
+            res.status_code()
+        )));
+    }
+    Ok(())
+}
+
+/// `GET /auth/{kick|youtube}/start`: sign in with Kick or YouTube.
+pub async fn platform_start(req: &Request, env: &Env, p: moomu_core::Platform) -> Result<Response> {
+    let secure = is_https(req);
+    let random = random_hex(16)?;
+    let verifier = random_hex(32)?;
+    let redirect_uri = format!("{}/auth/{}/callback", origin(req)?, p.as_str());
+    let Some(url) = crate::platforms::signin_url(
+        env,
+        p,
+        &redirect_uri,
+        &format!("signin.{random}"),
+        &verifier,
+    ) else {
+        return redirect("/?signin=off", &[]);
+    };
+    let next = req
+        .url()?
+        .query_pairs()
+        .find(|(k, _)| k == "next")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    let mut cookies = vec![
+        set_cookie(
+            SIGNIN_COOKIE,
+            &format!("{random}.{verifier}"),
+            "/auth",
+            600,
+            secure,
+        ),
+        set_cookie(BOT_COOKIE, "", "/auth", 0, secure),
+        set_cookie(TWITCH_LINK_COOKIE, "", "/auth", 0, secure),
+    ];
+    if let Some(next) = safe_next(&next) {
+        cookies.push(set_cookie(
+            NEXT_COOKIE,
+            &moomu_core::hex::encode(next),
+            "/auth",
+            600,
+            secure,
+        ));
+    }
+    redirect(&url, &cookies)
+}
+
+/// The end of [`platform_start`]: Kick or YouTube sent the browser back
+/// with a `state` starting `signin.`.
+pub async fn platform_signin(
+    req: &Request,
+    env: &Env,
+    p: moomu_core::Platform,
+) -> Result<Response> {
+    let secure = is_https(req);
+    let clear = [
+        set_cookie(SIGNIN_COOKIE, "", "/auth", 0, secure),
+        set_cookie(NEXT_COOKIE, "", "/auth", 0, secure),
+    ];
+    let fail = |reason: &str| redirect(&format!("/?signin={reason}"), &clear);
+    let q: std::collections::HashMap<String, String> =
+        req.url()?.query_pairs().into_owned().collect();
+    if q.contains_key("error") {
+        return fail("denied");
+    }
+    let header = req.headers().get("Cookie")?.unwrap_or_default();
+    let next = cookie(&header, NEXT_COOKIE)
+        .and_then(|h| moomu_core::hex::decode(h).ok())
+        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|n| safe_next(n).is_some())
+        .unwrap_or_else(|| "/app".into());
+    let (random, verifier) = cookie(&header, SIGNIN_COOKIE)
+        .and_then(|c| c.split_once('.'))
+        .unwrap_or_default();
+    let got = q.get("state").map(String::as_str).unwrap_or_default();
+    let expected = format!("signin.{random}");
+    if random.is_empty() || !crate::constant_time_eq(expected.as_bytes(), got.as_bytes()) {
+        return fail("expired");
+    }
+    let Some(code) = q.get("code") else {
+        return fail("expired");
+    };
+    let redirect_uri = format!("{}/auth/{}/callback", origin(req)?, p.as_str());
+    let token = match finish_platform_signin(env, p, code, &redirect_uri, verifier).await {
+        Ok(Ok(t)) => t,
+        Ok(Err(why)) => return fail(why),
+        Err(e) => {
+            console_error!("{} sign in failed: {e}", p.label());
+            return fail("failed");
+        }
+    };
+    let mut cookies = clear.to_vec();
+    cookies.push(set_cookie(
+        SESSION_COOKIE,
+        &token.to_cookie_value(),
+        "/",
+        SESSION_DAYS * 86_400,
+        secure,
+    ));
+    redirect(&next, &cookies)
+}
+
+async fn finish_platform_signin(
+    env: &Env,
+    p: moomu_core::Platform,
+    code: &str,
+    redirect_uri: &str,
+    verifier: &str,
+) -> Result<std::result::Result<SessionToken, &'static str>> {
+    let adopt =
+        match crate::platforms::signin_exchange(env, p, code, redirect_uri, verifier).await? {
+            Ok(a) => a,
+            Err(why) => return Ok(Err(why)),
+        };
+    let a = adopt.account.clone();
+    let platform = p.as_str();
+    let identity = || IdentityRecord {
+        platform: platform.into(),
+        platform_user_id: a.id.clone(),
+        login: a.login.clone(),
+        display_name: a.name.clone(),
+        avatar: a.avatar.clone(),
+        // The tokens stay with the channel's link: Kick's renew only once.
+        scopes: Vec::new(),
+        access_token: String::new(),
+        refresh_token: String::new(),
+        expires_at: 0,
+    };
+
+    // 1. This account has signed in before.
+    if let Some(account_id) = lookup_account(env, platform, &a.id).await? {
+        save_identity(env, &account_id, "", identity()).await?;
+        return Ok(Ok(new_session(env, &account_id).await?));
+    }
+
+    // 2. It is linked to a channel: sign in to that channel's owner.
+    if let Some(channel) = crate::platform_channel(env, p, &a.id).await? {
+        let owner = match channel.split_once(':') {
+            Some((home, id)) => lookup_account(env, home, id).await?,
+            None => None,
+        };
+        if let Some(owner) = owner {
+            let account_id = resolve(env, platform, &a.id, owner.clone()).await?;
+            if account_id != owner {
+                return Ok(Err("failed"));
+            }
+            save_identity(env, &account_id, "", identity()).await?;
+            return Ok(Ok(new_session(env, &account_id).await?));
+        }
+    }
+
+    // 3. New to Moomu: a channel of its own, fed by this account.
+    let account_id = resolve(env, platform, &a.id, random_hex(16)?).await?;
+    let channel = format!("{platform}:{}", a.id);
+    if !crate::valid_key(&channel) {
+        return Ok(Err("failed"));
+    }
+    save_identity(env, &account_id, &channel, identity()).await?;
+    let res = crate::channel_post(env, &channel, "adopt-link", &adopt).await?;
+    if res.status_code() >= 300 {
+        return Err(Error::RustError(format!(
+            "the channel did not keep the link ({})",
+            res.status_code()
+        )));
+    }
+    if let Some(handle) = crate::public_login(&a.login) {
+        let _ = call(
+            &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
+            "/handle/put",
+            &crate::account::Handle {
+                login: handle,
+                channel,
+                name: a.name.clone(),
+                avatar: a.avatar.clone(),
+                url: a.url.clone(),
+            },
+        )
+        .await;
+    }
+    Ok(Ok(new_session(env, &account_id).await?))
+}
+
+/// The end of linking Twitch to a channel made with another platform.
+/// `Err` holds a short reason for the Platforms page.
+async fn twitch_link_finish(
+    req: &Request,
+    env: &Env,
+    code: &str,
+    key: &str,
+) -> Result<std::result::Result<(), &'static str>> {
+    let Some(s) = session(req, env).await? else {
+        return Ok(Err("signin"));
+    };
+    if key.starts_with("twitch:") || s.me.role(key) != Some(moomu_core::team::Role::Owner) {
+        return Ok(Err("channel"));
+    }
+    let tokens_key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
+        .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
+    let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
+    let tokens = twitch_api::exchange_code(env, code, &redirect_uri).await?;
+    let who = twitch_api::validate(env, &tokens.access_token).await?;
+    if who.client_id != env.var("TWITCH_CLIENT_ID")?.to_string() {
+        return Err(Error::RustError("token was issued to another app".into()));
+    }
+    if !missing_scopes(&who.scopes).is_empty() {
+        return Ok(Err("scopes"));
+    }
+    let account_id = s.token.account_id.clone();
+    // A Twitch account that already has a Moomu account of its own stays there.
+    if resolve(env, "twitch", &who.user_id, account_id.clone()).await? != account_id {
+        return Ok(Err("taken"));
+    }
+    let user = App::user(env, &tokens.access_token)?;
+    let (_, users) = user.helix(Method::Get, "/users", None).await?;
+    let u = &users["data"][0];
+    let display_name = u["display_name"].as_str().unwrap_or(&who.login).to_string();
+    let avatar = u["profile_image_url"]
+        .as_str()
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or_default()
+        .to_string();
+    let now = Date::now().as_millis() as i64;
+    save_identity(
+        env,
+        &account_id,
+        "",
+        IdentityRecord {
+            platform: "twitch".into(),
+            platform_user_id: who.user_id.clone(),
+            login: who.login.clone(),
+            display_name: display_name.clone(),
+            avatar: avatar.clone(),
+            scopes: who.scopes.clone(),
+            access_token: seal(&tokens_key, random_bytes()?, &tokens.access_token),
+            refresh_token: seal(&tokens_key, random_bytes()?, &tokens.refresh_token),
+            expires_at: now + tokens.expires_in * 1000,
+        },
+    )
+    .await?;
+    let twitch = twitch_account(&who.user_id, &who.login, &display_name, &avatar);
+    let res = crate::channel_post(env, key, "twitch-link", &twitch).await?;
+    if res.status_code() >= 300 {
+        return Err(Error::RustError(format!(
+            "the channel did not keep Twitch ({})",
+            res.status_code()
+        )));
+    }
+    match App::new(env).await {
+        Ok(app) => {
+            if let Err(e) = subscribe_channel(&app, &who.user_id, true).await {
+                console_error!("Could not subscribe Twitch for {key}: {e}");
+            }
+        }
+        Err(e) => console_error!("No app token for {key}: {e}"),
+    }
+    Ok(Ok(()))
 }
 
 pub async fn sign_out(req: &Request, env: &Env) -> Result<Response> {
