@@ -539,6 +539,21 @@ pub fn blocks_bot_text(s: &ModSettings, text: &str) -> bool {
     s.preset != Preset::Off && s.rules.links && links(text).any(|h| !allowed(&h, &s.allowed_links))
 }
 
+/// Whether `text` holds one of the banned words or phrases, matched whole
+/// and ignoring case.
+pub fn has_banned_word(words: &[String], text: &str) -> bool {
+    let lower = text.to_lowercase();
+    words
+        .iter()
+        .map(|w| w.trim().to_lowercase())
+        .any(|w| !w.is_empty() && contains_word(&lower, &w))
+}
+
+/// Whether one word reads as a link, written with or without `http`.
+pub fn is_link(word: &str) -> bool {
+    links(word).next().is_some()
+}
+
 /// Seconds of timeout for a chatter with `strikes` recent strikes before this
 /// one. 0 means delete the message only.
 pub fn penalty(steps: &[u32; 3], strikes: u32) -> u32 {

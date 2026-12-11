@@ -445,6 +445,7 @@ impl ChannelDo {
             "loyalty": state(self.user_token("loyalty").await?),
             "alerts": state(self.user_token("alerts").await?),
             "apps": state(self.user_token("apps").await?),
+            "redeems": state(self.user_token("redeems").await?),
         }))
     }
 }

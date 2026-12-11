@@ -57,6 +57,9 @@ struct Pending {
     /// The Kick scopes asked for, kept when Kick's answer names none.
     #[serde(default)]
     scope: String,
+    /// The dashboard page to go back to, when not the Platforms page.
+    #[serde(default)]
+    back: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -162,7 +165,7 @@ pub(crate) fn signin_url(
             redirect,
             state,
             &challenge,
-            false,
+            &[],
         )),
         Platform::Youtube => Some(youtube::authorize_url(
             &client.id, redirect, state, &challenge,
@@ -713,14 +716,24 @@ impl ChannelDo {
             .is_some_and(|t| kick::can_edit(&t.scope)))
     }
 
+    /// Whether the saved Kick link lets Moomu make channel rewards.
+    pub(crate) fn kick_can_reward(&self) -> Result<bool> {
+        Ok(self
+            .tokens(Platform::Kick)?
+            .is_some_and(|t| kick::can_reward(&t.scope)))
+    }
+
     /// Start a link: the platform's page to send the streamer to, and the
     /// nonce for the browser's [`LINK_COOKIE`]. `edits` also asks Kick to let
-    /// the apps change the title; linking again keeps that once it is allowed.
+    /// the apps change the title, and `rewards` to let Moomu make channel
+    /// rewards (and come back to the Point redeems page); linking again keeps
+    /// both once they are allowed.
     pub(crate) fn link_start(
         &self,
         p: Platform,
         origin: &str,
         edits: bool,
+        rewards: bool,
     ) -> Result<std::result::Result<(String, String), String>> {
         let Some(client) = self.platform_client(p) else {
             return Ok(Err(format!(
@@ -731,7 +744,14 @@ impl ChannelDo {
         let Some(key) = self.key() else {
             return Ok(Err("Open the dashboard once more, then try again.".into()));
         };
-        let edits = p == Platform::Kick && (edits || self.kick_can_edit()?);
+        let kick = p == Platform::Kick;
+        let mut extra: Vec<&str> = Vec::new();
+        if kick && (edits || self.kick_can_edit()?) {
+            extra.push(kick::EDIT_SCOPE);
+        }
+        if kick && (rewards || self.kick_can_reward()?) {
+            extra.push(kick::REWARDS_SCOPE);
+        }
         let mut pending = Pending {
             platform: p,
             verifier: random_hex(32)?,
@@ -740,11 +760,16 @@ impl ChannelDo {
             nonce: random_hex(16)?,
             at: now(),
             scope: String::new(),
+            back: if kick && rewards {
+                "redeems".into()
+            } else {
+                String::new()
+            },
         };
-        if p == Platform::Kick {
+        if kick {
             pending.scope = kick::scope_string();
-            if edits {
-                pending.scope = format!("{} {}", pending.scope, kick::EDIT_SCOPE);
+            for s in &extra {
+                pending.scope = format!("{} {s}", pending.scope);
             }
         }
         let challenge = pkce_challenge(&pending.verifier);
@@ -755,7 +780,7 @@ impl ChannelDo {
                 &pending.redirect,
                 &pending.state,
                 &challenge,
-                edits,
+                &extra,
             ),
             Platform::Youtube => {
                 youtube::authorize_url(&client.id, &pending.redirect, &pending.state, &challenge)
@@ -874,6 +899,13 @@ impl ChannelDo {
                 self.schedule().await?;
             }
             _ => {}
+        }
+        if p == Platform::Kick && kick::can_reward(&tokens.scope) {
+            // Rewards waiting for this OK are made now.
+            self.sync_redeems().await;
+        }
+        if pending.back == "redeems" {
+            return Ok(format!("/app/redeems?link=done&platform={}", p.as_str()));
         }
         Ok(format!("/app/platforms?link=done&platform={}", p.as_str()))
     }
@@ -1100,7 +1132,7 @@ impl ChannelDo {
 
     /// Call a platform's API as the streamer, with a new access token once
     /// if the saved one is turned down.
-    async fn platform_api(
+    pub(crate) async fn platform_api(
         &self,
         p: Platform,
         method: Method,

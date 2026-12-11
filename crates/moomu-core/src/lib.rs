@@ -23,6 +23,7 @@ pub mod migrate;
 pub mod moderation;
 pub mod platforms;
 pub mod protocol;
+pub mod redeems;
 pub mod scene;
 pub mod shoutout;
 pub mod songs;

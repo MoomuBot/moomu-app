@@ -1148,7 +1148,7 @@ pub fn spoken_amount(amount: f64, code: &str) -> String {
 
 /// The text read aloud for a tip: no links, at most 200 characters.
 /// A word as compared with the filter: lower case letters and digits only.
-fn fold(w: &str) -> String {
+pub(crate) fn fold(w: &str) -> String {
     w.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
