@@ -24,7 +24,7 @@ export function SiteFooter() {
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
         <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
-        <span>Not affiliated with Twitch.</span>
+        <span>Not affiliated with Kick, Twitch or YouTube.</span>
       </nav>
     </footer>
   );
@@ -33,7 +33,7 @@ export function SiteFooter() {
 /** Where questions about data and these terms go. */
 export const CONTACT = 'contact@moomu.live';
 
-const UPDATED = '10 December 2026';
+const UPDATED = '11 December 2026';
 
 /** The header of the privacy and terms pages. */
 function LegalHeader({ signedIn }: { signedIn: boolean }) {
@@ -65,10 +65,10 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>What Moomu keeps</h2>
         <ul>
-          <li><b>Your Twitch account:</b> its id, name, display name and profile picture address.</li>
+          <li><b>The account you sign in with:</b> its id, name, display name and profile picture address, from Kick, Twitch or YouTube, whichever you use.</li>
           <li>
-            <b>Your Twitch sign in:</b> the access and refresh tokens Twitch gives Moomu, encrypted before
-            they are stored. Moomu uses them only to receive your channel's events and chat.
+            <b>Your sign in:</b> the access and refresh tokens the platform you sign in with or link gives Moomu, encrypted before
+            they are stored. Moomu uses them only to receive your channel's events and chat, and for the features below you turn on.
           </li>
           <li>
             <b>Moderation permission, if you allow it:</b> a second pair of Twitch tokens that may remove
@@ -220,7 +220,7 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
         <h2>Who can see what</h2>
         <ul>
           <li>Your activity, chat and settings are visible only to you when signed in, to teammates you add, and to apps you connected.</li>
-          <li>Your channel page shows the Kick, YouTube and TikTok accounts you linked, with their names and links.</li>
+          <li>Your channel page shows the Kick, Twitch, YouTube and TikTok accounts you linked, with their names and links.</li>
           <li>Anyone with your overlay link sees what it puts on stream (alerts and the widgets you add), nothing else. You can replace the link at any time on the Overlay page.</li>
         </ul>
 
@@ -239,15 +239,15 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>Deleting your data</h2>
         <p>
-          In <Link href="/app/settings">Settings</Link>, choose <b>Delete account</b>. Moomu then asks Twitch to
+          In <Link href="/app/settings">Settings</Link>, choose <b>Delete account</b>. Moomu then asks each platform you linked to
           stop sending your channel's events, deletes your account, activity, chat history, settings, overlay
-          links and connected apps at once, and tells Twitch to forget its sign in. This cannot be undone. You can
-          also remove Moomu's access on Twitch under Settings, Connections.
+          links and connected apps at once, and asks each platform to forget its sign in where the platform allows it.
+          This cannot be undone. You can also remove Moomu's access in your Kick, Twitch or Google account settings.
         </p>
         <p>
           To remove one linked account, choose <b>Unlink</b> on the <Link href="/app/platforms">Platforms</Link> page.
           Moomu asks the platform to cancel its tokens where the platform allows it, and forgets the account and its
-          tokens. You can also remove Moomu's access from your Google, Kick, TikTok or Spotify account settings at any time.
+          tokens. You can also remove Moomu's access from your Google, Kick, Twitch, TikTok or Spotify account settings at any time.
         </p>
 
         <h2>Contact</h2>
@@ -278,9 +278,9 @@ export function TermsPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>Your account</h2>
         <ul>
-          <li>You sign in with Twitch. You are responsible for what happens in your Moomu account and on the channels you link.</li>
+          <li>You sign in with Kick, Twitch or YouTube. You are responsible for what happens in your Moomu account and on the channels you link.</li>
           <li>
-            When you link Kick, YouTube, TikTok or Spotify, you let Moomu act for you there as the
+            When you link Kick, Twitch, YouTube, TikTok or Spotify, you let Moomu act for you there as the
             {' '}<Link href="/privacy">privacy page</Link> describes. Their own terms still apply to you, including
             YouTube's Terms of Service and Twitch's, Kick's, TikTok's and Spotify's.
           </li>

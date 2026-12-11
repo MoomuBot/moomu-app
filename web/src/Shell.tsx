@@ -222,7 +222,7 @@ export function Shell({ path }: { path: string }) {
             </div>
           )}
           <div className="side-me">
-            <Avatar name={ch.you} url={ch.twitch?.avatar} />
+            <Avatar name={ch.you} url={ch.identity?.avatar} />
             <span className="side-me-name">{ch.you}{ch.role !== 'owner' && <small>{ROLE_NAMES[ch.role]} for {ch.name}</small>}</span>
             <button className="icon-btn" type="button" aria-label="Settings" title="Settings" onClick={() => { setOpen(false); setSettings('account'); }}>
               <Icon id="settings" />

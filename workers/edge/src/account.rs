@@ -123,6 +123,13 @@ CREATE TABLE IF NOT EXISTS platform_links (
     channel          TEXT NOT NULL,
     PRIMARY KEY (platform, platform_user_id)
 );
+CREATE TABLE IF NOT EXISTS handles (
+    login   TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    avatar  TEXT NOT NULL,
+    url     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tip_blocks (
     hash       TEXT PRIMARY KEY,
     reason     TEXT NOT NULL,
@@ -684,11 +691,15 @@ impl AccountDo {
                 now.into(),
             ],
         )?;
-        self.sql.exec(
-            "INSERT INTO channels (channel, role, added_at) VALUES (?, 'owner', ?)
-             ON CONFLICT(channel) DO UPDATE SET role = 'owner'",
-            vec![link.channel.into(), now.into()],
-        )?;
+        // Empty when the identity joins an account without a channel of its
+        // own, such as Twitch linked to a channel made with Kick.
+        if !link.channel.is_empty() {
+            self.sql.exec(
+                "INSERT INTO channels (channel, role, added_at) VALUES (?, 'owner', ?)
+                 ON CONFLICT(channel) DO UPDATE SET role = 'owner'",
+                vec![link.channel.into(), now.into()],
+            )?;
+        }
         Ok(())
     }
 
@@ -784,6 +795,21 @@ pub struct ResolveResult {
 pub struct Lookup {
     pub platform: String,
     pub platform_user_id: String,
+}
+
+/// A channel made with Kick or YouTube, by the name it has there.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Handle {
+    pub login: String,
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub url: String,
 }
 
 /// A Kick, YouTube or TikTok account linked to a Moomu channel, so its
@@ -902,6 +928,41 @@ impl DurableObject for DirectoryDo {
                     ],
                 )?;
                 Response::ok("ok")
+            }
+            // A public page address for a channel made with Kick or YouTube:
+            // the name it has there. The first channel to take a name keeps it.
+            "/handle/put" => {
+                let h: Handle = req.json().await?;
+                self.sql.exec(
+                    "INSERT INTO handles (login, channel, name, avatar, url) VALUES (?, ?, ?, ?, ?)
+                     ON CONFLICT(login) DO UPDATE SET name = excluded.name,
+                        avatar = excluded.avatar, url = excluded.url
+                     WHERE handles.channel = excluded.channel",
+                    vec![
+                        h.login.to_ascii_lowercase().into(),
+                        h.channel.into(),
+                        h.name.into(),
+                        h.avatar.into(),
+                        h.url.into(),
+                    ],
+                )?;
+                Response::ok("ok")
+            }
+            "/handle/get" => {
+                let h: Handle = req.json().await?;
+                let found = self
+                    .sql
+                    .exec(
+                        "SELECT login, channel, name, avatar, url FROM handles WHERE login = ?",
+                        vec![h.login.to_ascii_lowercase().into()],
+                    )?
+                    .to_array::<Handle>()?
+                    .into_iter()
+                    .next();
+                match found {
+                    Some(h) => Response::from_json(&h),
+                    None => Response::error("No channel", 404),
+                }
             }
             "/platform/remove" => {
                 let l: PlatformLink = req.json().await?;
@@ -1320,10 +1381,12 @@ impl DirectoryDo {
     /// channel, so the Worker can update them.
     fn forget(&self, f: Forget) -> Result<Response> {
         for channel in &f.channels {
-            self.sql.exec(
-                "DELETE FROM chat_board WHERE channel = ?",
-                vec![channel.clone().into()],
-            )?;
+            for table in ["chat_board", "platform_links", "handles"] {
+                self.sql.exec(
+                    &format!("DELETE FROM {table} WHERE channel = ?"),
+                    vec![channel.clone().into()],
+                )?;
+            }
         }
         self.sql.exec(
             "DELETE FROM team WHERE (platform, platform_user_id) IN

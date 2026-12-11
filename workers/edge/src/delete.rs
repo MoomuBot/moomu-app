@@ -1,7 +1,8 @@
 //! `POST /v1/account/delete`: delete a Moomu account and everything in it.
 //!
 //! Only the browser session may do this (an app cannot), and the body must
-//! name the account's Twitch login, so a stray request cannot delete anyone.
+//! name one of the account's logins (Kick, Twitch or YouTube), so a stray
+//! request cannot delete anyone.
 //!
 //! Order matters. Twitch comes first: if Twitch does not confirm that it
 //! stopped sending the channel's events, nothing is deleted and the streamer
@@ -36,7 +37,7 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
         .await
         .is_ok_and(|c| logins.contains(&c.confirm.trim().to_lowercase()));
     if !confirmed {
-        return Response::error("Type your Twitch name to confirm.", 400);
+        return Response::error("Type your channel name to confirm.", 400);
     }
 
     // 1. Twitch stops sending events for every linked Twitch user.

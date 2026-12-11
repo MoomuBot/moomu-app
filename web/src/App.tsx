@@ -1,9 +1,9 @@
 // Top level routing. "/" is the public landing page. "/app/..." is the
 // dashboard, which needs a Moomu session: without one it sends you to the
-// landing page, which offers Continue with Twitch.
+// landing page. "/signin" lets you sign in with Kick, Twitch or YouTube.
 
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { api, ApiError, type Me } from './api';
+import { api, ApiError, PLATFORM_NAMES, type Me, type SignInPlatform } from './api';
 import { ChannelProvider } from './channel';
 import { ChannelPage, ChatStatsHome, ChatStatsPage, type ChannelTab } from './channelPage';
 import { DevicePage } from './device';
@@ -17,12 +17,20 @@ import { PublicTipPage } from './tips';
 import { setArea, type Area } from './theme';
 import { Logo, PageSkel, Skel } from './ui';
 
-const SIGNIN_ERRORS: Record<string, string> = {
-  denied: 'You cancelled on Twitch, so nothing changed. Sign in when you are ready.',
-  expired: 'That sign in took too long or was opened twice. Try again.',
-  scopes: 'Twitch did not give Moomu every permission it needs. Try again and allow all of them.',
-  failed: 'Twitch did not finish the sign in. Try again in a minute.',
+/** What went wrong signing in, in plain words. `p` is the platform's name. */
+const SIGNIN_ERRORS: Record<string, (p: string) => string> = {
+  denied: (p) => `You cancelled on ${p}, so nothing changed. Sign in when you are ready.`,
+  expired: () => 'That sign in took too long or was opened twice. Try again.',
+  scopes: (p) => `${p} did not give Moomu every permission it needs. Try again and allow all of them.`,
+  failed: (p) => `${p} did not finish the sign in. Try again in a minute.`,
+  off: (p) => `Signing in with ${p} is not available right now. Try another platform.`,
+  nochannel: () => 'That Google account has no YouTube channel. Sign in again and pick the account that owns your channel.',
 };
+
+function signinError(reason: string, from: string | null): string {
+  const name = PLATFORM_NAMES[from as SignInPlatform] ?? 'The platform';
+  return (SIGNIN_ERRORS[reason] ?? SIGNIN_ERRORS.failed)(name);
+}
 
 /** First path words the site uses itself, so they are never channel pages. */
 const RESERVED = new Set(['app', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health']);
@@ -36,9 +44,11 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const reason = params.get('signin');
-    if (reason) setError(SIGNIN_ERRORS[reason] || SIGNIN_ERRORS.failed);
+    // A failed sign in comes back to the sign in page, so trying again is one tap.
+    if (reason) setError(signinError(reason, params.get('from')));
     if (params.has('deleted')) setNotice('Your Moomu account and everything in it were deleted.');
-    if (reason || params.has('deleted')) history.replaceState(null, '', location.pathname);
+    if (reason) navigate('/signin', true);
+    else if (params.has('deleted')) history.replaceState(null, '', location.pathname);
     api.me()
       .then((m) => setMe(m.channels.length ? m : null))
       .catch((x) => {
@@ -48,13 +58,20 @@ export function App() {
   }, []);
 
   const inApp = path === '/app' || path.startsWith('/app/');
+  const signin = path === '/signin' || path === '/signin/';
+
+  // Signed in already: the sign in page has nothing to offer, so open the
+  // dashboard. Not when Settings sent you to sign in again before a change.
+  useEffect(() => {
+    if (signin && me && !new URLSearchParams(location.search).has('again')) navigate('/app', true);
+  }, [signin, me]);
 
   useEffect(() => {
     if (inApp && me === null) navigate('/', true);
   }, [inApp, me]);
 
   useEffect(() => {
-    if (path === '/') document.title = 'Moomu: alerts, overlays and activity for Twitch';
+    if (path === '/') document.title = 'Moomu: alerts, overlays and activity for Kick, Twitch and YouTube';
   }, [inApp, path]);
 
   const area = areaOf(path);
@@ -62,7 +79,7 @@ export function App() {
   useLayoutEffect(() => setArea(area), [area]);
 
   if (path === '/device') return <DevicePage me={me} />;
-  if (path === '/signin') return <SignInPage me={me} />;
+  if (signin) return <SignInPage me={me} error={error} />;
   if (path === '/privacy') return <PrivacyPage signedIn={!!me} />;
   if (path === '/terms') return <TermsPage signedIn={!!me} />;
   const store = STORE.exec(path);
@@ -87,17 +104,19 @@ export function App() {
   return <Landing signedIn={!!me} error={error} notice={notice} notFound={path !== '/'} />;
 }
 
-const STORE = /^\/s\/([A-Za-z0-9_]{1,25})\/?$/;
-const TIP = /^\/tip\/([A-Za-z0-9_]{1,25})\/?$/;
-const STATS = /^\/c\/([A-Za-z0-9_]{1,25})\/?$/;
-const CHANNEL = /^\/([A-Za-z0-9_]{1,25})(?:\/(leaderboard|commands|songs))?\/?$/;
+// Channel names: a Twitch login, or the name a Kick or YouTube channel goes by
+// (which can hold dots and dashes, and runs a little longer).
+const STORE = /^\/s\/([A-Za-z0-9_.-]{1,30})\/?$/;
+const TIP = /^\/tip\/([A-Za-z0-9_.-]{1,30})\/?$/;
+const STATS = /^\/c\/([A-Za-z0-9_.-]{1,30})\/?$/;
+const CHANNEL = /^\/([A-Za-z0-9_.-]{1,30})(?:\/(leaderboard|commands|songs))?\/?$/;
 
 /** Which part of Moomu a path shows: the dashboard, a website page, the tip
  * page, or the landing page (which the not found page is too). index.html does the same
  * before the page paints. */
 function areaOf(path: string): Area {
   if (path === '/app' || path.startsWith('/app/')) return 'app';
-  if (path === '/device' || path === '/signin' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
+  if (path === '/device' || path === '/signin' || path === '/signin/' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
   if (TIP.test(path)) return 'tip';
   if (STORE.test(path) || STATS.test(path)) return 'site';
   const channel = CHANNEL.exec(path);

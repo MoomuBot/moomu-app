@@ -163,8 +163,19 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         (Method::Get, ["auth", "twitch", "callback"]) => auth::callback(&req, &env).await,
         (Method::Get, ["auth", "twitch", "bot"]) => auth::bot_start(&req, &env).await,
         (Method::Get, ["auth", "spotify", "callback"]) => spotify_callback(&req, &env).await,
+        (Method::Get, ["auth", p @ ("kick" | "youtube"), "start"]) => match Platform::parse(p) {
+            Some(p) => auth::platform_start(&req, &env, p).await,
+            None => Response::error("Not found", 404),
+        },
         (Method::Get, ["auth", p, "callback"]) if linkable(p).is_some() => {
-            platform_callback(&req, &env).await
+            let signing_in = req
+                .url()?
+                .query_pairs()
+                .any(|(k, v)| k == "state" && v.starts_with("signin."));
+            match linkable(p) {
+                Some(p) if signing_in => auth::platform_signin(&req, &env, p).await,
+                _ => platform_callback(&req, &env).await,
+            }
         }
         (Method::Post, ["kick", "webhook"]) => kick_webhook(req, &env).await,
         (Method::Post, ["auth", "sign-out"]) => auth::sign_out(&req, &env).await,
@@ -382,12 +393,30 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 (Method::Post, ["overlay", "rotate"]) => overlay_link(&req, &env, key, true).await,
                 (Method::Get, ["twitch"]) => twitch_status(&env, key).await,
                 (Method::Post, ["twitch", "subscribe"]) => twitch_subscribe(&env, key).await,
+                (Method::Post, ["platforms", "twitch", "link"]) => twitch_link(&req, key),
                 (Method::Post, ["platforms", p, "link"]) => match linkable(p) {
                     Some(p) => platform_link(&req, &env, key, p).await,
                     None => Response::error("Not found", 404),
                 },
                 (Method::Get, ["team"]) => team::list(&env, key).await,
-                (Method::Post, ["team"]) => team::add(req, &env, key).await,
+                (Method::Post, ["team"]) => {
+                    let own = if key.starts_with("twitch:") {
+                        None
+                    } else {
+                        auth::caller(&req, &env).await?.and_then(|s| {
+                            s.me.channels
+                                .iter()
+                                .find(|c| c.key == *key)
+                                .map(|c| account::Person {
+                                    id: key.split_once(':').map_or("", |(_, i)| i).into(),
+                                    login: c.login.clone(),
+                                    name: c.name.clone(),
+                                    avatar: c.avatar.clone(),
+                                })
+                        })
+                    };
+                    team::add(req, &env, key, own).await
+                }
                 (Method::Post, ["team", id, "remove"]) => team::remove(&env, key, id).await,
                 (Method::Get, ["ws"])
                 | (Method::Get, ["state"])
@@ -512,12 +541,19 @@ pub(crate) async fn own_grant_states(
     env: &Env,
     s: &auth::Session,
 ) -> Result<Option<serde_json::Value>> {
+    // Only Twitch has these permissions: the channel made with Twitch, or
+    // the one Twitch is linked to.
+    if !s.me.identities.iter().any(|i| i.platform == "twitch") {
+        return Ok(None);
+    }
+    let owned = || s.me.channels.iter().filter(|c| c.role == "owner");
     let Some(own) =
         s.me.identities
             .iter()
-            .find(|i| i.platform == "twitch")
+            .filter(|i| i.platform == "twitch")
             .map(|i| twitch::channel_key(&i.id))
-            .filter(|k| s.me.role(k) == Some(Role::Owner))
+            .find(|k| s.me.role(k) == Some(Role::Owner))
+            .or_else(|| owned().next().map(|c| c.key.clone()))
     else {
         return Ok(None);
     };
@@ -544,17 +580,23 @@ fn no_store(mut res: Response) -> Result<Response> {
     Ok(res)
 }
 
-/// Channel keys look like `twitch:123`. Reject anything else so a stray
+/// Channel keys are the platform a channel was made with and its id there:
+/// `twitch:123`, `kick:456` or `youtube:UC...`. Reject anything else so a stray
 /// request cannot create Durable Objects with arbitrary names.
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     match key.split_once(':') {
-        Some((platform, id)) => {
-            matches!(platform, "twitch")
-                && !id.is_empty()
-                && id.len() <= 32
-                && id.bytes().all(|b| b.is_ascii_digit())
+        Some(("twitch" | "kick", id)) => {
+            !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_digit())
         }
-        None => false,
+        // A YouTube channel id: `UC` and 22 more of letters, digits, `-`, `_`.
+        Some(("youtube", id)) => {
+            id.len() >= 3
+                && id.len() <= 40
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        }
+        _ => false,
     }
 }
 
@@ -650,42 +692,90 @@ async fn public_key(env: &Env, login: &str) -> Result<std::result::Result<String
     Ok(public_channel(env, login).await?.map(|c| c.key))
 }
 
-/// Like [`public_key`], with the streamer's name and picture from Twitch.
+/// A public page's name, lowercase: letters, digits, `_`, `-` and `.` (Kick
+/// and YouTube names may have the last two), up to 30.
+pub(crate) fn public_login(login: &str) -> Option<String> {
+    let l = login.trim().trim_start_matches('@').to_ascii_lowercase();
+    (!l.is_empty()
+        && l.len() <= 30
+        && l.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')))
+    .then_some(l)
+}
+
+/// Like [`public_key`], with the streamer's name and picture.
 async fn public_channel(
     env: &Env,
     login: &str,
 ) -> Result<std::result::Result<tips::PublicChannel, Response>> {
-    let Some(login) = moomu_core::loyalty::login_arg(login).filter(|l| l.len() <= 25) else {
+    let Some(login) = public_login(login) else {
         return Ok(Err(Response::error("No such channel", 404)?));
     };
-    let app = twitch_api::App::new(env).await?;
-    let (status, v) = app
-        .helix(Method::Get, &format!("/users?login={login}"), None)
-        .await?;
-    let Some(id) = v["data"][0]["id"].as_str().filter(|_| status == 200) else {
-        return Ok(Err(Response::error("No such channel", 404)?));
-    };
-    let key = format!("twitch:{id}");
-    if !valid_key(&key) {
-        return Ok(Err(Response::error("No such channel", 404)?));
-    }
     let dir = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
-    let known = auth::post(
-        &dir,
-        "/lookup",
-        &account::Lookup {
-            platform: "twitch".into(),
-            platform_user_id: id.into(),
-        },
-    )
-    .await?;
-    if known.status_code() != 200 {
-        return Ok(Err(Response::error(
-            "This channel does not use Moomu",
-            404,
-        )?));
+    // A channel made with Twitch goes by its Twitch name; one made with Kick
+    // or YouTube by its name there.
+    let twitch_name = login
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let mut found = None;
+    if twitch_name {
+        let app = twitch_api::App::new(env).await?;
+        let (status, v) = app
+            .helix(Method::Get, &format!("/users?login={login}"), None)
+            .await?;
+        if let Some(id) = v["data"][0]["id"].as_str().filter(|_| status == 200) {
+            let known = auth::post(
+                &dir,
+                "/lookup",
+                &account::Lookup {
+                    platform: "twitch".into(),
+                    platform_user_id: id.into(),
+                },
+            )
+            .await?;
+            let key = format!("twitch:{id}");
+            if known.status_code() == 200 && valid_key(&key) {
+                found = Some((key, v["data"][0].clone()));
+            }
+        }
     }
-    let user = &v["data"][0];
+    let Some((key, user)) = found else {
+        let mut res = auth::post(
+            &dir,
+            "/handle/get",
+            &account::Handle {
+                login: login.clone(),
+                channel: String::new(),
+                name: String::new(),
+                avatar: String::new(),
+                url: String::new(),
+            },
+        )
+        .await?;
+        if res.status_code() != 200 {
+            return Ok(Err(Response::error(
+                "This channel does not use Moomu",
+                404,
+            )?));
+        }
+        let h: account::Handle = res.json().await?;
+        if !valid_key(&h.channel) {
+            return Ok(Err(Response::error("No such channel", 404)?));
+        }
+        return Ok(Ok(tips::PublicChannel {
+            key: h.channel,
+            login: h.login,
+            name: h.name,
+            avatar: if h.avatar.starts_with("https://") {
+                h.avatar
+            } else {
+                String::new()
+            },
+            banner: String::new(),
+            description: String::new(),
+        }));
+    };
+    let user = &user;
     let text = |k: &str| user[k].as_str().unwrap_or_default().to_string();
     Ok(Ok(tips::PublicChannel {
         key,
@@ -792,6 +882,29 @@ async fn platform_link(req: &Request, env: &Env, key: &str, p: Platform) -> Resu
     Ok(out)
 }
 
+/// `POST /v1/channels/{key}/platforms/twitch/link` (owner only): link
+/// Twitch to a channel made with Kick or YouTube. Twitch's own sign in page
+/// does it; a cookie ties it to this browser and this channel.
+fn twitch_link(req: &Request, key: &str) -> Result<Response> {
+    if key.starts_with("twitch:") {
+        return Response::error("This channel was made with Twitch", 409);
+    }
+    let mut out = no_store(Response::from_json(
+        &json!({ "url": "/auth/twitch/start?link=1&scopes=apps" }),
+    )?)?;
+    out.headers_mut().append(
+        "Set-Cookie",
+        &moomu_core::auth::set_cookie(
+            auth::TWITCH_LINK_COOKIE,
+            &moomu_core::hex::encode(key),
+            "/auth",
+            15 * 60,
+            auth::is_https(req),
+        ),
+    )?;
+    Ok(out)
+}
+
 /// `GET /auth/{kick|youtube|tiktok}/callback`: the platform sends the
 /// streamer back here after they link it. The state names the channel.
 async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
@@ -876,7 +989,7 @@ pub(crate) async fn directory_platform(
 }
 
 /// The channel a linked platform account feeds.
-async fn platform_channel(
+pub(crate) async fn platform_channel(
     env: &Env,
     p: Platform,
     platform_user_id: &str,
@@ -1196,8 +1309,13 @@ fn broadcaster_id(key: &str) -> &str {
 }
 
 async fn twitch_status(env: &Env, key: &str) -> Result<Response> {
+    let Some(id) = channel_twitch_id(env, key).await? else {
+        return no_store(Response::from_json(
+            &json!({ "features": [], "linked": false }),
+        )?);
+    };
     let app = twitch_api::App::new(env).await?;
-    match twitch_api::channel_status(&app, broadcaster_id(key)).await {
+    match twitch_api::channel_status(&app, &id).await {
         Ok(features) => no_store(Response::from_json(&json!({ "features": features }))?),
         Err(e) => {
             console_error!("Twitch status for {key} failed: {e}");
@@ -1207,8 +1325,11 @@ async fn twitch_status(env: &Env, key: &str) -> Result<Response> {
 }
 
 async fn twitch_subscribe(env: &Env, key: &str) -> Result<Response> {
+    let Some(id) = channel_twitch_id(env, key).await? else {
+        return Response::error("Link Twitch on the Platforms page first", 409);
+    };
     let app = twitch_api::App::new(env).await?;
-    let results = match twitch_api::subscribe_channel(&app, broadcaster_id(key), true).await {
+    let results = match twitch_api::subscribe_channel(&app, &id, true).await {
         Ok(r) => r,
         Err(e) => {
             console_error!("Subscribing {key} failed: {e}");
@@ -1226,11 +1347,80 @@ async fn twitch_subscribe(env: &Env, key: &str) -> Result<Response> {
 }
 
 async fn ingest(env: &Env, event: &Event) -> Result<Response> {
+    ingest_to(env, &event.channel, event).await
+}
+
+/// Send an event to a channel's object.
+pub(crate) async fn ingest_to(env: &Env, key: &str, event: &Event) -> Result<Response> {
+    if !valid_key(key) {
+        return Response::error("Unknown channel", 404);
+    }
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
         .with_body(Some(serde_json::to_string(event)?.into()));
     let req = Request::new_with_init("https://channel/ingest", &init)?;
-    stub(env, &event.channel)?.fetch_with_request(req).await
+    stub(env, key)?.fetch_with_request(req).await
+}
+
+/// Send a Twitch account's events to `to` (a channel made with another
+/// platform it is linked to), or back to its own channel when `to` is empty.
+pub(crate) async fn set_forward(env: &Env, twitch_id: &str, to: &str) -> Result<()> {
+    let own = twitch::channel_key(twitch_id);
+    if !valid_key(&own) {
+        return Ok(());
+    }
+    let headers = Headers::new();
+    headers.set(CHANNEL_HEADER, &own)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(json!({ "to": to }).to_string().into()));
+    let res = stub(env, &own)?
+        .fetch_with_request(Request::new_with_init("https://channel/forward", &init)?)
+        .await?;
+    if res.status_code() >= 300 {
+        return Err(Error::RustError(
+            "could not set where Twitch events go".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Post to an internal route of a channel's object.
+pub(crate) async fn channel_post<T: serde::Serialize>(
+    env: &Env,
+    key: &str,
+    path: &str,
+    body: &T,
+) -> Result<Response> {
+    let headers = Headers::new();
+    headers.set(CHANNEL_HEADER, key)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(serde_json::to_string(body)?.into()));
+    stub(env, key)?
+        .fetch_with_request(Request::new_with_init(
+            &format!("https://channel/{path}"),
+            &init,
+        )?)
+        .await
+}
+
+/// The Twitch user id behind a channel, if it has Twitch.
+pub(crate) async fn channel_twitch_id(env: &Env, key: &str) -> Result<Option<String>> {
+    if let Some(id) = key.strip_prefix("twitch:") {
+        return Ok(Some(id.into()));
+    }
+    let headers = Headers::new();
+    headers.set(CHANNEL_HEADER, key)?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Get).with_headers(headers);
+    let mut res = stub(env, key)?
+        .fetch_with_request(Request::new_with_init("https://channel/twitch-id", &init)?)
+        .await?;
+    let v: serde_json::Value = res.json().await.unwrap_or_default();
+    Ok(v["id"].as_str().map(String::from))
 }
 
 async fn eventsub(mut req: Request, env: &Env) -> Result<Response> {

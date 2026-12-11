@@ -9,15 +9,13 @@
 // can't use it up.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { api, type LoginResult, type Me } from './api';
+import { api, PLATFORM_NAMES, SIGNIN_PLATFORMS, type LoginResult, type Me, type SignInPlatform } from './api';
 import { autofillWorks, passkeyError, passkeysWork, usePasskey } from './passkeys';
 import { Link } from './router';
 import { SiteFooter } from './site';
 import { Icon, Logo, SkelRows } from './ui';
 
 type View = 'start' | 'password' | 'sent' | '2fa' | 'token';
-
-const PLATFORM_LABEL: Record<string, string> = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube' };
 
 const params = () => new URLSearchParams(location.search);
 /** Where to go after signing in. The server only follows Moomu's own pages. */
@@ -26,7 +24,8 @@ const nextOf = () => {
   return n.startsWith('/') && !n.startsWith('//') ? n : '/app';
 };
 
-export function SignInPage({ me }: { me: Me | null | undefined }) {
+/** `error` is what went wrong on a streaming platform's own sign-in page. */
+export function SignInPage({ me, error: platformError = null }: { me: Me | null | undefined; error?: string | null }) {
   const p = params();
   const token = p.get('token') || '';
   const again = p.has('again');
@@ -38,16 +37,18 @@ export function SignInPage({ me }: { me: Me | null | undefined }) {
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(platformError);
   const [note, setNote] = useState<string | null>(null);
   const autofill = useRef<AbortController | null>(null);
   const next = nextOf();
+
+  useEffect(() => setError(platformError), [platformError]);
 
   useEffect(() => {
     document.title = 'Sign in · Moomu';
     api.login<{ email: boolean; platforms: string[] }>('options')
       .then(setOptions)
-      .catch(() => setOptions({ email: false, platforms: ['twitch'] }));
+      .catch(() => setOptions({ email: false, platforms: [...SIGNIN_PLATFORMS] }));
   }, []);
 
   const go = (r: LoginResult) => {
@@ -249,7 +250,7 @@ export function SignInPage({ me }: { me: Me | null | undefined }) {
         <div className="signin-platforms">
           {platforms.map((p) => (
             <a key={p} className="btn lg full" href={`/auth/${p}/start?next=${encodeURIComponent(next)}`}>
-              <Icon id={p} />Continue with {PLATFORM_LABEL[p] ?? p}
+              <Icon id={p} />Continue with {PLATFORM_NAMES[p as SignInPlatform] ?? p}
             </a>
           ))}
           {passkeysWork() && (
@@ -308,7 +309,9 @@ export function SignInPage({ me }: { me: Me | null | undefined }) {
       )}
       {!emailOn && err}
       <p className="field-hint">
-        New to Moomu? Continue with the account you stream on. Then you can add an email, a password and passkeys in Settings.
+        New to Moomu? Continue with the account you stream on, which makes your free account. Then you can add an email,
+        a password and passkeys in Settings. By signing in you accept the <Link href="/terms">terms</Link> and
+        the <Link href="/privacy">privacy policy</Link>.
       </p>
     </>,
   );

@@ -32,9 +32,18 @@ export interface MoomuEvent {
 }
 
 export type EventPlatform = 'twitch' | 'sylva' | 'stripe' | LinkPlatform;
-/** Platforms a channel can link next to Twitch. */
-export type LinkPlatform = 'kick' | 'youtube' | 'tiktok';
-export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', youtube: 'YouTube', tiktok: 'TikTok' };
+/** Platforms a channel can link. None is the main one: a channel is made
+ * with whichever the streamer signed in with, and links the rest. */
+export type LinkPlatform = 'kick' | 'twitch' | 'youtube' | 'tiktok';
+export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube', tiktok: 'TikTok' };
+/** The platforms someone can sign in to Moomu with, in alphabetical order. */
+export const SIGNIN_PLATFORMS = ['kick', 'twitch', 'youtube'] as const;
+export type SignInPlatform = typeof SIGNIN_PLATFORMS[number];
+/** The platform a channel was made with, read from its key. */
+export function homePlatform(key: string): SignInPlatform | null {
+  const p = key.split(':')[0];
+  return (SIGNIN_PLATFORMS as readonly string[]).includes(p) ? p as SignInPlatform : null;
+}
 export interface ChatMeta {
   messageId?: string;
   /** `#rrggbb`. */
@@ -50,7 +59,7 @@ export interface ChatMeta {
 
 /** What Moomu can do on a platform through its official API. */
 export interface PlatformCaps {
-  platform: LinkPlatform | 'twitch';
+  platform: LinkPlatform;
   chatRead: boolean; chatSend: boolean; follows: boolean; subs: boolean; tips: boolean;
   raids: boolean; redemptions: boolean; moderation: boolean; liveStatus: boolean;
 }
@@ -66,6 +75,8 @@ export interface PlatformView {
   capabilities: PlatformCaps;
   /** Kick only: Moomu Chat and Moomu Control may change the title too. */
   canEditTitle?: boolean;
+  /** The platform the channel was made with. Its link stays while the account does. */
+  home?: boolean;
   account?: LinkedAccount;
 }
 export interface PublicPlatform { platform: LinkPlatform; label: string; login: string; name: string; url: string; live: boolean }
@@ -628,7 +639,8 @@ export const api = {
   restoreScene: (key: string, version: number) => request<SceneState>('POST', `${ch(key)}/scene/restore/${version}`),
   overlay: (key: string) => request<{ url: string }>('GET', `${ch(key)}/overlay`),
   rotateOverlay: (key: string) => request<{ url: string }>('POST', `${ch(key)}/overlay/rotate`),
-  twitch: (key: string) => request<{ features: FeatureStatus[] }>('GET', `${ch(key)}/twitch`),
+  /** `linked` is false when the channel has no Twitch linked. */
+  twitch: (key: string) => request<{ features: FeatureStatus[]; linked?: boolean }>('GET', `${ch(key)}/twitch`),
   twitchSubscribe: (key: string) => request<{ features: FeatureStatus[] }>('POST', `${ch(key)}/twitch/subscribe`),
   socketUrl: (key: string) =>
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${ch(key)}/ws`,

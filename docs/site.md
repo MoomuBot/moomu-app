@@ -16,7 +16,7 @@ What Moomu is, what it does, and three steps to start, with Continue with Twitch
 
 ## Signing in
 
-`/signin` shows every way in on one page: a button for each streaming platform the server lists (`GET /v1/login/options` answers `{"email": bool, "platforms": [...]}`), a passkey button (passkeys also show in the email field's autofill where the browser can), and, once Moomu can send email, an email address with a sign-in link and code or a password. The landing page's Sign in links go here.
+`/signin` shows every way in on one page: a button for each streaming platform the server lists, Kick, Twitch and YouTube in alphabetical order (`GET /v1/login/options` answers `{"email": bool, "platforms": [...]}`), a passkey button (passkeys also show in the email field's autofill where the browser can), and, once Moomu can send email, an email address with a sign-in link and code or a password. The landing page's Sign in links go here, and a platform sign-in that fails comes back here with the reason. Every platform's sign-in goes through the same two-factor step.
 
 Every account starts from a streaming account. Email, a password and passkeys are added in **Settings > Sign-in & security** (`/app/settings?section=security`), which also turns on two-factor and signs out other browsers. An email address that is not on an account gets the same "sent" answer, and the email itself says the address isn't on an account, so the page never reveals who has one.
 

@@ -66,12 +66,12 @@ const PASSKEY_TTL: i64 = 5 * MINUTE;
 const RECENT: i64 = 10 * MINUTE;
 const MAX_PASSKEYS: usize = 10;
 
-/// Platforms that can sign in. Kick and YouTube join when they can.
 /// Platforms the sign-in page offers a button for: each has a GET
-/// `/auth/<platform>/start?next=` that signs in (or makes an account).
-/// Kick and YouTube join this list when their sign-in routes land.
-const SIGN_IN_STARTS: &[&str] = &["twitch"];
-const SIGN_IN_PLATFORMS: &[&str] = &["twitch", "kick", "youtube"];
+/// `/auth/<platform>/start?next=` that signs in (or makes an account),
+/// in alphabetical order so none of them reads as the main one.
+const SIGN_IN_STARTS: &[&str] = &["kick", "twitch", "youtube"];
+/// Linked platforms that count as a way to sign in.
+const SIGN_IN_PLATFORMS: &[&str] = &["kick", "twitch", "youtube"];
 
 const TOO_MANY: &str = "Too many tries. Wait a few minutes and try again.";
 
