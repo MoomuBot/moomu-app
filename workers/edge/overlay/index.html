@@ -428,6 +428,14 @@
       const meta = e.chat || {};
       const mark = PLATFORM_MARKS[e.platform];
       if (mark) l.appendChild(platformMark(e.platform, mark));
+      // Kick's own badges, which Moomu serves since Kick's API has no images.
+      for (const b of meta.badges || []) {
+        if (b && /^\/badges\/kick\/[\w-]+\.svg$/.test(b.url || '')) {
+          const i = img('badge', location.origin + b.url, b.title || '');
+          if (b.title) i.title = b.title;
+          l.appendChild(i);
+        }
+      }
       const name = el('b', null, nameOf(e));
       const color = meta.color || raw.color || '';
       if (/^#[0-9a-f]{6}$/i.test(color)) name.style.color = color;
@@ -493,7 +501,7 @@
         frame.contentWindow.postMessage({
           moomu: true, type: 'load', html: code.html, css: code.css, js: code.js,
           fields: code.fields, values: code.values, alerts: !!code.alerts,
-          data: window.moomu.data, channel: '',
+          data: window.moomu.data, channel: '', site: location.origin,
         }, '*');
         queue.splice(0).forEach((q) => frame.contentWindow.postMessage(q, '*'));
         assetsReady.then((a) => { if (a) frame.contentWindow.postMessage({ moomu: true, type: 'assets', assets: a }, '*'); });

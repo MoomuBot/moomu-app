@@ -41,6 +41,8 @@ export interface ChatMeta {
   color?: string;
   /** broadcaster, moderator, vip, subscriber, verified. */
   roles?: string[];
+  /** The platform's own badges, served by Moomu (Kick: `/badges/kick/<file>.svg`). */
+  badges?: { type: string; title: string; url: string }[];
   avatar?: string;
   emotes?: { text: string; url: string }[];
   replyTo?: { messageId: string; userName: string; text: string };
