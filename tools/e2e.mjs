@@ -913,6 +913,56 @@ if (!fake || !usesFake) {
     assert.equal(sent().length, atAi);
   });
 
+  await check('the AI chatbot keeps !ask and replies to the bot on their own switches', async () => {
+    const cid = randomChannelId();
+    const base = `/v1/channels/twitch:${cid}`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const sent = () => fake.state.chatSent.filter((m) => m.broadcaster_id === cid).map((m) => m.message);
+    const mod = { id: '7103', name: 'Modly', badges: ['moderator'] };
+    const say = (text) => sendEventSub(chatLine(cid, { text, ...mod }));
+    const setAsk = async (on) => {
+      const v = await getJson(`${base}/bot`);
+      return (await post(`${base}/bot`, { ...v.settings, enabled: true, builtins: v.settings.builtins.map((x) => (x.name === 'ask' ? { ...x, enabled: on } : x)) })).json();
+    };
+
+    // A new channel: replies follow !ask's switch as they did before, then stay put.
+    const view = await getJson(`${base}/bot`);
+    const askOn = view.settings.builtins.find((x) => x.name === 'ask').enabled;
+    assert.deepEqual(view.chatbot, { aliases: [], mentions: askOn });
+    assert.equal((await post(`${base}/bot/chatbot`, { aliases: ['so'], mentions: true })).status, 400, 'aliases keep off other built-ins');
+    assert.equal((await post(`${base}/bot/chatbot`, { aliases: ['tr'], mentions: true })).status, 400, 'and off !translate');
+    assert.equal((await post(`${base}/bot/chatbot`, { aliases: ['two words'], mentions: true })).status, 400);
+    const saved = await (await post(`${base}/bot/chatbot`, { aliases: ['!AI', 'ai', 'ask'], mentions: false })).json();
+    assert.deepEqual(saved.chatbot, { aliases: ['ai'], mentions: false });
+    assert.equal((await post(`${base}/bot/translate`, { aliases: ['ai'], engine: 'free' })).status, 400, '!translate keeps off !ask\'s names');
+
+    // The other name answers like !ask.
+    const key = 'sk-or-v1-' + 'b'.repeat(40);
+    assert.equal((await post(`${base}/bot/ask`, { provider: 'openrouter', model: '', instructions: '', answerOffline: true, key })).status, 200);
+    await setAsk(true);
+    await say('!ai what is a fern');
+    assert.equal(sent().at(-1), '@Modly SAME');
+    const tried = await (await post(`${base}/bot/try`, { message: '!ai hi', level: 'everyone' })).json();
+    assert.equal(tried.command, 'ai');
+    assert.equal(tried.reply, '@Maple SAME');
+
+    // !ask off leaves the replies switch alone, and the other way round.
+    const off = await setAsk(false);
+    assert.deepEqual(off.chatbot, { aliases: ['ai'], mentions: false });
+    const before = sent().length;
+    await say('!ai hello');
+    await say('!ask hello');
+    assert.equal(sent().length, before, '!ask and its other names stay quiet');
+    const replies = await (await post(`${base}/bot/chatbot`, { aliases: ['ai'], mentions: true })).json();
+    assert.equal(replies.chatbot.mentions, true);
+    assert.equal(replies.settings.builtins.find((x) => x.name === 'ask').enabled, false);
+    const on = await setAsk(true);
+    assert.equal(on.chatbot.mentions, true);
+  });
+
   await check('a stream gets a summary when it ends', async () => {
     const rid = randomChannelId();
     const spath = `/v1/channels/twitch:${rid}/streams`;

@@ -266,6 +266,7 @@ export interface BotView {
   builtins: Builtin[];
   permissions: { commands: Permission; moderation: ModPermission };
   ask: AskView;
+  chatbot: ChatbotSettings;
   shoutout: ShoutoutView;
   translate: TranslateView;
 }
@@ -279,6 +280,8 @@ export type AskProvider = 'anthropic' | 'openai' | 'gemini' | 'xai' | 'deepseek'
 export interface AskSettings { provider: AskProvider; model: string; instructions: string; answerOffline: boolean }
 export interface AskView { settings: AskSettings; keyHint?: string; keyLost?: boolean }
 export interface AskUpdate extends AskSettings { key?: string; clearKey?: boolean }
+/** The AI chatbot beside !ask's own switch: other names for !ask, and whether the bot answers replies and @-mentions. */
+export interface ChatbotSettings { aliases: string[]; mentions: boolean }
 export type BotSkip = 'notACommand' | 'unknown' | 'off' | 'level' | 'cooldown';
 export interface BotTry { reply?: string; skip?: BotSkip; command?: string }
 
@@ -504,6 +507,7 @@ export const api = {
   saveBot: (key: string, s: BotSettings) => request<BotView>('POST', `${ch(key)}/bot`, s),
   saveAsk: (key: string, a: AskUpdate) => request<BotView>('POST', `${ch(key)}/bot/ask`, a),
   saveShoutout: (key: string, s: ShoutoutSettings) => request<BotView>('POST', `${ch(key)}/bot/shoutout`, s),
+  saveChatbot: (key: string, s: ChatbotSettings) => request<BotView>('POST', `${ch(key)}/bot/chatbot`, s),
   saveTranslate: (key: string, s: TranslateSettings) => request<BotView>('POST', `${ch(key)}/bot/translate`, s),
   sendTimer: (key: string, id: string) => request<BotView>('POST', `${ch(key)}/bot/timers/${encodeURIComponent(id)}/send`),
   moderation: (key: string) => request<ModView>('GET', `${ch(key)}/moderation`).then(modView),

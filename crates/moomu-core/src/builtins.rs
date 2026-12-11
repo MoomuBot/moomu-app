@@ -260,6 +260,10 @@ pub fn weather_line(place: &str, current: &serde_json::Value) -> Option<String> 
     Some(line)
 }
 
+/// What `!ask` does, for a channel whose bot does not answer replies and
+/// mentions. [`BUILTINS`] says that it does.
+pub const ASK_ONLY: &str = "Ask an AI a question and it answers in chat";
+
 /// Every built-in command, in the order the dashboard lists them.
 pub const BUILTINS: &[Builtin] = &[
     // !ask leads the list on the dashboard and the public commands page.

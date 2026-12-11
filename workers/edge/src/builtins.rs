@@ -221,18 +221,8 @@ impl ChannelDo {
         if !s.enabled || quotes_off {
             return Ok(Some(Outcome::Skip(Skip::Off)));
         }
-        if ask.level < s.level {
-            return Ok(Some(Outcome::Skip(Skip::Level)));
-        }
-        if !ask.dry && ask.level < UserLevel::Moderator && s.cooldown > 0 {
-            let key = format!("b:{}", b.name);
-            if self
-                .last_used(&key)?
-                .is_some_and(|t| ask.now - t < s.cooldown as i64 * 1000)
-            {
-                return Ok(Some(Outcome::Skip(Skip::Cooldown)));
-            }
-            self.mark_used(&key, ask.now)?;
+        if let Some(skip) = self.builtin_gate(b.name, &s, ask)? {
+            return Ok(Some(Outcome::Skip(skip)));
         }
         let text = self.run_builtin(b.name, settings, args, ask, who).await?;
         Ok(Some(if text.is_empty() {
@@ -240,6 +230,53 @@ impl ChannelDo {
         } else {
             Outcome::Reply(text)
         }))
+    }
+
+    /// Who may use a built-in and how often: `None` when it may run now,
+    /// which also starts its cooldown. Moderators and the test chat skip
+    /// cooldowns.
+    fn builtin_gate(
+        &self,
+        name: &str,
+        s: &core::BuiltinSetting,
+        ask: &Ask<'_>,
+    ) -> Result<Option<Skip>> {
+        if ask.level < s.level {
+            return Ok(Some(Skip::Level));
+        }
+        if !ask.dry && ask.level < UserLevel::Moderator && s.cooldown > 0 {
+            let key = format!("b:{name}");
+            if self
+                .last_used(&key)?
+                .is_some_and(|t| ask.now - t < s.cooldown as i64 * 1000)
+            {
+                return Ok(Some(Skip::Cooldown));
+            }
+            self.mark_used(&key, ask.now)?;
+        }
+        Ok(None)
+    }
+
+    /// The AI chatbot's answer to a line that replies to the bot or
+    /// @-mentions it, with the words already taken out in `args`. This has
+    /// its own switch, checked by the caller, so it answers whether `!ask`
+    /// itself is on, off, or replaced by a command of the streamer's own.
+    /// It shares `!ask`'s level and cooldown. `None` means say nothing.
+    pub(crate) async fn chatbot_reply(
+        &self,
+        settings: &BotSettings,
+        args: &[String],
+        ask: &Ask<'_>,
+        who: &Chatter<'_>,
+    ) -> Result<Option<String>> {
+        let Some(s) = settings.builtins.iter().find(|s| s.name == "ask") else {
+            return Ok(None);
+        };
+        if self.builtin_gate("ask", s, ask)?.is_some() {
+            return Ok(None);
+        }
+        let text = self.ask_reply(args, ask, who).await?;
+        Ok((!text.is_empty()).then_some(text))
     }
 
     async fn run_builtin(
@@ -1412,6 +1449,13 @@ impl ChannelDo {
         // not told about it until it can answer.
         let ask_ready = self.has_ask_key()?;
         let translate_aliases = self.translate_settings()?.aliases;
+        let chatbot = self.chatbot_settings()?;
+        let own = |list: &[String]| -> Vec<String> {
+            list.iter()
+                .filter(|a| settings.find(a).is_none() && settings.counter(a).is_none())
+                .cloned()
+                .collect()
+        };
         for b in core::BUILTINS {
             let Some((_, s)) = settings.builtin(b.name) else {
                 continue;
@@ -1422,16 +1466,17 @@ impl ChannelDo {
             }
             commands.push(PublicCommand {
                 name: b.name.into(),
-                aliases: if b.name == "translate" {
-                    translate_aliases
-                        .iter()
-                        .filter(|a| settings.find(a).is_none())
-                        .cloned()
-                        .collect()
-                } else {
-                    b.aliases.iter().map(|a| a.to_string()).collect()
+                aliases: match b.name {
+                    "translate" => own(&translate_aliases),
+                    "ask" => own(&chatbot.aliases),
+                    _ => b.aliases.iter().map(|a| a.to_string()).collect(),
                 },
-                text: b.about.into(),
+                // Viewers are told they can @ the bot only while it answers.
+                text: if b.name == "ask" && !chatbot.mentions_on(true) {
+                    core::ASK_ONLY.into()
+                } else {
+                    b.about.into()
+                },
                 usage: b.usage.into(),
                 level: s.level,
                 cooldown: s.cooldown,
