@@ -46,6 +46,12 @@ impl ChannelDo {
     ) -> Result<std::result::Result<(), String>> {
         match s.validated() {
             Ok(s) => {
+                let ask = self.chatbot_settings()?;
+                if let Some(a) = s.aliases.iter().find(|a| ask.answers_to(a)) {
+                    return Ok(Err(format!(
+                        "!{a} already runs !ask, so !translate can't use it."
+                    )));
+                }
                 self.set_config(SETTINGS, &serde_json::to_string(&s)?)?;
                 Ok(Ok(()))
             }
@@ -53,8 +59,8 @@ impl ChannelDo {
         }
     }
 
-    /// The built-in command `trigger` stands for: `translate` for one of its
-    /// aliases, else `trigger` itself. A command or counter of the
+    /// The built-in command `trigger` stands for: `translate` or `ask` for
+    /// one of their aliases, else `trigger` itself. A command or counter of the
     /// streamer's own with that name comes first, as for every built-in.
     pub(crate) fn resolve_builtin<'t>(
         &self,
@@ -70,6 +76,8 @@ impl ChannelDo {
         }
         Ok(if self.translate_settings()?.answers_to(&t) {
             "translate"
+        } else if self.chatbot_settings()?.answers_to(&t) {
+            "ask"
         } else {
             trigger
         })

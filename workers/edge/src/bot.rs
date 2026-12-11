@@ -58,6 +58,8 @@ pub struct BotView {
     pub permissions: serde_json::Value,
     /// `!ask`'s AI choice and the last four characters of its key.
     pub ask: moomu_core::ask::AskView,
+    /// The AI chatbot's other names for `!ask` and its replies switch.
+    pub chatbot: moomu_core::ask::ChatbotSettings,
     /// `!so`'s line and automatic shoutouts.
     pub shoutout: crate::shoutout::ShoutoutView,
     /// `!translate`'s aliases and where translations come from.
@@ -264,6 +266,9 @@ impl ChannelDo {
     }
 
     pub(crate) fn save_bot_settings(&self, s: &BotSettings) -> Result<()> {
+        // Write down the chatbot's replies switch from `!ask`'s switch as it
+        // was, before this save can change `!ask`.
+        self.chatbot_settings()?;
         self.set_config("bot", &serde_json::to_string(s)?)?;
         self.bot.replace(Some(s.clone()));
         // Keep one row per timer: a new timer starts counting from now.
@@ -336,6 +341,7 @@ impl ChannelDo {
             builtins: moomu_core::builtins::BUILTINS,
             permissions: self.builtin_permissions().await?,
             ask: self.ask_view()?,
+            chatbot: self.chatbot_settings()?,
             shoutout: self.shoutout_view()?,
             translate: self.translate_view()?,
         })
@@ -713,7 +719,7 @@ impl ChannelDo {
         };
         let Some((trigger, args)) = parsed else {
             return self
-                .answer_addressed(&mut settings, e, text, level, &broadcaster, &from, now)
+                .answer_addressed(&settings, e, text, level, &broadcaster, &from, now)
                 .await;
         };
         let parent = moomu_core::translate::parent(&e.raw);
@@ -819,13 +825,15 @@ impl ChannelDo {
     }
 
     /// A line that @-mentions the shared bot or replies to one of its lines
-    /// is a question for `!ask`, with `!ask`'s switch, level and cooldown.
-    /// Only the shared bot answers this way: when the streamer's own account
-    /// sends the replies, a mention of the streamer is not a question.
+    /// is a question for the AI chatbot. It has its own switch, apart from
+    /// `!ask`'s, and shares `!ask`'s level and cooldown. Only the shared bot
+    /// on Twitch answers this way: when the streamer's own account sends the
+    /// replies, a mention of the streamer is not a question, and on Kick and
+    /// YouTube the bot's own account is not known here.
     #[allow(clippy::too_many_arguments)]
     async fn answer_addressed(
         &self,
-        settings: &mut BotSettings,
+        settings: &BotSettings,
         e: &moomu_core::Event,
         text: &str,
         level: UserLevel,
@@ -837,6 +845,13 @@ impl ChannelDo {
             return Ok(());
         };
         if from.kind != "sylva" || from.platform != moomu_core::Platform::Twitch {
+            return Ok(());
+        }
+        let ask_on = settings
+            .builtins
+            .iter()
+            .any(|b| b.name == "ask" && b.enabled);
+        if !self.chatbot_settings()?.mentions_on(ask_on) {
             return Ok(());
         }
         let Some(a) = moomu_core::ask::addressed(&e.raw, text, &from.id, from.login.as_deref())
@@ -857,10 +872,7 @@ impl ChannelDo {
             parent: None,
         };
         let args = vec![a.question];
-        if let Some(Outcome::Reply(r)) = self
-            .builtin_reply(settings, "ask", &args, &ask, &who)
-            .await?
-        {
+        if let Some(r) = self.chatbot_reply(settings, &args, &ask, &who).await? {
             // Thread the answer under the question in Twitch's chat.
             let parent = e.raw["message_id"].as_str().filter(|id| !id.is_empty());
             self.say_in_reply(broadcaster, from, &r, now, parent)

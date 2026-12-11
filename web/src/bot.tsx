@@ -4,7 +4,7 @@
 // which checks every save again.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type AskProvider, type AskView, type BotCommand, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type TranslateView, type UserLevel } from './api';
+import { api, type AskProvider, type AskView, type BotCommand, type ChatbotSettings, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type TranslateView, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
@@ -166,16 +166,17 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
   const waiting = (needs: 'commands' | 'moderation') => view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
     && view.builtins.some((b) => b.needs === needs && mine(b).enabled && !replaced(b));
   const commands = settings.commands.map((c, i) => ({ c, i })).filter(({ c }) => match(c.name, c.aliases, c.reply));
-  // Song request commands live on the Song requests page.
-  const builtins = view.builtins.filter((b) => b.group !== 'music' && match(b.name, b.aliases, b.about));
+  // Song request commands live on the Song requests page, and !ask in the
+  // AI chatbot section above the lists.
+  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.name !== 'ask' && match(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? settings.commands[open] : undefined;
-  const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
+  const editingBuiltin = builtin && builtin !== 'ask' ? view.builtins.find((b) => b.name === builtin) : undefined;
 
   const askBuiltin = view.builtins.find((b) => b.name === 'ask');
 
   return (
     <>
-      {askBuiltin && <AskCard ask={view.ask} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
+      {askBuiltin && <ChatbotCard ask={view.ask} chatbot={view.chatbot} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
 
       <section className="sect" aria-labelledby="cmds-title">
         <div className="sect-head">
@@ -265,10 +266,14 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
             if (await save({ ...settings, commands: next }, open === 'new' ? `!${c.name.toLowerCase()} added` : `!${c.name} saved`)) setOpen(null);
           }} />
       )}
+      {builtin === 'ask' && askBuiltin && (
+        <ChatbotDrawer b={askBuiltin} s={mine(askBuiltin)} view={view} replaced={replaced(askBuiltin)} readOnly={!ch.can.edit}
+          onClose={() => setBuiltin(null)} onView={onView}
+          onSet={(patch, done) => void setBuiltinSetting(askBuiltin, patch, done)} />
+      )}
       {editingBuiltin && (
         <BuiltinDrawer b={editingBuiltin} s={mine(editingBuiltin)} readOnly={!ch.can.edit} onClose={() => setBuiltin(null)}
           onSet={(patch) => void setBuiltinSetting(editingBuiltin, patch, `Saved !${editingBuiltin.name}`)}>
-          {editingBuiltin.name === 'ask' && <AskSetup ask={view.ask} onView={onView} />}
           {editingBuiltin.name === 'so' && <ShoutoutSetup so={view.shoutout} botOn={settings.enabled} botLogin={view.sender.login ?? 'moomubot'} onView={onView} />}
           {editingBuiltin.name === 'translate' && <TranslateSetup tr={view.translate} settings={settings} askReady={!!view.ask.keyHint} onView={onView} />}
         </BuiltinDrawer>
@@ -303,30 +308,121 @@ function BuiltinDrawer({ b, s, readOnly, onClose, onSet, children }: { b: Builti
   );
 }
 
-/** !ask at the top of the Commands page: whether it can answer, and the way
- *  in to its AI and API key, which live in its drawer. */
-function AskCard({ ask, on, replaced, onOpen }: { ask: AskView; on: boolean; replaced: boolean; onOpen(): void }) {
-  const ch = useChannel();
+/** What the AI chatbot answers right now, for its card. */
+function chatbotStatus(ask: AskView, chatbot: ChatbotSettings, on: boolean, replaced: boolean): string {
   const label = (PROVIDERS.find((x) => x.value === ask.settings.provider) ?? PROVIDERS[0]).label;
-  const status = replaced ? 'Replaced by your own !ask command'
-    : ask.keyLost ? 'Stopped. Your saved API key can no longer be read, so paste it again'
-    : !ask.keyHint ? 'Viewers ask a question and an AI answers in chat. It starts once an AI API key is added'
-      : !on ? `Off. ${label} is set up with the key ending in ${ask.keyHint}`
-        : `On. ${label} answers with the key ending in ${ask.keyHint}`;
+  if (ask.keyLost) return 'Stopped. Your saved API key can no longer be read, so paste it again';
+  if (!ask.keyHint) return 'MoomuBot answers chat with an AI. It starts once an AI API key is added';
+  const cmd = on && !replaced;
+  const what = cmd && chatbot.mentions ? '!ask, replies and @-mentions'
+    : cmd ? '!ask' : chatbot.mentions ? 'replies and @-mentions' : '';
+  const own = replaced ? '. Your own !ask command answers !ask' : '';
+  return what
+    ? `On. ${label} answers ${what} with the key ending in ${ask.keyHint}${own}`
+    : `Off. ${label} is set up with the key ending in ${ask.keyHint}${own}`;
+}
+
+/** The AI chatbot at the top of the Commands page: what it answers, and the
+ *  way in to its switches, its AI and its API key, which live in its drawer. */
+function ChatbotCard({ ask, chatbot, on, replaced, onOpen }: { ask: AskView; chatbot: ChatbotSettings; on: boolean; replaced: boolean; onOpen(): void }) {
+  const ch = useChannel();
   const needsKey = !ask.keyHint && ch.can.own;
   return (
     <div className="grp link-card ask-card">
       <Tile icon="message" />
       <div className="gr-main">
-        <div className="t1"><span className="mono">!ask</span> AI answers</div>
-        <div className="t2">{status}</div>
+        <div className="t1">AI chatbot</div>
+        <div className="t2">{chatbotStatus(ask, chatbot, on, replaced)}</div>
       </div>
       <div className="link-ctl">
         <button className={'btn sm' + (needsKey ? ' primary' : '')} type="button" onClick={onOpen}>
-          {needsKey ? (ask.keyLost ? 'Paste key again' : 'Add API key') : ch.can.own ? 'Set up' : 'Open'}
+          {needsKey ? (ask.keyLost ? 'Paste key again' : 'Add API key') : ch.can.edit ? 'Set up' : 'Open'}
         </button>
       </div>
     </div>
+  );
+}
+
+/** The AI chatbot's drawer: a switch for !ask and its other names, a switch
+ *  for replies and @-mentions, who may use them and how often, then the AI
+ *  and its key. The switches save as they change. */
+function ChatbotDrawer({ b, s, view, replaced, readOnly, onClose, onSet, onView }: {
+  b: Builtin; s: BuiltinSetting; view: BotView; replaced: boolean; readOnly: boolean;
+  onClose(): void; onSet(p: Partial<BuiltinSetting>, done: string): void; onView(v: BotView): void;
+}) {
+  const ch = useChannel();
+  const toast = useToast();
+  const chatbot = view.chatbot;
+  const [alias, setAlias] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saveChatbot = async (next: ChatbotSettings, done: string) => {
+    setBusy(true);
+    try {
+      onView(await api.saveChatbot(ch.key, next));
+      toast(done);
+    } catch (x) {
+      toast(errorText(x), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addAlias = () => {
+    const a = alias.trim().replace(/^!+/, '').toLowerCase();
+    setAlias('');
+    if (!a || a === 'ask' || chatbot.aliases.includes(a) || chatbot.aliases.length >= 5) return;
+    void saveChatbot({ ...chatbot, aliases: [...chatbot.aliases, a] }, `!${a} added`);
+  };
+  const removeAlias = (a: string) => void saveChatbot({ ...chatbot, aliases: chatbot.aliases.filter((x) => x !== a) }, `!${a} removed`);
+  // A command of the streamer's own with the same name answers instead.
+  const taken = chatbot.aliases.filter((a) => view.settings.commands.some((c) => c.name === a || c.aliases.includes(a)));
+  const ownSender = view.sender.kind === 'streamer';
+  return (
+    <Drawer title="AI chatbot" onClose={onClose}>
+      <p className="muted small">MoomuBot answers chat with the AI you set up below. Answers stay short, know your channel's emotes and pass through your banned words.</p>
+      <div className="grp">
+        <div className="gr">
+          <div className="gr-main"><div className="t1"><span className="mono">!ask</span> command</div>
+            <div className="t2">{replaced ? 'Your own !ask command answers instead' : <>Viewers type <span className="mono">{b.usage}</span></>}</div></div>
+          <div className="gr-ctl"><Switch label="!ask command" on={s.enabled} disabled={readOnly}
+            onChange={(v) => onSet({ enabled: v }, `!ask ${v ? 'on' : 'off'}`)} /></div>
+        </div>
+        <div className="gr stack-sm">
+          <div className="gr-main"><div className="t1"><label htmlFor="ask-alias">Also answers to</label></div>
+            <div className="t2">Other names for !ask, such as !ai</div></div>
+          <div className="gr-ctl">
+            <div className="alias-box">
+              {chatbot.aliases.map((a) => (
+                <span className="alias" key={a}>!{a}{!readOnly && <button type="button" aria-label={`Remove !${a}`} disabled={busy} onClick={() => removeAlias(a)}><Icon id="x" /></button>}</span>
+              ))}
+              {!readOnly && chatbot.aliases.length < 5 && (
+                <input id="ask-alias" className="alias-input" placeholder={chatbot.aliases.length ? 'Add another' : 'Add a name'} value={alias} disabled={busy}
+                  onChange={(e) => setAlias(e.target.value.replace(/\s/g, ''))} onBlur={addAlias}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ' || e.key === ',') { e.preventDefault(); addAlias(); }
+                    if (e.key === 'Backspace' && !alias && chatbot.aliases.length) removeAlias(chatbot.aliases[chatbot.aliases.length - 1]);
+                  }} />
+              )}
+              {readOnly && chatbot.aliases.length === 0 && <span className="faint small">None</span>}
+            </div>
+            {taken.length > 0 && <span className="field-hint">Your own {taken.map((a) => '!' + a).join(' and ')} answers instead of !ask.</span>}
+          </div>
+        </div>
+        <div className="gr">
+          <div className="gr-main"><div className="t1">Replies and @-mentions</div>
+            <div className="t2">{ownSender
+              ? `Answers only while MoomuBot sends the replies. Replies now come from ${ch.name}`
+              : `Answers when Twitch chat replies to ${view.sender.login ?? 'MoomuBot'} or @-mentions it`}</div></div>
+          <div className="gr-ctl"><Switch label="Replies and @-mentions" on={chatbot.mentions} disabled={readOnly || busy}
+            onChange={(v) => void saveChatbot({ ...chatbot, mentions: v }, `Replies and @-mentions ${v ? 'on' : 'off'}`)} /></div>
+        </div>
+        <div className="gr stack-sm"><div className="gr-main"><div className="t1">Who can use it</div><div className="t2">For !ask, replies and mentions</div></div>
+          <div className="gr-ctl"><WhoSeg value={s.level} min={b.min} disabled={readOnly} onChange={(v) => onSet({ level: v }, 'Saved the AI chatbot')} /></div></div>
+        <div className="gr stack-sm"><div className="gr-main"><div className="t1">Cooldown</div><div className="t2">For all of chat, shared by !ask, replies and mentions</div></div>
+          <div className="gr-ctl"><CooldownSeg label="Cooldown" value={s.cooldown} disabled={readOnly} onChange={(v) => onSet({ cooldown: v }, 'Saved the AI chatbot')} /></div></div>
+      </div>
+      <p className="sect-foot">Switches save as you change them.</p>
+      <AskSetup ask={view.ask} onView={onView} />
+    </Drawer>
   );
 }
 
@@ -368,7 +464,7 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
       onView(v);
       setDraft(v.ask.settings);
       setKey('');
-      toast(clearKey ? 'Key removed' : 'Saved !ask');
+      toast(clearKey ? 'Key removed' : 'Saved the AI');
     } catch (x) {
       toast(errorText(x), true);
     } finally {
@@ -378,9 +474,9 @@ function AskSetup({ ask, onView }: { ask: AskView; onView(v: BotView): void }) {
   return (
     <form className="sect ask-setup" aria-labelledby="ask-title" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
       <div className="sect-head"><div><h2 id="ask-title">AI</h2></div></div>
-      <p className="muted small">Viewers ask with !ask, by @-mentioning the bot or by replying to it, and answers know your channel's emotes. {p.free
+      <p className="muted small">{p.free
         ? 'Answers use your own OpenRouter key. Left blank, the model is one of its free ones, so questions cost nothing; name any other OpenRouter model to use that instead.'
-        : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Moomu stores the key encrypted and never shows it again. Answers stay short and pass through your banned words.</p>
+        : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions do not include API use.`} Moomu stores the key encrypted and never shows it again.</p>
       <div className="field">
         <label htmlFor="ask-provider">Provider</label>
         <Select id="ask-provider" label="Provider" value={draft.provider} options={PROVIDERS.map((x) => ({ value: x.value, label: x.label }))}
@@ -504,7 +600,7 @@ function ShoutoutSetup({ so, botOn, botLogin, onView }: { so: ShoutoutView; botO
 
 const ENGINES: { id: 'free' | 'ai'; label: string }[] = [
   { id: 'free', label: 'Google Translate' },
-  { id: 'ai', label: 'Your !ask AI' },
+  { id: 'ai', label: 'Your chatbot AI' },
 ];
 
 /** !translate's other names and where its translations come from. */
@@ -559,8 +655,8 @@ function TranslateSetup({ tr, settings, askReady, onView }: { tr: TranslateView;
       </div>
       <div className="gr stack-sm"><div className="gr-main"><div className="t1">Translations from</div><div className="t2">{draft.engine === 'free'
         ? 'Free, with no key to set up'
-        : askReady ? "Uses your !ask key. Google Translate fills in while !ask can't answer, such as offline when it only answers live"
-          : 'Add an API key under !ask first. Until then Google Translate answers'}</div></div>
+        : askReady ? "Uses your AI chatbot's key. Google Translate fills in while it can't answer, such as offline when it only answers live"
+          : 'Add an API key under AI chatbot first. Until then Google Translate answers'}</div></div>
         <div className="gr-ctl"><Seg label="Translations from" small disabled={readOnly} options={ENGINES} value={draft.engine} onChange={(v) => setDraft({ ...draft, engine: v })} /></div>
       </div>
       {!readOnly && (

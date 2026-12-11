@@ -12,7 +12,7 @@
 
 use serde_json::Value;
 
-use crate::event::{Actor, ChatEmote, ChatMeta, ChatReply, Event, EventKind, Platform};
+use crate::event::{Actor, ChatBadge, ChatEmote, ChatMeta, ChatReply, Event, EventKind, Platform};
 use crate::platforms::{form, loginish};
 
 /// The scopes asked for when linking, each with why, as the dashboard shows it.
@@ -222,6 +222,112 @@ pub fn roles(sender: &Value) -> Vec<String> {
     out
 }
 
+/// Kick's badge icons that Moomu serves at `/badges/kick/<file>.svg`.
+pub const BADGE_FILES: &[&str] = &[
+    "broadcaster",
+    "moderator",
+    "vip",
+    "og",
+    "founder",
+    "subscriber",
+    "verified",
+    "staff",
+    "bot",
+    "sidekick",
+    "sub_gifter-1",
+    "sub_gifter-5",
+    "sub_gifter-10",
+    "sub_gifter-25",
+    "sub_gifter-50",
+    "sub_gifter-100",
+    "sub_gifter-150",
+    "sub_gifter-200",
+    "sub_gifter-250",
+    "sub_gifter-300",
+    "sub_gifter-350",
+    "sub_gifter-400",
+    "sub_gifter-450",
+    "sub_gifter-500",
+    "sub_gifter-550",
+    "sub_gifter-600",
+    "sub_gifter-650",
+    "sub_gifter-700",
+    "sub_gifter-750",
+    "sub_gifter-800",
+    "sub_gifter-850",
+    "sub_gifter-900",
+    "sub_gifter-950",
+    "sub_gifter-1000",
+    "sub_gifter-2000",
+    "sub_gifter-3000",
+    "sub_gifter-4000",
+    "sub_gifter-5000",
+];
+
+/// Gift counts where Kick's sub gifter badge changes, as kick.com has them.
+const GIFT_TIERS: &[u64] = &[
+    1, 5, 10, 25, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800,
+    850, 900, 950, 1000, 2000, 3000, 4000, 5000,
+];
+
+/// The icon file for one of Kick's badge types, `count` being the gifts for
+/// a sub gifter. Kick has no badge images in its API, so Moomu keeps Kick's
+/// own icons; a channel's custom subscriber badges get Kick's default one.
+pub fn badge_file(kind: &str, count: Option<u64>) -> Option<String> {
+    match kind {
+        "sub_gifter" => {
+            let n = count.unwrap_or(1).max(1);
+            let tier = GIFT_TIERS
+                .iter()
+                .rev()
+                .find(|t| n >= **t)
+                .copied()
+                .unwrap_or(1);
+            Some(format!("sub_gifter-{tier}"))
+        }
+        k if BADGE_FILES.contains(&k) => Some(k.to_string()),
+        _ => None,
+    }
+}
+
+/// The sender's Kick badges, in Kick's order, with Kick's own icons.
+pub fn badges(sender: &Value) -> Vec<ChatBadge> {
+    let mut out = Vec::new();
+    for b in sender["identity"]["badges"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let kind = b["type"].as_str().unwrap_or_default();
+        let count = b["count"].as_u64();
+        let Some(file) = badge_file(kind, count) else {
+            continue;
+        };
+        let title = match (kind, count) {
+            ("broadcaster", _) => "Broadcaster".to_string(),
+            ("moderator", _) => "Moderator".to_string(),
+            ("vip", _) => "VIP".to_string(),
+            ("og", _) => "OG".to_string(),
+            ("founder", _) => "Founder".to_string(),
+            ("verified", _) => "Verified".to_string(),
+            ("staff", _) => "Staff".to_string(),
+            ("subscriber", Some(1)) => "Subscriber, 1 month".to_string(),
+            ("subscriber", Some(n)) if n > 1 => format!("Subscriber, {n} months"),
+            ("subscriber", _) => "Subscriber".to_string(),
+            ("sub_gifter", Some(1)) => "Sub Gifter, 1 gift".to_string(),
+            ("sub_gifter", Some(n)) if n > 1 => format!("Sub Gifter, {n} gifts"),
+            ("sub_gifter", _) => "Sub Gifter".to_string(),
+            _ => text(b, "text").unwrap_or_else(|| kind.to_string()),
+        };
+        out.push(ChatBadge {
+            kind: kind.to_string(),
+            title,
+            url: format!("/badges/kick/{file}.svg"),
+        });
+    }
+    out
+}
+
 /// Kick's emote image address.
 pub fn emote_url(id: &str) -> String {
     format!("https://files.kick.com/emotes/{id}/fullsize")
@@ -334,6 +440,7 @@ pub fn parse(
                 color: text(&sender["identity"], "username_color")
                     .filter(|c| c.len() == 7 && c.starts_with('#')),
                 roles: roles(sender),
+                badges: badges(sender),
                 avatar: text(sender, "profile_picture"),
                 emotes,
                 reply_to: text(reply, "message_id").map(|id| ChatReply {
@@ -448,6 +555,14 @@ mod tests {
         assert_eq!(a.login, "maple");
         let c = e.chat.unwrap();
         assert_eq!(c.roles, vec!["moderator", "subscriber"]);
+        let urls: Vec<&str> = c.badges.iter().map(|b| b.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            ["/badges/kick/moderator.svg", "/badges/kick/subscriber.svg"]
+        );
+        assert_eq!(c.badges[1].title, "Subscriber, 3 months");
+        let wire = serde_json::to_value(&c.badges[0]).unwrap();
+        assert_eq!(wire["type"], "moderator");
         assert_eq!(c.color.as_deref(), Some("#FF9DCD"));
         assert_eq!(c.emotes[0].text, "KEKW");
         assert_eq!(
@@ -455,6 +570,46 @@ mod tests {
             "https://files.kick.com/emotes/37226/fullsize"
         );
         assert_eq!(c.reply_to.unwrap().user_name, "Ann");
+    }
+
+    #[test]
+    fn kick_badges_use_kick_icons() {
+        let sender = json!({ "identity": { "badges": [
+            {"text": "OG", "type": "og"},
+            {"text": "Sub Gifter", "type": "sub_gifter", "count": 60},
+            {"text": "Level 3", "type": "level", "count": 3},
+            {"text": "Host", "type": "broadcaster"}
+        ] } });
+        let b = badges(&sender);
+        let urls: Vec<&str> = b.iter().map(|b| b.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "/badges/kick/og.svg",
+                "/badges/kick/sub_gifter-50.svg",
+                "/badges/kick/broadcaster.svg"
+            ]
+        );
+        assert_eq!(b[1].title, "Sub Gifter, 60 gifts");
+        assert_eq!(
+            badge_file("sub_gifter", None).as_deref(),
+            Some("sub_gifter-1")
+        );
+        assert_eq!(
+            badge_file("sub_gifter", Some(90_000)).as_deref(),
+            Some("sub_gifter-5000")
+        );
+        assert_eq!(badge_file("../moderator", None), None);
+        // The worker serves each file from workers/edge/badges/kick.
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workers/edge/badges/kick");
+        let served = std::fs::read_to_string(dir.join("../../src/badges.rs")).unwrap();
+        for f in BADGE_FILES {
+            assert!(!f.contains('/') && !f.contains('.'));
+            let svg = std::fs::read_to_string(dir.join(format!("{f}.svg"))).unwrap();
+            assert!(svg.starts_with("<svg"), "{f}");
+            assert!(served.contains(&format!(" \"{f}\",")), "{f}");
+        }
     }
 
     #[test]

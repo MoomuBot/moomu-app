@@ -114,6 +114,10 @@ pub struct ChatMeta {
     /// `subscriber`, `verified`), so chat levels work the same everywhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<String>,
+    /// The platform's own badges, in its order, for platforms whose badges
+    /// Moomu serves itself (Kick: `/badges/kick/<file>.svg`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<ChatBadge>,
     /// The chatter's picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
@@ -123,6 +127,19 @@ pub struct ChatMeta {
     /// The message this one answers, when it is a reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ChatReply>,
+}
+
+/// One of a chatter's badges, with the image Moomu serves for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatBadge {
+    /// The platform's badge type, such as `moderator` or `sub_gifter`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// What the badge says, for a tooltip or alt text.
+    pub title: String,
+    /// The image, as a path on Moomu's own site.
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

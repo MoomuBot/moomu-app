@@ -95,6 +95,9 @@
   const nameOf = (e) => (e.actor ? e.actor.displayName : 'Anonymous');
   // Badge images and 7TV, BetterTTV and FrankerFaceZ emotes, from the page.
   let assets = { badges: {}, emotes: {} };
+  // The page's own address: this frame has no origin of its own, and Kick's
+  // badges are served by Moomu (see e.chat.badges).
+  let site = '';
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const twitchEmote = (name, id) => {
     const u = (s) => `https://static-cdn.jtvnw.net/emoticons/v2/${id}/default/dark/${s}`;
@@ -129,6 +132,13 @@
     const badges = ((raw.badges) || []).map((b) => ({
       type: b.set_id, version: b.id, description: b.set_id, url: assets.badges[b.set_id + '/' + b.id] || '',
     })).filter((b) => b.url);
+    if (!badges.length && site) {
+      for (const b of meta.badges || []) {
+        if (b && /^\/badges\/kick\/[\w-]+\.svg$/.test(b.url || '')) {
+          badges.push({ type: b.type || '', version: '1', description: b.title || '', url: site + b.url });
+        }
+      }
+    }
     const reply = raw.reply || null;
     const msgId = raw.message_id || meta.messageId || '';
     const roleBadges = (meta.roles || []).map((r) => r + '/1').join(',');
@@ -294,6 +304,7 @@
   let fieldsText = '';
   let placeholders = false;
   const load = async (f) => {
+    if (typeof f.site === 'string' && /^https?:\/\/[\w.:-]+$/.test(f.site)) site = f.site;
     alertsMode = !!f.alerts;
     fieldsText = f.fields || '';
     placeholders = /\{\{\s*[\w.-]+\s*\}\}/.test([f.html, f.css, f.js].join('\n'));
