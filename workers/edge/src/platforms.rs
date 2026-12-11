@@ -974,6 +974,12 @@ impl ChannelDo {
                         "accessToken": token,
                         "clientId": client_id,
                         "userId": self.broadcaster_id().unwrap_or_default(),
+                        // The apps need the login too when the channel was made
+                        // with another platform, so its key does not name Twitch.
+                        "login": self
+                            .linked(Platform::Twitch)?
+                            .map(|a| a.login)
+                            .filter(|l| !l.is_empty()),
                         "expiresAt": until / 1000,
                     })),
                     Err(crate::grants::Permission::Expired) => needs(
