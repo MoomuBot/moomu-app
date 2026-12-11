@@ -123,6 +123,10 @@ export interface AlertState {
   playing: number | null;
   queued: number;
   overlaysConnected: number;
+  /** The redemption the redeems overlay is showing. */
+  redeemPlaying?: number | null;
+  redeemsQueued?: number;
+  redeemOverlaysConnected?: number;
 }
 
 export interface Identity {
@@ -392,11 +396,25 @@ export interface PlatformReward { id: string; error: string }
 export interface PointRedeem {
   id: string; kind: 'tts' | 'plain'; title: string; prompt: string; cost: number; enabled: boolean;
   input: boolean; cooldown: number; twitch: boolean; kick: boolean; onTwitch: PlatformReward; onKick: PlatformReward;
+  /** The icon on the redeems overlay; empty for the default. */
+  icon: string;
+  /** Show only the icon, who redeemed it and the reward. */
+  iconOnly: boolean;
 }
 export interface TtsRules { maxChars: number; words: string[]; wordMode: 'remove' | 'skip'; readName: boolean; volume: number; delayMs: number; alertSound: boolean }
-export interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules }
+/** How redemptions show on the redeems overlay. */
+export interface RedeemOverlay { enabled: boolean; sound: string | null; volume: number; durationMs: number; showCost: boolean; accent: string }
+export interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules; overlay: RedeemOverlay }
+export interface RedeemIcon { id: string; name: string; svg: string }
+/** What the redeems overlay draws for one redemption (moomu_core::redeems::RedeemView). */
+export interface RedeemView {
+  name: string; reward: string; cost?: string; platform: string; message?: string; icon: string; iconSvg: string;
+  iconOnly: boolean; accent: string; durationMs: number; sound?: string; volume: number; tts?: string;
+  ttsDelayMs: number; ttsVolume?: number; ttsMs: number; ttsLead: number;
+}
 export interface RedeemsView {
   settings: RedeemSettings;
+  icons: RedeemIcon[];
   twitch: { linked: boolean; permission: Permission };
   kick: { linked: boolean; allowed: boolean };
   youtubeLinked: boolean;
@@ -634,6 +652,8 @@ export const api = {
   redeems: (key: string) => request<RedeemsView>('GET', `${ch(key)}/redeems`),
   saveRedeems: (key: string, s: RedeemSettings) => request<RedeemsView>('POST', `${ch(key)}/redeems`, s),
   tryRedeemTts: (key: string, message: string) => request<{ text: string }>('POST', `${ch(key)}/redeems/test`, { message }),
+  tryRedeem: (key: string, redeem: string, message = '') =>
+    request<{ text: string }>('POST', `${ch(key)}/redeems/test`, { message, redeem }),
   redemptions: (key: string, status: 'pending' | 'done', before?: number) =>
     request<{ redemptions: Redemption[] }>('GET', `${ch(key)}/loyalty/redemptions?status=${status}&limit=${status === 'pending' ? 200 : 50}${before ? `&before=${before}` : ''}`),
   settle: (key: string, id: number, action: 'done' | 'reopen' | 'refund') =>

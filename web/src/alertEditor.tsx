@@ -34,7 +34,8 @@ const META: Partial<Record<Kind, Meta>> = {
   tip: { name: 'Tip', short: 'Tip', ev: 'ev-tip', hue: 'pf-moomu', unit: '', smallest: 'Smallest tip', words: 'textTip', said: 'sent a tip', message: true },
   redemption: { name: 'Points reward', short: 'Reward', ev: 'ev-redeem', hue: 'pf-twitch', words: 'textRedemption', said: 'redeemed' },
 };
-const ORDER = Object.keys(META) as Kind[];
+// Redemptions play on the redeems overlay (Point redeems), not here.
+const ORDER = (Object.keys(META) as Kind[]).filter((k) => k !== 'redemption');
 const HOLD_MS = 3_600_000;
 type Tab = 'events' | 'look' | 'colors' | 'motion' | 'settings' | 'code' | 'overlay';
 const PREVIEW_KEY = 'moomu.alertPreview';
@@ -248,7 +249,7 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
             {error && <div className="notice danger" role="alert">{error}</div>}
             {shown === 'events' && (
               <>
-                <p className="studio-lead">Which events play, and each one’s sound and image. Every alert shares these.</p>
+                <p className="studio-lead">Which events play, and each one’s sound and image. Every alert shares these. Channel point redemptions have their own overlay on <Link href="/app/redeems">Point redeems</Link>.</p>
                 <div className="grp ev-acc">
                   {!kinds.value
                     ? ORDER.map((k) => (

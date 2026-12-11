@@ -59,6 +59,25 @@ fn test_cutoff() -> i64 {
 /// A dead overlay is noticed by its own heartbeat well before this.
 pub const ALERT_TIMEOUT_MS: i64 = 40_000;
 
+/// The alert queue has two lanes. Alerts play on the alerts overlay;
+/// channel point redemptions, text to speech included, play on the redeems
+/// overlay, so a long message never holds up a follow or a raid.
+pub(crate) const LANE_ALERT: &str = "alert";
+pub(crate) const LANE_REDEEM: &str = "redeem";
+/// Redemptions still waiting this long after they came in are dropped when
+/// the redeems overlay next takes one, so a source added later does not
+/// play an old backlog.
+const REDEEM_STALE_MS: i64 = 15 * 60_000;
+
+/// The overlay sockets that play a lane.
+fn lane_role(lane: &str) -> Role {
+    if lane == LANE_REDEEM {
+        Role::Redeems
+    } else {
+        Role::Overlay
+    }
+}
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
     seq         INTEGER PRIMARY KEY,
@@ -410,6 +429,15 @@ impl DurableObject for ChannelDo {
             sql.exec(stmt, None).expect("schema");
         }
         crate::tips::migrate(&sql);
+        // Older channels have no lanes yet: everything there is an alert.
+        let _ = sql.exec(
+            "ALTER TABLE alerts ADD COLUMN lane TEXT NOT NULL DEFAULT 'alert'",
+            None,
+        );
+        let _ = sql.exec(
+            "CREATE INDEX IF NOT EXISTS alerts_lane ON alerts(lane, status, priority DESC, id)",
+            None,
+        );
         let head = sql
             .exec("SELECT COALESCE(MAX(seq), 0) AS value FROM events", None)
             .and_then(|c| c.one::<ValueRow>())
@@ -1004,12 +1032,19 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["redeems", "test"]) => {
                 #[derive(Deserialize)]
                 struct TryTts {
+                    #[serde(default)]
                     message: String,
+                    /// A redeem's id, to show that redeem; none for text to speech.
+                    #[serde(default)]
+                    redeem: Option<String>,
                 }
                 let Ok(body) = req.json::<TryTts>().await else {
                     return Response::error("That message could not be read", 400);
                 };
-                match self.test_redeem(&body.message).await? {
+                match self
+                    .test_redeem(&body.message, body.redeem.as_deref())
+                    .await?
+                {
                     Ok(text) => Response::from_json(&serde_json::json!({ "text": text })),
                     Err(message) => Response::error(message, 400),
                 }
@@ -1235,9 +1270,9 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["alerts", "reload"]) => {
                 // Every OBS source of this channel loads its page again.
                 for ws in self.state.get_websockets() {
-                    if socket_info(&ws)
-                        .is_some_and(|i| matches!(i.role, Some(Role::Overlay | Role::Widget)))
-                    {
+                    if socket_info(&ws).is_some_and(|i| {
+                        matches!(i.role, Some(Role::Overlay | Role::Widget | Role::Redeems))
+                    }) {
                         let _ = ws.send_with_str(r#"{"type":"reload"}"#);
                     }
                 }
@@ -1257,10 +1292,13 @@ impl DurableObject for ChannelDo {
     async fn alarm(&self) -> Result<Response> {
         crate::bot::load_bot(&self.env).await;
         let now = Date::now().as_millis() as i64;
-        if let Some(p) = self.playing()? {
+        for lane in [LANE_ALERT, LANE_REDEEM] {
+            let Some(p) = self.playing_in(lane)? else {
+                continue;
+            };
             let started = p.started_at.unwrap_or(0.0) as i64;
             if now - started >= ALERT_TIMEOUT_MS {
-                if self.sockets(Role::Overlay).is_empty() {
+                if self.sockets(lane_role(lane)).is_empty() {
                     // Nobody is watching: keep it for when OBS comes back.
                     self.sql.exec(
                         "UPDATE alerts SET status = 'queued', started_at = NULL WHERE id = ?",
@@ -1372,10 +1410,15 @@ impl DurableObject for ChannelDo {
                 if role == Role::Widget {
                     send(&ws, &ServerFrame::Widgets(self.widget_data()?))?;
                 }
-                if role == Role::Overlay {
+                if role == Role::Overlay || role == Role::Redeems {
+                    let lane = if role == Role::Redeems {
+                        LANE_REDEEM
+                    } else {
+                        LANE_ALERT
+                    };
                     // An OBS reload lands here: show the alert it was in the middle of.
-                    if let Some(p) = self.playing()? {
-                        self.send_play(&ws, p.id as u64, p.event_seq as u64)?;
+                    if let Some(p) = self.playing_in(lane)? {
+                        self.send_lane(&ws, lane, p.id as u64, p.event_seq as u64)?;
                     } else if self.dispatch().await?.is_some() {
                         return Ok(());
                     }
@@ -1383,7 +1426,16 @@ impl DurableObject for ChannelDo {
                 }
             }
             ClientFrame::Ack { alert_id } => {
-                if self.playing()?.is_some_and(|p| p.id as u64 == alert_id) {
+                // Only an overlay of the lane may end what plays there.
+                let lane = match socket_info(&ws).and_then(|i| i.role) {
+                    Some(Role::Overlay) => LANE_ALERT,
+                    Some(Role::Redeems) => LANE_REDEEM,
+                    _ => return Ok(()),
+                };
+                if self
+                    .playing_in(lane)?
+                    .is_some_and(|p| p.id as u64 == alert_id)
+                {
                     self.finish(alert_id, "done")?;
                     self.tip_alert_done(alert_id)?;
                     if self.dispatch().await?.is_none() {
@@ -1499,14 +1551,20 @@ impl ChannelDo {
             ],
         )?;
         self.head.set(seq);
-        // A text to speech redemption joins the alert queue once its
-        // message is read and made into speech, below.
+        // Redemptions play on the redeems overlay. A text to speech one
+        // joins that queue once its message is read and made into speech,
+        // below.
+        let redemption = event.kind == moomu_core::EventKind::Redemption;
         let tts_redeem = self.is_tts_redemption(&event);
-        let is_alert = !tts_redeem && self.alert_settings()?.plays(&event);
-        if is_alert {
+        let is_alert = !redemption && self.alert_settings()?.plays(&event);
+        let is_redeem = redemption && !tts_redeem && self.redeem_settings()?.overlay.enabled;
+        if is_alert || is_redeem {
             self.sql.exec(
-                "INSERT INTO alerts (event_seq) VALUES (?)",
-                vec![(seq as i64).into()],
+                "INSERT INTO alerts (event_seq, lane) VALUES (?, ?)",
+                vec![
+                    (seq as i64).into(),
+                    if is_alert { LANE_ALERT } else { LANE_REDEEM }.into(),
+                ],
             )?;
         }
 
@@ -1564,7 +1622,7 @@ impl ChannelDo {
                 }
             }
         }
-        if is_alert && self.dispatch().await?.is_none() {
+        if (is_alert || is_redeem) && self.dispatch().await?.is_none() {
             // Feeds show the queue length, so tell them it grew.
             self.broadcast_state()?;
         }
@@ -1620,7 +1678,7 @@ impl ChannelDo {
         Ok(IngestResult {
             seq,
             duplicate: false,
-            alert: is_alert,
+            alert: is_alert || is_redeem,
         })
     }
 
@@ -2169,33 +2227,46 @@ impl ChannelDo {
         Ok(())
     }
 
+    /// The alert on the alerts overlay now.
     fn playing(&self) -> Result<Option<AlertRow>> {
+        self.playing_in(LANE_ALERT)
+    }
+
+    /// What plays in a lane now.
+    fn playing_in(&self, lane: &str) -> Result<Option<AlertRow>> {
         Ok(self
             .sql
             .exec(
-                "SELECT id, event_seq, started_at FROM alerts WHERE status = 'playing' LIMIT 1",
-                None,
+                "SELECT id, event_seq, started_at FROM alerts
+                 WHERE lane = ? AND status = 'playing' LIMIT 1",
+                vec![lane.into()],
             )?
             .to_array::<AlertRow>()?
             .into_iter()
             .next())
     }
 
-    fn alert_state(&self) -> Result<AlertState> {
-        let queued = self
+    fn queued_in(&self, lane: &str) -> Result<u64> {
+        Ok(self
             .sql
             .exec(
-                "SELECT COUNT(*) AS n FROM alerts WHERE status = 'queued'",
-                None,
+                "SELECT COUNT(*) AS n FROM alerts WHERE lane = ? AND status = 'queued'",
+                vec![lane.into()],
             )?
             .one::<CountRow>()?
-            .n as u64;
+            .n as u64)
+    }
+
+    fn alert_state(&self) -> Result<AlertState> {
         Ok(AlertState {
             paused: self.setting("paused")?,
             muted: self.setting("muted")?,
             playing: self.playing()?.map(|p| p.id as u64),
-            queued,
+            queued: self.queued_in(LANE_ALERT)?,
             overlays_connected: self.sockets(Role::Overlay).len() as u64,
+            redeem_playing: self.playing_in(LANE_REDEEM)?.map(|p| p.id as u64),
+            redeems_queued: self.queued_in(LANE_REDEEM)?,
+            redeem_overlays_connected: self.sockets(Role::Redeems).len() as u64,
         })
     }
 
@@ -2219,6 +2290,46 @@ impl ChannelDo {
             ],
         )?;
         Ok(())
+    }
+
+    /// Send what plays in a lane to one of its overlays.
+    fn send_lane(&self, ws: &WebSocket, lane: &str, alert_id: u64, event_seq: u64) -> Result<()> {
+        if lane == LANE_REDEEM {
+            self.send_redeem(ws, alert_id, event_seq)
+        } else {
+            self.send_play(ws, alert_id, event_seq)
+        }
+    }
+
+    /// A redemption for the redeems overlay.
+    fn send_redeem(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
+        let stored = self.event(event_seq)?;
+        // Speech was made from the original; what is shown is the stream copy.
+        let speech = self.redeem_speech(&stored.event);
+        let settings = self.redeem_settings().unwrap_or_default();
+        let redeem = self.redeem_of(&stored.event, &settings).cloned();
+        let mut event = StoredEvent {
+            event: moomu_core::blocklist::for_stream(&stored.event)
+                .unwrap_or_else(|| stored.event.clone()),
+            ..stored
+        };
+        let speech = speech.map(|sp| moomu_core::redeems::Speech {
+            id: sp.id,
+            ms: sp.ms,
+            text: sp.text,
+        });
+        if let Some(sp) = &speech {
+            // The overlay shows the words that are read, never what was typed.
+            event.event.message = Some(sp.text.clone());
+        }
+        let view = settings.view(&event.event, redeem.as_ref(), speech.as_ref());
+        let frame = ServerFrame::Redeem {
+            alert_id,
+            muted: self.setting("muted")?,
+            view,
+            event,
+        };
+        send(ws, &frame)
     }
 
     fn send_play(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
@@ -2278,7 +2389,9 @@ impl ChannelDo {
     /// [`Self::start_next`], then arm the timeout alarm for the alert it started.
     /// All state changes happen before the first await.
     pub(crate) async fn dispatch(&self) -> Result<Option<u64>> {
-        let started = self.start_next()?;
+        let alert = self.start_next(LANE_ALERT)?;
+        let redeem = self.start_next(LANE_REDEEM)?;
+        let started = alert.or(redeem);
         if started.is_some() {
             self.schedule().await?;
         }
@@ -2290,9 +2403,11 @@ impl ChannelDo {
     /// `!filesay` line, or the next read of Spotify for song requests.
     pub(crate) async fn schedule(&self) -> Result<()> {
         let now = Date::now().as_millis() as i64;
-        let alert = self
-            .playing()?
-            .map(|p| p.started_at.unwrap_or(0.0) as i64 + ALERT_TIMEOUT_MS);
+        let alert = [self.playing_in(LANE_ALERT)?, self.playing_in(LANE_REDEEM)?]
+            .into_iter()
+            .flatten()
+            .map(|p| p.started_at.unwrap_or(0.0) as i64 + ALERT_TIMEOUT_MS)
+            .min();
         let timer = self.next_timer_at(now)?;
         let points = self.next_loyalty_at()?;
         let filesay = self.next_filesay_at()?;
@@ -2325,43 +2440,59 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn start_next(&self) -> Result<Option<u64>> {
-        if self.setting("paused")? || self.playing()?.is_some() {
+    fn start_next(&self, lane: &str) -> Result<Option<u64>> {
+        if self.setting("paused")? || self.playing_in(lane)?.is_some() {
             return Ok(None);
         }
-        let overlays = self.sockets(Role::Overlay);
+        let overlays = self.sockets(lane_role(lane));
         if overlays.is_empty() {
             return Ok(None);
+        }
+        let now = Date::now().as_millis() as i64;
+        if lane == LANE_REDEEM {
+            // A backlog from while no redeems overlay was open is let go;
+            // ones played again from Activity stay.
+            self.sql.exec(
+                "UPDATE alerts SET status = 'skipped', ended_at = ?
+                 WHERE lane = 'redeem' AND status = 'queued' AND priority = 0
+                   AND event_seq IN (SELECT seq FROM events WHERE received_at < ?)",
+                vec![now.into(), (now - REDEEM_STALE_MS).into()],
+            )?;
         }
         let next = self
             .sql
             .exec(
-                "SELECT id, event_seq, started_at FROM alerts WHERE status = 'queued'
+                "SELECT id, event_seq, started_at FROM alerts WHERE lane = ? AND status = 'queued'
                  ORDER BY priority DESC, id LIMIT 1",
-                None,
+                vec![lane.into()],
             )?
             .to_array::<AlertRow>()?;
         let Some(next) = next.into_iter().next() else {
             return Ok(None);
         };
-        let now = Date::now().as_millis() as i64;
         self.sql.exec(
             "UPDATE alerts SET status = 'playing', started_at = ? WHERE id = ?",
             vec![now.into(), (next.id as i64).into()],
         )?;
         for ws in &overlays {
-            let _ = self.send_play(ws, next.id as u64, next.event_seq as u64);
+            let _ = self.send_lane(ws, lane, next.id as u64, next.event_seq as u64);
         }
         self.broadcast_state()?;
         Ok(Some(next.id as u64))
     }
 
     async fn replay(&self, seq: u64) -> Result<()> {
-        // Check the event exists, then queue it to play next.
-        self.event(seq)?;
+        // Check the event exists, then queue it to play next, on the
+        // redeems overlay for a redemption.
+        let ev = self.event(seq)?;
+        let lane = if ev.event.kind == moomu_core::EventKind::Redemption {
+            LANE_REDEEM
+        } else {
+            LANE_ALERT
+        };
         self.sql.exec(
-            "INSERT INTO alerts (event_seq, priority) VALUES (?, 1)",
-            vec![(seq as i64).into()],
+            "INSERT INTO alerts (event_seq, priority, lane) VALUES (?, 1, ?)",
+            vec![(seq as i64).into(), lane.into()],
         )?;
         if self.dispatch().await?.is_none() {
             self.broadcast_state()?;
@@ -2375,13 +2506,18 @@ impl ChannelDo {
             AlertAction::Resume => self.set_setting("paused", false)?,
             AlertAction::Mute => self.set_setting("muted", true)?,
             AlertAction::Unmute => self.set_setting("muted", false)?,
-            AlertAction::Skip => {
-                if let Some(p) = self.playing()? {
+            AlertAction::Skip | AlertAction::SkipRedeem => {
+                let lane = if action == AlertAction::SkipRedeem {
+                    LANE_REDEEM
+                } else {
+                    LANE_ALERT
+                };
+                if let Some(p) = self.playing_in(lane)? {
                     self.finish(p.id as u64, "skipped")?;
                     let stop = serde_json::to_string(&ServerFrame::Stop {
                         alert_id: p.id as u64,
                     })?;
-                    for ws in self.sockets(Role::Overlay) {
+                    for ws in self.sockets(lane_role(lane)) {
                         let _ = ws.send_with_str(&stop);
                     }
                 }

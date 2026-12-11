@@ -3,8 +3,12 @@
 //! The streamer lists them once on the Point redeems page and Moomu creates
 //! the matching reward on Twitch and on Kick. Text to speech is built in: a
 //! viewer types a message when they redeem it, and Moomu reads it aloud on
-//! the alerts overlay after cleaning it, or gives the points back when there
-//! is nothing safe left to read.
+//! the redeems overlay after cleaning it, or gives the points back when
+//! there is nothing safe left to read.
+//!
+//! Every redemption, Moomu's rewards and the platforms' own, plays on the
+//! redeems overlay, a browser source of its own with a queue of its own, so
+//! a long message never holds up a follow or a raid on the alerts overlay.
 //!
 //! YouTube has no channel points, so these rewards are Twitch and Kick only.
 
@@ -12,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::moderation::{has_banned_word, is_link};
 use crate::tips::{fold, WordMode};
+use crate::{Event, Platform};
 
 /// The built-in text to speech redeem's id.
 pub const TTS_ID: &str = "tts";
@@ -31,12 +36,111 @@ pub const TTS_DELAY_MAX: u32 = 10_000;
 const LONG_WORD: usize = 30;
 /// A letter repeated more than this many times is cut back to it.
 const REPEAT_MAX: usize = 3;
+/// How long a redemption stays on the redeems overlay, unless its message
+/// is read for longer.
+pub const SHOW_MS_MIN: u32 = 3_000;
+pub const SHOW_MS_MAX: u32 = 15_000;
+/// The longest a redemption stays up, its message read aloud included.
+pub const SHOW_MS_CAP: u32 = 30_000;
+
+/// The icons a redeem can show, drawn for the redeems overlay: id, name,
+/// and the inside of a 24 by 24 outline SVG (stroke 2, round ends).
+pub const ICONS: &[(&str, &str, &str)] = &[
+    (
+        "gem",
+        "Gem",
+        r#"<path d="M7 4h10l4 5-9 11L3 9z"/><path d="M3 9h18M9.5 4 8 9l4 11 4-11-1.5-5"/>"#,
+    ),
+    (
+        "mic",
+        "Microphone",
+        r#"<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>"#,
+    ),
+    (
+        "drop",
+        "Water",
+        r#"<path d="M12 3.5s-6.5 7-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.5 12 3.5 12 3.5z"/><path d="M9 15.5a3 3 0 0 0 3 3"/>"#,
+    ),
+    (
+        "note",
+        "Music",
+        r#"<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>"#,
+    ),
+    (
+        "gamepad",
+        "Game",
+        r#"<path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.6 3a3 3 0 0 1-5.3 1.2L14 15h-4l-1.5 2.1a3 3 0 0 1-5.3-1.2l-.6-3A4.5 4.5 0 0 1 7 7.5z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="15.5" cy="11" r=".6" fill="currentColor"/><circle cx="17.5" cy="13" r=".6" fill="currentColor"/>"#,
+    ),
+    (
+        "heart",
+        "Heart",
+        r#"<path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z"/>"#,
+    ),
+    (
+        "star",
+        "Star",
+        r#"<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>"#,
+    ),
+    (
+        "flame",
+        "Fire",
+        r#"<path d="M12 21a6.5 6.5 0 0 0 6.5-6.5c0-4-3-6-4.2-9.5-1.3 2.2-2.3 3.2-3.3 3.2.2-2-.6-3.8-2.3-5.2.3 3.6-4.2 6.3-4.2 11.5A7.5 7.5 0 0 0 12 21z"/><path d="M12 21a3 3 0 0 1-3-3c0-2 3-4 3-4s3 2 3 4a3 3 0 0 1-3 3z"/>"#,
+    ),
+    (
+        "bolt",
+        "Lightning",
+        r#"<path d="M13.5 3 5 13.5h6.5L10.5 21 19 10.5h-6.5z"/>"#,
+    ),
+    (
+        "cup",
+        "Drink",
+        r#"<path d="M4.5 9h12v4.5a5.5 5.5 0 0 1-5.5 5.5h-1a5.5 5.5 0 0 1-5.5-5.5z"/><path d="M16.5 10.5h1.5a2.5 2.5 0 0 1 0 5h-1.8M8 3.5v2.5M12 3.5v2.5"/>"#,
+    ),
+    (
+        "camera",
+        "Camera",
+        r#"<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7l1.6-3h4.8L16 7"/><circle cx="12" cy="13.5" r="3.5"/>"#,
+    ),
+    (
+        "smile",
+        "Smile",
+        r#"<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/>"#,
+    ),
+    (
+        "clock",
+        "Timer",
+        r#"<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5M12 3v3"/>"#,
+    ),
+    (
+        "dice",
+        "Dice",
+        r#"<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="15.5" cy="15.5" r=".9" fill="currentColor"/>"#,
+    ),
+    (
+        "megaphone",
+        "Shout",
+        r#"<path d="M4 10v4h3l8 5V5L7 10z"/><path d="M18 9.5a3.5 3.5 0 0 1 0 5M7 14l1.5 5.5"/>"#,
+    ),
+    (
+        "sparkle",
+        "Sparkle",
+        r#"<path d="M12 3.5 13.8 10l6.7 2-6.7 2L12 20.5 10.2 14l-6.7-2 6.7-2z"/>"#,
+    ),
+];
+
+/// An icon's outline by id, or None for an unknown id.
+pub fn icon_svg(id: &str) -> Option<&'static str> {
+    ICONS
+        .iter()
+        .find(|(i, _, _)| *i == id)
+        .map(|(_, _, svg)| *svg)
+}
 
 /// What a redeem does when a viewer uses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum RedeemKind {
-    /// Reads the viewer's message aloud on the alerts overlay.
+    /// Reads the viewer's message aloud on the redeems overlay.
     Tts,
     /// Shows as a redemption, like any other reward.
     #[default]
@@ -70,6 +174,12 @@ pub struct Redeem {
     pub cooldown: u32,
     pub twitch: bool,
     pub kick: bool,
+    /// The icon on the redeems overlay, from [`ICONS`]. Empty: the default,
+    /// a microphone for text to speech and a gem for the rest.
+    pub icon: String,
+    /// Show only the icon, the viewer and the reward, for redeems that need
+    /// no more, like a reminder to drink water.
+    pub icon_only: bool,
     /// The rewards Moomu made, kept by the server whatever the dashboard sends.
     pub on_twitch: PlatformReward,
     pub on_kick: PlatformReward,
@@ -88,6 +198,8 @@ impl Default for Redeem {
             cooldown: 0,
             twitch: true,
             kick: true,
+            icon: String::new(),
+            icon_only: false,
             on_twitch: PlatformReward::default(),
             on_kick: PlatformReward::default(),
         }
@@ -117,6 +229,17 @@ impl Redeem {
     pub fn wanted_on(&self, twitch: bool) -> bool {
         self.enabled && if twitch { self.twitch } else { self.kick }
     }
+
+    /// The icon shown for it, the default filled in.
+    pub fn shown_icon(&self) -> &str {
+        if !self.icon.is_empty() {
+            &self.icon
+        } else if self.kind == RedeemKind::Tts {
+            "mic"
+        } else {
+            "gem"
+        }
+    }
 }
 
 /// How text to speech messages are cleaned and read.
@@ -133,9 +256,9 @@ pub struct TtsRules {
     pub read_name: bool,
     /// How loud it is read, 0 to 100.
     pub volume: u8,
-    /// The wait after the alert sound before the message is read.
+    /// The wait after the redeem sound before the message is read.
     pub delay_ms: u32,
-    /// Play the redemption alert's sound before the message. Off: the
+    /// Play the redeems overlay's sound before the message. Off: the
     /// message is read straight away, with no sound and no wait.
     pub alert_sound: bool,
 }
@@ -154,12 +277,48 @@ impl Default for TtsRules {
     }
 }
 
+/// How redemptions show on the redeems overlay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RedeemOverlay {
+    /// Show redemptions at all. Off: nothing plays, text to speech included.
+    pub enabled: bool,
+    /// An uploaded sound played as a redemption shows (a media id).
+    pub sound: Option<String>,
+    /// How loud the sound plays, 0 to 100.
+    pub volume: u8,
+    /// How long a redemption stays up when nothing is read aloud.
+    pub duration_ms: u32,
+    /// Show what the reward cost.
+    pub show_cost: bool,
+    /// The colour of the icon tile and the read-along, as #rrggbb.
+    pub accent: String,
+}
+
+/// Moomu's royal blue, the redeems overlay's accent until the streamer
+/// picks another.
+pub const ACCENT: &str = "#3a5fd9";
+
+impl Default for RedeemOverlay {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sound: None,
+            volume: 70,
+            duration_ms: 6_000,
+            show_cost: true,
+            accent: ACCENT.into(),
+        }
+    }
+}
+
 /// Everything on the Point redeems page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RedeemSettings {
     pub redeems: Vec<Redeem>,
     pub tts: TtsRules,
+    pub overlay: RedeemOverlay,
 }
 
 impl Default for RedeemSettings {
@@ -167,8 +326,71 @@ impl Default for RedeemSettings {
         Self {
             redeems: vec![Redeem::tts()],
             tts: TtsRules::default(),
+            overlay: RedeemOverlay::default(),
         }
     }
+}
+
+/// Speech made for a text to speech redemption.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Speech {
+    /// Served at `/tts/{channel}/{id}`.
+    pub id: String,
+    /// How long it is read for.
+    pub ms: u32,
+    /// The words read, shown in place of what was typed.
+    pub text: String,
+}
+
+/// One redemption, ready for the redeems overlay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RedeemView {
+    /// Who redeemed it.
+    pub name: String,
+    /// The reward's name.
+    pub reward: String,
+    /// What it cost, ready to show ("1,000"), when the streamer shows costs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
+    /// `twitch`, `kick`, or `moomu` for a test.
+    pub platform: String,
+    /// The viewer's message, or the words read aloud for text to speech.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The icon's id and its outline, from [`ICONS`].
+    pub icon: String,
+    pub icon_svg: String,
+    /// Show only the icon, the viewer and the reward.
+    #[serde(default)]
+    pub icon_only: bool,
+    /// The accent colour, as #rrggbb.
+    pub accent: String,
+    pub duration_ms: u32,
+    /// An uploaded sound (a media id), played as it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    pub volume: u8,
+    /// The message read aloud, served at `/tts/{channel}/{id}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts: Option<String>,
+    /// The wait after `sound` before `tts` is read.
+    #[serde(default)]
+    pub tts_delay_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts_volume: Option<u8>,
+    /// How long `tts` is read for, so the words can follow the voice.
+    #[serde(default)]
+    pub tts_ms: u32,
+    /// How many characters are read before `message`, such as
+    /// "Rowan says:", which the card already shows as its name.
+    #[serde(default)]
+    pub tts_lead: u32,
+}
+
+/// Whether a colour is plain #rrggbb.
+fn is_hex_colour(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
 /// Why settings from the dashboard were refused, in words for the streamer.
@@ -261,6 +483,9 @@ impl RedeemSettings {
             if r.cooldown > COOLDOWN_MAX {
                 return bad("The cooldown can be up to a week.");
             }
+            if !r.icon.is_empty() && icon_svg(&r.icon).is_none() {
+                r.icon = String::new();
+            }
             let old = kept.redeems.iter().find(|o| o.id == r.id);
             r.on_twitch = old.map(|o| o.on_twitch.clone()).unwrap_or_default();
             r.on_kick = old.map(|o| o.on_kick.clone()).unwrap_or_default();
@@ -285,7 +510,112 @@ impl RedeemSettings {
             return bad("Filter up to 200 words of up to 40 letters each.");
         }
         t.words = words;
+
+        let o = &mut self.overlay;
+        o.volume = o.volume.min(100);
+        o.duration_ms = o.duration_ms.clamp(SHOW_MS_MIN, SHOW_MS_MAX);
+        o.accent = o.accent.trim().to_lowercase();
+        if !is_hex_colour(&o.accent) {
+            o.accent = ACCENT.into();
+        }
+        if o.sound
+            .as_deref()
+            .is_some_and(|m| !crate::media::valid_id(m))
+        {
+            o.sound = None;
+        }
         Ok(self)
+    }
+
+    /// A redemption as the redeems overlay shows it. `event` is the copy
+    /// cleaned for the stream; `redeem` the Moomu redeem it came from, if
+    /// any; `speech` what is read aloud for text to speech.
+    pub fn view(
+        &self,
+        event: &Event,
+        redeem: Option<&Redeem>,
+        speech: Option<&Speech>,
+    ) -> RedeemView {
+        let o = &self.overlay;
+        let name = event
+            .actor
+            .as_ref()
+            .map(|a| a.display_name.clone())
+            .unwrap_or_else(|| "Someone".into());
+        let reward = event
+            .redemption
+            .clone()
+            .filter(|r| !r.trim().is_empty())
+            .or_else(|| redeem.map(|r| r.title.clone()))
+            .unwrap_or_else(|| "Channel points".into());
+        let cost = event
+            .amount
+            .filter(|a| o.show_cost && *a > 0.0)
+            .map(crate::alerts::amount_text);
+        let platform = match event.platform {
+            Platform::Kick => "kick",
+            Platform::Moomu => "moomu",
+            _ => "twitch",
+        };
+        let icon = redeem.map_or("gem", |r| r.shown_icon()).to_string();
+        let icon_only = redeem.is_some_and(|r| r.icon_only);
+        // "Rowan says: hi" is read; the card shows the name already, so
+        // its message is "hi", and the words after the name follow the voice.
+        let mut tts_lead = 0;
+        let message = match speech {
+            Some(sp) => match sp.text.split_once(" says: ").filter(|_| self.tts.read_name) {
+                Some((who, said)) => {
+                    tts_lead = who.chars().count() as u32 + 7;
+                    Some(said.to_string())
+                }
+                None => Some(sp.text.clone()),
+            },
+            None if icon_only => None,
+            None => event.message.clone().filter(|m| !m.trim().is_empty()),
+        };
+        let mut view = RedeemView {
+            name,
+            reward,
+            cost,
+            platform: platform.into(),
+            message,
+            icon_svg: icon_svg(&icon).unwrap_or_default().into(),
+            icon,
+            icon_only,
+            accent: o.accent.clone(),
+            duration_ms: o.duration_ms,
+            sound: o.sound.clone(),
+            volume: o.volume,
+            tts: None,
+            tts_delay_ms: 0,
+            tts_volume: None,
+            tts_ms: 0,
+            tts_lead,
+        };
+        if let Some(sp) = speech {
+            view.tts = Some(sp.id.clone());
+            view.tts_volume = Some(self.tts.volume);
+            view.tts_ms = sp.ms;
+            if self.tts.alert_sound && o.sound.is_some() {
+                view.tts_delay_ms = self.tts.delay_ms;
+            } else {
+                // Read straight away, with no sound before it.
+                view.sound = None;
+            }
+            // The sound and the wait come before the voice: allow for both.
+            let lead = if view.sound.is_some() {
+                view.tts_delay_ms + 1_500
+            } else {
+                400
+            };
+            view.duration_ms = view.duration_ms.max(sp.ms + lead + 1_500);
+        } else if let Some(m) = &view.message {
+            // Time to read a typed message: about 15 characters a second.
+            let read = (m.chars().count() as u32).saturating_mul(65);
+            view.duration_ms = view.duration_ms.max(read + 2_000);
+        }
+        view.duration_ms = view.duration_ms.min(SHOW_MS_CAP);
+        view
     }
 
     /// Redeems that were removed: still made on a platform, gone from `self`.
@@ -435,6 +765,157 @@ mod tests {
         TtsRules::default()
     }
 
+    fn redemption(platform: Platform, message: Option<&str>) -> Event {
+        Event {
+            id: "r1".into(),
+            channel: "twitch:1".into(),
+            platform,
+            kind: crate::EventKind::Redemption,
+            raw_type: "x".into(),
+            created_at: "2026-12-11T00:00:00Z".into(),
+            actor: Some(crate::Actor {
+                id: "1".into(),
+                login: "rowan".into(),
+                display_name: "Rowan".into(),
+            }),
+            amount: Some(1500.0),
+            currency: None,
+            message: message.map(Into::into),
+            tier: None,
+            gifted: false,
+            sender: None,
+            redemption: Some("Hydrate".into()),
+            chat: None,
+            raw: serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn every_icon_has_an_outline_and_a_unique_id() {
+        for (i, (id, name, svg)) in ICONS.iter().enumerate() {
+            assert!(!name.is_empty() && svg.starts_with('<'), "{id}");
+            assert!(!svg.contains("script") && !svg.contains("on"), "{id}");
+            assert!(ICONS[i + 1..].iter().all(|(o, _, _)| o != id), "{id} twice");
+        }
+        assert!(icon_svg("mic").is_some());
+        assert!(icon_svg("nope").is_none());
+    }
+
+    #[test]
+    fn view_of_a_plain_redemption() {
+        let s = RedeemSettings::default();
+        let v = s.view(&redemption(Platform::Kick, Some("go team")), None, None);
+        assert_eq!(v.name, "Rowan");
+        assert_eq!(v.reward, "Hydrate");
+        assert_eq!(v.cost.as_deref(), Some("1,500"));
+        assert_eq!(v.platform, "kick");
+        assert_eq!(v.icon, "gem");
+        assert!(!v.icon_svg.is_empty());
+        assert_eq!(v.message.as_deref(), Some("go team"));
+        assert_eq!(v.accent, ACCENT);
+        assert_eq!(v.duration_ms, 6_000);
+        assert!(v.tts.is_none());
+    }
+
+    #[test]
+    fn view_follows_the_redeem() {
+        let mut s = RedeemSettings::default();
+        s.overlay.show_cost = false;
+        let r = Redeem {
+            id: "r1".into(),
+            title: "Hydrate".into(),
+            icon: "drop".into(),
+            icon_only: true,
+            ..Redeem::default()
+        };
+        let v = s.view(&redemption(Platform::Twitch, Some("drink")), Some(&r), None);
+        assert_eq!(v.icon, "drop");
+        assert!(v.icon_only);
+        // Icon only: the message is left out, and the cost when it is hidden.
+        assert!(v.message.is_none());
+        assert!(v.cost.is_none());
+        assert_eq!(v.platform, "twitch");
+    }
+
+    #[test]
+    fn long_messages_stay_up_longer_within_the_cap() {
+        let s = RedeemSettings::default();
+        let long = "word ".repeat(60);
+        let v = s.view(&redemption(Platform::Twitch, Some(&long)), None, None);
+        assert!(v.duration_ms > 6_000 && v.duration_ms <= SHOW_MS_CAP);
+        let longer = "word ".repeat(400);
+        let v = s.view(&redemption(Platform::Twitch, Some(&longer)), None, None);
+        assert_eq!(v.duration_ms, SHOW_MS_CAP);
+    }
+
+    #[test]
+    fn spoken_redemptions_last_as_long_as_the_voice() {
+        let mut s = RedeemSettings::default();
+        let tts = Redeem::tts();
+        let sp = Speech {
+            id: "rdm_1".into(),
+            ms: 9_000,
+            text: "Rowan says hi".into(),
+        };
+        let v = s.view(
+            &redemption(Platform::Twitch, Some("hi <3")),
+            Some(&tts),
+            Some(&sp),
+        );
+        assert_eq!(v.icon, "mic");
+        assert_eq!(v.message.as_deref(), Some("Rowan says hi"));
+        assert_eq!(v.tts_lead, 0);
+        // The name read first is the card's name: the message is what follows.
+        let said = Speech {
+            text: "Rowan says: hi there".into(),
+            ..sp.clone()
+        };
+        let v = s.view(&redemption(Platform::Twitch, None), Some(&tts), Some(&said));
+        assert_eq!(v.message.as_deref(), Some("hi there"));
+        assert_eq!(v.tts_lead, 12);
+        assert_eq!(v.tts.as_deref(), Some("rdm_1"));
+        assert_eq!(v.tts_ms, 9_000);
+        assert!(v.sound.is_none());
+        assert!(v.duration_ms >= 9_000 + 400 + 1_500);
+        // With a sound picked and switched on, the voice waits for it.
+        s.overlay.sound = Some("abc".into());
+        s.tts.alert_sound = true;
+        let v = s.view(&redemption(Platform::Twitch, None), Some(&tts), Some(&sp));
+        assert_eq!(v.sound.as_deref(), Some("abc"));
+        assert_eq!(v.tts_delay_ms, s.tts.delay_ms);
+        // A very long reading is still capped.
+        let sp = Speech { ms: 60_000, ..sp };
+        let v = s.view(&redemption(Platform::Twitch, None), Some(&tts), Some(&sp));
+        assert_eq!(v.duration_ms, SHOW_MS_CAP);
+    }
+
+    #[test]
+    fn validate_tidies_the_overlay_and_icons() {
+        let mut s = RedeemSettings::default();
+        s.overlay.accent = "red".into();
+        s.overlay.duration_ms = 99_000;
+        s.overlay.volume = 200;
+        s.redeems[0].icon = "unknown".into();
+        let s = s.validate(&RedeemSettings::default()).unwrap();
+        assert_eq!(s.overlay.accent, ACCENT);
+        assert_eq!(s.overlay.duration_ms, SHOW_MS_MAX);
+        assert_eq!(s.overlay.volume, 100);
+        assert_eq!(s.redeems[0].icon, "");
+        let mut s = RedeemSettings::default();
+        s.overlay.accent = " #FF8800 ".into();
+        s.redeems[0].icon = "drop".into();
+        let s = s.validate(&RedeemSettings::default()).unwrap();
+        assert_eq!(s.overlay.accent, "#ff8800");
+        assert_eq!(s.redeems[0].icon, "drop");
+    }
+
+    #[test]
+    fn older_settings_read_with_the_overlay_on() {
+        let s: RedeemSettings = serde_json::from_str(r#"{"redeems":[],"tts":{}}"#).unwrap();
+        assert!(s.overlay.enabled);
+        assert_eq!(s.overlay.accent, ACCENT);
+    }
+
     #[test]
     fn starts_with_tts_switched_off() {
         let s = RedeemSettings::default();
@@ -471,6 +952,7 @@ mod tests {
                 words: vec![" Foo! ".into(), "foo".into()],
                 ..rules()
             },
+            overlay: RedeemOverlay::default(),
         };
         let v = sent.validate(&kept).unwrap();
         assert_eq!(v.redeems[0].id, TTS_ID);
@@ -486,6 +968,7 @@ mod tests {
         let v = RedeemSettings {
             redeems: vec![],
             tts: rules(),
+            overlay: RedeemOverlay::default(),
         }
         .validate(&kept)
         .unwrap();
@@ -498,6 +981,7 @@ mod tests {
         let with = |r: Redeem| RedeemSettings {
             redeems: vec![Redeem::tts(), r],
             tts: rules(),
+            overlay: RedeemOverlay::default(),
         };
         let ok = Redeem {
             id: "a1".into(),
@@ -546,6 +1030,7 @@ mod tests {
                 })
                 .collect(),
             tts: rules(),
+            overlay: RedeemOverlay::default(),
         };
         assert!(many.validate(&kept).is_err());
     }

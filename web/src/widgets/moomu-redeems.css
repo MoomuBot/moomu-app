@@ -1,0 +1,213 @@
+/* Moomu's redeems overlay: one channel point redemption at a time.
+   The card fills its canvas, so size and place the source in OBS. */
+:root {
+  --accent: #3a5fd9;
+  --on-accent: #ffffff;
+  --read: #7d9bff;
+  --plate: #111214;
+  --line: rgba(255, 255, 255, 0.1);
+  --ink: #f4f4f5;
+  --muted: #a1a1aa;
+  /* Words not read yet: dimmer, still easy to read (5.5:1 on the plate). */
+  --dim: #8b8b92;
+  --headline: 'Moomu Headline', 'Segoe UI', sans-serif;
+  --text: 'Moomu Text', 'Segoe UI', sans-serif;
+  --mono: 'Moomu Mono', 'Cascadia Mono', monospace;
+  --msg: 1;
+  --in: 560ms;
+  --out: 300ms;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.stage {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--text);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The card: an accent tile flush on the left, the viewer and the reward
+   beside it, and the message under both. */
+.card {
+  box-sizing: border-box;
+  width: 30em;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'tile head' 'body body';
+  background: var(--plate);
+  border: 1px solid var(--line);
+  border-radius: 0.5em;
+  overflow: hidden;
+  box-shadow: 0 0.5em 1.5em rgba(0, 0, 0, 0.45);
+  visibility: hidden;
+}
+.card.in,
+.card.out { visibility: visible; }
+
+.tile {
+  grid-area: tile;
+  width: 5em;
+  min-height: 5em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tile svg {
+  width: 2.75em;
+  height: 2.75em;
+  stroke-width: 1.75;
+}
+
+.head {
+  grid-area: head;
+  min-width: 0;
+  padding: 1em 1.5em;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25em;
+}
+.name {
+  font: 600 2em/1.1 var(--headline);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  font: 500 1em/1.25 var(--text);
+  color: var(--muted);
+}
+.reward {
+  min-width: 0;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cost {
+  flex: none;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cost:empty { display: none; }
+.plat {
+  flex: none;
+  padding: 0.125em 0.5em;
+  border-radius: 0.25em;
+  font-size: 0.75em;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.plat:empty { display: none; }
+.plat.twitch { background: #9146ff; color: #ffffff; }
+.plat.kick { background: #53fc18; color: #0b0b0c; }
+.plat.moomu { background: rgba(255, 255, 255, 0.12); color: var(--ink); }
+
+/* The message. Long ones wrap and the text gets smaller to fit. */
+.body {
+  grid-area: body;
+  padding: 1em 1.5em 1.5em;
+  border-top: 1px solid var(--line);
+}
+.card.bare .body { display: none; }
+.msg {
+  margin: 0;
+  font: 400 calc(1.375em * var(--msg)) / 1.35 var(--text);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* The read-along: while a message is read aloud, each word goes from dim
+   to full as the voice reaches it, and the line under it fills with the
+   reading. */
+.card.reading .msg .w { color: var(--dim); transition: color 160ms ease; }
+.card.reading .msg .w.said { color: var(--ink); }
+.track {
+  display: none;
+  height: 0.25em;
+  margin-top: 1em;
+  border-radius: 0.125em;
+  background: var(--line);
+  overflow: hidden;
+}
+.card.reading .track { display: block; }
+.fill {
+  width: 100%;
+  height: 100%;
+  background: var(--read);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+/* Icon only: a small upright card, the icon first. */
+.card.solo {
+  width: 16em;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'tile' 'head';
+  text-align: center;
+}
+.card.solo .tile { width: auto; min-height: 7em; }
+.card.solo .tile svg { width: 4em; height: 4em; }
+.card.solo .head { align-items: center; padding: 1em 1em 1.5em; }
+.card.solo .name { font-size: 1.75em; max-width: 100%; }
+.card.solo .meta { flex-wrap: wrap; justify-content: center; max-width: 100%; }
+.card.solo .body { display: none; }
+
+/* The one entrance: the tile lands, then the card opens out of it. */
+.card.in {
+  animation: open var(--in) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.card.in .tile svg {
+  animation: land calc(var(--in) * 0.7) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.card.solo.in { animation-name: open-down; }
+.card.out {
+  animation: leave var(--out) ease-in both;
+}
+@keyframes open {
+  from { clip-path: inset(0 calc(100% - 5em) 0 0 round 0.5em); }
+  to { clip-path: inset(0 0 0 0 round 0.5em); }
+}
+@keyframes open-down {
+  from { clip-path: inset(0 0 calc(100% - 7em) 0 round 0.5em); }
+  to { clip-path: inset(0 0 0 0 round 0.5em); }
+}
+@keyframes land {
+  from { transform: scale(0.6); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes leave {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(0.5em); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card.in,
+  .card.solo.in { animation: fade var(--in) ease both; }
+  .card.in .tile svg { animation: none; }
+  .card.out { animation: fade-out var(--out) ease both; }
+  .card.reading .msg .w { transition: none; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+}

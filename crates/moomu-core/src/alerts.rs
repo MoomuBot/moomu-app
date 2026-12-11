@@ -263,7 +263,7 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-fn amount_text(n: f64) -> String {
+pub(crate) fn amount_text(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         let digits = format!("{}", n as i64);
         // Group thousands: 12000 -> 12,000.

@@ -38,13 +38,16 @@ pub const PONG: &str = r#"{"type":"pong"}"#;
 
 /// What kind of client is connected. Overlays receive `play` frames and their
 /// acks drive the alert queue; feeds (dashboard, Moomu Control) only watch; widgets
-/// (event list, labels, goal, chat box) watch and get `widgets` frames.
+/// (event list, labels, goal, chat box) watch and get `widgets` frames. The
+/// redeems overlay gets `redeem` frames for channel point redemptions and
+/// text to speech, from a queue of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Role {
     Overlay,
     Feed,
     Widget,
+    Redeems,
 }
 
 impl Role {
@@ -53,6 +56,7 @@ impl Role {
             Role::Overlay => "overlay",
             Role::Feed => "feed",
             Role::Widget => "widget",
+            Role::Redeems => "redeems",
         }
     }
 }
@@ -84,6 +88,15 @@ pub struct AlertState {
     /// How many alerts wait behind it.
     pub queued: u64,
     pub overlays_connected: u64,
+    /// The redemption on the redeems overlay now, if any.
+    #[serde(default)]
+    pub redeem_playing: Option<u64>,
+    /// How many redemptions wait behind it.
+    #[serde(default)]
+    pub redeems_queued: u64,
+    /// How many redeems overlays are open (OBS sources and previews).
+    #[serde(default)]
+    pub redeem_overlays_connected: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +122,15 @@ pub enum ServerFrame {
         event: StoredEvent,
         /// What to show, from the channel's alert settings.
         view: crate::alerts::AlertView,
+    },
+    /// A channel point redemption for the redeems overlay. It answers with
+    /// `ack` like an alert overlay.
+    #[serde(rename_all = "camelCase")]
+    Redeem {
+        alert_id: u64,
+        muted: bool,
+        event: StoredEvent,
+        view: crate::redeems::RedeemView,
     },
     #[serde(rename_all = "camelCase")]
     Stop {
@@ -147,6 +169,8 @@ pub enum AlertAction {
     Mute,
     Unmute,
     Skip,
+    /// Skip the redemption on the redeems overlay.
+    SkipRedeem,
 }
 
 #[cfg(test)]

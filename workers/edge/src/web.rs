@@ -183,6 +183,11 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
     h.set("Content-Type", kind)?;
     h.set("Cache-Control", cache)?;
     h.set("X-Content-Type-Options", "nosniff")?;
+    if kind == "font/woff2" {
+        // Overlay widgets run in sandboxed frames with no origin of their
+        // own, and load Moomu's fonts from here.
+        h.set("Access-Control-Allow-Origin", "*")?;
+    }
     if kind.starts_with("text/html") {
         h.set(
             "Content-Security-Policy",

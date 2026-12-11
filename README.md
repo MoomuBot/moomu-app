@@ -59,7 +59,7 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 | `GET /v1/channels/{key}/events?after=&limit=` | The event log, oldest first |
 | `GET /v1/channels/{key}/history?before=&limit=&filter=` | The event log, newest first. `filter` is `alerts`, `chat` or `all` |
 | `GET /v1/channels/{key}/summary?since=` | Counts by kind and bits since a time (Unix ms) |
-| `POST /v1/channels/{key}/alerts/{pause,resume,mute,unmute,skip}` | Control alerts |
+| `POST /v1/channels/{key}/alerts/{pause,resume,mute,unmute,skip,skip-redeem}` | Control alerts. `skip-redeem` skips the redemption on the redeems overlay |
 | `POST /v1/channels/{key}/alerts/replay/{seq}` | Show an old event again, next |
 | `POST /v1/channels/{key}/alerts/play-next/{alertId}` | Move a queued alert to the front |
 | `POST /v1/channels/{key}/test-event` | Make a fake alert |
@@ -72,7 +72,7 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 | `POST /v1/channels/{key}/platforms/{twitch,kick,youtube}/{on,off}` | Switch a platform on or off without unlinking it |
 | `GET /auth/{kick,youtube}/callback` | Where each platform sends the streamer back after linking |
 | `POST /kick/webhook` | Kick's event webhooks, signed by Kick |
-| `GET /overlay/{key}?token=` | The overlay page |
+| `GET /overlay/{key}?token=` | The overlay page. `&widget=redeems` is the redeems overlay: channel point redemptions and text to speech, in a queue of their own |
 
 `{key}` is a channel such as `twitch:12826` (the broadcaster's Twitch user id).
 
