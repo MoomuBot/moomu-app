@@ -1427,7 +1427,7 @@ impl ChannelDo {
         )
     }
 
-    async fn stand_in(&self, text: &str) -> Result<Vec<u8>> {
+    pub(crate) async fn stand_in(&self, text: &str) -> Result<Vec<u8>> {
         let stream = self
             .env
             .ai("AI")?
@@ -1440,7 +1440,7 @@ impl ChannelDo {
         Ok(audio)
     }
 
-    fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
+    pub(crate) fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
         let ms = moomu_core::speech::mp3_ms(audio)
             .unwrap_or(text.chars().count() as u32 * 65 + 800)
             .min(60_000) as i64;
@@ -1489,7 +1489,7 @@ impl ChannelDo {
     }
 
     pub(crate) fn tts_file(&self, id: &str) -> Result<Response> {
-        if !id.starts_with("tip_") || id.len() > 40 {
+        if !(id.starts_with("tip_") || id.starts_with("rdm_")) || id.len() > 40 {
             return error("Not found", 404);
         }
         let rows = self

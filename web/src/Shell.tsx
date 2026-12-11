@@ -17,6 +17,7 @@ import { OverlayPage } from './overlay';
 import { ActivityPage, NotFoundPage } from './pages';
 import { PermissionNotice } from './permissionNotice';
 import { PointsPage } from './points';
+import { RedeemsPage } from './redeems';
 import { Link, navigate } from './router';
 import { SettingsWindow, type SettingsSection } from './settings';
 import { TipsPage } from './tipsAdmin';
@@ -38,6 +39,7 @@ const PAGES: Page[] = [
   { path: '/app/announcements', label: 'Chat announcements', icon: 'message', view: AnnouncementsPage, group: 'Chat' },
   { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },
   { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
+  { path: '/app/redeems', label: 'Point redeems', icon: 'ev-redeem', view: RedeemsPage, group: 'Community' },
   { path: '/app/giveaways', label: 'Giveaways', icon: 'ticket', view: GiveawaysPage, group: 'Community' },
 ];
 /** Pages that are not in the sidebar, shown under the page they belong to. */

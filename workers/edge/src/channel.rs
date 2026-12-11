@@ -403,6 +403,7 @@ impl DurableObject for ChannelDo {
             .chain(crate::tips::SCHEMA.split(';'))
             .chain(crate::chat_stats::SCHEMA.split(';'))
             .chain(crate::weather::SCHEMA.split(';'))
+            .chain(crate::redeems::SCHEMA.split(';'))
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
@@ -703,6 +704,8 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["twitch-link"]) => {
                 let a: moomu_core::platforms::LinkedAccount = req.json().await?;
                 self.twitch_link(a).await?;
+                // A sign in may have just allowed channel points: make what waited.
+                self.sync_unsettled().await;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Get, ["twitch-id"]) => {
@@ -721,8 +724,9 @@ impl DurableObject for ChannelDo {
                     .filter(|p| moomu_core::Platform::LINKABLE.contains(p));
                 let origin = q.get("origin").cloned().unwrap_or_default();
                 let edits = q.get("edits").is_some_and(|v| v == "1");
+                let rewards = q.get("rewards").is_some_and(|v| v == "1");
                 match p {
-                    Some(p) => match self.link_start(p, &origin, edits)? {
+                    Some(p) => match self.link_start(p, &origin, edits, rewards)? {
                         Ok((url, nonce)) => {
                             Response::from_json(&serde_json::json!({ "url": url, "nonce": nonce }))
                         }
@@ -980,6 +984,29 @@ impl DurableObject for ChannelDo {
                     Err((status, message)) => Response::error(message, status),
                 }
             }
+            (Method::Get, ["redeems"]) => Response::from_json(&self.redeems_view().await?),
+            (Method::Post, ["redeems"]) => {
+                let Ok(body) = req.json::<moomu_core::redeems::RedeemSettings>().await else {
+                    return Response::error("Those redeems could not be read", 400);
+                };
+                match self.save_redeems(body).await? {
+                    Ok(v) => Response::from_json(&v),
+                    Err(message) => Response::error(message, 400),
+                }
+            }
+            (Method::Post, ["redeems", "test"]) => {
+                #[derive(Deserialize)]
+                struct TryTts {
+                    message: String,
+                }
+                let Ok(body) = req.json::<TryTts>().await else {
+                    return Response::error("That message could not be read", 400);
+                };
+                match self.test_redeem(&body.message).await? {
+                    Ok(text) => Response::from_json(&serde_json::json!({ "text": text })),
+                    Err(message) => Response::error(message, 400),
+                }
+            }
             (Method::Get, ["giveaways"]) => Response::from_json(&self.giveaways_view()?),
             (Method::Post, ["giveaways"]) => {
                 let Ok(body) = req.json::<moomu_core::giveaway::GiveawaySettings>().await else {
@@ -1135,6 +1162,7 @@ impl DurableObject for ChannelDo {
                     "giveaway_entries",
                     "tips",
                     "tts",
+                    "redeem_speech",
                     "chat_meta",
                     "chat_users",
                     "chat_emotes",
@@ -1457,7 +1485,10 @@ impl ChannelDo {
             ],
         )?;
         self.head.set(seq);
-        let is_alert = self.alert_settings()?.plays(&event);
+        // A text to speech redemption joins the alert queue once its
+        // message is read and made into speech, below.
+        let tts_redeem = self.is_tts_redemption(&event);
+        let is_alert = !tts_redeem && self.alert_settings()?.plays(&event);
         if is_alert {
             self.sql.exec(
                 "INSERT INTO alerts (event_seq) VALUES (?)",
@@ -1509,6 +1540,9 @@ impl ChannelDo {
         if is_alert && self.dispatch().await?.is_none() {
             // Feeds show the queue length, so tell them it grew.
             self.broadcast_state()?;
+        }
+        if tts_redeem {
+            self.run_tts_redeem(&stored).await;
         }
         if let Err(e) = self.loyalty_event(&stored.event) {
             console_error!("Points could not be added: {e}");
@@ -2133,7 +2167,7 @@ impl ChannelDo {
         })
     }
 
-    fn broadcast_state(&self) -> Result<()> {
+    pub(crate) fn broadcast_state(&self) -> Result<()> {
         let text = serde_json::to_string(&ServerFrame::State(self.alert_state()?))?;
         for ws in self.state.get_websockets() {
             if socket_info(&ws).is_some_and(|i| i.role.is_some()) {
@@ -2156,7 +2190,25 @@ impl ChannelDo {
     }
 
     fn send_play(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
-        let event = self.event(event_seq)?;
+        let mut event = self.event(event_seq)?;
+        if let Some(sp) = self.redeem_speech(&event.event) {
+            // The overlay shows the words that are read, never what was typed.
+            event.event.message = Some(sp.text);
+            let mut view = self.alert_settings()?.view(&event.event);
+            let rules = self.redeem_settings().unwrap_or_default().tts;
+            view.message = event.event.message.clone();
+            view.tts = Some(sp.id);
+            view.tts_delay_ms = rules.delay_ms;
+            view.tts_volume = Some(rules.volume);
+            view.duration_ms = view.duration_ms.max(sp.ms + rules.delay_ms + 1500);
+            let frame = ServerFrame::Play {
+                alert_id,
+                muted: self.setting("muted")?,
+                view,
+                event,
+            };
+            return send(ws, &frame);
+        }
         let mut view = self.alert_settings()?.view(&event.event);
         if let Some((id, ms)) = self.tip_speech(&event.event) {
             let s = self.tip_settings().unwrap_or_default();
@@ -2179,7 +2231,7 @@ impl ChannelDo {
     /// an overlay is there to show it. Returns the alert started, if any.
     /// [`Self::start_next`], then arm the timeout alarm for the alert it started.
     /// All state changes happen before the first await.
-    async fn dispatch(&self) -> Result<Option<u64>> {
+    pub(crate) async fn dispatch(&self) -> Result<Option<u64>> {
         let started = self.start_next()?;
         if started.is_some() {
             self.schedule().await?;

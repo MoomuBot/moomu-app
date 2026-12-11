@@ -25,6 +25,8 @@ const SCOPES = ['moderator:read:followers', 'channel:read:subscriptions', 'bits:
                 'user:read:chat', 'user:bot', 'channel:bot'];
 export const MOD_SCOPES = ['moderator:manage:chat_messages', 'moderator:manage:banned_users'];
 export const LOYALTY_SCOPES = ['moderator:read:chatters'];
+export const REDEEM_SCOPE = 'channel:manage:redemptions';
+const REDEMPTION_TYPE = 'channel.channel_points_custom_reward_redemption.add';
 const ALERT_TYPES = new Set(['channel.charity_campaign.donate', 'channel.ad_break.begin', 'channel.hype_train.begin',
   'channel.hype_train.progress', 'channel.hype_train.end', 'channel.prediction.begin', 'channel.prediction.lock',
   'channel.prediction.end', 'channel.poll.begin', 'channel.poll.end']);
@@ -57,7 +59,11 @@ export function startFakeTwitch(port = FAKE_PORT) {
     shoutouts: [],
     // Scopes authorize may grant: what was asked for, limited to these.
     // Tests narrow it to check "scopes".
-    grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES, ...APP_SCOPES],
+    grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES, ...APP_SCOPES, REDEEM_SCOPE],
+    // Channel point rewards Moomu made: id -> the body last sent.
+    rewards: new Map(),
+    // Redemptions Moomu settled: { reward_id, id, status }.
+    settled: [],
     // The channel's title and category, changed by !settitle and !setgame.
     channelInfo: { title: 'Cozy builds', game_id: '509658', game_name: 'Just Chatting' },
     // user id -> followed_at, for !followage.
@@ -111,6 +117,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
     bans: [],
     deleted: [],
     verifiers: [],
+    tokenScopes: new Map(), // token -> scope string
+    rewards: new Map(),     // id -> the body last sent
+    settled: [],            // { action, ids }
     publicKey: kickKeys.publicKey.export({ type: 'spki', format: 'pem' }),
     /** Kick's signature over `id.timestamp.body`. */
     sign: (id, timestamp, body) => sign('sha256', Buffer.from(`${id}.${timestamp}.${body}`), kickKeys.privateKey).toString('base64'),
@@ -145,6 +154,7 @@ export function startFakeTwitch(port = FAKE_PORT) {
       const token = 'kick-token-' + randomUUID();
       const refresh = 'kick-refresh-' + randomUUID();
       k.tokens.add(token);
+      k.tokenScopes.set(token, scope);
       k.refreshScopes.set(refresh, scope);
       return json(res, 200, { access_token: token, refresh_token: refresh,
                               expires_in: 7200, scope, token_type: 'Bearer' });
@@ -183,6 +193,27 @@ export function startFakeTwitch(port = FAKE_PORT) {
     if (req.method === 'POST' && path === '/api/moderation/bans') {
       k.bans.push(JSON.parse(body));
       return json(res, 200, { data: {}, message: 'OK' });
+    }
+    if (path.startsWith('/api/channels/rewards')) {
+      const scope = k.tokenScopes.get(auth.replace(/^Bearer /, '')) || '';
+      if (!scope.split(' ').includes('channel:rewards:write')) return json(res, 403, { message: 'Forbidden' });
+      const rest = path.slice('/api/channels/rewards'.length);
+      if (req.method === 'POST' && (rest === '/redemptions/accept' || rest === '/redemptions/reject')) {
+        k.settled.push({ action: rest.slice('/redemptions/'.length), ids: JSON.parse(body).ids });
+        return json(res, 200, { data: [], message: 'OK' });
+      }
+      if (req.method === 'POST' && rest === '') {
+        const made = 'kr-' + randomUUID();
+        k.rewards.set(made, JSON.parse(body));
+        return json(res, 200, { data: { id: made, ...JSON.parse(body) }, message: 'OK' });
+      }
+      const id = decodeURIComponent(rest.slice(1));
+      if (!k.rewards.has(id)) return json(res, 404, { message: 'Not found' });
+      if (req.method === 'PATCH') {
+        k.rewards.set(id, { ...k.rewards.get(id), ...JSON.parse(body) });
+        return json(res, 200, { data: { id, ...k.rewards.get(id) }, message: 'OK' });
+      }
+      if (req.method === 'DELETE') { k.rewards.delete(id); res.writeHead(204); return res.end(); }
     }
     return json(res, 404, { message: 'not found' });
   }
@@ -306,6 +337,9 @@ export function startFakeTwitch(port = FAKE_PORT) {
         if (ALERT_TYPES.has(s.type) && ![...state.userTokens.values()].some((sc) => sc.includes('channel:read:polls'))) {
           return json(res, 403, { message: 'subscription missing proper authorization' });
         }
+        if (s.type === REDEMPTION_TYPE && ![...state.userTokens.values()].some((sc) => sc.includes(REDEEM_SCOPE))) {
+          return json(res, 403, { message: 'subscription missing proper authorization' });
+        }
         const same = state.subscriptions.find((x) => x.type === s.type
           && JSON.stringify(x.condition) === JSON.stringify(s.condition));
         if (same) return json(res, 409, { status: 409, message: 'subscription already exists' });
@@ -401,6 +435,31 @@ export function startFakeTwitch(port = FAKE_PORT) {
         return json(res, 202, { data: [{ id: 'FakeClipSlug', edit_url: 'https://clips.twitch.tv/FakeClipSlug/edit' }] });
       }
       if (path === '/chat/emotes') return json(res, 200, { data: [{ name: 'mapleHi' }, { name: 'mapleGG' }] });
+      if (path === '/channel_points/custom_rewards' || path === '/channel_points/custom_rewards/redemptions') {
+        if (isApp || !state.userTokens.get(token).includes(REDEEM_SCOPE)) return json(res, 401, { message: 'missing scope ' + REDEEM_SCOPE });
+        if (url.searchParams.get('broadcaster_id') !== FAKE_USER.id) return json(res, 403, { message: 'not your channel' });
+        const id = url.searchParams.get('id');
+        if (path.endsWith('/redemptions')) {
+          if (req.method !== 'PATCH' || !id) return json(res, 400, { message: 'bad request' });
+          state.settled.push({ reward_id: url.searchParams.get('reward_id'), id, status: JSON.parse(body).status });
+          return json(res, 200, { data: [{ id, status: JSON.parse(body).status }] });
+        }
+        if (req.method === 'POST') {
+          const b = JSON.parse(body);
+          if ([...state.rewards.values()].some((r) => r.title.toLowerCase() === b.title.toLowerCase())) {
+            return json(res, 400, { message: 'CREATE_CUSTOM_REWARD_DUPLICATE_REWARD' });
+          }
+          const made = randomUUID();
+          state.rewards.set(made, b);
+          return json(res, 200, { data: [{ id: made, ...b }] });
+        }
+        if (!id || !state.rewards.has(id)) return json(res, 404, { message: 'reward not found' });
+        if (req.method === 'PATCH') {
+          state.rewards.set(id, { ...state.rewards.get(id), ...JSON.parse(body) });
+          return json(res, 200, { data: [{ id, ...state.rewards.get(id) }] });
+        }
+        if (req.method === 'DELETE') { state.rewards.delete(id); res.writeHead(204); return res.end(); }
+      }
       return json(res, 404, { message: 'not faked: ' + path });
     }
 

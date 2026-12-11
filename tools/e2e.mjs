@@ -1548,7 +1548,7 @@ if (!fake || !usesFake) {
     assert.equal(out.headers.get('location'), '/auth/twitch/start?next=%2Fapp%2Freconnect%3Ffor%3Dcommands',
       'signed out, it signs in first and comes back');
     const states = await getJson(`/v1/channels/${ownKey}/permissions`);
-    assert.deepEqual(Object.keys(states).sort(), ['alerts', 'apps', 'commands', 'loyalty', 'moderation']);
+    assert.deepEqual(Object.keys(states).sort(), ['alerts', 'apps', 'commands', 'loyalty', 'moderation', 'redeems']);
     const go = async (q) => (await fetch(`${BASE}/app/reconnect${q}`, { redirect: 'manual', headers: asOwner() })).headers.get('location');
     const expired = Object.keys(states).filter((k) => states[k] === 'expired');
     if (!expired.length) assert.equal(await go(''), '/app?allowed=already', 'nothing to fix goes back to the dashboard');
@@ -1700,6 +1700,101 @@ if (!fake || !usesFake) {
     const res = await fetch(`${BASE}/v1/device/token`, { method: 'POST', headers: json({}), body: JSON.stringify({ deviceCode }) });
     return { status: res.status, body: await res.json() };
   };
+
+  await check('point redeems: text to speech is made on Twitch once allowed, and unsafe messages get points back', async () => {
+    const tid = FAKE_USER.id;
+    const base = `/v1/channels/twitch:${tid}`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    const view = await getJson(`${base}/redeems`);
+    assert.equal(view.twitch.linked, true);
+    assert.equal(view.youtubeLinked, false);
+    const tts = view.settings.redeems[0];
+    assert.equal(tts.kind, 'tts', 'text to speech is built in and first');
+    assert.equal(tts.input, true);
+
+    // Bad input is refused in plain words, and the server's reward ids cannot be forged.
+    const tooLong = await post(`${base}/redeems`, { ...view.settings, redeems: [{ ...tts, title: 'x'.repeat(46) }] });
+    assert.equal(tooLong.status, 400);
+    assert.match(await tooLong.text(), /45/);
+    const noTts = await post(`${base}/redeems`, { ...view.settings, redeems: [] });
+    assert.equal(noTts.status, 200, 'the built-in redeem cannot be removed, only switched off');
+    assert.equal((await noTts.json()).settings.redeems[0].kind, 'tts');
+
+    // Switched on before Twitch allows it: the redeem says what is needed.
+    const forged = { ...tts, enabled: true, onTwitch: { id: 'someone-elses-reward', error: '' } };
+    let v = await (await post(`${base}/redeems`, { ...view.settings, redeems: [forged] })).json();
+    assert.match(v.settings.redeems[0].onTwitch.error, /Allow Moomu on Twitch/);
+    assert.notEqual(v.settings.redeems[0].onTwitch.id, 'someone-elses-reward');
+    assert.equal(v.twitch.permission, 'missing');
+
+    // Allowing it makes the reward that waited.
+    const start = await fetch(`${BASE}/auth/twitch/start?scopes=redeems&next=/app/redeems`, { redirect: 'manual' });
+    assert.match(new URL(start.headers.get('location')).searchParams.get('scope'), /channel:manage:redemptions/);
+    const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
+    const done = await fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${cookieOf(start, 'moomu_oauth')}; moomu_next=${cookieOf(start, 'moomu_next')}` } });
+    assert.equal(done.headers.get('location'), '/app/redeems');
+    v = await getJson(`${base}/redeems`);
+    assert.equal(v.twitch.permission, 'ok');
+    const rewardId = v.settings.redeems[0].onTwitch.id;
+    assert.ok(rewardId, 'the reward was made on Twitch');
+    assert.equal(v.settings.redeems[0].onTwitch.error, '');
+    const made = fake.state.rewards.get(rewardId);
+    assert.equal(made.title, 'Text to speech');
+    assert.equal(made.is_user_input_required, true);
+    assert.ok(!made.should_redemptions_skip_request_queue, 'text to speech stays in the queue so points can go back');
+    assert.ok(fake.state.subscriptions.some((s) => s.type === 'channel.channel_points_custom_reward_redemption.add'
+      && s.condition.broadcaster_user_id === tid), 'Moomu listens for redemptions');
+
+    // A change reaches Twitch; an unchanged save does not call it again.
+    v = await (await post(`${base}/redeems`, { ...v.settings, redeems: [{ ...v.settings.redeems[0], cost: 750 }] })).json();
+    assert.equal(fake.state.rewards.get(rewardId).cost, 750);
+
+    // A redeem of the channel's own goes straight through the queue, and deleting it removes it from Twitch.
+    v = await (await post(`${base}/redeems`, { ...v.settings, redeems: [...v.settings.redeems,
+      { id: '', kind: 'plain', title: 'Hydrate', prompt: 'I drink water', cost: 100, enabled: true, input: false, cooldown: 0,
+        twitch: true, kick: true, onTwitch: { id: '', error: '' }, onKick: { id: '', error: '' } }] })).json();
+    const hydrate = v.settings.redeems.find((r) => r.title === 'Hydrate');
+    assert.match(hydrate.id, /^r[0-9a-f]+$/);
+    assert.equal(fake.state.rewards.get(hydrate.onTwitch.id)?.should_redemptions_skip_request_queue, true);
+    v = await (await post(`${base}/redeems`, { ...v.settings, redeems: v.settings.redeems.filter((r) => r.id !== hydrate.id) })).json();
+    assert.ok(!fake.state.rewards.has(hydrate.onTwitch.id), 'a deleted redeem leaves Twitch');
+
+    // Only a link: nothing is read and the viewer gets their points back.
+    const redeem = (input) => {
+      const rid = randomUUID();
+      return { rid, send: () => sendEventSub({ subType: 'channel.channel_points_custom_reward_redemption.add', condition: { broadcaster_user_id: tid },
+        event: { id: rid, broadcaster_user_id: tid, broadcaster_user_login: FAKE_USER.login, broadcaster_user_name: FAKE_USER.display_name,
+                 user_id: '8301', user_login: 'chatty', user_name: 'Chatty', user_input: input, status: 'unfulfilled',
+                 reward: { id: rewardId, title: 'Text to speech', cost: 750, prompt: '' }, redeemed_at: new Date().toISOString() } }) };
+    };
+    const linkOnly = redeem('check out https://spam.example.com/free');
+    assert.equal((await linkOnly.send()).status, 204);
+    const settled = await until(() => fake.state.settled.find((s) => s.id === linkOnly.rid));
+    assert.deepEqual(settled, { reward_id: rewardId, id: linkOnly.rid, status: 'CANCELED' });
+    const played = (await getJson(`${base}/events?after=0&limit=1000`)).find((e) => e.raw?.id === linkOnly.rid);
+    assert.equal(played.kind, 'redemption', 'the redemption is still in Activity');
+
+    // The dashboard's preview reads it the same way.
+    const tryIt = await post(`${base}/redeems/test`, { message: 'example.com' });
+    assert.equal(tryIt.status, 400);
+    assert.match(await tryIt.text(), /points back/);
+
+    // A redemption of a reward Moomu did not make is a plain alert and is left alone.
+    const other = randomUUID();
+    await sendEventSub({ subType: 'channel.channel_points_custom_reward_redemption.add', condition: { broadcaster_user_id: tid },
+      event: { id: other, broadcaster_user_id: tid, broadcaster_user_login: FAKE_USER.login, broadcaster_user_name: FAKE_USER.display_name,
+               user_id: '8302', user_login: 'other', user_name: 'Other', user_input: '', status: 'unfulfilled',
+               reward: { id: 'not-moomus', title: 'Posture check', cost: 10, prompt: '' }, redeemed_at: new Date().toISOString() } });
+    await sleep(300);
+    assert.ok(!fake.state.settled.some((s) => s.id === other));
+
+    // Switched off: the reward is paused on Twitch, not deleted.
+    v = await (await post(`${base}/redeems`, { ...v.settings, redeems: [{ ...v.settings.redeems[0], enabled: false }] })).json();
+    assert.equal(fake.state.rewards.get(rewardId).is_enabled, false);
+  });
 
   await check('sign in can return to the device page, and only to Moomu pages', async () => {
     const next = (n) => fetch(`${BASE}/auth/twitch/start?next=${encodeURIComponent(n)}`, { redirect: 'manual' });
@@ -1975,6 +2070,30 @@ if (!fake || !usesFake) {
     const catRows = (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`))
       .filter((e) => e.raw?.moomuInfo?.category === 'Minecraft');
     assert.deepEqual(catRows.map((e) => e.raw.moomuInfo.changed), [['category']]);
+
+    // Allowing rewards links Kick again with channel:rewards:write; text to speech is made there, and a link gets points back.
+    await linkAgain('?rewards=1');
+    assert.match(k.asked.at(-1), /channel:rewards:write/);
+    assert.match(k.asked.at(-1), /channel:write/, 'title edits stay allowed');
+    const redeemsPath = `/v1/channels/${ownKey}/redeems`;
+    let rv = await getJson(redeemsPath);
+    assert.equal(rv.kick.allowed, true);
+    rv = await (await fetch(`${BASE}${redeemsPath}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...rv.settings, redeems: [{ ...rv.settings.redeems[0], enabled: true }] }),
+    })).json();
+    const kickReward = rv.settings.redeems[0].onKick.id;
+    assert.ok(kickReward, 'the reward was made on Kick');
+    assert.equal(k.rewards.get(kickReward).is_user_input_required, true);
+    assert.equal((await hook('channel.reward.redemption.updated', { id: 'kred-1', status: 'pending', user_input: 'www.spam.example',
+      reward: { id: kickReward, title: 'Text to speech', cost: 750, description: '' }, redeemer: viewer, broadcaster,
+      redeemed_at: new Date().toISOString() })).status, 200);
+    for (let i = 0; i < 40 && !k.settled.length; i++) await sleep(100);
+    assert.deepEqual(k.settled.at(-1), { action: 'reject', ids: ['kred-1'] });
+    await fetch(`${BASE}${redeemsPath}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...rv.settings, redeems: [{ ...rv.settings.redeems[0], enabled: false }] }),
+    });
 
     // Switched off: the link stays, Kick's events are ignored and the apps are told it is off.
     const switched = await fetch(`${ch}/platforms/kick/off`, { method: 'POST', headers: asOwner({ Origin: BASE }) });

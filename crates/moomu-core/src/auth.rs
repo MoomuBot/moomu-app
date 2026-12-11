@@ -48,6 +48,13 @@ pub const LOYALTY_SCOPES: &[(&str, &str)] = &[(
     "See who is in your chat, so viewers who only watch earn points too",
 )];
 
+/// Asked for only when the streamer makes channel point redeems on Twitch,
+/// such as text to speech.
+pub const REDEEM_SCOPES: &[(&str, &str)] = &[(
+    "channel:manage:redemptions",
+    "Make your channel point rewards, and give points back for messages that cannot be read",
+)];
+
 /// Asked for only when the streamer lets chat commands act on the channel:
 /// `!clip`, `!settitle`, `!setgame`, `!followage` and `!followsince`.
 pub const COMMAND_SCOPES: &[(&str, &str)] = &[
@@ -142,6 +149,7 @@ pub const GRANTS: &[(&str, &[(&str, &str)])] = &[
     ("commands", COMMAND_SCOPES),
     ("alerts", ALERT_SCOPES),
     ("apps", APP_SCOPES),
+    ("redeems", REDEEM_SCOPES),
 ];
 
 /// True when `granted` holds every scope of `purpose`.

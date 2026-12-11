@@ -62,6 +62,16 @@ pub fn can_edit(granted: &str) -> bool {
     granted.split_whitespace().any(|s| s == EDIT_SCOPE)
 }
 
+/// The scope that lets Moomu make the streamer's channel rewards, such as
+/// text to speech, and accept or give back their redemptions. Asked only
+/// when the streamer puts redeems on Kick.
+pub const REWARDS_SCOPE: &str = "channel:rewards:write";
+
+/// Whether a granted scope string lets Moomu make channel rewards.
+pub fn can_reward(granted: &str) -> bool {
+    granted.split_whitespace().any(|s| s == REWARDS_SCOPE)
+}
+
 /// The Kick page that asks the streamer to let Moomu use their channel.
 /// `auth_base` is `https://id.kick.com` in production.
 pub fn authorize_url(
@@ -70,12 +80,14 @@ pub fn authorize_url(
     redirect_uri: &str,
     state: &str,
     code_challenge: &str,
-    edits: bool,
+    extra: &[&str],
 ) -> String {
     let mut scope = scope_string();
-    if edits {
-        scope.push(' ');
-        scope.push_str(EDIT_SCOPE);
+    for s in extra {
+        if !scope.split(' ').any(|x| x == *s) {
+            scope.push(' ');
+            scope.push_str(s);
+        }
     }
     format!(
         "{auth_base}/oauth/authorize?{}",
@@ -749,7 +761,7 @@ mod tests {
             "https://s/cb",
             "st",
             "ch",
-            false,
+            &[],
         );
         assert!(u.starts_with("https://id.kick.com/oauth/authorize?client_id=cid"));
         assert!(u.contains("code_challenge_method=S256"));
@@ -761,9 +773,10 @@ mod tests {
             "https://s/cb",
             "st",
             "ch",
-            true,
+            &[EDIT_SCOPE, REWARDS_SCOPE, EDIT_SCOPE],
         );
-        assert!(e.contains("moderation%3Aban%20channel%3Awrite"));
+        assert!(e.contains("moderation%3Aban%20channel%3Awrite%20channel%3Arewards%3Awrite"));
+        assert_eq!(e.matches("channel%3Awrite").count(), 1);
     }
 
     #[test]
@@ -771,5 +784,7 @@ mod tests {
         assert!(can_edit("user:read channel:write"));
         assert!(!can_edit("user:read channel:read"));
         assert!(!can_edit(""));
+        assert!(can_reward("channel:rewards:read channel:rewards:write"));
+        assert!(!can_reward("channel:rewards:read"));
     }
 }

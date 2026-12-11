@@ -238,6 +238,9 @@ pub enum Feature {
     /// Charity, ad breaks, hype trains, predictions and polls, which only
     /// chat alerts use. They need the `alerts` grant.
     ChatAlerts,
+    /// Channel point redemptions, for the redeems Moomu makes. They need
+    /// the `redeems` grant.
+    Redeems,
 }
 
 /// One EventSub subscription Moomu makes for a channel.
@@ -339,6 +342,14 @@ pub fn channel_subscriptions(broadcaster_user_id: &str) -> Vec<SubscriptionSpec>
         alerts("channel.prediction.end"),
         alerts("channel.poll.begin"),
         alerts("channel.poll.end"),
+        SubscriptionSpec {
+            kind: "channel.channel_points_custom_reward_redemption.add",
+            version: "1",
+            condition: json!({ "broadcaster_user_id": b }),
+            feature: Feature::Redeems,
+            needs_sign_in: true,
+            grant: Some("redeems"),
+        },
     ]
 }
 
@@ -733,7 +744,7 @@ mod tests {
     #[test]
     fn channel_subscriptions_cover_phase_one() {
         let subs = channel_subscriptions("42");
-        assert_eq!(subs.len(), 21);
+        assert_eq!(subs.len(), 22);
         let hype = subs
             .iter()
             .find(|s| s.kind == "channel.hype_train.begin")
