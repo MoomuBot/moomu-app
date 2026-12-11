@@ -238,7 +238,7 @@ function OverlayList({ section }: { section: Section }) {
           <div className="filter-pop add-pop">
             {alertsPage ? (
               <>
-                <button className="filter-opt" type="button" onClick={addSpotlight}><Icon id="sparkles" />Spotlight<span className="count">Every event, many animations</span></button>
+                <button className="filter-opt" type="button" onClick={addSpotlight}><Icon id="sparkles" />Spotlight<span className="count">Fills the whole canvas</span></button>
                 <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Pill<span className="count">Moomu’s simple design</span></button>
                 <button className="filter-opt" type="button" onClick={() => { setAdding(false); setImporting(true); }}><Icon id="import" />Import<span className="count">StreamElements widget</span></button>
                 <button className="filter-opt" type="button" onClick={() => addCode({ ...BUILTIN.alerts, name: 'My alerts', alerts: true }, 'My alerts')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>

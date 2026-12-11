@@ -1,110 +1,87 @@
 {
-  "layout": {
+  "align": {
     "type": "dropdown",
-    "label": "Layout",
-    "value": "card",
+    "label": "Line up the words",
+    "value": "left",
     "options": {
-      "card": "Card: number tile beside the name",
-      "tower": "Tower: tile on top, centered",
-      "banner": "Banner: one wide strip",
-      "bare": "Bare: no background"
-    },
-    "group": "Layout"
-  },
-  "position": {
-    "type": "dropdown",
-    "label": "Position",
-    "value": "top-center",
-    "options": {
-      "top-left": "Top left",
-      "top-center": "Top center",
-      "top-right": "Top right",
-      "middle-left": "Middle left",
-      "middle-center": "Center",
-      "middle-right": "Middle right",
-      "bottom-left": "Bottom left",
-      "bottom-center": "Bottom center",
-      "bottom-right": "Bottom right"
+      "left": "Left edge",
+      "center": "Centered"
     },
     "group": "Layout"
   },
   "margin": {
     "type": "slider",
     "label": "Space from the edge (px)",
-    "value": 64,
-    "min": 0,
+    "value": 96,
+    "min": 32,
     "max": 240,
-    "step": 4,
+    "step": 8,
     "group": "Layout"
   },
-  "size": {
+  "nameMax": {
     "type": "slider",
-    "label": "Size (%)",
-    "value": 100,
-    "min": 50,
-    "max": 200,
-    "step": 5,
-    "group": "Layout"
-  },
-  "width": {
-    "type": "slider",
-    "label": "Widest it gets (px)",
-    "value": 760,
-    "min": 400,
-    "max": 1600,
-    "step": 20,
-    "group": "Layout"
-  },
-  "radius": {
-    "type": "slider",
-    "label": "Roundness (px)",
-    "value": 20,
-    "min": 0,
-    "max": 48,
+    "label": "Tallest the name gets (% of the height)",
+    "value": 50,
+    "min": 25,
+    "max": 70,
     "step": 1,
     "group": "Layout"
   },
-  "tile": {
-    "type": "dropdown",
-    "label": "Number tile",
-    "value": "always",
-    "options": {
-      "always": "Amount, or an icon when there's no amount",
-      "amounts": "Only when there's an amount",
-      "off": "Off"
-    },
+  "typeSize": {
+    "type": "slider",
+    "label": "Other words (% size)",
+    "value": 100,
+    "min": 60,
+    "max": 160,
+    "step": 5,
     "group": "Layout"
   },
   "imageMode": {
     "type": "dropdown",
-    "label": "Alert image (pick one per event under Events)",
-    "value": "tile",
+    "label": "Alert image (when an event has one)",
+    "value": "side",
     "options": {
-      "tile": "In the tile",
-      "above": "Above the alert",
-      "off": "Don't show"
+      "side": "A full-height column on the right",
+      "backdrop": "Behind everything, darkened",
+      "off": "Don't show it"
+    },
+    "group": "Layout"
+  },
+  "backdrop": {
+    "type": "dropdown",
+    "label": "Behind the words",
+    "value": "plain",
+    "options": {
+      "plain": "Just the color",
+      "echo": "The name, repeated and drifting",
+      "still": "The name, repeated and still"
     },
     "group": "Layout"
   },
   "platformMark": {
     "type": "checkbox",
-    "label": "Show the platform it came from",
+    "label": "Platform mark (Twitch, YouTube or Kick)",
+    "value": true,
+    "group": "Layout"
+  },
+  "timer": {
+    "type": "checkbox",
+    "label": "Time bar along the bottom",
     "value": true,
     "group": "Layout"
   },
   "animIn": {
     "type": "dropdown",
     "label": "Comes in",
-    "value": "unfold",
+    "value": "shutter",
     "options": {
-      "unfold": "Unfold from the tile",
-      "rise": "Rise",
-      "drop": "Drop and settle",
-      "slide": "Slide in from the side",
-      "pop": "Pop",
-      "flip": "Flip down",
-      "zoom": "Zoom from blur",
-      "swing": "Swing",
+      "shutter": "Shutter: strips slide in from both sides",
+      "wipe": "Wipe: drawn left to right",
+      "split": "Split: opens from the middle",
+      "iris": "Iris: grows from the center",
+      "rise": "Rise: slides up",
+      "drop": "Drop: slides down",
+      "cut": "Cut: there at once",
       "fade": "Fade"
     },
     "group": "Motion"
@@ -112,28 +89,29 @@
   "animOut": {
     "type": "dropdown",
     "label": "Goes out",
-    "value": "fold",
+    "value": "shutter",
     "options": {
-      "fold": "Fold into the tile",
-      "sink": "Sink",
-      "lift": "Lift away",
-      "slide": "Slide out to the side",
-      "shrink": "Shrink",
-      "flip": "Flip up",
-      "zoom": "Zoom to blur",
+      "shutter": "Shutter: strips slide away",
+      "wipe": "Wipe: cleared left to right",
+      "split": "Split: closes to the middle",
+      "iris": "Iris: shrinks to the center",
+      "sink": "Sink: slides down",
+      "lift": "Lift: slides up",
+      "cut": "Cut: gone at once",
       "fade": "Fade"
     },
     "group": "Motion"
   },
-  "textIn": {
+  "nameIn": {
     "type": "dropdown",
-    "label": "Words come in",
-    "value": "lines",
+    "label": "Name comes in",
+    "value": "stretch",
     "options": {
-      "lines": "Line by line",
-      "letters": "Name letter by letter",
-      "blur": "Out of a blur",
-      "together": "All at once"
+      "stretch": "Stretch: pulled out to full width",
+      "rise": "Rise: letter by letter from below",
+      "slam": "Slam: lands from big and blurred",
+      "type": "Type: one letter at a time",
+      "fade": "Fade"
     },
     "group": "Motion"
   },
@@ -143,7 +121,7 @@
     "value": 100,
     "min": 50,
     "max": 200,
-    "step": 10,
+    "step": 5,
     "group": "Motion"
   },
   "easing": {
@@ -152,52 +130,47 @@
     "value": "smooth",
     "options": {
       "smooth": "Smooth",
-      "springy": "Springy",
-      "snappy": "Snappy"
+      "snappy": "Snappy",
+      "springy": "Springy"
     },
+    "group": "Motion"
+  },
+  "strips": {
+    "type": "number",
+    "label": "Shutter strips",
+    "value": 6,
+    "min": 2,
+    "max": 16,
+    "step": 1,
     "group": "Motion"
   },
   "countUp": {
     "type": "checkbox",
-    "label": "Count amounts up",
+    "label": "Count the amount up",
     "value": true,
-    "group": "Motion"
-  },
-  "effect": {
-    "type": "dropdown",
-    "label": "Flourish on every alert",
-    "value": "ring",
-    "options": {
-      "none": "None",
-      "ring": "Ring pulse",
-      "shimmer": "Shimmer",
-      "sparkles": "Sparkles",
-      "confetti": "Confetti"
-    },
     "group": "Motion"
   },
   "calm": {
     "type": "checkbox",
-    "label": "Calm motion (gentle fades only, nothing moves or flashes)",
+    "label": "Calm (fades only)",
     "value": false,
     "group": "Motion"
   },
   "bigEffect": {
     "type": "dropdown",
-    "label": "Flourish for big moments",
-    "value": "confetti",
+    "label": "When it's big",
+    "value": "sweep",
     "options": {
-      "same": "Same as every alert",
-      "ring": "Ring pulse",
-      "shimmer": "Shimmer",
-      "sparkles": "Sparkles",
-      "confetti": "Confetti"
+      "sweep": "Sweep: a band of color crosses the screen",
+      "invert": "Invert: the colors flip for a beat",
+      "pulse": "Pulse: the name beats twice",
+      "none": "Nothing extra"
     },
     "group": "Big moments"
   },
   "bigBits": {
     "type": "number",
-    "label": "Bits, KICKs or Jewels from",
+    "label": "Big bits, KICKs or Jewels from",
     "value": 1000,
     "min": 1,
     "max": 1000000,
@@ -206,7 +179,7 @@
   },
   "bigTip": {
     "type": "number",
-    "label": "Tips, Super Chats and charity from (in their currency)",
+    "label": "Big tip, Super Chat or donation from",
     "value": 25,
     "min": 1,
     "max": 100000,
@@ -215,7 +188,7 @@
   },
   "bigGift": {
     "type": "number",
-    "label": "Gifted subs or memberships from",
+    "label": "Big gift from (subs)",
     "value": 10,
     "min": 1,
     "max": 1000,
@@ -224,7 +197,7 @@
   },
   "bigRaid": {
     "type": "number",
-    "label": "Raiders from",
+    "label": "Big raid from (viewers)",
     "value": 50,
     "min": 1,
     "max": 100000,
@@ -236,95 +209,52 @@
     "label": "Colors",
     "value": "ink",
     "options": {
-      "ink": "Ink",
-      "paper": "Paper",
-      "midnight": "Midnight",
-      "ember": "Ember",
-      "forest": "Forest",
-      "mono": "Black and white",
-      "custom": "My own colors (below)"
-    },
-    "group": "Colors"
-  },
-  "tileColor": {
-    "type": "dropdown",
-    "label": "Tile color",
-    "value": "event",
-    "options": {
-      "accent": "The accent",
-      "event": "A color for each event",
-      "platform": "The platform's color"
-    },
-    "group": "Colors"
-  },
-  "opacity": {
-    "type": "slider",
-    "label": "Background opacity (%)",
-    "value": 96,
-    "min": 0,
-    "max": 100,
-    "step": 1,
-    "group": "Colors"
-  },
-  "border": {
-    "type": "dropdown",
-    "label": "Edge",
-    "value": "hairline",
-    "options": {
-      "none": "None",
-      "hairline": "Hairline",
-      "bar": "Color bar"
-    },
-    "group": "Colors"
-  },
-  "shadow": {
-    "type": "dropdown",
-    "label": "Shadow",
-    "value": "soft",
-    "options": {
-      "none": "None",
-      "soft": "Soft",
-      "deep": "Deep"
+      "ink": "Ink: black with white words",
+      "paper": "Paper: white with black words",
+      "signal": "Signal: Moomu blue",
+      "event": "A color for each kind of event",
+      "platform": "The platform's color",
+      "custom": "My own colors"
     },
     "group": "Colors"
   },
   "panelColor": {
     "type": "colorpicker",
     "label": "Background (with My own colors)",
-    "value": "#121316",
+    "value": "#0E0F12",
     "group": "Colors"
   },
-  "textColor": {
+  "inkColor": {
     "type": "colorpicker",
-    "label": "Text (with My own colors)",
-    "value": "#F4F4F2",
+    "label": "Words (with My own colors)",
+    "value": "#F5F5F3",
     "group": "Colors"
   },
   "accentColor": {
     "type": "colorpicker",
-    "label": "Accent (with My own colors)",
+    "label": "Accent: time bar and sweep (with My own colors)",
     "value": "#3A5FD9",
     "group": "Colors"
   },
-  "titleFont": {
+  "opacity": {
+    "type": "slider",
+    "label": "Background strength (%)",
+    "value": 100,
+    "min": 40,
+    "max": 100,
+    "step": 1,
+    "group": "Colors"
+  },
+  "nameFont": {
     "type": "googleFont",
     "label": "Name font",
-    "value": "Bricolage Grotesque",
+    "value": "Archivo",
     "group": "Text"
   },
   "bodyFont": {
     "type": "googleFont",
-    "label": "Text font",
-    "value": "Instrument Sans",
-    "group": "Text"
-  },
-  "nameSize": {
-    "type": "slider",
-    "label": "Name size (px)",
-    "value": 56,
-    "min": 28,
-    "max": 104,
-    "step": 2,
+    "label": "Other words font",
+    "value": "Archivo",
     "group": "Text"
   },
   "nameWeight": {
@@ -332,42 +262,43 @@
     "label": "Name weight",
     "value": "800",
     "options": {
-      "500": "Regular",
+      "500": "Medium",
+      "600": "Semibold",
       "700": "Bold",
-      "800": "Heavy"
+      "800": "Extra bold",
+      "900": "Black"
+    },
+    "group": "Text"
+  },
+  "nameCase": {
+    "type": "dropdown",
+    "label": "Name letters",
+    "value": "upper",
+    "options": {
+      "upper": "CAPITALS",
+      "asis": "As the viewer wrote it"
     },
     "group": "Text"
   },
   "showLabel": {
     "type": "checkbox",
-    "label": "Show the small heading (New follower, Resub)",
+    "label": "What happened, above the name",
     "value": true,
-    "group": "Text"
-  },
-  "labelCase": {
-    "type": "dropdown",
-    "label": "Heading letters",
-    "value": "upper",
-    "options": {
-      "upper": "CAPITALS",
-      "normal": "As written"
-    },
     "group": "Text"
   },
   "messageStyle": {
     "type": "dropdown",
-    "label": "Viewer's message",
-    "value": "bubble",
+    "label": "Viewer message",
+    "value": "plain",
     "options": {
-      "bubble": "In a bubble",
-      "quote": "With a line beside it",
       "plain": "Plain",
-      "off": "Don't show"
+      "quoted": "In quotes",
+      "off": "Don't show it"
     },
     "group": "Text"
   },
   "messageChars": {
-    "type": "slider",
+    "type": "number",
     "label": "Longest message (characters)",
     "value": 140,
     "min": 30,
@@ -376,11 +307,11 @@
     "group": "Text"
   },
   "messageLines": {
-    "type": "slider",
-    "label": "Most lines of a message",
-    "value": 3,
+    "type": "number",
+    "label": "Message lines at most",
+    "value": 2,
     "min": 1,
-    "max": 6,
+    "max": 4,
     "step": 1,
     "group": "Text"
   },
