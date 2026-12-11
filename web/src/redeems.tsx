@@ -3,14 +3,19 @@
 // (workers/edge/src/redeems.rs) makes, changes or removes each reward on the
 // platforms and keeps their ids, which the page never sends back.
 //
-// Text to speech is the page's centre: what a viewer types is cleaned first
-// (links, banned words, filtered words, long junk), and "Hear it" plays a
-// sample on the redeems overlay so the streamer hears exactly what viewers
-// would. A message with nothing safe left gives the viewer their points back.
+// The page reads top to bottom as the streamer sets things up: where
+// viewers redeem, the rewards themselves (text to speech first, every one
+// edited in the same drawer), the overlay they show on, then how text to
+// speech reads aloud. Every slider is a Slider and every setting a Row.
+//
+// What a viewer types is cleaned first (links, banned words, filtered words,
+// long junk), and "Hear it" plays a sample on the redeems overlay, and here
+// too when nothing on stream would be heard. A message with nothing safe
+// left gives the viewer their points back.
 //
 // Redemptions show on an overlay of their own (the alert link plus
-// `&widget=redeems`), one at a time, apart from the alerts. "On stream" holds
-// its link, its settings and a preview that runs the overlay's own code.
+// `&widget=redeems`), one at a time, apart from the alerts. Muting or
+// pausing alerts holds redemptions too, so the overlay section says so.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PointRedeem, type RedeemIcon, type RedeemOverlay, type RedeemSettings, type RedeemsView, type RedeemView, type TtsRules } from './api';
@@ -18,11 +23,11 @@ import { AmountField } from './alertEditor';
 import { useChannel } from './channel';
 import type { Send } from './customWidget';
 import { Select } from './dropdown';
-import { MediaPick, Range, useMedia } from './mediaPick';
+import { MediaPick, useMedia } from './mediaPick';
 import { PageHead } from './pages';
 import { allowUrl } from './permissionNotice';
 import { Link } from './router';
-import { BgPick, ColorPick, Stage, useStageBg } from './studio';
+import { BgPick, ColorPick, Slider, Stage, useStageBg } from './studio';
 import { ArmedButton, Drawer, errorText, Icon, num, Row, SaveState, Sect, Seg, SkelRows, Switch, useAutosave, useToast } from './ui';
 import { MOOMU_REDEEMS } from './widgets';
 
@@ -118,7 +123,8 @@ export function RedeemsPage() {
 
   const s = store.value;
   const tts = s?.redeems.find((r) => r.kind === 'tts');
-  const others = s?.redeems.filter((r) => r.kind !== 'tts') ?? [];
+  // Text to speech first, then the rest in the order they were made.
+  const list = s ? [...(tts ? [tts] : []), ...s.redeems.filter((r) => r.kind !== 'tts')] : [];
   const put = (r: PointRedeem, now = true) => store.set((cur) => ({
     ...cur,
     redeems: r.id && cur.redeems.some((x) => x.id === r.id) ? cur.redeems.map((x) => (x.id === r.id ? r : x)) : [...cur.redeems, r],
@@ -132,7 +138,7 @@ export function RedeemsPage() {
     setBusy(true);
     try { location.href = (await api.linkPlatform(ch.key, 'kick', false, true)).url; } catch (x) { toast(errorText(x), true); setBusy(false); }
   };
-  const current = editing === 'new' ? blank() : others.find((r) => r.id === editing);
+  const current = editing === 'new' ? blank() : list.find((r) => r.id === editing);
 
   return (
     <div className="page redeems-page">
@@ -142,40 +148,41 @@ export function RedeemsPage() {
       {failed && !view && <div className="notice danger" role="alert">Could not load your redeems. Refresh to try again.</div>}
       <div className="stack">
         <Platforms view={view} own={ch.can.own} busy={busy} onAllowKick={() => void allowKick()} />
-        {s && view ? (
-          <OnStream overlay={s.overlay} redeems={s.redeems} icons={view.icons} canEdit={ch.can.edit}
-            onChange={(o, now) => store.set((cur) => ({ ...cur, overlay: o }), now)} />
-        ) : !failed && <Sect title="On stream"><SkelRows n={4} /></Sect>}
-        {s && tts && view ? (
-          <TtsSection redeem={tts} rules={s.tts} overlay={s.overlay} view={view} canEdit={ch.can.edit}
-            onRedeem={(r, now) => put(r, now)} onRules={(t, now) => store.set((cur) => ({ ...cur, tts: t }), now)} />
-        ) : !failed && <Sect title="Text to speech"><SkelRows n={4} /></Sect>}
-        <Sect title="Other redeems" desc="Rewards that show on your redeems overlay when someone redeems them, like Hydrate or Pick my next game."
+        <Sect title="Redeems" id="redeems" desc="Click a redeem to change its name, cost, cooldown, platforms and icon."
           action={<button className="btn sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button>}
           foot={<>Redemptions also show in <Link href="/app/activity">Activity</Link>. Rewards you made on Twitch or Kick yourself show on the redeems overlay with the gem icon.</>}>
-          {!s && <SkelRows n={2} />}
-          {s && others.length === 0 && <div className="empty">No other redeems yet.</div>}
-          {view && others.map((r) => {
+          {!s && <SkelRows n={3} />}
+          {view && list.map((r) => {
             const w = where(r, view);
+            const kind = r.kind === 'tts' ? 'Text to speech. ' : r.iconOnly ? 'Icon only. ' : r.input ? 'Viewer adds a message. ' : '';
             return (
               <div key={r.id} className={'gr rd-row' + (r.enabled ? '' : ' off')}>
                 <span className="rd-row-icon"><Glyph svg={view.icons.find((i) => i.id === iconOf(r))?.svg ?? ''} /></span>
                 <button className="rw-name" type="button" onClick={() => setEditing(r.id)}>
                   <span className="t1">{r.title}</span>
-                  <span className={'t2' + (w.bad ? ' rd-bad' : '')}>{w.text}</span>
+                  <span className={'t2' + (w.bad ? ' rd-bad' : '')}>{w.bad ? w.text : kind + w.text}</span>
                 </button>
                 <span className="mono rd-cost">{num(r.cost)}</span>
                 <Switch label={`${r.title} on`} on={r.enabled} disabled={!ch.can.edit} onChange={(v) => put({ ...r, enabled: v })} />
               </div>
             );
           })}
+          {s && list.length === 0 && <div className="empty">No redeems yet.</div>}
         </Sect>
+        {s && view ? (
+          <OnStream overlay={s.overlay} redeems={s.redeems} icons={view.icons} canEdit={ch.can.edit}
+            onChange={(o, now) => store.set((cur) => ({ ...cur, overlay: o }), now)} />
+        ) : !failed && <Sect title="Redeems overlay"><SkelRows n={4} /></Sect>}
+        {s && view ? (
+          <TtsSection rules={s.tts} overlay={s.overlay} canEdit={ch.can.edit}
+            onRules={(t, now) => store.set((cur) => ({ ...cur, tts: t }), now)} />
+        ) : !failed && <Sect title="Text to speech"><SkelRows n={4} /></Sect>}
       </div>
       {current && (
         <RedeemDrawer key={editing} redeem={current} isNew={editing === 'new'} icons={view?.icons ?? []} canTry={ch.can.edit && (s?.overlay.enabled ?? false)}
           onClose={() => setEditing(null)}
           onSave={(r) => { put(r); setEditing(null); toast(editing === 'new' ? `${r.title} added` : `${r.title} saved`); }}
-          onDelete={editing !== 'new' ? () => remove(current) : undefined} />
+          onDelete={editing !== 'new' && current.kind !== 'tts' ? () => remove(current) : undefined} />
       )}
     </div>
   );
@@ -209,30 +216,27 @@ function Platforms({ view, own, busy, onAllowKick }: { view: RedeemsView | null;
   );
 }
 
-function TtsSection({ redeem: r, rules, overlay, view, canEdit, onRedeem, onRules }: {
-  redeem: PointRedeem; rules: TtsRules; overlay: RedeemOverlay; view: RedeemsView; canEdit: boolean;
-  onRedeem(r: PointRedeem, now: boolean): void; onRules(t: TtsRules, now: boolean): void;
+/** A voice the dashboard plays itself. One at a time. */
+let voice: HTMLAudioElement | null = null;
+function playHere(key: string, id: string, volume: number): Promise<void> {
+  voice?.pause();
+  voice = new Audio(`/tts/${key}/${encodeURIComponent(id)}`);
+  voice.volume = Math.min(1, Math.max(0, volume / 100));
+  return voice.play();
+}
+
+/** How text to speech reads aloud. The redeem itself is in the list above. */
+function TtsSection({ rules, overlay, canEdit, onRules }: {
+  rules: TtsRules; overlay: RedeemOverlay; canEdit: boolean; onRules(t: TtsRules, now: boolean): void;
 }) {
   const ch = useChannel();
-  const toast = useToast();
-  const [title, setTitle] = useState(r.title);
-  const [prompt, setPrompt] = useState(r.prompt);
   const [words, setWords] = useState(rules.words.join(', '));
   const [sample, setSample] = useState('');
-  const [heard, setHeard] = useState<{ text: string; ok: boolean } | null>(null);
+  const [heard, setHeard] = useState<{ text: string; note?: string; ok: boolean } | null>(null);
   const [trying, setTrying] = useState(false);
-  useEffect(() => setTitle(r.title), [r.title]);
-  useEffect(() => setPrompt(r.prompt), [r.prompt]);
   useEffect(() => setWords(rules.words.join(', ')), [rules.words]);
+  useEffect(() => () => { voice?.pause(); }, []);
 
-  const w = where(r, view);
-  const cooldowns = COOLDOWNS.includes(r.cooldown) ? COOLDOWNS : [...COOLDOWNS, r.cooldown].sort((a, b) => a - b);
-  const commitTitle = () => {
-    const v = title.trim().replace(/\s+/g, ' ').slice(0, 45);
-    if (!v) { setTitle(r.title); return; }
-    if (v !== r.title) onRedeem({ ...r, title: v }, true);
-  };
-  const commitPrompt = () => { const v = prompt.trim().slice(0, 200); if (v !== r.prompt) onRedeem({ ...r, prompt: v }, true); };
   const commitWords = () => {
     const list = [...new Set(words.split(/[,\n]/).map((x) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean))];
     if (list.join() !== rules.words.join()) onRules({ ...rules, words: list }, true);
@@ -244,8 +248,17 @@ function TtsSection({ redeem: r, rules, overlay, view, canEdit, onRedeem, onRule
     setTrying(true);
     try {
       const v = await api.tryRedeemTts(ch.key, m);
-      setHeard({ text: v.text, ok: true });
-      toast('Playing on your redeems overlay');
+      // Play it here too when nothing on stream would be heard.
+      const silent = !v.overlays || v.muted;
+      let note = v.muted
+        ? 'Alerts are muted, so your overlay showed it with no sound. It played here instead.'
+        : !v.overlays
+          ? 'Your redeems overlay is not open in OBS, so it played here.'
+          : `Playing on your redeems overlay${v.overlays > 1 ? `, open in ${v.overlays} places` : ''}.`;
+      if (silent && v.tts) {
+        try { await playHere(ch.key, v.tts, rules.volume); } catch { note = 'Your browser blocked the sound here. Click Play again.'; }
+      }
+      setHeard({ text: v.text, note, ok: true });
     } catch (x) {
       setHeard({ text: errorText(x), ok: false });
     } finally {
@@ -255,15 +268,12 @@ function TtsSection({ redeem: r, rules, overlay, view, canEdit, onRedeem, onRule
 
   return (
     <Sect title="Text to speech" id="tts"
-      desc="Viewers type a message when they redeem it, and Moomu reads it aloud on your redeems overlay while the words show on screen."
+      desc="How Moomu reads a viewer's message aloud on your redeems overlay. The words show on screen as they are read."
       foot="Links, your banned words from Moderation, filtered words, symbols and long nonsense words are never read. When nothing is left, the viewer gets their points back.">
-      <Row title="Text to speech redeem" desc={<span className={w.bad ? 'rd-bad' : undefined}>{r.enabled ? w.text : 'Off. Switch it on to make it on your platforms.'}</span>}>
-        <Switch label="Text to speech redeem" on={r.enabled} disabled={!canEdit} onChange={(v) => onRedeem({ ...r, enabled: v }, true)} />
-      </Row>
       <div className="rd-hear gr">
         <div className="gr-main">
           <label className="t1" htmlFor="rd-sample">Hear it</label>
-          <div className="t2">Type what a viewer might send. Moomu cleans it the same way and plays it on your redeems overlay.</div>
+          <div className="t2">Type what a viewer might send. Moomu cleans it the same way and reads it on your redeems overlay.</div>
           <form className="rd-hear-form" onSubmit={(e) => { e.preventDefault(); void hear(); }}>
             <input id="rd-sample" className="input" maxLength={500} placeholder="hello chat, check out my site example.com" value={sample}
               onChange={(e) => { setSample(e.target.value); setHeard(null); }} />
@@ -272,57 +282,29 @@ function TtsSection({ redeem: r, rules, overlay, view, canEdit, onRedeem, onRule
           {!overlay.enabled && <p className="rd-heard rd-bad">Switch on Show on stream to hear it.</p>}
           {heard && (
             <p className={'rd-heard' + (heard.ok ? '' : ' rd-bad')} role="status">
-              {heard.ok ? <>Reads: <q>{heard.text}</q></> : heard.text}
+              {heard.ok ? <>Reads: <q>{heard.text}</q> {heard.note && <span className="faint">{heard.note}</span>}</> : heard.text}
             </p>
           )}
         </div>
       </div>
-      <Row title="Name" htmlFor="rd-tts-title" desc="Up to 45 characters">
-        <input id="rd-tts-title" className="input rd-text" maxLength={45} value={title} disabled={!canEdit}
-          onChange={(e) => setTitle(e.target.value)} onBlur={commitTitle} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTitle(); } }} />
-      </Row>
-      <Row title="Description" htmlFor="rd-tts-prompt" desc="Shown to viewers when they redeem it">
-        <input id="rd-tts-prompt" className="input rd-text" maxLength={200} value={prompt} disabled={!canEdit}
-          onChange={(e) => setPrompt(e.target.value)} onBlur={commitPrompt} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitPrompt(); } }} />
-      </Row>
-      <Row title="Cost" htmlFor="rd-tts-cost" desc="In channel points">
-        <AmountField id="rd-tts-cost" value={r.cost} max={1_000_000} onChange={(n) => onRedeem({ ...r, cost: Math.max(1, n) }, false)} />
-      </Row>
-      <Row title="Cooldown" htmlFor="rd-tts-cool" desc="Before anyone can redeem it again">
-        <Select<number> id="rd-tts-cool" className="sm" value={r.cooldown} disabled={!canEdit} onChange={(v) => onRedeem({ ...r, cooldown: v }, true)}
-          options={cooldowns.map((s) => ({ value: s, label: wait(s) }))} />
-      </Row>
-      <PlatformSwitches r={r} canEdit={canEdit} onChange={(p) => onRedeem({ ...r, ...p }, true)} />
-      <Row title="Icon" desc="Shown beside the message on stream">
-        <IconPick icons={view.icons} value={iconOf(r)} label="Text to speech icon" disabled={!canEdit} onChange={(id) => onRedeem({ ...r, icon: id }, true)} />
-      </Row>
       <Row title="Say who sent it" desc={rules.readName ? '“Mia says: hello chat”' : '“hello chat”'}>
         <Switch label="Say who sent it" on={rules.readName} disabled={!canEdit} onChange={(v) => onRules({ ...rules, readName: v }, true)} />
       </Row>
+      <Row title="Voice volume" desc="Separate from the redeem sound">
+        <Slider label="Voice volume" value={rules.volume} min={0} max={100} step={5} unit="%" disabled={!canEdit}
+          onChange={(v) => onRules({ ...rules, volume: v }, false)} />
+      </Row>
       <Row title="Longest message read" desc="Longer messages stop at the last whole word">
-        <span className="ta-range rd-range">
-          <input type="range" min={20} max={300} step={10} value={rules.maxChars} disabled={!canEdit} aria-label="Longest message read"
-            onChange={(e) => onRules({ ...rules, maxChars: Number(e.target.value) }, false)} />
-          <span className="ta-value">{rules.maxChars} chars</span>
-        </span>
+        <Slider label="Longest message read" value={rules.maxChars} min={20} max={300} step={10} unit=" chars" disabled={!canEdit}
+          onChange={(v) => onRules({ ...rules, maxChars: v }, false)} />
       </Row>
-      <Row title="Voice volume" desc="Separate from the alert sound">
-        <span className="ta-range rd-range">
-          <input type="range" min={0} max={100} step={5} value={rules.volume} disabled={!canEdit} aria-label="Voice volume"
-            onChange={(e) => onRules({ ...rules, volume: Number(e.target.value) }, false)} />
-          <span className="ta-value">{rules.volume}%</span>
-        </span>
-      </Row>
-      <Row title="Play the redeem sound" desc={!overlay.sound ? 'Pick a sound under On stream first. Until then the message is read straight away.' : rules.alertSound ? 'Your redeem sound plays, then the message' : 'The message is read straight away, with no sound first'}>
-        <Switch label="Play the redeem sound" on={rules.alertSound} disabled={!canEdit} onChange={(v) => onRules({ ...rules, alertSound: v }, true)} />
+      <Row title="Play the redeem sound first" desc={!overlay.sound ? 'Pick a sound under Redeems overlay first. Until then the message is read straight away.' : rules.alertSound ? 'Your redeem sound plays, then the message' : 'The message is read straight away'}>
+        <Switch label="Play the redeem sound first" on={rules.alertSound} disabled={!canEdit} onChange={(v) => onRules({ ...rules, alertSound: v }, true)} />
       </Row>
       {rules.alertSound && overlay.sound && (
         <Row title="Wait after the sound">
-          <span className="ta-range rd-range">
-            <input type="range" min={0} max={10000} step={500} value={rules.delayMs} disabled={!canEdit} aria-label="Wait after the sound"
-              onChange={(e) => onRules({ ...rules, delayMs: Number(e.target.value) }, false)} />
-            <span className="ta-value">{(rules.delayMs / 1000).toFixed(1)} s</span>
-          </span>
+          <Slider label="Wait after the sound" value={rules.delayMs / 1000} min={0} max={10} step={0.5} unit=" s" disabled={!canEdit}
+            onChange={(v) => onRules({ ...rules, delayMs: Math.round(v * 1000) }, false)} />
         </Row>
       )}
       <div className="gr stack-sm">
@@ -342,17 +324,7 @@ function TtsSection({ redeem: r, rules, overlay, view, canEdit, onRedeem, onRule
   );
 }
 
-function PlatformSwitches({ r, canEdit, onChange }: { r: PointRedeem; canEdit: boolean; onChange(p: Partial<PointRedeem>): void }) {
-  return <>
-    <Row title="On Twitch">
-      <Switch label="On Twitch" on={r.twitch} disabled={!canEdit} onChange={(v) => onChange({ twitch: v })} />
-    </Row>
-    <Row title="On Kick">
-      <Switch label="On Kick" on={r.kick} disabled={!canEdit} onChange={(v) => onChange({ kick: v })} />
-    </Row>
-  </>;
-}
-
+/** Every redeem, text to speech included, is changed here. */
 function RedeemDrawer({ redeem, isNew, icons, canTry, onSave, onClose, onDelete }: {
   redeem: PointRedeem; isNew: boolean; icons: RedeemIcon[]; canTry: boolean; onSave(r: PointRedeem): void; onClose(): void; onDelete?(): void;
 }) {
@@ -361,6 +333,7 @@ function RedeemDrawer({ redeem, isNew, icons, canTry, onSave, onClose, onDelete 
   const [trying, setTrying] = useState(false);
   const [d, setD] = useState(redeem);
   const set = (p: Partial<PointRedeem>) => setD((x) => ({ ...x, ...p }));
+  const tts = redeem.kind === 'tts';
   const changed = isNew || JSON.stringify(d) !== JSON.stringify(redeem);
   const cooldowns = COOLDOWNS.includes(d.cooldown) ? COOLDOWNS : [...COOLDOWNS, d.cooldown].sort((a, b) => a - b);
   const ok = !!d.title.trim();
@@ -379,7 +352,7 @@ function RedeemDrawer({ redeem, isNew, icons, canTry, onSave, onClose, onDelete 
     <Drawer title={isNew ? 'New redeem' : redeem.title} icon="ev-redeem" onClose={onClose}
       foot={<>
         {onDelete && <ArmedButton className="sm danger" armedText="Click again to delete" icon="trash" onConfirm={onDelete}>Delete</ArmedButton>}
-        {!isNew && (
+        {!isNew && !tts && (
           <button className="btn sm" type="button" disabled={!canTry || changed || trying} onClick={() => void tryIt()}
             title={changed ? 'Save first, then try it' : canTry ? 'Shows a test on your redeems overlay' : 'Switch on Show on stream first'}>
             <Icon id="send" />{trying ? 'Sending…' : 'Try on stream'}
@@ -389,29 +362,39 @@ function RedeemDrawer({ redeem, isNew, icons, canTry, onSave, onClose, onDelete 
         <button className="btn sm" type="button" onClick={onClose}>Cancel</button>
         <button className="btn sm primary" type="submit" form="redeem-form" disabled={!changed || !ok}>{isNew ? 'Add redeem' : 'Save'}</button>
       </>}>
-      <form id="redeem-form" className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) onSave({ ...d, title: d.title.trim().replace(/\s+/g, ' ') }); }}>
+      <form id="redeem-form" className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) onSave({ ...d, title: d.title.trim().replace(/\s+/g, ' '), prompt: d.prompt.trim() }); }}>
+        {tts && <p className="field-hint">Viewers type a message when they redeem it, and Moomu reads it aloud. How it reads is under Text to speech on the page.</p>}
         <label className="field" htmlFor="rd-name">Name
           <input id="rd-name" className="input" maxLength={45} required autoFocus={isNew} placeholder="Hydrate" value={d.title} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <label className="field" htmlFor="rd-desc">Description
-          <input id="rd-desc" className="input" maxLength={200} placeholder="I take a drink of water on stream" value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+          <input id="rd-desc" className="input" maxLength={200} placeholder={tts ? 'Type a message and I read it aloud' : 'I take a drink of water on stream'} value={d.prompt} onChange={(e) => set({ prompt: e.target.value })} />
         </label>
         <div className="grp">
           <Row title="Cost" htmlFor="rd-cost" desc="In channel points">
             <AmountField id="rd-cost" value={d.cost} max={1_000_000} onChange={(n) => set({ cost: Math.max(1, n) })} />
           </Row>
-          <Row title="Cooldown" htmlFor="rd-cool">
+          <Row title="Cooldown" htmlFor="rd-cool" desc="Before anyone can redeem it again">
             <Select<number> id="rd-cool" className="sm" value={d.cooldown} onChange={(v) => set({ cooldown: v })}
               options={cooldowns.map((s) => ({ value: s, label: wait(s) }))} />
           </Row>
-          <Row title="Viewer adds a message" desc="Such as a song name">
-            <Switch label="Viewer adds a message" on={d.input} onChange={(v) => set({ input: v })} />
+          {!tts && (
+            <Row title="Viewer adds a message" desc="Such as a song name">
+              <Switch label="Viewer adds a message" on={d.input} onChange={(v) => set({ input: v })} />
+            </Row>
+          )}
+          {!tts && (
+            <Row title="Show only the icon" desc="On stream: the icon, who redeemed it and the reward, with no message or cost. Good for Hydrate or Stretch.">
+              <Switch label="Show only the icon" on={d.iconOnly} onChange={(v) => set({ iconOnly: v })} />
+            </Row>
+          )}
+          <Row title="On Twitch">
+            <Switch label="On Twitch" on={d.twitch} onChange={(v) => set({ twitch: v })} />
           </Row>
-          <Row title="Show only the icon" desc="On stream: the icon, who redeemed it and the reward, with no message or cost. Good for Hydrate or Stretch.">
-            <Switch label="Show only the icon" on={d.iconOnly} onChange={(v) => set({ iconOnly: v })} />
+          <Row title="On Kick">
+            <Switch label="On Kick" on={d.kick} onChange={(v) => set({ kick: v })} />
           </Row>
-          <PlatformSwitches r={d} canEdit onChange={set} />
-          <Row title="On">
+          <Row title="On" desc="Off hides it from viewers on every platform">
             <Switch label="On" on={d.enabled} onChange={(v) => set({ enabled: v })} />
           </Row>
         </div>
@@ -425,7 +408,6 @@ function RedeemDrawer({ redeem, isNew, icons, canTry, onSave, onClose, onDelete 
     </Drawer>
   );
 }
-
 
 /** Where redemptions show: their own overlay, its link and how it looks. */
 function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
@@ -462,12 +444,38 @@ function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
     if (!url) return;
     try { await navigator.clipboard.writeText(url); toast('Redeems link copied. Paste it into a Browser Source in OBS.'); } catch { toast('Your browser blocked copying. Use Open and copy its address instead.', true); }
   };
-  const secs = Math.round(o.durationMs / 1000);
+  const alerts = ch.alerts;
+  const unhold = async (a: 'unmute' | 'resume') => {
+    try { ch.setAlerts(await api.alert(ch.key, a)); toast(a === 'unmute' ? 'Alerts unmuted' : 'Alerts resumed'); } catch (x) { toast(errorText(x), true); }
+  };
+  const open = alerts?.redeemOverlaysConnected;
+  const status = open === undefined ? 'Add it to OBS as a Browser Source, 1920 by 1080, above your game.'
+    : open === 0 ? 'Not open in OBS yet. Add it as a Browser Source, 1920 by 1080, above your game.'
+      : `Open in ${open === 1 ? 'one place' : `${open} places`}.`;
 
   return (
-    <Sect title="On stream" id="on-stream"
+    <Sect title="Redeems overlay" id="on-stream"
       desc="Redemptions and text to speech show on an overlay of their own, one at a time, so they never cover your alerts."
-      foot="Long messages get smaller to fit, and stay up while they are read, up to 30 seconds. Redemptions wait their turn, and ones still waiting after 15 minutes are dropped.">
+      foot="Long messages get smaller to fit, and stay up while they are read, up to 30 seconds. Redemptions wait their turn, and ones still waiting after 15 minutes are dropped. Keep the link private: anyone with it can see your redemptions.">
+      {alerts?.muted && (
+        <Row title={<span className="rd-bad">Alerts are muted</span>} desc="Redemptions show, but their sound and text to speech stay silent until you unmute.">
+          {ch.can.moderate && <button className="btn sm" type="button" onClick={() => void unhold('unmute')}><Icon id="vol" />Unmute</button>}
+        </Row>
+      )}
+      {alerts?.paused && (
+        <Row title={<span className="rd-bad">Alerts are paused</span>} desc="Redemptions wait in line until you resume.">
+          {ch.can.moderate && <button className="btn sm" type="button" onClick={() => void unhold('resume')}><Icon id="play" />Resume</button>}
+        </Row>
+      )}
+      <Row title="Overlay link" desc={status}>
+        <span className="rd-link-btns">
+          <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy()}><Icon id="copy" />Copy link</button>
+          {url && <a className="btn sm" href={url + '&debug'} target="_blank" rel="noopener noreferrer"><Icon id="external" />Open</a>}
+        </span>
+      </Row>
+      <Row title="Show on stream" desc={o.enabled ? 'Every redemption shows, and text to speech is read aloud' : 'Off. Nothing shows, and viewers who redeem text to speech get their points back.'}>
+        <Switch label="Show on stream" on={o.enabled} disabled={!canEdit} onChange={(v) => set({ enabled: v })} />
+      </Row>
       <div className="gr rd-preview">
         <div className="rd-stage">
           <Stage code={MOOMU_REDEEMS} bg={bg} label="Redeems overlay preview" onActive={onActive} />
@@ -479,14 +487,15 @@ function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
           <BgPick value={bg} onChange={setBg} />
         </div>
       </div>
-      <Row title="Redeems overlay link" desc="Add it to OBS as a Browser Source, 1920 by 1080, above your game. It stays clear until someone redeems. Keep it private: anyone with the link can see your redemptions.">
-        <span className="rd-link-btns">
-          <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy()}><Icon id="copy" />Copy link</button>
-          {url && <a className="btn sm" href={url + '&debug'} target="_blank" rel="noopener noreferrer"><Icon id="external" />Open</a>}
-        </span>
+      <Row title="Colour" desc="The icon tile and the words as they are read">
+        <ColorPick label="Redeems colour" value={o.accent} disabled={!canEdit} onChange={(c) => set({ accent: c.toLowerCase() })} />
       </Row>
-      <Row title="Show on stream" desc={o.enabled ? 'Every redemption shows, and text to speech is read aloud' : 'Off. Nothing shows, and viewers who redeem text to speech get their points back.'}>
-        <Switch label="Show on stream" on={o.enabled} disabled={!canEdit} onChange={(v) => set({ enabled: v })} />
+      <Row title="Show what it cost">
+        <Switch label="Show what it cost" on={o.showCost} disabled={!canEdit} onChange={(v) => set({ showCost: v })} />
+      </Row>
+      <Row title="Time on screen" desc="For a redemption with no message">
+        <Slider label="Time on screen" value={Math.round(o.durationMs / 1000)} min={3} max={15} unit=" s" disabled={!canEdit}
+          onChange={(v) => set({ durationMs: v * 1000 }, false)} />
       </Row>
       <Row title="Sound" htmlFor="rd-sound" desc="Plays as each redemption shows">
         <MediaPick what="sound" id="rd-sound" value={o.sound ?? undefined} files={media} volume={o.volume} disabled={!canEdit}
@@ -495,22 +504,9 @@ function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
       </Row>
       {o.sound && (
         <Row title="Sound volume">
-          <Range label="Redeem sound volume" value={o.volume} disabled={!canEdit} onChange={(v) => set({ volume: v }, false)} />
+          <Slider label="Redeem sound volume" value={o.volume} min={0} max={100} step={5} unit="%" disabled={!canEdit} onChange={(v) => set({ volume: v }, false)} />
         </Row>
       )}
-      <Row title="Time on screen" desc="For a redemption with no message">
-        <span className="ta-range rd-range">
-          <input type="range" min={3} max={15} step={1} value={secs} disabled={!canEdit} aria-label="Time on screen"
-            onChange={(e) => set({ durationMs: Number(e.target.value) * 1000 }, false)} />
-          <span className="ta-value">{secs} s</span>
-        </span>
-      </Row>
-      <Row title="Show what it cost">
-        <Switch label="Show what it cost" on={o.showCost} disabled={!canEdit} onChange={(v) => set({ showCost: v })} />
-      </Row>
-      <Row title="Colour" desc="The icon tile and the words as they are read">
-        <ColorPick label="Redeems colour" value={o.accent} disabled={!canEdit} onChange={(c) => set({ accent: c.toLowerCase() })} />
-      </Row>
     </Sect>
   );
 }

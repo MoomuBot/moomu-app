@@ -651,7 +651,9 @@ export const api = {
   saveStore: (key: string, s: StoreSettings) => request<StoreView>('POST', `${ch(key)}/loyalty/store`, s),
   redeems: (key: string) => request<RedeemsView>('GET', `${ch(key)}/redeems`),
   saveRedeems: (key: string, s: RedeemSettings) => request<RedeemsView>('POST', `${ch(key)}/redeems`, s),
-  tryRedeemTts: (key: string, message: string) => request<{ text: string }>('POST', `${ch(key)}/redeems/test`, { message }),
+  /** `tts` is the voice's id under /tts/{key}/, `overlays` how many redeems overlays heard it. */
+  tryRedeemTts: (key: string, message: string) =>
+    request<{ text: string; tts?: string; ms?: number; overlays?: number; muted?: boolean }>('POST', `${ch(key)}/redeems/test`, { message }),
   tryRedeem: (key: string, redeem: string, message = '') =>
     request<{ text: string }>('POST', `${ch(key)}/redeems/test`, { message, redeem }),
   redemptions: (key: string, status: 'pending' | 'done', before?: number) =>

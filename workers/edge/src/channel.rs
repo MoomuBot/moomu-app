@@ -1045,7 +1045,7 @@ impl DurableObject for ChannelDo {
                     .test_redeem(&body.message, body.redeem.as_deref())
                     .await?
                 {
-                    Ok(text) => Response::from_json(&serde_json::json!({ "text": text })),
+                    Ok(view) => Response::from_json(&view),
                     Err(message) => Response::error(message, 400),
                 }
             }
@@ -2210,7 +2210,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn setting(&self, key: &str) -> Result<bool> {
+    pub(crate) fn setting(&self, key: &str) -> Result<bool> {
         let rows = self
             .sql
             .exec("SELECT value FROM settings WHERE key = ?", vec![key.into()])?
