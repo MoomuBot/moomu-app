@@ -164,7 +164,7 @@ html:is([data-area="app"], [data-area="site"]) .page :is(.tbl-head, .cols-head) 
 }
 :root:not([data-theme="light"]) .settings-side { background: var(--paper); }
 .settings-me { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 8px 16px; }
-.settings-me .avatar { width: 32px; height: 32px; flex: none; border-radius: var(--radius-sm); }
+.settings-me .avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; }
 .settings-me-name {
   min-width: 0; font: 500 14px/20px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }

@@ -652,7 +652,7 @@ a.tag:hover { background: var(--bar-hover); color: var(--ink); }
 /* ---------- Avatars: round, lilac with lilac-deep initials ---------- */
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--lilac); color: var(--lilac-deep); font-weight: 600; font-family: var(--sans); }
 .avatar.lg { width: 48px; height: 48px; }
-.avatar img { border-radius: 50%; }
+.avatar img { border-radius: inherit; }
 
 /* ---------- Twitch chat preview: stays Twitch's own dark chat ---------- */
 .twitch-chat {
