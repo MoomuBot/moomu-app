@@ -652,7 +652,7 @@ impl TipSettings {
             let f = fold(w);
             !f.is_empty() && self.tts_words.iter().any(|b| f.contains(b.as_str()))
         };
-        let name = if name.split_whitespace().any(blocked) {
+        let name = if crate::blocklist::blocked(name) || name.split_whitespace().any(blocked) {
             "Someone"
         } else {
             name
@@ -664,7 +664,12 @@ impl TipSettings {
                 !(l.starts_with("http://") || l.starts_with("https://") || l.starts_with("www."))
             })
             .collect();
-        if words.iter().any(|w| blocked(w)) {
+        // The always-on block list drops the whole message, whatever the
+        // channel's own word mode: a slur split over words has no one word
+        // to remove.
+        if crate::blocklist::blocked(message) {
+            words.clear();
+        } else if words.iter().any(|w| blocked(w)) {
             match self.tts_word_mode {
                 WordMode::Remove => words.retain(|w| !blocked(w)),
                 WordMode::Skip => words.clear(),
@@ -1424,6 +1429,23 @@ mod tests {
         s.tts_template = TTS_TEMPLATE.into();
         assert_eq!(
             s.speech("darn_it", "5 dollars", "hi").as_deref(),
+            Some("Someone tipped 5 dollars. hi")
+        );
+        // The always-on block list drops the message and hides the name.
+        let slur: String = "snttbg"
+            .chars()
+            .map(|c| match c {
+                'a'..='m' => (c as u8 + 13) as char,
+                _ => (c as u8 - 13) as char,
+            })
+            .collect();
+        let spaced: String = slur.chars().map(|c| format!("{c} ")).collect();
+        assert_eq!(
+            say(&s, &format!("hi {spaced}")).as_deref(),
+            Some("Ann tipped 5 dollars.")
+        );
+        assert_eq!(
+            s.speech(&slur.to_uppercase(), "5 dollars", "hi").as_deref(),
             Some("Someone tipped 5 dollars. hi")
         );
         s.tts_max_chars = 20;

@@ -563,7 +563,7 @@ function SpeechSettings({ draft, set }: { draft: TipSettings; set(p: Partial<Tip
         </div>
       </Row>
     </Sect>
-    <Sect title="Word filter" desc="Words that are never read aloud. Parts of words count, so “darn” also catches “darnit”. A tipper's name with one of them is read as “Someone”.">
+    <Sect title="Word filter" desc="Words that are never read aloud. Parts of words count, so “darn” also catches “darnit”. A tipper's name with one of them is read as “Someone”. Slurs and their usual misspellings are always blocked.">
       <Row label="Words" hint="Separate them with commas." stack>
         <textarea className="ta-input ta-tts-words" rows={3} value={words} placeholder="word, another word" aria-label="Filtered words"
           onChange={(e) => setWords(e.target.value)} onBlur={commitWords} />

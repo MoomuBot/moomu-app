@@ -514,6 +514,47 @@ await check('a cheer updates top labels on screen', async () => {
   await again.close();
 });
 
+await check('slurs and their disguises never reach overlays or widgets, while the dashboard still sees them', async () => {
+  // Its own channel, so the follow's alert does not join this channel's queue.
+  const bid = randomChannelId();
+  const bkey = `twitch:${bid}`;
+  // The words are kept ROT13-encoded here, as in the server's list.
+  const rot13 = (s) => s.replace(/[a-z]/gi, (c) => {
+    const b = c <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((c.charCodeAt(0) - b + 13) % 26) + b);
+  });
+  const slur = rot13('avttre');
+  const disguised = `${slur.slice(0, 3).replace('i', '1')} ${slur.slice(3).replace('e', '3')}`;
+  const feed = new Client(bkey, 'feed');
+  const widget = new Client(bkey, 'widget', 0);
+  await Promise.all([feed.opened, widget.opened]);
+  await feed.ready();
+  await widget.next((f) => f.type === 'widgets');
+
+  await sendEventSub(chatLine(bid, { text: `hey ${disguised} lol`, id: '7501', name: 'Rude' }));
+  await sendEventSub(chatLine(bid, { text: 'hello chat', id: '7502', name: 'Kind' }));
+  await feed.next((f) => f.type === 'event' && f.message === 'hello chat');
+  await widget.next((f) => f.type === 'event' && f.message === 'hello chat');
+  assert.ok(feed.frames.some((f) => f.type === 'event' && f.message?.includes(disguised)), 'the dashboard sees it');
+  assert.ok(!widget.frames.some((f) => f.type === 'event' && f.actor?.displayName === 'Rude'), 'the widget never gets it');
+
+  await sendEventSub({ subType: 'channel.follow', condition: { broadcaster_user_id: bid, moderator_user_id: bid },
+    event: { user_id: '7503', user_login: `x${slur}x`, user_name: `x${slur}x`, broadcaster_user_id: bid,
+             followed_at: new Date().toISOString() } });
+  const shown = await widget.next((f) => f.type === 'event' && f.kind === 'follow');
+  assert.equal(shown.actor.displayName, 'Someone');
+  assert.equal(shown.raw, null, 'the original payload is not sent on');
+  const seen = await feed.next((f) => f.type === 'event' && f.kind === 'follow');
+  assert.equal(seen.actor.displayName, `x${slur}x`);
+
+  const again = new Client(bkey, 'widget', 0);
+  await again.opened;
+  const data = await again.next((f) => f.type === 'widgets');
+  assert.deepEqual(data.chat.map((e) => e.message), ['hello chat']);
+  assert.ok(data.latest.concat(data.recent).filter((e) => e.kind === 'follow').every((e) => e.actor.displayName === 'Someone'));
+  await Promise.all([feed.close(), widget.close(), again.close()]);
+});
+
 await check('a wrong overlay token is refused', async () => {
   const bad = new Client(key, 'overlay', undefined, { token: 'f'.repeat(48) });
   await assert.rejects(bad.opened);

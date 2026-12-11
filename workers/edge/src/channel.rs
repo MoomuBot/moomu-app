@@ -1344,7 +1344,14 @@ impl DurableObject for ChannelDo {
                     let missed = self.head.get().saturating_sub(after);
                     truncated = missed > REPLAY_LIMIT;
                     for ev in self.events_after(after, REPLAY_LIMIT)? {
-                        send(&ws, &ServerFrame::Event(ev))?;
+                        let ev = if role == Role::Feed {
+                            Some(ev)
+                        } else {
+                            stream_copy(&ev)
+                        };
+                        if let Some(ev) = ev {
+                            send(&ws, &ServerFrame::Event(ev))?;
+                        }
                     }
                 }
                 send(
@@ -1517,9 +1524,22 @@ impl ChannelDo {
             event,
         };
         let text = serde_json::to_string(&ServerFrame::Event(stored.clone()))?;
+        // What goes on stream skips the always-on block list's words: the
+        // dashboard sees everything, overlays and widgets get a cleaned copy.
+        let on_stream = stream_copy(&stored)
+            .map(|ev| serde_json::to_string(&ServerFrame::Event(ev)))
+            .transpose()?;
         for ws in self.state.get_websockets() {
-            if socket_info(&ws).is_some_and(|i| i.role.is_some()) {
-                let _ = ws.send_with_str(&text);
+            match socket_info(&ws).and_then(|i| i.role) {
+                Some(Role::Feed) => {
+                    let _ = ws.send_with_str(&text);
+                }
+                Some(_) => {
+                    if let Some(t) = &on_stream {
+                        let _ = ws.send_with_str(t);
+                    }
+                }
+                None => {}
             }
         }
         // Top labels move with cheers and gifts, and start over when the
@@ -1840,6 +1860,8 @@ impl ChannelDo {
                 .to_array::<EventRow>()?,
         )?;
         chat.reverse();
+        let chat = chat.iter().filter_map(stream_copy).collect();
+        let latest = latest.iter().filter_map(stream_copy).collect();
         let goal = match self.widget_settings()?.goal {
             Some(g) => {
                 let sum = self.summary(g.since)?;
@@ -1860,7 +1882,10 @@ impl ChannelDo {
             None => None,
         };
         Ok(WidgetData {
-            recent: Self::rows_to_events(recent)?,
+            recent: Self::rows_to_events(recent)?
+                .iter()
+                .filter_map(stream_copy)
+                .collect(),
             latest,
             chat,
             goal,
@@ -1916,7 +1941,7 @@ impl ChannelDo {
             if let Some(r) = rows.into_iter().next().filter(|r| r.amount > 0.0) {
                 out.push(TopEntry {
                     kind: kind.into(),
-                    name: r.name,
+                    name: moomu_core::blocklist::stream_name(&r.name),
                     amount: r.amount,
                 });
             }
@@ -2190,17 +2215,31 @@ impl ChannelDo {
     }
 
     fn send_play(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
-        let mut event = self.event(event_seq)?;
-        if let Some(sp) = self.redeem_speech(&event.event) {
+        let stored = self.event(event_seq)?;
+        // Speech was made from the original; what is shown is the stream copy.
+        let speech = self.redeem_speech(&stored.event);
+        let tip_speech = self.tip_speech(&stored.event);
+        let mut event = StoredEvent {
+            event: moomu_core::blocklist::for_stream(&stored.event)
+                .unwrap_or_else(|| stored.event.clone()),
+            ..stored
+        };
+        if let Some(sp) = speech {
             // The overlay shows the words that are read, never what was typed.
             event.event.message = Some(sp.text);
             let mut view = self.alert_settings()?.view(&event.event);
             let rules = self.redeem_settings().unwrap_or_default().tts;
             view.message = event.event.message.clone();
             view.tts = Some(sp.id);
-            view.tts_delay_ms = rules.delay_ms;
+            if rules.alert_sound {
+                view.tts_delay_ms = rules.delay_ms;
+            } else {
+                // Read straight away, with no alert sound before it.
+                view.sound = None;
+                view.tts_delay_ms = 0;
+            }
             view.tts_volume = Some(rules.volume);
-            view.duration_ms = view.duration_ms.max(sp.ms + rules.delay_ms + 1500);
+            view.duration_ms = view.duration_ms.max(sp.ms + view.tts_delay_ms + 1500);
             let frame = ServerFrame::Play {
                 alert_id,
                 muted: self.setting("muted")?,
@@ -2210,7 +2249,7 @@ impl ChannelDo {
             return send(ws, &frame);
         }
         let mut view = self.alert_settings()?.view(&event.event);
-        if let Some((id, ms)) = self.tip_speech(&event.event) {
+        if let Some((id, ms)) = tip_speech {
             let s = self.tip_settings().unwrap_or_default();
             view.tts = Some(id);
             view.tts_delay_ms = s.tts_delay_ms;
@@ -2346,4 +2385,13 @@ impl ChannelDo {
         }
         Ok(())
     }
+}
+
+/// A stored event as overlays and widgets may show it on stream, or None
+/// when it is not shown (see [`moomu_core::blocklist::for_stream`]).
+fn stream_copy(ev: &StoredEvent) -> Option<StoredEvent> {
+    moomu_core::blocklist::for_stream(&ev.event).map(|event| StoredEvent {
+        event,
+        ..ev.clone()
+    })
 }
