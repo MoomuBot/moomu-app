@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "cd workers/edge && wrangler dev --port 8787",
-    "dev:test": "node tools/test-config.mjs && cd workers/edge && wrangler dev -c wrangler.test.toml --port 8787 --var TWITCH_AUTH_URL:http://localhost:8788/oauth2 --var TWITCH_API_URL:http://localhost:8788/helix --var MOOMU_LOYALTY_TICK_MS:3000 --var MOOMU_BOT_USER_ID: --var MOOMU_BOT_LOGIN: --var MOOMU_SITE: --var MOOMU_LOOKUP_URL:http://localhost:8788/lookup --var MOOMU_SE_URL:http://localhost:8788/se --var KICK_CLIENT_ID:fake-kick-client --var KICK_AUTH_URL:http://localhost:8788/kick --var KICK_API_URL:http://localhost:8788/kick/api --var MOOMU_EMAIL_OUTBOX_URL:http://localhost:8788/outbox --var MOOMU_PWNED_URL:http://localhost:8788/pwned",
+    "dev:test": "node tools/test-config.mjs && cd workers/edge && wrangler dev -c wrangler.test.toml --port 8787 --var TWITCH_AUTH_URL:http://localhost:8788/oauth2 --var TWITCH_API_URL:http://localhost:8788/helix --var MOOMU_LOYALTY_TICK_MS:3000 --var MOOMU_BOT_USER_ID: --var MOOMU_BOT_LOGIN: --var MOOMU_SITE: --var MOOMU_LOOKUP_URL:http://localhost:8788/lookup --var MOOMU_SE_URL:http://localhost:8788/se --var KICK_CLIENT_ID:fake-kick-client --var KICK_AUTH_URL:http://localhost:8788/kick --var KICK_API_URL:http://localhost:8788/kick/api --var MOOMU_EMAIL_OUTBOX_URL:http://localhost:8788/outbox --var MOOMU_PWNED_URL:http://localhost:8788/pwned --var DISCORD_API_URL:http://localhost:8788/discord/api",
     "dev:web": "vite web",
     "build:web": "tsc -p web && vite build web",
     "deploy": "cd workers/edge && wrangler deploy",

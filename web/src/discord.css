@@ -1,0 +1,72 @@
+/* The Discord page: settings beside a preview of the post. The preview is the
+   page's one bold piece: the post as the server will see it, flipped through
+   the stream's life. Its embed bar turns from blue to grey when the stream
+   ends, the page's only motion. */
+
+.discord-page .dc-layout { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 32px; align-items: start; }
+@media (max-width: 1080px) { .discord-page .dc-layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* Not connected yet: one clear way in. */
+.dc-connect { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 24px; border-radius: var(--radius-md); background: var(--sunk); }
+.dc-connect h2 { margin: 0; font: 500 20px/28px var(--sans); color: var(--ink); }
+.dc-connect > p { margin: 0; color: var(--ink-2); font-size: 15px; line-height: 22px; max-width: 48ch; }
+.dc-connect .btn.primary { min-height: 44px; }
+.dc-paste { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.dc-paste-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.dc-paste-row .input { flex: 1 1 240px; min-width: 0; min-height: 44px; }
+.dc-paste .field-hint { margin: 0; }
+
+.dc-mark { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--bar); color: var(--ink); flex: none; }
+.dc-mark svg { width: 24px; height: 24px; }
+.dc-mark.lg { width: 48px; height: 48px; }
+.dc-mark.lg svg { width: 32px; height: 32px; }
+.dc-where { gap: 16px; }
+.dc-where .gr-ctl { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Settings fields stack inside a row. */
+.discord-page .gr.dc-field { flex-direction: column; align-items: stretch; gap: 8px; }
+.discord-page .gr.dc-field .field-hint { margin: 0; }
+.discord-page .gr.dc-field code { font-family: var(--mono); font-size: 13px; color: var(--ink-2); }
+.discord-page .dc-off > .t1 { color: var(--muted); }
+.dc-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dc-chips .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: var(--radius-sm); }
+.dc-chips .chip svg { width: 16px; height: 16px; }
+
+/* The preview. */
+.dc-preview { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: var(--radius-md); background: var(--sunk); min-width: 0; }
+@media (max-width: 1080px) { .dc-preview { position: static; } }
+.dc-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.dc-label { font: 400 12px/16px var(--sans); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.dc-preview > .field-hint { margin: 0; }
+.dc-none { margin: 0; padding: 32px 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 20px; }
+
+.dc-msg { display: flex; gap: 16px; min-width: 0; }
+.dc-bot { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; flex: none; }
+.dc-bot svg { width: 24px; height: 24px; }
+.dc-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.dc-who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dc-who b { font: 500 15px/20px var(--sans); color: var(--ink); }
+.dc-app { font: 500 11px/16px var(--sans); padding: 0 4px; border-radius: var(--radius-sm); background: var(--accent); color: #fff; }
+.dc-time { font-size: 12px; line-height: 16px; color: var(--muted); }
+.dc-content { margin: 0; font-size: 15px; line-height: 22px; color: var(--ink); overflow-wrap: anywhere; }
+.dc-ping { color: var(--accent-text); background: var(--accent-soft); border-radius: var(--radius-sm); padding: 0 4px; margin-right: 4px; }
+
+.dc-embed {
+  --bar-color: var(--accent);
+  display: flex; flex-direction: column; gap: 8px; max-width: 480px; margin-top: 4px; padding: 16px; border-radius: var(--radius-sm);
+  background: var(--raised); box-shadow: inset 4px 0 0 var(--bar-color);
+  transition: box-shadow 400ms ease;
+}
+.dc-embed.ended { --bar-color: var(--edge); }
+@media (prefers-reduced-motion: reduce) { .dc-embed { transition: none; } }
+.dc-author { display: flex; align-items: center; gap: 8px; font: 500 14px/20px var(--sans); color: var(--ink); }
+.dc-author .avatar { width: 24px; height: 24px; font-size: 12px; }
+.dc-title { font: 500 16px/22px var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.dc-title.link { color: var(--accent-text); }
+.dc-embed.ended .dc-title.link { color: var(--ink); }
+.dc-desc, .dc-v { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink-2); overflow-wrap: anywhere; }
+.dc-k { display: block; font: 500 13px/20px var(--sans); color: var(--ink); }
+.dc-a { color: var(--accent-text); }
+.dc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+@media (max-width: 480px) { .dc-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dc-foot { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }

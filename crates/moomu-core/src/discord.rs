@@ -1,0 +1,714 @@
+//! Discord posts: a go-live post when the streamer goes live on any platform,
+//! the same post turned into an "ended" card when the stream is over, and a
+//! recap of the stream after it.
+//!
+//! Moomu posts through a Discord webhook, so it needs no bot in the server.
+//! The streamer gets the webhook one of two ways: the one button on the
+//! Discord page (Discord's own `webhook.incoming` sign in, where they pick
+//! the server and channel), or a webhook link they paste. Everything here is
+//! plain data: the worker sends what it builds.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::event::Platform;
+
+/// The royal blue accent, for the live post and the recap.
+pub const LIVE_COLOR: u32 = 0x2f56d6;
+/// The grey a post turns when the stream ended.
+pub const ENDED_COLOR: u32 = 0x8a8f96;
+/// The longest go-live message the streamer can write. Discord's own limit is
+/// 2000, which leaves room for the mention and long titles.
+pub const MESSAGE_MAX: usize = 500;
+/// A stream that comes back within this long after it ended is the same
+/// stream: Twitch and Kick both drop and reconnect when a connection blips.
+pub const GRACE_MS: i64 = 5 * 60_000;
+/// A stream still live after this long missed its end somewhere.
+pub const STALE_MS: i64 = 36 * 3_600_000;
+/// The platforms that can announce a stream.
+pub const PLATFORMS: [Platform; 3] = [Platform::Twitch, Platform::Kick, Platform::Youtube];
+
+pub const DEFAULT_MESSAGE: &str = "{name} is live! {title}";
+
+/// Who the go-live post pings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mention {
+    #[default]
+    None,
+    /// `@here`: people online in the channel.
+    Here,
+    /// `@everyone`.
+    Everyone,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiscordSettings {
+    /// Post when the stream goes live.
+    pub live: bool,
+    /// The go-live text, with `{name}`, `{title}`, `{category}`,
+    /// `{platforms}` and `{link}`.
+    pub message: String,
+    pub mention: Mention,
+    /// Platforms whose going live is announced.
+    pub platforms: Vec<Platform>,
+    /// Post a recap when the stream ends.
+    pub recap: bool,
+    /// Streams shorter than this get no recap (a test or a false start).
+    pub recap_min_minutes: u32,
+}
+
+impl Default for DiscordSettings {
+    fn default() -> Self {
+        Self {
+            live: true,
+            message: DEFAULT_MESSAGE.into(),
+            mention: Mention::None,
+            platforms: PLATFORMS.to_vec(),
+            recap: true,
+            recap_min_minutes: 10,
+        }
+    }
+}
+
+impl DiscordSettings {
+    /// Keep what was sent within bounds.
+    pub fn clean(mut self) -> Self {
+        self.message = self.message.trim().chars().take(MESSAGE_MAX).collect();
+        self.platforms = PLATFORMS
+            .into_iter()
+            .filter(|p| self.platforms.contains(p))
+            .collect();
+        self.recap_min_minutes = self.recap_min_minutes.min(240);
+        self
+    }
+}
+
+/// A webhook Moomu can post through.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Webhook {
+    pub id: String,
+    pub token: String,
+    #[serde(default)]
+    pub guild_id: String,
+    #[serde(default)]
+    pub channel_id: String,
+    /// The name Discord shows on the posts.
+    #[serde(default)]
+    pub name: String,
+}
+
+impl Webhook {
+    /// Where posts go, `{api}/webhooks/{id}/{token}`.
+    pub fn url(&self, api: &str) -> String {
+        format!("{api}/webhooks/{}/{}", self.id, self.token)
+    }
+}
+
+/// Read a webhook link the streamer pasted. Only Discord's own addresses are
+/// accepted, so Moomu never posts anywhere else.
+pub fn parse_webhook_url(input: &str) -> Option<(String, String)> {
+    let s = input.trim();
+    let rest = s.strip_prefix("https://")?;
+    let (host, path) = rest.split_once('/')?;
+    if !matches!(
+        host,
+        "discord.com"
+            | "discordapp.com"
+            | "ptb.discord.com"
+            | "canary.discord.com"
+            | "ptb.discordapp.com"
+            | "canary.discordapp.com"
+    ) {
+        return None;
+    }
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    let (id, token) = match parts.as_slice() {
+        ["api", "webhooks", id, token] => (*id, *token),
+        ["api", v, "webhooks", id, token] if v.starts_with('v') => (*id, *token),
+        _ => return None,
+    };
+    let id_ok = !id.is_empty() && id.len() <= 24 && id.bytes().all(|b| b.is_ascii_digit());
+    let token_ok = (20..=100).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    (id_ok && token_ok).then(|| (id.to_string(), token.to_string()))
+}
+
+/// One platform the stream is (or was) on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Spot {
+    pub platform: Platform,
+    /// Where to watch.
+    pub url: String,
+}
+
+/// What the go-live post says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub name: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub category: String,
+    /// In the order the stream went live on them.
+    pub spots: Vec<Spot>,
+    /// Unix ms.
+    pub started_at: i64,
+}
+
+fn iso(ms: i64) -> Option<String> {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// "Twitch", "Twitch and Kick", "Twitch, Kick and YouTube".
+pub fn platform_list(spots: &[Spot]) -> String {
+    let names: Vec<&str> = spots.iter().map(|s| s.platform.label()).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => (*one).into(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// "2h 14m", "45m", "under a minute".
+pub fn duration(ms: i64) -> String {
+    let m = ms.max(0) / 60_000;
+    match (m / 60, m % 60) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+/// Fill the go-live message. Links are wrapped in `<>` so Discord does not
+/// add its own preview under Moomu's card.
+pub fn fill(template: &str, live: &Live) -> String {
+    let link = live
+        .spots
+        .first()
+        .map(|s| format!("<{}>", s.url))
+        .unwrap_or_default();
+    let out = template
+        .replace("{name}", &live.name)
+        .replace("{title}", &live.title)
+        .replace("{category}", &live.category)
+        .replace("{platforms}", &platform_list(&live.spots))
+        .replace("{link}", &link);
+    // A placeholder left empty can leave stray spaces.
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn author(live: &Live) -> Value {
+    let mut a = json!({ "name": live.name });
+    if live.avatar.starts_with("https://") {
+        a["icon_url"] = json!(live.avatar);
+    }
+    a
+}
+
+fn watch_links(spots: &[Spot]) -> String {
+    spots
+        .iter()
+        .filter(|s| !s.url.is_empty())
+        .map(|s| format!("[{}]({})", s.platform.label(), s.url))
+        .collect::<Vec<_>>()
+        .join("  ·  ")
+}
+
+fn title_of(live: &Live) -> String {
+    let t = live.title.trim();
+    let t = if t.is_empty() {
+        format!("{} is live", live.name)
+    } else {
+        t.to_string()
+    };
+    t.chars().take(256).collect()
+}
+
+/// The go-live post: Moomu's card, with the streamer's message above it.
+pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
+    let mut content = fill(&s.message, live);
+    let parse: Vec<&str> = match s.mention {
+        Mention::None => vec![],
+        Mention::Here => {
+            content = format!("@here {content}");
+            vec!["everyone"]
+        }
+        Mention::Everyone => {
+            content = format!("@everyone {content}");
+            vec!["everyone"]
+        }
+    };
+    let mut embed = json!({
+        "author": author(live),
+        "title": title_of(live),
+        "color": LIVE_COLOR,
+        "footer": { "text": "Live now" },
+    });
+    if let Some(first) = live.spots.first() {
+        embed["url"] = json!(first.url);
+    }
+    if !live.category.is_empty() {
+        embed["description"] = json!(live.category);
+    }
+    let links = watch_links(&live.spots);
+    if !links.is_empty() {
+        embed["fields"] = json!([{ "name": "Watch on", "value": links }]);
+    }
+    if let Some(t) = iso(live.started_at) {
+        embed["timestamp"] = json!(t);
+    }
+    json!({
+        "content": content.trim(),
+        "embeds": [embed],
+        "allowed_mentions": { "parse": parse },
+    })
+}
+
+/// The go-live post once the stream is over: grey, with how long it ran.
+/// Editing a post pings nobody.
+pub fn ended_post(live: &Live, ended_at: i64) -> Value {
+    let mut embed = json!({
+        "author": author(live),
+        "title": title_of(live),
+        "color": ENDED_COLOR,
+        "description": format!(
+            "Streamed for {} on {}",
+            duration(ended_at - live.started_at),
+            platform_list(&live.spots)
+        ),
+        "footer": { "text": "Stream ended" },
+    });
+    if let Some(t) = iso(ended_at) {
+        embed["timestamp"] = json!(t);
+    }
+    json!({
+        "content": format!("{} was live.", live.name),
+        "embeds": [embed],
+        "allowed_mentions": { "parse": [] },
+    })
+}
+
+/// The person who did the most of something.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Top {
+    pub name: String,
+    pub amount: f64,
+}
+
+/// The numbers a recap shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RecapNumbers {
+    pub peak_viewers: Option<u64>,
+    pub avg_viewers: Option<u64>,
+    pub follows: u64,
+    pub subs: u64,
+    pub gifted: u64,
+    pub bits: u64,
+    pub raids: u64,
+    pub raiders: u64,
+    /// In `tip_currency`.
+    pub tips: f64,
+    pub tip_currency: String,
+    pub redemptions: u64,
+    pub chat_lines: u64,
+    pub chatters: u64,
+    pub top_chatter: Option<Top>,
+    pub top_cheerer: Option<Top>,
+    pub top_gifter: Option<Top>,
+}
+
+fn n(v: u64) -> String {
+    let s = v.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// No markdown or mentions out of a chatter's name.
+fn plain(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().take(40) {
+        if matches!(
+            c,
+            '*' | '_' | '~' | '`' | '|' | '>' | '\\' | '[' | ']' | '(' | ')'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.replace('@', "@\u{200b}")
+}
+
+/// The recap fields, only those with something in them.
+pub fn recap_fields(r: &RecapNumbers) -> Vec<(String, String)> {
+    let mut f: Vec<(String, String)> = Vec::new();
+    let mut put = |name: &str, v: String| f.push((name.into(), v));
+    if let Some(p) = r.peak_viewers.filter(|p| *p > 0) {
+        put("Peak viewers", n(p));
+    }
+    if let Some(a) = r.avg_viewers.filter(|a| *a > 0) {
+        put("Average viewers", n(a));
+    }
+    if r.follows > 0 {
+        put("New followers", n(r.follows));
+    }
+    if r.subs > 0 {
+        put("New subs", n(r.subs));
+    }
+    if r.gifted > 0 {
+        put("Gifted subs", n(r.gifted));
+    }
+    if r.bits > 0 {
+        put("Bits", n(r.bits));
+    }
+    if r.tips > 0.0 {
+        let cur = r.tip_currency.to_ascii_uppercase();
+        put("Tips", format!("{:.2} {cur}", r.tips).trim().to_string());
+    }
+    if r.raids > 0 {
+        let v = if r.raiders > 0 {
+            format!("{} ({} raiders)", n(r.raids), n(r.raiders))
+        } else {
+            n(r.raids)
+        };
+        put("Raids", v);
+    }
+    if r.redemptions > 0 {
+        put("Redeems", n(r.redemptions));
+    }
+    if r.chat_lines > 0 {
+        put("Chat messages", n(r.chat_lines));
+    }
+    if r.chatters > 0 {
+        put("Chatters", n(r.chatters));
+    }
+    f
+}
+
+fn thanks(r: &RecapNumbers) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(t) = &r.top_chatter {
+        out.push(format!(
+            "Most chat: **{}** ({} messages)",
+            plain(&t.name),
+            n(t.amount as u64)
+        ));
+    }
+    if let Some(t) = &r.top_gifter {
+        out.push(format!(
+            "Most gifts: **{}** ({} subs)",
+            plain(&t.name),
+            n(t.amount as u64)
+        ));
+    }
+    if let Some(t) = &r.top_cheerer {
+        out.push(format!(
+            "Most bits: **{}** ({})",
+            plain(&t.name),
+            n(t.amount as u64)
+        ));
+    }
+    out
+}
+
+/// The recap posted after the stream.
+pub fn recap_post(live: &Live, ended_at: i64, r: &RecapNumbers) -> Value {
+    let mut desc = format!(
+        "{} on {}",
+        duration(ended_at - live.started_at),
+        platform_list(&live.spots)
+    );
+    if !live.category.is_empty() {
+        desc.push_str(&format!(" · {}", live.category));
+    }
+    let mut fields: Vec<Value> = recap_fields(r)
+        .into_iter()
+        .map(|(name, value)| json!({ "name": name, "value": value, "inline": true }))
+        .collect();
+    let t = thanks(r);
+    if !t.is_empty() {
+        fields.push(json!({ "name": "Thanks to", "value": t.join("\n"), "inline": false }));
+    }
+    let mut embed = json!({
+        "author": author(live),
+        "title": "Stream recap",
+        "description": desc,
+        "color": LIVE_COLOR,
+        "fields": fields,
+    });
+    if !live.title.trim().is_empty() {
+        embed["footer"] = json!({ "text": live.title.chars().take(200).collect::<String>() });
+    }
+    if let Some(t) = iso(ended_at) {
+        embed["timestamp"] = json!(t);
+    }
+    json!({ "embeds": [embed], "allowed_mentions": { "parse": [] } })
+}
+
+/// The stream as Moomu follows it across platforms, kept between events.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Session {
+    /// The post card's contents, kept current.
+    pub live: Live,
+    /// Platforms live right now.
+    pub on: Vec<Platform>,
+    /// The go-live post, once posted.
+    pub message_id: Option<String>,
+    /// When the last platform ended; the recap waits `GRACE_MS` after it.
+    pub ended_at: Option<i64>,
+}
+
+/// What a platform going live means for the stream.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Online {
+    /// A new stream: post.
+    Started,
+    /// Another platform joined, or the same one came back: update the post.
+    Joined,
+}
+
+impl Session {
+    /// A platform went live. `fresh` is the session to start when this is a
+    /// new stream.
+    pub fn online(&mut self, spot: Spot, at: i64, fresh: Live) -> Online {
+        let back_in_time = self.ended_at.is_some_and(|e| at - e <= GRACE_MS);
+        let going = !self.on.is_empty() && at - self.live.started_at < STALE_MS;
+        if !(going || back_in_time) {
+            *self = Session {
+                live: Live {
+                    spots: vec![spot.clone()],
+                    started_at: at,
+                    ..fresh
+                },
+                on: vec![spot.platform],
+                message_id: None,
+                ended_at: None,
+            };
+            return Online::Started;
+        }
+        self.ended_at = None;
+        if !self.on.contains(&spot.platform) {
+            self.on.push(spot.platform);
+        }
+        match self
+            .live
+            .spots
+            .iter_mut()
+            .find(|s| s.platform == spot.platform)
+        {
+            Some(s) => s.url = spot.url,
+            None => self.live.spots.push(spot),
+        }
+        Online::Joined
+    }
+
+    /// A platform ended. True when that was the last one live.
+    pub fn offline(&mut self, p: Platform, at: i64) -> bool {
+        let was = !self.on.is_empty();
+        self.on.retain(|x| *x != p);
+        if was && self.on.is_empty() {
+            self.ended_at = Some(at);
+            return true;
+        }
+        false
+    }
+
+    /// When the recap is due, if the stream ended.
+    pub fn due_at(&self) -> Option<i64> {
+        self.ended_at.map(|e| e + GRACE_MS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot(p: Platform) -> Spot {
+        Spot {
+            platform: p,
+            url: format!("https://example.test/{}", p.as_str()),
+        }
+    }
+
+    fn live() -> Live {
+        Live {
+            name: "Haru".into(),
+            avatar: "https://img.test/a.png".into(),
+            title: "Ranked grind".into(),
+            category: "Valorant".into(),
+            spots: vec![spot(Platform::Twitch), spot(Platform::Kick)],
+            started_at: 1_700_000_000_000,
+        }
+    }
+
+    #[test]
+    fn webhook_links() {
+        let t = "abcdefghijklmnopqrstuvwxyz_ABCDEFG-123456";
+        let ok = format!("https://discord.com/api/webhooks/123456789012345678/{t}");
+        assert_eq!(
+            parse_webhook_url(&ok),
+            Some(("123456789012345678".into(), t.into()))
+        );
+        assert!(parse_webhook_url(&format!(
+            "https://canary.discordapp.com/api/v10/webhooks/1/{t}?wait=true"
+        ))
+        .is_some());
+        for bad in [
+            format!("http://discord.com/api/webhooks/1/{t}"),
+            format!("https://discord.com.evil.test/api/webhooks/1/{t}"),
+            format!("https://evil.test/discord.com/api/webhooks/1/{t}"),
+            format!("https://discord.com/api/webhooks/abc/{t}"),
+            format!("https://discord.com/api/webhooks/1/{t}/messages/2"),
+            "https://discord.com/api/webhooks/1/short".to_string(),
+            format!("https://user@discord.com/api/webhooks/1/{t}"),
+        ] {
+            assert_eq!(parse_webhook_url(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn filling() {
+        let l = live();
+        assert_eq!(fill(DEFAULT_MESSAGE, &l), "Haru is live! Ranked grind");
+        assert_eq!(
+            fill("{name} on {platforms} {link}", &l),
+            "Haru on Twitch and Kick <https://example.test/twitch>"
+        );
+        let no_title = Live {
+            title: String::new(),
+            ..l
+        };
+        assert_eq!(fill(DEFAULT_MESSAGE, &no_title), "Haru is live!");
+    }
+
+    #[test]
+    fn mentions() {
+        let l = live();
+        let quiet = live_post(&DiscordSettings::default(), &l);
+        assert_eq!(quiet["allowed_mentions"]["parse"], json!([]));
+        let s = DiscordSettings {
+            mention: Mention::Here,
+            ..Default::default()
+        };
+        let loud = live_post(&s, &l);
+        assert!(loud["content"].as_str().unwrap().starts_with("@here "));
+        assert_eq!(loud["allowed_mentions"]["parse"], json!(["everyone"]));
+        assert_eq!(loud["embeds"][0]["url"], "https://example.test/twitch");
+        // Editing never pings.
+        assert_eq!(
+            ended_post(&l, l.started_at)["allowed_mentions"]["parse"],
+            json!([])
+        );
+    }
+
+    #[test]
+    fn durations() {
+        assert_eq!(duration(30_000), "under a minute");
+        assert_eq!(duration(45 * 60_000), "45m");
+        assert_eq!(duration(2 * 3_600_000), "2h");
+        assert_eq!(duration(134 * 60_000), "2h 14m");
+        let l = live();
+        assert_eq!(
+            ended_post(&l, l.started_at + 134 * 60_000)["embeds"][0]["description"],
+            "Streamed for 2h 14m on Twitch and Kick"
+        );
+    }
+
+    #[test]
+    fn recap_skips_zeros() {
+        let r = RecapNumbers {
+            peak_viewers: Some(1234),
+            follows: 12,
+            tips: 5.5,
+            tip_currency: "usd".into(),
+            top_chatter: Some(Top {
+                name: "@x_y".into(),
+                amount: 40.0,
+            }),
+            ..Default::default()
+        };
+        let f = recap_fields(&r);
+        assert_eq!(
+            f,
+            vec![
+                ("Peak viewers".into(), "1,234".into()),
+                ("New followers".into(), "12".into()),
+                ("Tips".into(), "5.50 USD".into()),
+            ]
+        );
+        let l = live();
+        let post = recap_post(&l, l.started_at + 3_600_000, &r);
+        let thanks = post["embeds"][0]["fields"][3]["value"].as_str().unwrap();
+        assert_eq!(thanks, "Most chat: **@\u{200b}x\\_y** (40 messages)");
+    }
+
+    #[test]
+    fn sessions_follow_platforms() {
+        let mut s = Session::default();
+        let t0 = 1_700_000_000_000;
+        assert_eq!(
+            s.online(spot(Platform::Twitch), t0, live()),
+            Online::Started
+        );
+        assert_eq!(s.live.spots.len(), 1);
+        assert_eq!(
+            s.online(spot(Platform::Kick), t0 + 60_000, live()),
+            Online::Joined
+        );
+        assert!(!s.offline(Platform::Kick, t0 + 120_000));
+        assert!(s.offline(Platform::Twitch, t0 + 180_000));
+        assert_eq!(s.due_at(), Some(t0 + 180_000 + GRACE_MS));
+        // A blip: back within the grace, same stream.
+        assert_eq!(
+            s.online(spot(Platform::Twitch), t0 + 240_000, live()),
+            Online::Joined
+        );
+        assert_eq!(s.due_at(), None);
+        assert_eq!(s.live.started_at, t0);
+        // Ends, then a new stream hours later.
+        assert!(s.offline(Platform::Twitch, t0 + 300_000));
+        assert_eq!(
+            s.online(spot(Platform::Youtube), t0 + 300_000 + GRACE_MS + 1, live()),
+            Online::Started
+        );
+        assert_eq!(s.live.spots, vec![spot(Platform::Youtube)]);
+        // An end that never arrived: a day and a half later is a new stream.
+        assert_eq!(
+            s.online(spot(Platform::Kick), s.live.started_at + STALE_MS, live()),
+            Online::Started
+        );
+    }
+
+    #[test]
+    fn settings_are_cleaned() {
+        let s = DiscordSettings {
+            message: "x".repeat(900),
+            platforms: vec![Platform::Twitch, Platform::Tiktok, Platform::Twitch],
+            recap_min_minutes: 9999,
+            ..Default::default()
+        }
+        .clean();
+        assert_eq!(s.message.len(), MESSAGE_MAX);
+        assert_eq!(s.platforms, vec![Platform::Twitch]);
+        assert_eq!(s.recap_min_minutes, 240);
+    }
+}

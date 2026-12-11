@@ -491,6 +491,7 @@ impl DurableObject for ChannelDo {
                 | ["public", "songs"]
                 | ["play"]
                 | ["spotify-callback"]
+                | ["discord-callback"]
                 | ["link-callback"]
                 | ["adopt-link"]
                 | ["twitch-link"]
@@ -732,6 +733,16 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&serde_json::json!({ "location": location }))
             }
             (_, ["songs", rest @ ..]) => self.songs_route(req, rest).await,
+            (Method::Get, ["discord-callback"]) => {
+                let code = q.get("code").cloned().unwrap_or_default();
+                let state = q.get("state").cloned().unwrap_or_default();
+                let location = self.discord_callback(&code, &state).await?;
+                Response::from_json(&serde_json::json!({ "location": location }))
+            }
+            (_, ["discord", rest @ ..]) => {
+                let rest: Vec<&str> = rest.to_vec();
+                self.discord_route(req, &rest).await
+            }
             (Method::Get, ["viewer-media"]) => Response::from_json(&self.viewer_media_view()?),
             (Method::Post, ["viewer-media"]) => {
                 let body = req.json().await.unwrap_or(serde_json::Value::Null);
@@ -1365,6 +1376,9 @@ impl DurableObject for ChannelDo {
         if let Err(e) = self.run_youtube(now).await {
             console_error!("YouTube chat could not be read: {e}");
         }
+        if let Err(e) = self.run_discord(now).await {
+            console_error!("The stream's end could not be posted to Discord: {e}");
+        }
         if let Err(e) = self.run_viewer_media(now).await {
             console_error!("Viewer media could not move on: {e}");
         }
@@ -1700,6 +1714,11 @@ impl ChannelDo {
             }
             if let Err(e) = self.save_recap(old.started_at, received_at) {
                 console_error!("The stream summary could not be saved: {e}");
+            }
+        }
+        if !is_chat {
+            if let Err(e) = self.discord_stream(&stored.event, received_at).await {
+                console_error!("Discord could not hear about the stream: {e}");
             }
         }
         if went_live {
@@ -2479,6 +2498,7 @@ impl ChannelDo {
         let tips = self.next_tip_at()?;
         let songs = self.next_songs_at()?;
         let youtube = self.next_youtube_at()?;
+        let discord = self.next_discord_at()?;
         let media = self.next_media_at()?;
         let storage = self.state.storage();
         match alert
@@ -2491,6 +2511,7 @@ impl ChannelDo {
             .chain(tips)
             .chain(songs)
             .chain(youtube)
+            .chain(discord)
             .chain(media)
             .min()
         {

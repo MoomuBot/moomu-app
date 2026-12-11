@@ -73,6 +73,17 @@ impl ChannelDo {
         Ok(None)
     }
 
+    /// What a platform last said its title and category were.
+    pub(crate) fn current_info(&self, p: Platform) -> Result<Option<Info>> {
+        let raw_type = match p {
+            Platform::Twitch => "channel.update",
+            Platform::Kick => "kick.livestream.metadata.updated",
+            Platform::Youtube => stream_info::YOUTUBE_TYPE,
+            _ => return Ok(None),
+        };
+        self.last_info(p, raw_type)
+    }
+
     fn save_info(&self, p: Platform, info: &Info) -> Result<()> {
         self.set_config(&info_key(p), &serde_json::to_string(info)?)
     }
