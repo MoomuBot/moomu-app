@@ -87,7 +87,9 @@ export function GamesTab() {
       try {
         const v = await api.saveLoyalty(ch.key, next);
         setView((old) => (old ? { ...old, settings: v.settings } : v));
-        toast(done);
+        // A server that drops a setting it doesn't know yet is mid-update.
+        if (typeof v.settings.games.page !== 'boolean') toast('Moomu is still updating, so that did not save. Try again in a minute.', true);
+        else toast(done);
       } catch (x) {
         toast(errorText(x), true);
       }

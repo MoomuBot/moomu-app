@@ -81,7 +81,8 @@ function BetField({ id, value, onChange, min, max, balance, disabled }: {
 
 export function PointsGames({ p, signedIn }: { p: PublicProfile; signedIn: boolean }) {
   const [view, setView] = useState<View | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [seat, setSeat] = useState<string | undefined>(undefined);
   const key = useRef<string>('');
   const [busy, setBusy] = useState(false);
@@ -108,9 +109,12 @@ export function PointsGames({ p, signedIn }: { p: PublicProfile; signedIn: boole
 
   useEffect(() => {
     let live = true;
-    api.pageGames(p.login, seat).then((v) => live && take(v)).catch(() => live && setFailed(true));
+    setFailed(null);
+    api.pageGames(p.login, seat)
+      .then((v) => live && take(v))
+      .catch((x) => live && setFailed(x instanceof ApiError && x.status ? `${x.message} (${x.status})` : x instanceof Error ? x.message : 'Unknown error'));
     return () => { live = false; };
-  }, [p.login, seat, take, signedIn]);
+  }, [p.login, seat, take, signedIn, attempt]);
 
   // Counts down the wait between plays.
   const waiting = Math.max(until.slots, until.blackjack) > Date.now();
@@ -120,7 +124,14 @@ export function PointsGames({ p, signedIn }: { p: PublicProfile; signedIn: boole
     return () => clearInterval(t);
   }, [waiting]);
 
-  if (failed && !view) return <section className="card"><p className="empty">The games could not be loaded. Refresh to try again.</p></section>;
+  if (failed && !view) {
+    return (
+      <section className="card pg-failed">
+        <p className="empty">The games could not be loaded. Moomu said: {failed}</p>
+        <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+      </section>
+    );
+  }
   if (!view) return <section className="card"><SkelRows n={5} tile={false} /></section>;
   const name = view.pointsName || 'points';
   if (!view.on) return <section className="card"><p className="empty">{p.name} has not turned on the games page.</p></section>;
