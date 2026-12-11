@@ -10,7 +10,8 @@
 //! the ids `alerts` and `chat`, which the plain overlay link and
 //! `&widget=chat` show, so links made before overlays existed keep working.
 //! Any overlay can be deleted, these two included, and made again from the
-//! dashboard's New overlay menu.
+//! dashboard's New overlay menu. Moomu's own alert, Spotlight, is the one
+//! that always stays (see [`with_spotlight`]).
 //!
 //! Overlays that play alerts live on the dashboard's Alerts page. One of
 //! them is the active alert (`active`), and every alert link shows it: the
@@ -34,10 +35,25 @@ const MAX_SOUNDS: usize = 12;
 /// Code and settings for every overlay together.
 const MAX_BYTES: usize = 900_000;
 pub(crate) const BUILTINS: [&str; 2] = ["alerts", "chat"];
-/// Moomu's second alert design, with many layouts and animations. Unlike the
-/// two above it isn't made for every channel: the streamer adds it from the
-/// Alerts page, as often as they like, each with its own settings.
+/// Moomu's own full-canvas alert. Every channel has one at all times: it is
+/// put back when missing or deleted, and a new channel starts with it as the
+/// active alert. More can be added from the Alerts page, each with its own
+/// settings.
 pub(crate) const SPOTLIGHT: &str = "spotlight";
+
+/// The list with Moomu's own alert in it, first, when it was missing.
+pub(crate) fn with_spotlight(mut list: Vec<Overlay>) -> Vec<Overlay> {
+    if list.iter().any(|o| o.builtin.as_deref() == Some(SPOTLIGHT)) {
+        return list;
+    }
+    let id = if list.iter().any(|o| o.id == SPOTLIGHT) {
+        "moomu-spotlight"
+    } else {
+        SPOTLIGHT
+    };
+    list.insert(0, default_overlay(id, SPOTLIGHT));
+    list
+}
 
 /// A sound the overlay plays when something happens.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -144,8 +160,9 @@ const KINDS: [&str; 13] = [
 ];
 
 /// Check a list sent by the dashboard, and make sure both built-ins are in it.
-pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overlay>, String> {
-    if list.len() > MAX_OVERLAYS {
+pub(crate) fn validated(list: Vec<Overlay>) -> std::result::Result<Vec<Overlay>, String> {
+    let mut list = with_spotlight(list);
+    if list.len() > MAX_OVERLAYS + 1 {
         return Err(format!("Up to {MAX_OVERLAYS} overlays"));
     }
     let mut seen = std::collections::HashSet::new();
@@ -215,17 +232,29 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
     Ok(list)
 }
 
-fn default_overlay(id: &str) -> Overlay {
+fn default_overlay(id: &str, builtin: &str) -> Overlay {
     Overlay {
         id: id.into(),
-        name: if id == "chat" { "Chat" } else { "Alerts" }.into(),
-        builtin: Some(id.into()),
+        name: match builtin {
+            "chat" => "Chat",
+            SPOTLIGHT => "Spotlight",
+            _ => "Alerts",
+        }
+        .into(),
+        builtin: Some(builtin.into()),
         values: None,
         code: None,
         sounds: Vec::new(),
         resolution: None,
-        active: id == "alerts",
+        active: false,
     }
+}
+
+/// A new channel's overlays: Moomu's own alert (the active one) and the built-ins.
+fn defaults() -> Vec<Overlay> {
+    let mut list = with_spotlight(BUILTINS.iter().map(|b| default_overlay(b, b)).collect());
+    list[0].active = true;
+    list
 }
 
 /// Marks a channel whose Alerts overlay settings were moved to the Alerts
@@ -467,9 +496,10 @@ impl ChannelDo {
         let saved = self
             .config(KEY)?
             .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok());
-        Ok(with_active(saved.unwrap_or_else(|| {
-            BUILTINS.iter().map(|b| default_overlay(b)).collect()
-        })))
+        Ok(with_active(match saved {
+            Some(list) => with_spotlight(list),
+            None => defaults(),
+        }))
     }
 
     /// Save the list and send it to every overlay on screen.
@@ -484,16 +514,11 @@ impl ChannelDo {
         Ok(list)
     }
 
-    /// For the widget data: `None` until the streamer saved something, so
-    /// overlay pages keep their defaults. The active alert is marked, so the
-    /// alert link knows what to show.
+    /// For the widget data: the same list the dashboard sees, Moomu's own
+    /// alert included. The active alert is marked, so the alert link knows
+    /// what to show.
     pub(crate) fn overlays_for_widgets(&self) -> Result<Option<Value>> {
-        self.merge_alerts_once()?;
-        Ok(self
-            .config(KEY)?
-            .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok())
-            .map(with_active)
-            .and_then(|list| serde_json::to_value(list).ok()))
+        Ok(serde_json::to_value(self.overlays()?).ok())
     }
 }
 
@@ -518,7 +543,7 @@ mod tests {
     fn builtins_can_be_deleted_and_made_again() {
         let list = validated(vec![custom("a1")]).unwrap();
         let ids: Vec<_> = list.iter().map(|o| o.id.as_str()).collect();
-        assert_eq!(ids, ["a1"]);
+        assert_eq!(ids, [SPOTLIGHT, "a1"], "Moomu's own alert always stays");
         let mut again = custom("o2");
         again.builtin = Some("alerts".into());
         again.code = None;
@@ -535,10 +560,35 @@ mod tests {
         s.values = Some(serde_json::json!({ "layout": "banner" }));
         s.active = true;
         let list = validated(vec![alert("alerts"), s]).unwrap();
+        assert_eq!(
+            list.len(),
+            2,
+            "a Spotlight of the streamer's own counts as Moomu's"
+        );
         let s = &list[1];
         assert!(s.plays_alerts() && s.active && !list[0].active);
         assert!(s.code.is_none());
         assert_eq!(s.values.as_ref().unwrap()["layout"], "banner");
+    }
+
+    /// The list without the Spotlight that is put in when missing.
+    fn mine(list: Vec<Overlay>) -> Vec<Overlay> {
+        list.into_iter().filter(|o| o.id != SPOTLIGHT).collect()
+    }
+
+    #[test]
+    fn spotlight_always_stays() {
+        let mut taken = custom(SPOTLIGHT);
+        taken.code = Some(serde_json::json!({ "html": "<p>a</p>", "alerts": true }));
+        taken.active = true;
+        let list = validated(vec![taken]).unwrap();
+        assert_eq!(list[0].id, "moomu-spotlight");
+        assert_eq!(list[0].builtin.as_deref(), Some(SPOTLIGHT));
+        assert!(list[1].active, "the streamer's pick stays active");
+        let fresh = with_active(defaults());
+        assert!(fresh[0].active && fresh[0].builtin.as_deref() == Some(SPOTLIGHT));
+        assert_eq!(fresh.iter().filter(|o| o.active).count(), 1);
+        assert_eq!(validated(fresh.clone()).unwrap().len(), fresh.len());
     }
 
     fn alert(id: &str) -> Overlay {
@@ -563,22 +613,26 @@ mod tests {
         a.active = true;
         let mut b = alert("alerts");
         b.active = true;
-        let list = validated(vec![a, b]).unwrap();
+        let list = mine(validated(vec![a, b]).unwrap());
         assert!(list[0].active && !list[1].active);
         // Code that plays alerts counts; other overlays never are active.
         let mut own = custom("own");
         own.code = Some(serde_json::json!({ "html": "<p>a</p>", "alerts": true }));
         let mut chat = custom("c2");
         chat.active = true;
-        let list = validated(vec![chat, own]).unwrap();
+        let mut own2 = own.clone();
+        own2.active = true;
+        let list = mine(validated(vec![chat.clone(), own2]).unwrap());
         assert!(!list[0].active && list[1].active);
-        // Deleting the active one moves it to the next alert.
-        let list = validated(vec![custom("c3"), alert("a2")]).unwrap();
+        // With none of them picked, Moomu's own alert is.
+        let list = validated(vec![chat, own]).unwrap();
+        assert!(list[0].active && list[0].id == SPOTLIGHT);
+        // Deleting the active one moves it to the next alert, and there is
+        // always one: Moomu's own.
+        let list = mine(validated(vec![custom("c3"), alert("alerts")]).unwrap());
         assert!(list[1].active);
-        assert!(validated(vec![custom("c4")])
-            .unwrap()
-            .iter()
-            .all(|o| !o.active));
+        let list = validated(vec![custom("c4")]).unwrap();
+        assert!(list[0].active && !list[1].active);
     }
 
     #[test]
@@ -773,7 +827,7 @@ mod tests {
         sharp.resolution = Some(1440);
         let mut plain = custom("a2");
         plain.resolution = Some(1080);
-        let list = validated(vec![sharp, plain]).unwrap();
+        let list = mine(validated(vec![sharp, plain]).unwrap());
         assert_eq!(list[0].resolution, Some(1440));
         assert_eq!(list[1].resolution, None, "1080p is the default");
         let old: Overlay =
