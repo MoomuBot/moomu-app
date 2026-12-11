@@ -1,5 +1,6 @@
 // A channel's public pages. /{login} is the profile with Leaderboard and
 // Commands tabs; /c/{login} is the chat stats page that !chatstats links to.
+// /{login}/games has slots and blackjack for the channel's loyalty points.
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type ChatEmote, type ChatStats, type PublicCommands, type PublicProfile, type PublicSongs, type PublicStore } from './api';
@@ -9,6 +10,7 @@ import { Link, navigate } from './router';
 import { SiteFooter, SiteHeader } from './site';
 import { Board, Ranked, RankLookup } from './board';
 import { Avatar, Icon, num, SkelRows } from './ui';
+import { PointsGames } from './pointsGames';
 
 type Load<T> = T | null | 'missing' | 'failed';
 
@@ -79,6 +81,7 @@ const TABS = [
   { id: 'leaderboard', label: 'Leaderboard', path: '/leaderboard' },
   { id: 'commands', label: 'Commands', path: '/commands' },
   { id: 'songs', label: 'Song requests', path: '/songs' },
+  { id: 'games', label: 'Games', path: '/games' },
 ] as const;
 export type ChannelTab = (typeof TABS)[number]['id'];
 
@@ -88,7 +91,7 @@ export function ChannelPage({ login, tab, signedIn }: { login: string; tab: Chan
 
   useEffect(() => {
     const who = typeof profile === 'object' && profile ? profile.name : login;
-    const what = tab === 'profile' ? '' : tab === 'leaderboard' ? ' leaderboard' : tab === 'songs' ? ' song requests' : ' chat commands';
+    const what = tab === 'profile' ? '' : tab === 'leaderboard' ? ' leaderboard' : tab === 'songs' ? ' song requests' : tab === 'games' ? ' games' : ' chat commands';
     document.title = `${who}${what} · Moomu`;
   }, [profile, login, tab]);
 
@@ -107,7 +110,7 @@ export function ChannelPage({ login, tab, signedIn }: { login: string; tab: Chan
           <Link className="btn lg" href={`/c/${p.login}`}><Icon id="chart" />Chat Stats</Link>
         </Hero>
         <nav className="ch-tabs" aria-label={`${p.name}’s pages`}>
-          {TABS.map((t) => (
+          {TABS.filter((t) => t.id !== 'games' || p.games || tab === 'games').map((t) => (
             <Link key={t.id} href={`/${p.login}${t.path}`} current={t.id === tab}>{t.label}</Link>
           ))}
         </nav>
@@ -115,6 +118,7 @@ export function ChannelPage({ login, tab, signedIn }: { login: string; tab: Chan
         {tab === 'leaderboard' && <LeaderboardTab p={p} />}
         {tab === 'commands' && <CommandsTab p={p} />}
         {tab === 'songs' && <SongsTab p={p} />}
+        {tab === 'games' && <PointsGames p={p} signedIn={signedIn} />}
       </main>
     </Frame>
   );

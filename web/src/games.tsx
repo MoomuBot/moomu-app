@@ -192,6 +192,31 @@ export function GamesTab() {
             </li>
           );
         })}
+        <li className={'type cmd' + (open === 'page' ? ' open' : '') + (g.page ? '' : ' off')}>
+          <div className="type-row">
+            <div className="type-main">
+              <b className="cmd-name">Games page</b>
+              <span className="cmd-reply">Viewers sign in on your public page and play !slots and !blackjack with the {name} they have here.</span>
+              <span className="cmd-meta">{seconds(g.pageCooldown ?? 2)} between plays · uses the bets and payouts above</span>
+            </div>
+            <button className="btn sm ghost" type="button" aria-expanded={open === 'page'} aria-controls="game-edit-page" onClick={() => setOpen(open === 'page' ? null : 'page')}>
+              {open === 'page' ? 'Close' : ch.can.edit ? 'Edit' : 'View'}
+            </button>
+            <button className="switch" type="button" role="switch" aria-checked={g.page} aria-label="Games page" disabled={!ch.can.edit}
+              onClick={() => setGames({ page: !g.page }, `Games page ${g.page ? 'off' : 'on'}`, 0)} />
+          </div>
+          {open === 'page' && (
+            <Gate on={ch.can.edit}>
+              <div className="game-edit" id="game-edit-page">
+                <p className="builtin-usage">Open <Link href={`/${ch.login}/games`}>moomu.live/{ch.login}/games</Link></p>
+                <div className="game-fields">
+                  <div className="field"><span>Seconds between plays</span><NumberField label="Games page: seconds between plays" value={g.pageCooldown ?? 2} min={1} max={3600} onChange={(n) => setGames({ pageCooldown: n }, 'Saved Games page')} /></div>
+                </div>
+                <p className="field-hint">A game shows on the page while its switch is on and everyone can play it. Who wins is decided on Moomu's side, and {name} have no cash value.</p>
+              </div>
+            </Gate>
+          )}
+        </li>
         <li className={'type cmd' + (open === 'raffle' ? ' open' : '') + (s.raffle.enabled ? '' : ' off')}>
           <div className="type-row">
             <div className="type-main">

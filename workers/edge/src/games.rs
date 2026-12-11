@@ -208,7 +208,7 @@ impl ChannelDo {
                     }
                     Ok(Some(line))
                 }
-                Play::Done { back, line } => {
+                Play::Done { back, line, .. } => {
                     if let (false, Some(w)) = (dry, who) {
                         self.clear_config(&key)?;
                         if back > 0 {

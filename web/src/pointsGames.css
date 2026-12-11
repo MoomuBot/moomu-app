@@ -1,0 +1,62 @@
+/* The Games tab on a channel page. Greys and the one blue accent only; the
+ * reels landing one after another is the page's one moment of motion. */
+.pg { gap: 24px; }
+.pg-head { align-items: flex-end; }
+.pg-wallet { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.pg-wallet b { font-size: 24px; line-height: 32px; font-weight: 500; color: var(--ink); }
+
+.pg-signin { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 24px; }
+.pg-signin h3 { font: 500 16px/24px var(--head); color: var(--ink); }
+.pg-signin p { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--muted); max-width: 480px; }
+
+.pg-games { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 24px; align-items: start; }
+.pg-game .card-body { display: flex; flex-direction: column; gap: 16px; }
+
+/* Slots: three windows, each a symbol that drops in and settles */
+.pg-reels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); }
+.pg-reel { display: grid; place-items: center; aspect-ratio: 1; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); color: var(--ink); overflow: hidden; }
+.pg-sym { width: 56%; height: 56%; }
+.pg-reel.land .pg-sym { animation: pg-land 520ms cubic-bezier(.2, 1.4, .4, 1) both; animation-delay: calc(var(--i) * 160ms); }
+@keyframes pg-land {
+  0% { transform: translateY(-120%); opacity: 0; filter: blur(2px); }
+  60% { opacity: 1; filter: blur(0); }
+  100% { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .pg-reel.land .pg-sym { animation: none; } }
+:root[data-motion="reduce"] .pg-reel.land .pg-sym { animation: none; }
+
+/* Blackjack */
+.pg-table { display: flex; flex-direction: column; gap: 16px; min-height: 216px; justify-content: center; padding: 16px; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); }
+.pg-idle { text-align: center; font-size: 14px; line-height: 20px; color: var(--muted); }
+.pg-hand { display: flex; flex-direction: column; gap: 8px; }
+.pg-hand-head { display: flex; justify-content: space-between; font-size: 13px; line-height: 20px; color: var(--muted); }
+.pg-hand-head b { color: var(--ink); font-weight: 500; }
+.pg-cards { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.pg-card { display: grid; place-items: center; width: 48px; height: 64px; border-radius: 8px; background: var(--raised); border: 1px solid var(--edge); color: var(--ink); font: 500 20px/1 var(--head); }
+.pg-card.back { background: repeating-linear-gradient(45deg, var(--bar), var(--bar) 4px, var(--bar-hover) 4px, var(--bar-hover) 8px); border-color: var(--line); }
+
+/* Bets and buttons */
+.pg-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.pg-controls > .btn { min-width: 128px; min-height: 44px; }
+.pg-bet { display: grid; grid-template-columns: auto; gap: 8px; }
+.pg-bet label { font-size: 13px; line-height: 20px; color: var(--muted); }
+.pg-bet .input { width: 160px; min-height: 44px; }
+.pg-quick { display: flex; gap: 8px; }
+.pg-quick .btn { min-height: 44px; }
+.pg-moves { display: flex; gap: 8px; }
+.pg-moves .btn { min-width: 96px; min-height: 44px; }
+.pg-stake { font-size: 14px; line-height: 20px; color: var(--muted); }
+.pg-stake b { color: var(--ink); font-weight: 500; }
+.pg-note { min-height: 24px; font-size: 15px; line-height: 24px; color: var(--ink); font-weight: 500; }
+.pg-note.bad { color: var(--danger); font-weight: 400; }
+.pg-fine { font-size: 13px; line-height: 20px; color: var(--muted); }
+.pg-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pg-foot svg { width: 16px; height: 16px; flex: none; }
+.pg-foot a { color: var(--accent-text); }
+
+@media (max-width: 560px) {
+  .pg-head { align-items: flex-start; }
+  .pg-wallet { align-items: flex-start; }
+  .pg-controls > .btn { width: 100%; }
+  .pg-bet .input { width: 100%; }
+}
