@@ -1,0 +1,220 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"Name": "Moomu",
+	"Version": "1.0.0.0",
+	"Author": "Moomu",
+	"Description": "Run your Moomu channel from Stream Deck: shoutouts, clips, ads, chat messages, and skipping songs, alerts and redeems. Sign in to Moomu once from any key's settings.",
+	"Actions": [
+		{
+			"Name": "Shoutout",
+			"UUID": "live.moomu.streamdeck.shoutout",
+			"Icon": "imgs/actions/shoutout/icon",
+			"Tooltip": "Shouts out the streamer you type in this key's settings.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/shoutout/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Shoutout"
+				}
+			]
+		},
+		{
+			"Name": "Clip",
+			"UUID": "live.moomu.streamdeck.clip",
+			"Icon": "imgs/actions/clip/icon",
+			"Tooltip": "Clips the last moments of your stream, and can post the link in chat.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/clip/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Clip"
+				}
+			]
+		},
+		{
+			"Name": "Run ad",
+			"UUID": "live.moomu.streamdeck.ad",
+			"Icon": "imgs/actions/ad/icon",
+			"Tooltip": "Runs a Twitch ad of the length you pick in this key's settings.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/ad/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Run ad"
+				}
+			]
+		},
+		{
+			"Name": "Chat message",
+			"UUID": "live.moomu.streamdeck.chat",
+			"Icon": "imgs/actions/chat/icon",
+			"Tooltip": "Sends the message you type in this key's settings to chat as Moomu's bot.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/chat/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Say"
+				}
+			]
+		},
+		{
+			"Name": "Skip song",
+			"UUID": "live.moomu.streamdeck.skip-song",
+			"Icon": "imgs/actions/skip-song/icon",
+			"Tooltip": "Skips the song request playing now.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/skip-song/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Skip song"
+				}
+			]
+		},
+		{
+			"Name": "Skip alert",
+			"UUID": "live.moomu.streamdeck.skip-alert",
+			"Icon": "imgs/actions/skip-alert/icon",
+			"Tooltip": "Skips the alert on screen now, with its text to speech.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/skip-alert/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Skip alert"
+				}
+			]
+		},
+		{
+			"Name": "Skip redeem",
+			"UUID": "live.moomu.streamdeck.skip-redeem",
+			"Icon": "imgs/actions/skip-redeem/icon",
+			"Tooltip": "Skips the point redemption playing now, text to speech included.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/skip-redeem/key",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Skip redeem"
+				}
+			]
+		},
+		{
+			"Name": "Pause alerts",
+			"UUID": "live.moomu.streamdeck.pause-alerts",
+			"Icon": "imgs/actions/pause-alerts/icon",
+			"Tooltip": "Pauses alerts so they wait in line. Press again to let them play.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/pause-alerts/key",
+					"Name": "Alerts playing",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Pause"
+				},
+				{
+					"Image": "imgs/actions/pause-alerts/key-on",
+					"Name": "Alerts paused",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Paused"
+				}
+			],
+			"DisableAutomaticStates": true
+		},
+		{
+			"Name": "Mute alerts",
+			"UUID": "live.moomu.streamdeck.mute-alerts",
+			"Icon": "imgs/actions/mute-alerts/icon",
+			"Tooltip": "Mutes alert sound and text to speech. Press again to turn the sound back on.",
+			"PropertyInspectorPath": "ui/key.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/mute-alerts/key",
+					"Name": "Sound on",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Mute"
+				},
+				{
+					"Image": "imgs/actions/mute-alerts/key-on",
+					"Name": "Muted",
+					"ShowTitle": true,
+					"TitleAlignment": "bottom",
+					"Title": "Muted"
+				}
+			],
+			"DisableAutomaticStates": true
+		}
+	],
+	"Category": "Moomu",
+	"CategoryIcon": "imgs/plugin/category",
+	"CodePath": "bin/plugin.js",
+	"Icon": "imgs/plugin/marketplace",
+	"SDKVersion": 3,
+	"Software": {
+		"MinimumVersion": "7.1"
+	},
+	"OS": [
+		{
+			"Platform": "mac",
+			"MinimumVersion": "12"
+		},
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
+		}
+	],
+	"Nodejs": {
+		"Version": "24"
+	},
+	"UUID": "live.moomu.streamdeck"
+}

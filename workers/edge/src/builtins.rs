@@ -856,19 +856,32 @@ impl ChannelDo {
     /// `!clip`, or `!clip` and a title: everything after the command, as
     /// typed, becomes the clip's title on Twitch.
     async fn clip(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
-        if self.uptime_ms()?.is_none() {
-            return Ok("Clips can only be made while the stream is live.".into());
-        }
         let title: String = args.join(" ").trim().chars().take(CLIP_TITLE_MAX).collect();
         if ask.dry {
+            if self.uptime_ms()?.is_none() {
+                return Ok("Clips can only be made while the stream is live.".into());
+            }
             return Ok(if title.is_empty() {
                 "A clip would be made now. The test chat does not make real clips.".into()
             } else {
                 format!("A clip called \"{title}\" would be made now. The test chat does not make real clips.")
             });
         }
+        Ok(self.clip_now(&title).await?.1)
+    }
+
+    /// Make a clip now, titled when `title` is not empty: whether Twitch
+    /// made it, and the words for chat. Used by `!clip` and Stream Deck.
+    pub(crate) async fn clip_now(&self, title: &str) -> Result<(bool, String)> {
+        if self.uptime_ms()?.is_none() {
+            return Ok((
+                false,
+                "Clips can only be made while the stream is live.".into(),
+            ));
+        }
+        let title: String = title.trim().chars().take(CLIP_TITLE_MAX).collect();
         let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok("Moomu has not heard from this channel yet.".into());
+            return Ok((false, "Moomu has not heard from this channel yet.".into()));
         };
         // MoomuBot makes the clip, so Twitch credits it and not the streamer.
         // A channel that limits who can clip (followers or subscribers only)
@@ -879,7 +892,7 @@ impl ChannelDo {
                 self.forget_token("clips");
             }
             if made.id.is_some() || made.status == 404 {
-                return Ok(made.words());
+                return Ok((made.id.is_some(), made.words()));
             }
             console_log!(
                 "The bot could not clip ({}), trying the streamer's permission",
@@ -888,13 +901,13 @@ impl ChannelDo {
         }
         let token = match self.commands_token().await? {
             Ok(t) => t,
-            Err(m) => return Ok(m),
+            Err(m) => return Ok((false, m)),
         };
         let made = self.request_clip(&token, &broadcaster, &title).await?;
         if made.status == 401 {
             self.forget_token("commands");
         }
-        Ok(made.words())
+        Ok((made.id.is_some(), made.words()))
     }
 
     /// Ask Twitch for a clip, titled when `title` is not empty. A title that

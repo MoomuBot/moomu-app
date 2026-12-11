@@ -2170,6 +2170,50 @@ if (!fake || !usesFake) {
     assert.equal((await token('nonsense')).status, 404);
   });
 
+  await check('Stream Deck keys act through the app token, never without it', async () => {
+    const bearer = { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' };
+    const deck = async (action, body, headers = bearer) => {
+      const res = await fetch(`${BASE}/v1/channels/${ownKey}/deck/${action}`, { method: 'POST', headers, body: JSON.stringify(body ?? {}) });
+      return { status: res.status, body: res.status === 200 ? await res.json() : null };
+    };
+    assert.equal((await deck('chat', { text: 'hi' }, { 'Content-Type': 'application/json' })).status, 401, 'needs a sign in');
+    assert.equal((await fetch(`${BASE}/v1/channels/${key}/deck/chat`, { method: 'POST', headers: bearer, body: '{}' })).status, 403, 'only own channels');
+    assert.equal((await deck('nonsense')).status, 404);
+
+    const base = `/v1/channels/${ownKey}`;
+    const bot = (await (await fetch(`${BASE}${base}/bot`, { headers: bearer })).json()).settings;
+    const setBot = (enabled) => fetch(`${BASE}${base}/bot`, { method: 'POST', headers: bearer, body: JSON.stringify({ ...bot, enabled }) });
+    try {
+      await setBot(false);
+      assert.equal((await deck('chat', { text: 'hello' })).body.ok, false, 'the bot is off');
+      await setBot(true);
+      assert.equal((await deck('chat', { text: '   ' })).body.ok, false, 'an empty line');
+      const before = fake.state.chatSent.length;
+      const said = await deck('chat', { text: 'Be right back\nfolks' });
+      assert.deepEqual(said.body, { ok: true, message: 'Sent.' });
+      assert.equal(fake.state.chatSent.at(-1).message, 'Be right back folks');
+      assert.equal(fake.state.chatSent.length, before + 1);
+
+      const nobody = await deck('shoutout', { login: 'no_such_streamer_here' });
+      assert.equal(nobody.body.ok, false);
+      assert.match(nobody.body.message, /no one called/);
+      assert.equal((await deck('shoutout', {})).body.ok, false, 'needs a name');
+      fake.state.users.set('deckpal', { id: '8311', login: 'deckpal', display_name: 'DeckPal', profile_image_url: '' });
+      const so = await deck('shoutout', { login: 'https://twitch.tv/DeckPal/' });
+      assert.equal(so.body.ok, true);
+      assert.match(so.body.message, /DeckPal/);
+      assert.equal(fake.state.chatSent.at(-1).message, so.body.message, 'the line goes to chat');
+
+      const ad = await deck('ad', { length: 60 });
+      assert.deepEqual(ad.body, { ok: true, message: 'Running a 60 second ad.' });
+      assert.deepEqual(fake.state.commercials.at(-1), { broadcaster_id: FAKE_USER.id, length: 60 });
+      await deck('ad', { length: 900 });
+      assert.equal(fake.state.commercials.at(-1).length, 180, 'kept to Twitch\'s longest');
+    } finally {
+      await setBot(bot.enabled);
+    }
+  });
+
   await check('denying an app, and removing one, both stop it', async () => {
     const d = await startDevice();
     const deny = await fetch(`${BASE}/v1/device`, {

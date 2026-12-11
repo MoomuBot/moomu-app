@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Moomu key</title>
+		<style>
+			/* Stream Deck's own panel colours, with Moomu's one blue on the main action. */
+			:root {
+				--ground: #2d2d2d;
+				--field: #3d3d3d;
+				--line: #4a4a4a;
+				--text: #e6e6e6;
+				--muted: #a3a3a3;
+				--accent: #3a5fd9;
+				--accent-hover: #4a6de3;
+				--focus: #7d9bff;
+				--danger: #ff8577;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				padding: 16px;
+				background: var(--ground);
+				color: var(--text);
+				font: 13px/20px "Segoe UI", "Helvetica Neue", Helvetica, sans-serif;
+			}
+			section + section {
+				margin-top: 24px;
+			}
+			h2 {
+				margin: 0 0 8px;
+				font-size: 12px;
+				line-height: 16px;
+				font-weight: 600;
+				color: var(--muted);
+			}
+			p {
+				margin: 0 0 8px;
+			}
+			.muted {
+				color: var(--muted);
+			}
+			.error {
+				color: var(--danger);
+			}
+			label {
+				display: block;
+				margin: 0 0 4px;
+			}
+			.field + .field {
+				margin-top: 16px;
+			}
+			input[type="text"],
+			select,
+			textarea {
+				width: 100%;
+				min-height: 32px;
+				padding: 4px 8px;
+				border: 1px solid var(--line);
+				border-radius: 4px;
+				background: var(--field);
+				color: var(--text);
+				font: inherit;
+			}
+			textarea {
+				min-height: 64px;
+				resize: vertical;
+			}
+			.check {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+				min-height: 32px;
+				margin: 0;
+			}
+			.check input {
+				width: 16px;
+				height: 16px;
+				margin: 0;
+			}
+			button {
+				min-height: 32px;
+				padding: 4px 16px;
+				border: 1px solid var(--line);
+				border-radius: 4px;
+				background: var(--field);
+				color: var(--text);
+				font: inherit;
+				font-weight: 600;
+				cursor: pointer;
+			}
+			button.primary {
+				border-color: var(--accent);
+				background: var(--accent);
+				color: #ffffff;
+			}
+			button.primary:hover {
+				background: var(--accent-hover);
+			}
+			button:focus-visible,
+			input:focus-visible,
+			select:focus-visible,
+			textarea:focus-visible {
+				outline: 2px solid var(--focus);
+				outline-offset: 2px;
+			}
+			.row {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px;
+				margin-top: 8px;
+			}
+			/* The sign-in code is the one thing to read off this panel, so it is big. */
+			.code {
+				margin: 8px 0;
+				padding: 8px 0;
+				border-top: 1px solid var(--line);
+				border-bottom: 1px solid var(--line);
+				font: 600 28px/40px ui-monospace, Menlo, Consolas, monospace;
+				letter-spacing: 0.12em;
+				text-align: center;
+			}
+			[hidden] {
+				display: none !important;
+			}
+		</style>
+	</head>
+
+	<body>
+		<section id="account" aria-live="polite">
+			<h2>Moomu account</h2>
+
+			<div id="signed-out" hidden>
+				<p>Sign in once and every Moomu key on this Stream Deck works.</p>
+				<button type="button" class="primary" data-send="signin">Sign in to Moomu</button>
+				<p class="muted" style="margin-top: 8px">This opens moomu.live in your browser. Sign in there and allow Stream Deck.</p>
+			</div>
+
+			<div id="waiting" hidden>
+				<p>Allow Stream Deck on moomu.live. The page should show this code:</p>
+				<div class="code" id="code"></div>
+				<div class="row">
+					<button type="button" id="reopen">Open moomu.live again</button>
+					<button type="button" data-send="cancel">Cancel</button>
+				</div>
+			</div>
+
+			<div id="signed-in" hidden>
+				<p>Signed in<span id="who"></span>.</p>
+				<div class="field" id="channel-field">
+					<label for="channel">Channel these keys run on</label>
+					<select id="channel"></select>
+				</div>
+				<p class="muted" id="no-channel" hidden>This account doesn't run or help on a channel yet.</p>
+				<div class="row">
+					<button type="button" data-send="signout">Sign out</button>
+				</div>
+				<p class="muted" style="margin-top: 8px">To take access away completely, remove Stream Deck under Settings, Connected apps on moomu.live.</p>
+			</div>
+
+			<p class="error" id="error" hidden></p>
+		</section>
+
+		<section id="settings">
+			<h2>This key</h2>
+
+			<div data-for="shoutout" hidden>
+				<div class="field">
+					<label for="login">Who to shout out</label>
+					<input type="text" id="login" data-setting="login" placeholder="Their channel name" maxlength="60" autocomplete="off" spellcheck="false" />
+				</div>
+				<p class="muted" style="margin-top: 8px">A pasted link to their channel works too.</p>
+			</div>
+
+			<div data-for="clip" hidden>
+				<div class="field">
+					<label for="title">Clip title</label>
+					<input type="text" id="title" data-setting="title" placeholder="Leave empty for your stream title" maxlength="100" />
+				</div>
+				<div class="field">
+					<label class="check"><input type="checkbox" data-setting="post" data-default="true" /> Post the clip link in chat</label>
+				</div>
+			</div>
+
+			<div data-for="ad" hidden>
+				<div class="field">
+					<label for="length">Ad length</label>
+					<select id="length" data-setting="length" data-default="30">
+						<option value="30">30 seconds</option>
+						<option value="60">1 minute</option>
+						<option value="90">1 minute 30 seconds</option>
+						<option value="120">2 minutes</option>
+						<option value="150">2 minutes 30 seconds</option>
+						<option value="180">3 minutes</option>
+					</select>
+				</div>
+				<p class="muted" style="margin-top: 8px">Ads run on Twitch.</p>
+			</div>
+
+			<div data-for="chat" hidden>
+				<div class="field">
+					<label for="text">Message</label>
+					<textarea id="text" data-setting="text" maxlength="200" placeholder="What Moomu's bot says in chat"></textarea>
+				</div>
+				<p class="muted" style="margin-top: 8px">Goes to every platform you switched on for chat.</p>
+			</div>
+
+			<p data-for="skip-song" class="muted" hidden>Skips the song request playing now.</p>
+			<p data-for="skip-alert" class="muted" hidden>Skips the alert on screen now, with its text to speech.</p>
+			<p data-for="skip-redeem" class="muted" hidden>Skips the point redemption playing now, text to speech included.</p>
+			<p data-for="pause-alerts" class="muted" hidden>Alerts wait in line while paused. The key turns light while they're paused, even when you pause from the dashboard.</p>
+			<p data-for="mute-alerts" class="muted" hidden>Mutes alert sound and text to speech. The key turns light while muted.</p>
+
+			<p id="last" class="muted" style="margin-top: 16px" hidden></p>
+		</section>
+
+		<script>
+			// Talks to Stream Deck over its local socket: settings for this key,
+			// and account messages to and from the plugin, which does the sign in.
+			let socket;
+			let uuid;
+			let actionUuid;
+			let settings = {};
+			let pendingUrl = "";
+
+			const $ = (id) => document.getElementById(id);
+
+			function send(event, extra) {
+				if (socket && socket.readyState === WebSocket.OPEN) {
+					socket.send(JSON.stringify({ event, context: uuid, action: actionUuid, ...extra }));
+				}
+			}
+
+			function toPlugin(payload) {
+				send("sendToPlugin", { payload });
+			}
+
+			function saveSettings() {
+				send("setSettings", { payload: settings });
+			}
+
+			function showSettings() {
+				for (const el of document.querySelectorAll("[data-setting]")) {
+					const key = el.dataset.setting;
+					const value = key in settings ? settings[key] : el.dataset.default;
+					if (el.type === "checkbox") el.checked = value === undefined ? false : String(value) !== "false";
+					else el.value = value === undefined ? "" : String(value);
+				}
+			}
+
+			function readField(el) {
+				if (el.type === "checkbox") return el.checked;
+				if (el.dataset.setting === "length") return Number(el.value);
+				return el.value;
+			}
+
+			function showStatus(s) {
+				const signedIn = !!s.signedIn;
+				pendingUrl = s.pending ? s.pending.url : "";
+				$("signed-out").hidden = signedIn || !!s.pending;
+				$("waiting").hidden = !s.pending;
+				$("signed-in").hidden = !signedIn || !!s.pending;
+				$("code").textContent = s.pending ? s.pending.code : "";
+				$("who").textContent = s.who ? ` as ${s.who}` : "";
+
+				const select = $("channel");
+				select.replaceChildren(
+					...s.channels.map((c) => {
+						const o = document.createElement("option");
+						o.value = c.key;
+						o.textContent = c.label;
+						o.selected = c.key === s.channel;
+						return o;
+					}),
+				);
+				$("channel-field").hidden = s.channels.length === 0;
+				select.disabled = s.channels.length < 2;
+				$("no-channel").hidden = !signedIn || s.channels.length > 0;
+
+				$("error").hidden = !s.error;
+				$("error").textContent = s.error || "";
+				$("last").hidden = !s.last;
+				$("last").textContent = s.last ? `Last press: ${s.last}` : "";
+			}
+
+			window.connectElgatoStreamDeckSocket = (port, inUuid, registerEvent, _info, actionInfo) => {
+				uuid = inUuid;
+				const info = JSON.parse(actionInfo);
+				actionUuid = info.action;
+				settings = (info.payload && info.payload.settings) || {};
+				const kind = actionUuid.split(".").pop();
+				for (const el of document.querySelectorAll("[data-for]")) el.hidden = el.dataset.for !== kind;
+				showSettings();
+
+				socket = new WebSocket(`ws://127.0.0.1:${port}`);
+				socket.onopen = () => {
+					socket.send(JSON.stringify({ event: registerEvent, uuid }));
+					toPlugin({ type: "hello" });
+				};
+				socket.onmessage = (msg) => {
+					const data = JSON.parse(msg.data);
+					if (data.event === "didReceiveSettings") {
+						settings = data.payload.settings || {};
+						showSettings();
+					} else if (data.event === "sendToPropertyInspector" && data.payload && data.payload.type === "status") {
+						showStatus(data.payload);
+					}
+				};
+			};
+
+			for (const el of document.querySelectorAll("[data-setting]")) {
+				el.addEventListener(el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input", () => {
+					settings = { ...settings, [el.dataset.setting]: readField(el) };
+					saveSettings();
+				});
+			}
+			for (const el of document.querySelectorAll("[data-send]")) {
+				el.addEventListener("click", () => toPlugin({ type: el.dataset.send }));
+			}
+			$("reopen").addEventListener("click", () => {
+				// Only ever the address the plugin got from moomu.live for this sign in.
+				if (pendingUrl.startsWith("https://moomu.live/")) send("openUrl", { payload: { url: pendingUrl } });
+			});
+			$("channel").addEventListener("change", (e) => toPlugin({ type: "channel", key: e.target.value }));
+		</script>
+	</body>
+</html>

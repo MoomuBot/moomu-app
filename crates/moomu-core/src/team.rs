@@ -85,6 +85,8 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
                 | ["songs", "skip" | "add" | "clear" | "unban"]
                 | ["songs", _, "remove"]
                 | ["bot", "counters", _, "set"]
+                // Stream Deck keys a moderator could do in chat (!so, !clip).
+                | ["deck", "shoutout" | "clip"]
                 // Trying a message changes nothing.
                 | ["bot", "try"]
                 | ["moderation", "try"]
@@ -131,6 +133,12 @@ mod tests {
         assert!(can(Role::Moderator, true, "bot/quotes"));
         assert!(can(Role::Moderator, true, "bot/counters/deaths/set"));
         assert!(can(Role::Moderator, true, "bot/try"));
+        assert!(can(Role::Moderator, true, "deck/shoutout"));
+        assert!(can(Role::Moderator, true, "deck/clip"));
+        assert!(!can(Role::Moderator, true, "deck/ad"));
+        assert!(!can(Role::Moderator, true, "deck/chat"));
+        assert!(can(Role::Editor, true, "deck/ad"));
+        assert!(!can(Role::Viewer, true, "deck/shoutout"));
         assert!(!can(Role::Editor, true, "bot/ask"));
         assert!(!can(Role::Moderator, true, "bot/timers/t1/send"));
         assert!(!can(Role::Moderator, true, "bot"));

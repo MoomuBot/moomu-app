@@ -724,6 +724,7 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&serde_json::json!({ "location": location }))
             }
             (_, ["songs", rest @ ..]) => self.songs_route(req, rest).await,
+            (Method::Post, ["deck", action]) => self.deck(req, action).await,
             (Method::Get, ["link-callback"]) => {
                 let get = |k: &str| q.get(k).cloned().unwrap_or_default();
                 let location = self

@@ -57,6 +57,8 @@ export function startFakeTwitch(port = FAKE_PORT) {
     noClipping: [],
     // Twitch shoutout cards Moomu sent: the query of each.
     shoutouts: [],
+    // Ad breaks Moomu started: { broadcaster_id, length }.
+    commercials: [],
     // Scopes authorize may grant: what was asked for, limited to these.
     // Tests narrow it to check "scopes".
     grant: [...SCOPES, ...MOD_SCOPES, ...LOYALTY_SCOPES, ...COMMAND_SCOPES, ...APP_SCOPES, REDEEM_SCOPE],
@@ -433,6 +435,13 @@ export function startFakeTwitch(port = FAKE_PORT) {
         if (state.noClipping?.includes(clipper)) return json(res, 403, { message: 'clipping is restricted' });
         state.clips.push({ broadcaster: url.searchParams.get('broadcaster_id'), by: clipper, title: url.searchParams.get('title') });
         return json(res, 202, { data: [{ id: 'FakeClipSlug', edit_url: 'https://clips.twitch.tv/FakeClipSlug/edit' }] });
+      }
+      if (path === '/channels/commercial' && req.method === 'POST') {
+        if (isApp || !state.userTokens.get(token).includes('channel:edit:commercial')) return json(res, 401, { message: 'missing scope channel:edit:commercial' });
+        const b = JSON.parse(body);
+        if (b.broadcaster_id !== FAKE_USER.id) return json(res, 403, { message: 'not your channel' });
+        state.commercials.push(b);
+        return json(res, 200, { data: [{ length: Math.min(b.length, 180), message: '', retry_after: 480 }] });
       }
       if (path === '/chat/emotes') return json(res, 200, { data: [{ name: 'mapleHi' }, { name: 'mapleGG' }] });
       if (path === '/channel_points/custom_rewards' || path === '/channel_points/custom_rewards/redemptions') {

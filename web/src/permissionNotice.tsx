@@ -16,7 +16,7 @@ const WHAT: Record<Grant, string> = {
   moderation: 'moderation',
   loyalty: 'points for viewers who only watch',
   alerts: 'charity, hype train, poll and ad break announcements',
-  apps: 'Moomu Chat and Moomu Control',
+  apps: 'Moomu Chat, Moomu Control and Stream Deck',
   redeems: 'channel point redeems',
 };
 const ORDER: Grant[] = ['commands', 'moderation', 'alerts', 'loyalty', 'redeems', 'apps'];
