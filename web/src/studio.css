@@ -209,4 +209,4 @@
 }
 .on-badge .queue-dot.on { background: var(--accent-text); }
 .page-head .on-badge { height: 44px; padding: 0 16px; }
-.overlay-card.on-stream { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.srow .on-badge { height: 32px; }

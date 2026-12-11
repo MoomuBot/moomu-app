@@ -18,7 +18,7 @@ import { Floating } from './dropdown';
 import { SoundRules, useMedia } from './mediaPick';
 import { activeAlert, BUILTIN, codeOf, FieldGroups, FieldRow, groupsOf, isAlertOverlay, NameField, PILL_GROUPS, PILL_KEYS, withActive } from './overlayParts';
 import { Card, PageHead, remember, sendTest, TESTS } from './pages';
-import { navigate } from './router';
+import { Link, navigate } from './router';
 import { ImportDialog } from './seImport';
 import {
   BgPick, CanvasPanel, ColorsPanel, LookPanel, MotionPanel, ResetRow, SRow, sizeText, Stage, StudioTabs, useStageBg, useTab,
@@ -265,7 +265,7 @@ function OverlayList({ section }: { section: Section }) {
           {addMenu}
         </PageHead>
       ) : (
-        <PageHead title="Overlays" desc="Each overlay is one link. Add it to OBS as a browser source, then size and place it there. Alerts have their own page.">
+        <PageHead title="Overlays" desc={<>Each overlay is one link. Add it to OBS as a browser source, then size and place it there. Alerts are on <Link href="/app/alerts">Alerts</Link>.</>}>
           {newLinks}
           {addMenu}
         </PageHead>
@@ -275,7 +275,7 @@ function OverlayList({ section }: { section: Section }) {
 
       {alertsPage && (
         <div className="grp alert-link">
-          <SRow title="Alert link" desc={active ? <>Shows {active.name}. Paste it into a Browser Source in OBS, {sizeText(resOf(active))}. Keep it private.</> : 'Make an alert first, then paste this into a Browser Source in OBS.'}>
+          <SRow title="Alert link" desc={active ? <>Now showing {active.name}. Paste it into a Browser Source in OBS, {sizeText(resOf(active))}. Keep it private.</> : 'Make an alert first, then paste this into a Browser Source in OBS.'}>
             <a className="btn sm" href={url ? url + '&debug' : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!url}><Icon id="external" />Open</a>
             <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copyLink(url, 'Alert link copied. Paste it into a Browser Source in OBS.', true)}><Icon id="copy" />Copy alert link</button>
           </SRow>
@@ -296,7 +296,7 @@ function OverlayList({ section }: { section: Section }) {
           {shown.map((o) => {
             const on = alertsPage && o.id === active?.id;
             return (
-              <article key={o.id} className={'grp overlay-card' + (on ? ' on-stream' : '')}>
+              <article key={o.id} className="grp overlay-card">
                 <button className="checker overlay-thumb" type="button" onClick={() => setOpen(o.id)} aria-label={`Edit ${o.name}`}>
                   <Preview code={codeOf(o)} />
                 </button>

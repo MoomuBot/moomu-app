@@ -333,7 +333,9 @@ export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo,
                     <NameField value={o.name} onChange={(name) => onChange({ ...o, name })} />
                   </SRow>
                   <SRow title="On stream" desc={active ? 'The alert link shows this alert' : 'The alert link shows another alert now'}>
-                    <Switch label="Show this alert on stream" on={active} disabled={active} onChange={(v) => v && onActivate()} />
+                    {active
+                      ? <span className="on-badge"><span className="queue-dot on" aria-hidden="true" />On stream</span>
+                      : <button className="btn sm" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
                   </SRow>
                 </div>
                 <CanvasPanel
