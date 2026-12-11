@@ -5,6 +5,7 @@
 
 use moomu_core::ask::{
     self as core, answer_text, chat_line, error_line, key_hint, AskSettings, AskUpdate, AskView,
+    ChatbotSettings,
 };
 use worker::*;
 
@@ -16,6 +17,7 @@ use crate::util::SealKeys;
 const SETTINGS: &str = "ask_settings";
 const KEY: &str = "ask_key";
 const HINT: &str = "ask_key_hint";
+const CHATBOT: &str = "chatbot_settings";
 
 /// The streamer's saved AI key, as `!ask` finds it.
 pub(crate) enum SavedKey {
@@ -32,6 +34,50 @@ impl ChannelDo {
             .config(SETTINGS)?
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default())
+    }
+
+    /// The AI chatbot's other names for `!ask` and its replies switch. A
+    /// channel from before the replies switch was its own gets it written
+    /// down the first time it is read, set the way `!ask`'s switch is now,
+    /// so replies keep working as they did and from then on stay put when
+    /// `!ask` is switched.
+    pub(crate) fn chatbot_settings(&self) -> Result<ChatbotSettings> {
+        let s: ChatbotSettings = self
+            .config(CHATBOT)?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        if s.mentions.is_some() {
+            return Ok(s);
+        }
+        let s = s.pinned(self.ask_switch()?);
+        self.set_config(CHATBOT, &serde_json::to_string(&s)?)?;
+        Ok(s)
+    }
+
+    /// `!ask`'s own switch, as saved with the other built-in commands.
+    fn ask_switch(&self) -> Result<bool> {
+        Ok(self
+            .bot_settings()?
+            .builtins
+            .iter()
+            .find(|b| b.name == "ask")
+            .is_some_and(|b| b.enabled))
+    }
+
+    /// Save the AI chatbot's switches and other names. Anyone who can edit
+    /// commands may, since nothing here spends the streamer's key.
+    pub(crate) fn save_chatbot(
+        &self,
+        s: ChatbotSettings,
+    ) -> Result<std::result::Result<(), String>> {
+        let ask_on = self.ask_switch()?;
+        match s.validated(&self.translate_settings()?.aliases) {
+            Ok(s) => {
+                self.set_config(CHATBOT, &serde_json::to_string(&s.pinned(ask_on))?)?;
+                Ok(Ok(()))
+            }
+            Err(m) => Ok(Err(m)),
+        }
     }
 
     /// Whether the streamer has saved an AI key that opens, so `!ask` can
@@ -120,12 +166,13 @@ impl ChannelDo {
             _ if !ask.dry => return Ok(String::new()),
             SavedKey::None => {
                 return Ok(
-                    "Add an AI API key under Ask on the Commands page to turn on !ask.".into(),
+                    "Add an AI API key under AI chatbot on the Commands page to turn on !ask."
+                        .into(),
                 )
             }
             SavedKey::Unreadable => {
                 return Ok("Your saved AI key can't be read since the Moomu update. \
-                    Paste it again under Ask on the Commands page."
+                    Paste it again under AI chatbot on the Commands page."
                     .into())
             }
         };
