@@ -1,13 +1,16 @@
-//! Sounds and images a streamer uploads for their alerts. The channel's
+//! Sounds, images and short videos a streamer uploads for their alerts and
+//! for the clips viewers can play on stream. The channel's
 //! Durable Object keeps them, in pieces small enough for one SQLite row, and
 //! serves them at `/media/{channel}/{id}` to the overlay.
 
-/// The largest file, in bytes.
+/// The largest sound or image, in bytes.
 pub const MAX_FILE: usize = 3_000_000;
+/// The largest video, in bytes.
+pub const MAX_VIDEO: usize = 10_000_000;
 /// The most files a channel keeps.
-pub const MAX_FILES: usize = 30;
+pub const MAX_FILES: usize = 60;
 /// The most bytes a channel keeps, all files together.
-pub const MAX_TOTAL: usize = 40_000_000;
+pub const MAX_TOTAL: usize = 120_000_000;
 /// Raw bytes per stored piece. Stored as base64, a piece stays under 1 MB.
 pub const CHUNK: usize = 700_000;
 pub const MAX_NAME: usize = 60;
@@ -28,6 +31,10 @@ pub fn sniff(b: &[u8]) -> Option<(&'static str, &'static str, bool)> {
         Some(("audio/wav", "wav", true))
     } else if at(0, b"OggS") {
         Some(("audio/ogg", "ogg", true))
+    } else if at(4, b"ftyp") && !at(8, b"qt  ") {
+        Some(("video/mp4", "mp4", false))
+    } else if at(0, b"\x1a\x45\xdf\xa3") {
+        Some(("video/webm", "webm", false))
     } else if at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) {
         Some(("audio/mpeg", "mp3", true))
     } else {
@@ -42,7 +49,10 @@ pub fn valid_id(id: &str) -> bool {
             h.len() == 16
                 && h.bytes()
                     .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-                && matches!(ext, "png" | "jpg" | "gif" | "webp" | "wav" | "ogg" | "mp3")
+                && matches!(
+                    ext,
+                    "png" | "jpg" | "gif" | "webp" | "wav" | "ogg" | "mp3" | "mp4" | "webm"
+                )
         }
         None => false,
     }
@@ -57,12 +67,27 @@ pub fn type_of(id: &str) -> &'static str {
         Some("webp") => "image/webp",
         Some("wav") => "audio/wav",
         Some("ogg") => "audio/ogg",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
         _ => "audio/mpeg",
     }
 }
 
 pub fn is_sound(id: &str) -> bool {
     type_of(id).starts_with("audio/")
+}
+
+pub fn is_video(id: &str) -> bool {
+    type_of(id).starts_with("video/")
+}
+
+/// The largest upload of this kind, in bytes.
+pub fn max_size(ext: &str) -> usize {
+    if matches!(ext, "mp4" | "webm") {
+        MAX_VIDEO
+    } else {
+        MAX_FILE
+    }
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -128,6 +153,13 @@ mod tests {
         assert_eq!(sniff(b"ID3\x04").unwrap().1, "mp3");
         assert_eq!(sniff(b"RIFF\0\0\0\0WAVEfmt ").unwrap().1, "wav");
         assert!(sniff(b"<svg onload=x>").is_none());
+        assert_eq!(sniff(b"\0\0\0\x20ftypisom\0\0").unwrap().1, "mp4");
+        assert!(sniff(b"\0\0\0\x14ftypqt  \0\0").is_none());
+        assert_eq!(sniff(b"\x1a\x45\xdf\xa3\x9f\x42").unwrap().1, "webm");
+        assert!(valid_id("0123456789abcdef.webm"));
+        assert!(is_video("0123456789abcdef.mp4"));
+        assert!(!is_sound("0123456789abcdef.mp4"));
+        assert_eq!(max_size("webm"), MAX_VIDEO);
         assert!(valid_id("0123456789abcdef.mp3"));
         assert!(!valid_id("0123456789abcdef.svg"));
         assert!(!valid_id("../etc.mp3"));

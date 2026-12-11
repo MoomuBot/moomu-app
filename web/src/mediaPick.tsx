@@ -2,7 +2,7 @@
 // one per alert on Alerts, and the sound rules an overlay can have.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, isSound, mediaUrl, type MediaFile, type OverlaySound, type SoundOn } from './api';
+import { api, isSound, isVideo, mediaUrl, type MediaFile, type OverlaySound, type SoundOn } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { ArmedButton, errorText, Icon, useToast } from './ui';
@@ -55,21 +55,37 @@ export function Range({ label, value, disabled, onChange }: { label: string; val
 
 const SOUND_TYPES = 'audio/mpeg,audio/ogg,audio/wav,.mp3,.ogg,.wav';
 const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp';
+const CLIP_TYPES = SOUND_TYPES + ',video/mp4,video/webm,.mp4,.webm';
+type What = 'sound' | 'image' | 'clip';
+const kindOf = (id: string): What => (isSound(id) ? 'sound' : isVideo(id) ? 'clip' : 'image');
+const fits = (what: What, id: string) => (what === 'clip' ? kindOf(id) !== 'image' : kindOf(id) === what);
+const HINT: Record<What, string> = {
+  sound: 'MP3, OGG or WAV, up to 3 MB',
+  image: 'PNG, JPG, GIF or WebP, up to 3 MB',
+  clip: 'A sound (MP3, OGG or WAV, up to 3 MB) or a video (MP4 or WebM, up to 10 MB)',
+};
+const ACCEPT: Record<What, string> = { sound: SOUND_TYPES, image: IMAGE_TYPES, clip: CLIP_TYPES };
 
-/** Choose an uploaded sound or image, upload a new one, or delete one. */
+/** Play an uploaded sound or video file once, to hear it. */
+export function previewMedia(key: string, id: string, volume: number) {
+  if (isSound(id)) { playSound(key, id, volume); return; }
+  window.open(mediaUrl(key, id), '_blank', 'noopener');
+}
+
+/** Choose an uploaded sound, image or clip, upload a new one, or delete one. */
 export function MediaPick({ what, id, value, files, volume, disabled, onPick, onUpload, onDelete }: {
-  what: 'sound' | 'image'; id: string; value?: string; files: MediaFile[] | null; volume: number; disabled?: boolean;
+  what: What; id: string; value?: string; files: MediaFile[] | null; volume: number; disabled?: boolean;
   onPick(v: string | undefined): void; onUpload(f: File): Promise<MediaFile | null>; onDelete(id: string): Promise<unknown>;
 }) {
   const ch = useChannel();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const list = files?.filter((f) => (what === 'sound') === isSound(f.id)) ?? null;
+  const list = files?.filter((f) => fits(what, f.id)) ?? null;
   const known = !value || !list || list.some((f) => f.id === value);
   return (
     <span className="media-pick">
-      {what === 'sound' && value && (
-        <button className="icon-btn" type="button" aria-label="Play the sound" title="Play" disabled={disabled} onClick={() => playSound(ch.key, value, volume / 100)}><Icon id="play" /></button>
+      {what !== 'image' && value && (
+        <button className="icon-btn" type="button" aria-label={isVideo(value) ? 'Open the video' : 'Play the sound'} title="Play" disabled={disabled} onClick={() => previewMedia(ch.key, value, volume / 100)}><Icon id="play" /></button>
       )}
       {value && known && (
         <ArmedButton className="sm icon bare" armedText="Delete?" disabled={disabled} onConfirm={() => void onDelete(value)}><Icon id="trash" /></ArmedButton>
@@ -77,10 +93,10 @@ export function MediaPick({ what, id, value, files, volume, disabled, onPick, on
       <Select id={id} className="sm" value={value ?? ''} disabled={!list || disabled} onChange={(v) => onPick(v || undefined)}
         options={[{ value: '', label: 'None' }, ...(known ? [] : [{ value: value!, label: 'A deleted file' }]), ...(list ?? []).map((f) => ({ value: f.id, label: f.name }))]} />
       <button className="btn sm" type="button" disabled={busy || disabled} onClick={() => input.current?.click()}
-        title={what === 'sound' ? 'MP3, OGG or WAV, up to 3 MB' : 'PNG, JPG, GIF or WebP, up to 3 MB'}>
+        title={HINT[what]}>
         <Icon id="upload" />{busy ? 'Uploading' : 'Upload'}
       </button>
-      <input ref={input} type="file" hidden accept={what === 'sound' ? SOUND_TYPES : IMAGE_TYPES}
+      <input ref={input} type="file" hidden accept={ACCEPT[what]}
         onChange={async (e) => {
           const f = e.target.files?.[0];
           e.target.value = '';

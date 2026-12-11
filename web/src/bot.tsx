@@ -168,7 +168,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
   const commands = settings.commands.map((c, i) => ({ c, i })).filter(({ c }) => match(c.name, c.aliases, c.reply));
   // Song request commands live on the Song requests page, and !ask in the
   // AI chatbot section above the lists.
-  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.name !== 'ask' && match(b.name, b.aliases, b.about));
+  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && match(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? settings.commands[open] : undefined;
   const editingBuiltin = builtin && builtin !== 'ask' ? view.builtins.find((b) => b.name === builtin) : undefined;
 

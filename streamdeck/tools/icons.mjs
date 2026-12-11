@@ -27,6 +27,7 @@ const GLYPHS = {
 	"skip-song": `<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>`,
 	"skip-alert": bell,
 	"skip-redeem": `<path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20M10 3 8 9l4 12 4-12-2-6"/>`,
+	"skip-video": `<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9v6l5-3z" fill="currentColor"/>`,
 	"pause-alerts": pause,
 	"pause-alerts-on": pause,
 	"mute-alerts": `${speaker}<path d="M16.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M19.5 7a7 7 0 0 1 0 10"/>`,

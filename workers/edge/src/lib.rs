@@ -85,6 +85,7 @@ mod translate;
 mod twitch_admin;
 mod twitch_api;
 mod util;
+mod viewer_media;
 mod weather;
 mod web;
 
@@ -482,6 +483,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["tips", "held"])
                 | (Method::Get, ["songs"])
                 | (Method::Post, ["songs", ..])
+                | (Method::Get, ["viewer-media"])
+                | (Method::Post, ["viewer-media", ..])
                 | (Method::Get, ["platforms"])
                 | (Method::Get, ["platforms", _, "token"])
                 | (Method::Post, ["platforms", _, _])

@@ -530,6 +530,12 @@ export function startFakeTwitch(port = FAKE_PORT) {
         return json(res, 200, [[[out, q, null, null, 3]], null, tl === 'fr' && !spanish ? 'en' : spanish ? 'es' : 'en']);
       }
       if (kind === 'fact') return json(res, 200, { text: 'Octopuses have three hearts.' });
+      // YouTube's oEmbed: a video called `nopenope123` can't be embedded.
+      if (kind === 'youtube' && arg === 'oembed') {
+        const v = new URL(url.searchParams.get('url') ?? '').searchParams.get('v') ?? '';
+        if (v === 'nopenope123') return json(res, 401, {});
+        return json(res, 200, { title: `Video ${v}`, author_name: 'Fake channel' });
+      }
       if (kind === 'dictionary') {
         if (arg !== 'kappa') return json(res, 404, { title: 'No Definitions Found' });
         return json(res, 200, [{ word: 'kappa', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'The tenth letter of the Greek alphabet.' }] }] }]);

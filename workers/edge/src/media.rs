@@ -1,9 +1,9 @@
-//! Uploaded alert sounds and images, kept in the channel's own SQLite (see
+//! Uploaded alert sounds, images and videos, kept in the channel's own SQLite (see
 //! `moomu_core::media`). Members upload and delete them from the dashboard;
 //! anyone with a file's id can load it, like any image on a web page.
 
 use moomu_core::media::{
-    b64_decode, b64_encode, sniff, type_of, valid_id, CHUNK, MAX_FILE, MAX_FILES, MAX_NAME,
+    b64_decode, b64_encode, max_size, sniff, type_of, valid_id, CHUNK, MAX_FILES, MAX_NAME,
     MAX_TOTAL,
 };
 use serde::{Deserialize, Serialize};
@@ -50,17 +50,23 @@ impl ChannelDo {
         if bytes.is_empty() {
             return Ok(Err("That file is empty".into()));
         }
-        if bytes.len() > MAX_FILE {
-            return Ok(Err(format!(
-                "Files can be up to {} MB",
-                MAX_FILE / 1_000_000
-            )));
-        }
         let Some((_, ext, _)) = sniff(bytes) else {
             return Ok(Err(
-                "Upload an MP3, OGG or WAV sound, or a PNG, JPG, GIF or WebP image".into(),
+                "Upload an MP3, OGG or WAV sound, a PNG, JPG, GIF or WebP image, or an MP4 or WebM video"
+                    .into(),
             ));
         };
+        if bytes.len() > max_size(ext) {
+            let what = if max_size(ext) > 3_000_000 {
+                "Videos"
+            } else {
+                "Sounds and images"
+            };
+            return Ok(Err(format!(
+                "{what} can be up to {} MB",
+                max_size(ext) / 1_000_000
+            )));
+        }
         let have = self.media_list()?;
         if have.len() >= MAX_FILES {
             return Ok(Err(format!(
@@ -116,7 +122,8 @@ impl ChannelDo {
             .exec("DELETE FROM media WHERE id = ?", vec![id.into()])?;
         self.sql
             .exec("DELETE FROM media_pieces WHERE id = ?", vec![id.into()])?;
-        self.forget_media_in_alerts(id)
+        self.forget_media_in_alerts(id)?;
+        self.forget_media_in_clips(id)
     }
 
     /// The file, for `GET /media/{channel}/{id}`.

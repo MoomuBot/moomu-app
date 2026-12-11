@@ -553,7 +553,7 @@ impl ChannelDo {
     }
 
     /// Whether a viewer follows the channel. `None` when Twitch can't say.
-    async fn follows(&self, user_id: &str) -> Result<Option<bool>> {
+    pub(crate) async fn follows(&self, user_id: &str) -> Result<Option<bool>> {
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(None);
         };

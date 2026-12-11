@@ -22,7 +22,7 @@ Moderators can use every key except Run ad and Say, the same as what they can do
 
 Any key's settings has **Sign in to Moomu**. It opens moomu.live with a code filled in; allowing it there signs in every key on that computer. Moomu may go on to Twitch once to ask for the permission ads need. The plugin keeps the token in Stream Deck's plugin settings on that computer and sends it only to moomu.live. Removing Stream Deck under Settings, Connected apps on moomu.live signs it out everywhere.
 
-The keys call `POST /v1/channels/{key}/deck/{shoutout|clip|ad|chat}`, `songs/skip` and `alerts/{skip|skip-redeem|pause|resume|mute|unmute}` with that token. There is no open link: every call needs the signed-in token and the role checks in `crates/moomu-core/src/team.rs`.
+The keys call `POST /v1/channels/{key}/deck/{shoutout|clip|ad|chat}`, `songs/skip`, `viewer-media/skip` and `alerts/{skip|skip-redeem|pause|resume|mute|unmute}` with that token. There is no open link: every call needs the signed-in token and the role checks in `crates/moomu-core/src/team.rs`.
 
 ## Building
 

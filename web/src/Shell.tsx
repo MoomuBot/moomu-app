@@ -23,6 +23,7 @@ import { SettingsWindow, type SettingsSection } from './settings';
 import { TipsPage } from './tipsAdmin';
 import { PlatformsPage } from './platforms';
 import { SongsPage } from './songs';
+import { MediaPage } from './media';
 import { Avatar, errorText, Icon, Logo, useToast } from './ui';
 import { Select } from './dropdown';
 
@@ -36,6 +37,7 @@ const PAGES: Page[] = [
   { path: '/app/platforms', label: 'Platforms', icon: 'link', view: PlatformsPage, group: 'Stream' },
   { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
   { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
+  { path: '/app/media', label: 'Viewer media', icon: 'video', view: MediaPage, group: 'Stream' },
   { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },
   { path: '/app/announcements', label: 'Chat announcements', icon: 'message', view: AnnouncementsPage, group: 'Chat' },
   { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },

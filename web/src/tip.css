@@ -139,6 +139,8 @@
 
 /* Stripe's own form, and its loading rows */
 .tip-method { display: flex; flex-direction: column; gap: 16px; }
+.tip-extras { display: flex; flex-direction: column; gap: 16px; }
+.tip-extras .tip-clip { width: 100%; }
 .tip-stripe { min-height: 1px; }
 
 .tip-agree { display: flex; align-items: center; gap: 16px; min-height: 44px; cursor: pointer; font: 400 15px/22px var(--sans); color: var(--ink-2); }

@@ -98,6 +98,22 @@
   .stage-design { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
   .item { position: absolute; }
   iframe.custom { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+  /* Viewer media: a video fills the source; a clip plays over it. Who asked
+     shows on a flat royal blue tab for the first seconds of each item. */
+  .media-stage { position: absolute; inset: 0; }
+  .media-video, .media-clip { position: absolute; inset: 0; display: none; }
+  .media-video.on, .media-clip.on { display: block; }
+  .media-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  .media-clip video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .media-tab { position: absolute; left: 24px; bottom: 24px; max-width: min(640px, calc(100% - 48px)); padding: 8px 16px; border-radius: 8px;
+    background: #3a5fd9; color: #fff; font-size: 18px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    animation: tab-in 400ms var(--ease) both; }
+  .media-tab b { font-weight: 650; }
+  .media-tab.out { animation: tab-out 300ms var(--ease) both; }
+  body.no-caption .media-tab { display: none; }
+  @keyframes tab-in { from { transform: translateY(16px); opacity: 0; } }
+  @keyframes tab-out { to { transform: translateY(16px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .media-tab, .media-tab.out { animation: none; } }
   body.debug .item { outline: 1px dashed rgba(255, 255, 255, .35); }
   body.debug .item::before { content: attr(data-label); position: absolute; left: 6px; top: -20px; font-size: 12px; color: rgba(255, 255, 255, .6); }
 </style>
@@ -699,6 +715,127 @@
     return conn;
   }
 
+  /* ---------------- Viewer media overlay ---------------- */
+  // `&widget=media`: YouTube videos viewers asked for and the streamer's own
+  // sound and video clips, as the server says. A clip plays over a video,
+  // which goes quieter meanwhile. Each item ends with `mediaDone`.
+  let ytApi = null;
+  const youtubeApi = () => ytApi || (ytApi = new Promise((resolve) => {
+    if (window.YT && window.YT.Player) { resolve(window.YT); return; }
+    const before = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (before) before(); resolve(window.YT); };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+  }));
+  function mediaPage(page) {
+    if (params.get('caption') === '0') document.body.classList.add('no-caption');
+    const stage = el('div', 'media-stage');
+    const videoBox = el('div', 'media-video');
+    const clipBox = el('div', 'media-clip');
+    stage.append(videoBox, clipBox);
+    page.appendChild(stage);
+    let conn = null, volume = 70, paused = false, video = null, clip = null, tab = null, tabTimer = null;
+    const done = (id, failed) => { if (conn) conn.send({ type: 'mediaDone', id, failed: !!failed }); };
+    const level = () => (clip && video ? Math.round(volume * 0.35) : volume);
+    const setVolumes = () => {
+      if (video && video.player && video.player.setVolume) video.player.setVolume(level());
+      if (clip) clip.node.volume = Math.min(1, volume / 100);
+    };
+    const caption = (cue) => {
+      if (cue.start > 2) return;
+      clearTimeout(tabTimer);
+      if (tab) tab.remove();
+      tab = el('div', 'media-tab');
+      const what = cue.lane === 'video' ? cue.title : `!sound ${cue.title}`;
+      tab.append(el('b', '', cue.by), document.createTextNode(` · ${what}`));
+      stage.appendChild(tab);
+      const mine = tab;
+      tabTimer = setTimeout(() => { mine.classList.add('out'); setTimeout(() => mine.remove(), 400); }, 6000);
+    };
+    const stopVideo = () => {
+      if (!video) return;
+      try { if (video.player && video.player.destroy) video.player.destroy(); } catch (x) { /* already gone */ }
+      videoBox.textContent = '';
+      videoBox.classList.remove('on');
+      video = null;
+    };
+    const stopClip = () => {
+      if (!clip) return;
+      clearTimeout(clip.cut);
+      clip.node.pause();
+      clip.node.removeAttribute('src');
+      clipBox.textContent = '';
+      clipBox.classList.remove('on');
+      clip = null;
+      setVolumes();
+    };
+    const playVideo = async (cue) => {
+      stopVideo();
+      const me = { id: cue.id, player: null };
+      video = me;
+      const YT = await youtubeApi();
+      if (video !== me) return;
+      const frame = document.createElement('iframe');
+      // This page sends no referrer; YouTube's player needs to see the site.
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.allow = 'autoplay; encrypted-media';
+      const q = new URLSearchParams({
+        enablejsapi: '1', autoplay: '1', controls: '0', disablekb: '1', rel: '0', playsinline: '1',
+        iv_load_policy: '3', start: String(cue.start || 0), end: String(cue.end), origin: location.origin,
+      });
+      frame.src = `https://www.youtube.com/embed/${encodeURIComponent(cue.source)}?${q}`;
+      videoBox.appendChild(frame);
+      videoBox.classList.add('on');
+      const end = (failed) => { if (video !== me) return; stopVideo(); done(cue.id, failed); };
+      me.player = new YT.Player(frame, {
+        events: {
+          onReady: (e) => { e.target.setVolume(level()); if (paused) e.target.pauseVideo(); else e.target.playVideo(); },
+          onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED) end(false); },
+          // Removed, private or not allowed outside YouTube: the server gives back what it cost.
+          onError: () => end(true),
+        },
+      });
+      caption(cue);
+    };
+    const playClip = (cue) => {
+      stopClip();
+      const isVideo = /\.(mp4|webm)$/.test(cue.source);
+      const node = isVideo ? document.createElement('video') : new Audio();
+      node.preload = 'auto';
+      node.src = mediaUrl(cue.source);
+      if (isVideo) { node.playsInline = true; clipBox.appendChild(node); clipBox.classList.add('on'); }
+      const me = { id: cue.id, node, cut: null };
+      clip = me;
+      const end = (failed) => { if (clip !== me) return; stopClip(); done(cue.id, failed); };
+      node.addEventListener('ended', () => end(false));
+      node.addEventListener('error', () => end(true));
+      me.cut = setTimeout(() => end(false), (cue.end || 60) * 1000);
+      setVolumes();
+      if (!paused) tryPlay(node);
+      caption(cue);
+    };
+    conn = socket('media', (f) => {
+      if (f.type === 'mediaPlay') {
+        if (f.lane === 'video') playVideo(f); else playClip(f);
+      } else if (f.type === 'mediaStop') {
+        if (video && video.id === f.id) stopVideo();
+        if (clip && clip.id === f.id) stopClip();
+      } else if (f.type === 'mediaControl') {
+        volume = Math.min(100, Math.max(0, Number(f.volume) || 0));
+        paused = !!f.paused;
+        if (video && video.player && video.player.pauseVideo) {
+          if (paused) video.player.pauseVideo(); else video.player.playVideo();
+        }
+        if (clip) { if (paused) clip.node.pause(); else tryPlay(clip.node); }
+        setVolumes();
+        setState('media', paused ? 'paused' : 'connected');
+      } else if (f.type === 'open') setState('media', 'connected');
+      else if (f.type === 'closed') setState('media', f.replaced ? 'this link was replaced' : 'reconnecting');
+    });
+    window.moomu.overlay = 'media';
+  }
+
   /* ---------------- Redeems overlay ---------------- */
   // `&widget=redeems`: channel point redemptions and text to speech, one at
   // a time, drawn by Moomu's built-in redeems widget.
@@ -827,6 +964,10 @@
     root.appendChild(host);
     if (widget === 'redeems' && DEFAULTS && DEFAULTS.redeems) {
       redeemsPage(host);
+      return;
+    }
+    if (widget === 'media') {
+      mediaPage(host);
       return;
     }
     // `&overlay=<id>` shows one of the streamer's overlays. The plain link is
