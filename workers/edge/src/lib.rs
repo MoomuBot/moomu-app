@@ -44,6 +44,7 @@ mod account;
 mod apps;
 mod ask;
 mod auth;
+mod badges;
 mod bot;
 mod builtins;
 mod channel;
@@ -268,6 +269,22 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 .fetch_with_str(&format!("https://channel/public/media/{id}"))
                 .await
         }
+        (Method::Get, ["badges", "kick", file]) => match badges::kick(file) {
+            Some(svg) => {
+                let mut res = Response::ok(svg)?;
+                let h = res.headers_mut();
+                h.set("Content-Type", "image/svg+xml")?;
+                h.set("Cache-Control", "public, max-age=86400")?;
+                h.set(
+                    "Content-Security-Policy",
+                    "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                )?;
+                // Overlays draw these from widget frames of their own origin.
+                h.set("Access-Control-Allow-Origin", "*")?;
+                Ok(res)
+            }
+            None => Response::error("Not found", 404),
+        },
         (Method::Get, ["overlay-frame"]) => {
             // A custom widget's frame. The sandbox keeps its code in an
             // origin of its own even when the page is opened directly.

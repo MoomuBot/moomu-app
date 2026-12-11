@@ -740,6 +740,15 @@ impl DurableObject for ChannelDo {
                     Err(message) => Response::error(message, 400),
                 }
             }
+            (Method::Post, ["bot", "chatbot"]) => {
+                let Ok(body) = req.json::<moomu_core::ask::ChatbotSettings>().await else {
+                    return Response::error("Those AI chatbot settings could not be read", 400);
+                };
+                match self.save_chatbot(body)? {
+                    Ok(()) => Response::from_json(&self.bot_view().await?),
+                    Err(message) => Response::error(message, 400),
+                }
+            }
             (Method::Post, ["bot", "translate"]) => {
                 let Ok(body) = req.json::<moomu_core::translate::TranslateSettings>().await else {
                     return Response::error("Those translate settings could not be read", 400);

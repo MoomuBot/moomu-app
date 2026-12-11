@@ -73,7 +73,7 @@ export function CustomFrame({ code, bind, interactive }: { code: CustomCode; bin
         ready = true;
         send({
           type: 'load', html: code.html, css: code.css, js: code.js, fields: code.fields,
-          values: code.values, alerts: code.alerts, data: SAMPLE_DATA, channel: '', preview: true,
+          values: code.values, alerts: code.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true,
         });
         bind?.(send);
       }

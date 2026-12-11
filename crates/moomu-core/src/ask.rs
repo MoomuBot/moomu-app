@@ -151,6 +151,77 @@ pub struct AskView {
     pub key_lost: bool,
 }
 
+/// The AI chatbot's own switches, beside `!ask`'s built-in switch, level and
+/// cooldown: other names for `!ask`, and whether the bot answers when chat
+/// replies to it or @-mentions it. Unlike the AI and its key, anyone who can
+/// edit the channel's commands may change these.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatbotSettings {
+    /// Other words for `!ask`, without the `!`.
+    pub aliases: Vec<String>,
+    /// Answer replies to the bot and @-mentions of it. `None` in channels
+    /// saved before this had its own switch, where replies and mentions
+    /// followed `!ask`'s switch; see [`ChatbotSettings::mentions_on`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mentions: Option<bool>,
+}
+
+impl ChatbotSettings {
+    /// Whether replies and mentions are answered, given `!ask`'s own switch
+    /// `ask_on`. Before the two switches were apart, both followed `!ask`.
+    pub fn mentions_on(&self, ask_on: bool) -> bool {
+        self.mentions.unwrap_or(ask_on)
+    }
+
+    /// These settings with the replies switch written down, so it no longer
+    /// moves with `!ask`'s switch.
+    pub fn pinned(mut self, ask_on: bool) -> ChatbotSettings {
+        self.mentions = Some(self.mentions_on(ask_on));
+        self
+    }
+
+    /// Check settings from the dashboard: aliases are tidied like a
+    /// command's, and may not take a built-in command's name or one of
+    /// `taken`, the other names `!translate` answers to.
+    pub fn validated(mut self, taken: &[String]) -> Result<ChatbotSettings, String> {
+        let mut aliases: Vec<String> = Vec::new();
+        for raw in &self.aliases {
+            if raw.trim().is_empty() {
+                continue;
+            }
+            let a = crate::bot::clean_trigger(raw).map_err(|e| e.0)?;
+            if a == "ask" || aliases.contains(&a) {
+                continue;
+            }
+            if crate::builtins::builtin(&a).is_some() {
+                return Err(format!(
+                    "!{a} is already a built-in command, so !ask can't use it."
+                ));
+            }
+            if taken.contains(&a) {
+                return Err(format!(
+                    "!{a} already runs !translate, so !ask can't use it."
+                ));
+            }
+            aliases.push(a);
+        }
+        if aliases.len() > crate::bot::MAX_ALIASES {
+            return Err(format!(
+                "!ask can have up to {} other names.",
+                crate::bot::MAX_ALIASES
+            ));
+        }
+        self.aliases = aliases;
+        Ok(self)
+    }
+
+    /// Whether `trigger` (lower case, without `!`) is one of the aliases.
+    pub fn answers_to(&self, trigger: &str) -> bool {
+        self.aliases.iter().any(|a| a == trigger)
+    }
+}
+
 impl AskUpdate {
     /// The settings to save, and the cleaned key if a new one was given.
     pub fn validated(self) -> Result<(AskSettings, Option<String>), String> {
@@ -694,6 +765,65 @@ mod tests {
         assert!(p.contains("joshWave59."));
         assert!(!p.contains("joshWave60"));
         assert!(p.ends_with("The streamer adds: Be calm."));
+    }
+
+    #[test]
+    fn chatbot_switches_carry_over_and_aliases_are_tidied() {
+        // Channels saved before the switches were apart: replies follow !ask.
+        let old: ChatbotSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.mentions_on(true) && !old.mentions_on(false));
+        assert_eq!(old.clone().pinned(true).mentions, Some(true));
+        assert_eq!(old.pinned(false).mentions, Some(false));
+        // Once written down, the two switches are apart.
+        let set = ChatbotSettings {
+            mentions: Some(false),
+            ..Default::default()
+        };
+        assert!(!set.mentions_on(true));
+        assert_eq!(set.clone().pinned(true), set);
+        assert_eq!(
+            serde_json::to_value(ChatbotSettings::default()).unwrap(),
+            json!({ "aliases": [] })
+        );
+
+        let tidy = ChatbotSettings {
+            aliases: vec![
+                "!AI".into(),
+                "ai".into(),
+                " ".into(),
+                "ask".into(),
+                "q".into(),
+            ],
+            mentions: Some(true),
+        }
+        .validated(&[])
+        .unwrap();
+        assert_eq!(tidy.aliases, vec!["ai".to_string(), "q".to_string()]);
+        assert!(tidy.answers_to("ai") && !tidy.answers_to("ask"));
+        let builtin = ChatbotSettings {
+            aliases: vec!["so".into()],
+            ..Default::default()
+        };
+        assert!(builtin.validated(&[]).unwrap_err().contains("!so"));
+        let translate = ChatbotSettings {
+            aliases: vec!["tr".into()],
+            ..Default::default()
+        };
+        assert!(translate
+            .validated(&["tr".into()])
+            .unwrap_err()
+            .contains("!translate"));
+        let many = ChatbotSettings {
+            aliases: (0..6).map(|i| format!("a{i}")).collect(),
+            ..Default::default()
+        };
+        assert!(many.validated(&[]).is_err());
+        assert!(ChatbotSettings {
+            aliases: vec!["two words".into()],
+            ..Default::default()
+        }
+        .validated(&[])
+        .is_err());
     }
 
     #[test]
