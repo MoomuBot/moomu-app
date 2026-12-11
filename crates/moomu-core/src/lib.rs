@@ -7,6 +7,7 @@ pub mod alerts;
 pub mod apps;
 pub mod ask;
 pub mod auth;
+pub mod blocklist;
 pub mod bot;
 pub mod builtins;
 pub mod chat_alerts;

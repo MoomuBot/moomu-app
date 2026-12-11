@@ -257,17 +257,22 @@ function TtsSection({ redeem: r, rules, view, canEdit, onRedeem, onRules }: {
           <span className="ta-value">{rules.volume}%</span>
         </span>
       </Row>
-      <Row title="Wait after the alert sound">
-        <span className="ta-range rd-range">
-          <input type="range" min={0} max={10000} step={500} value={rules.delayMs} disabled={!canEdit} aria-label="Wait after the alert sound"
-            onChange={(e) => onRules({ ...rules, delayMs: Number(e.target.value) }, false)} />
-          <span className="ta-value">{(rules.delayMs / 1000).toFixed(1)} s</span>
-        </span>
+      <Row title="Play the alert sound" desc={rules.alertSound ? 'The redemption alert sound plays, then the message' : 'The message is read straight away, with no alert sound'}>
+        <Switch label="Play the alert sound" on={rules.alertSound} disabled={!canEdit} onChange={(v) => onRules({ ...rules, alertSound: v }, true)} />
       </Row>
+      {rules.alertSound && (
+        <Row title="Wait after the alert sound">
+          <span className="ta-range rd-range">
+            <input type="range" min={0} max={10000} step={500} value={rules.delayMs} disabled={!canEdit} aria-label="Wait after the alert sound"
+              onChange={(e) => onRules({ ...rules, delayMs: Number(e.target.value) }, false)} />
+            <span className="ta-value">{(rules.delayMs / 1000).toFixed(1)} s</span>
+          </span>
+        </Row>
+      )}
       <div className="gr stack-sm">
         <div className="gr-main">
           <label className="t1" htmlFor="rd-words">Filtered words</label>
-          <div className="t2">Never read aloud, on top of your banned words. Parts of words count. Separate them with commas.</div>
+          <div className="t2">Never read aloud, on top of your banned words. Parts of words count. Separate them with commas. Slurs and their usual misspellings are always blocked.</div>
         </div>
         <div className="gr-ctl rd-words">
           <textarea id="rd-words" className="input" rows={3} value={words} placeholder="word, another word" disabled={!canEdit}
