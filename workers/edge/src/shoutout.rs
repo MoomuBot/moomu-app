@@ -70,29 +70,49 @@ impl ChannelDo {
 
     /// `!so @name`. With `ask.dry` (the test chat) it only says the line.
     pub(crate) async fn so_command(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
-        let Some(login) = args.first().and_then(|a| core::login(a)) else {
-            return Ok("Shout someone out with !so @name.".into());
+        Ok(
+            match self
+                .shoutout_name(args.first().map(String::as_str), ask)
+                .await?
+            {
+                Ok(line) | Err(line) => line,
+            },
+        )
+    }
+
+    /// Shout out `name` (a login, with or without `@`): the chat line when
+    /// there is someone to shout out, else the words that say why not.
+    /// Used by `!so` and Stream Deck.
+    pub(crate) async fn shoutout_name(
+        &self,
+        name: Option<&str>,
+        ask: &Ask<'_>,
+    ) -> Result<std::result::Result<String, String>> {
+        let Some(login) = name.and_then(core::login) else {
+            return Ok(Err("Shout someone out with !so @name.".into()));
         };
         if self.channel_login()?.as_deref() == Some(login.as_str()) {
-            return Ok("That's this channel. Shout out someone else with !so @name.".into());
+            return Ok(Err(
+                "That's this channel. Shout out someone else with !so @name.".into(),
+            ));
         }
         let app = App::new(&self.env).await?;
         let (status, v) = app
             .helix(Method::Get, &format!("/users?login={login}"), None)
             .await?;
         if status != 200 {
-            return Ok("Twitch did not answer. Try again in a minute.".into());
+            return Ok(Err("Twitch did not answer. Try again in a minute.".into()));
         }
         let u = &v["data"][0];
         let (Some(id), Some(found)) = (u["id"].as_str(), u["login"].as_str()) else {
-            return Ok(format!("Twitch has no one called {login}."));
+            return Ok(Err(format!("Twitch has no one called {login}.")));
         };
         let target = Target {
             id: id.into(),
             login: found.into(),
             name: u["display_name"].as_str().unwrap_or(found).into(),
         };
-        self.shout(&target, ask.dry, ask.now).await
+        Ok(Ok(self.shout(&target, ask.dry, ask.now).await?))
     }
 
     /// The shoutout line for `t`, and Twitch's own shoutout when it is due.

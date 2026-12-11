@@ -52,6 +52,7 @@ mod chat_alerts;
 mod chat_assets;
 mod chat_stats;
 mod community;
+mod deck;
 mod delete;
 mod games;
 mod giveaway;
@@ -483,7 +484,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["platforms", _, "token"])
                 | (Method::Post, ["platforms", _, _])
                 | (Method::Post, ["tips", ..])
-                | (Method::Post, ["alerts", ..]) => forward(req, &env, key, rest, None).await,
+                | (Method::Post, ["alerts", ..])
+                | (Method::Post, ["deck", _]) => forward(req, &env, key, rest, None).await,
                 _ => Response::error("Not found", 404),
             }
         }
