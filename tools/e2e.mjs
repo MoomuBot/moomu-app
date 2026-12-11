@@ -2753,7 +2753,7 @@ if (!fake || !usesFake) {
     assert.equal((await post(`${base}/skip`)).status, 200);
     await media.next((f) => f.type === 'mediaStop' && f.id === second.id);
     assert.equal((await post(`${base}/pause`)).status, 200);
-    await media.next((f) => f.type === 'mediaControl' && f.paused === true, 5000, false);
+    await media.next((f) => f.type === 'mediaControl' && f.paused === true);
     v = await getJson(base);
     assert.equal(v.paused, true);
     assert.equal(v.history.length, 3);
