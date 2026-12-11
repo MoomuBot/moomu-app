@@ -151,6 +151,9 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
               bits: s.bits + (e.kind === 'cheer' ? e.amount || 0 : 0),
             });
           },
+          updated(e) {
+            setEvents((list) => list.map((x) => (x.seq === e.seq ? e : x)));
+          },
           state: setAlerts,
           connected: setConnected,
         });

@@ -69,8 +69,10 @@ Send `Authorization: Bearer moomu_...` on every request. API tokens do not expir
 | `GET /v1/public/{login}?viewer=` | No sign in. A channel's rewards, its top ten and, with `viewer`, one viewer's points. 404 when the channel has no points. |
 | `GET /v1/channels/{key}/scene` | The overlay layout: `draft`, `published` (with `version`) and `versions`. |
 | `POST /v1/channels/{key}/scene`, `.../scene/publish`, `.../scene/restore/{version}` | Save the draft, publish it, or bring a version back into the draft. |
-| `GET /v1/channels/{key}/platforms` | Kick, YouTube and TikTok: each with `platform`, `label`, `ready` (this server has the platform's keys), `capabilities` and, once linked, `account` (`id`, `login`, `name`, `avatar`, `url`, `linkedAt`, `live`, `followers`, `needsRelink`). Never tokens. |
-| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/refresh`, `.../unlink` | The owner only. Refresh reads the account again and restarts its events; unlink revokes Moomu's access. Both return the list. Linking itself needs the streamer in the browser, on the Platforms page. |
+| `GET /v1/channels/{key}/platforms` | Kick and YouTube: each with `platform`, `label`, `ready` (this server has the platform's keys), `capabilities`, `enabled` (switched on) and, once linked, `account` (`id`, `login`, `name`, `avatar`, `url`, `linkedAt`, `live`, `followers`, `needsRelink`). Never tokens. |
+| `POST /v1/channels/{key}/platforms/{kick,youtube}/refresh`, `.../unlink` | The owner only. Refresh reads the account again and restarts its events; unlink revokes Moomu's access. Both return the list. Linking itself needs the streamer in the browser, on the Platforms page. |
+| `POST /v1/channels/{key}/platforms/{twitch,kick,youtube}/on`, `.../off` | The owner only. Off keeps the link, but Moomu ignores the platform's events, posts nothing there, stops reading YouTube chat and lends the apps no token for it (409 `platform_off`). Returns the list; feeds get a `platforms` frame. |
+| `POST /v1/channels/{key}/platforms/youtube/info` | The owner only. `{ "title", "category" }` (either): an app changed the YouTube title or category, which YouTube sends no event for, so it shows in the activity feed. 204. |
 | `GET /v1/channels/{key}/ws` | The live socket. Send `{"type":"hello","role":"feed","lastSeq":N}` first; see `crates/moomu-core/src/protocol.rs`. |
 
 An app cannot approve other apps or list or remove them; those need the streamer in the browser.
@@ -93,12 +95,13 @@ A 409 says what the streamer has to do once, in `error`, `message` and `url` (a 
 
 - `needs_permission`: Twitch has not allowed the apps yet, or stopped. `url` is `/app/reconnect?for=apps`, which asks Twitch for the `apps` permission and comes back. Approving the first app on `/device` already goes there.
 - `not_linked` / `needs_relink`: Kick or YouTube is not linked on the Platforms page, or stopped accepting Moomu's sign-in. `url` is that page with `?connect=kick` or `?connect=youtube`, which points the streamer at the right row.
+- `platform_off`: the streamer switched the platform off on the Platforms page. Leave it alone until a `platforms` frame says it is back.
 
 Moomu's Kick link reads the channel but does not ask to change it. To change the Kick title and category from an app, open `/app/platforms?connect=kick-edits`: the streamer presses Allow title edits there, which links Kick again with `channel:write` (`POST /v1/channels/{key}/platforms/kick/link?edits=1`). Linking again later keeps it.
 
 Network trouble reaching Twitch or Kick is a 5xx; keep the token you have and try again later.
 
-## Kick, YouTube and TikTok
+## Kick and YouTube
 
 A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it from the dashboard's Platforms page, and their events arrive in the same feed, history and socket as Twitch's. Apps tell them apart by:
 
@@ -107,10 +110,11 @@ A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it 
 - `chat` on Kick and YouTube chat lines, in place of the Twitch payload in `raw`: `messageId`, `color`, `roles` (Twitch's names: `broadcaster`, `moderator`, `vip`, `subscriber`, `verified`), `avatar`, `emotes` (`text` and `url`) and `replyTo`. Draw a line from `message` and `chat.emotes`.
 - Kicks arrive as `cheer` with `currency: "kicks"`, YouTube's Jewels gifts with `currency: "jewels"`; Super Chats and Super Stickers as `tip` with their real currency; YouTube memberships and Kick subs as `subscriber`, gifts as `communityGift`.
 - `kick.stream.online` / `kick.stream.offline` and `youtube.stream.online` / `youtube.stream.offline` as `other` events, for live status.
+- Title and category updates: Twitch's `channel.update`, Kick's `kick.livestream.metadata.updated` and `youtube.channel.update` (noted by Moomu when it or an app changes YouTube) carry `raw.moomuInfo`: `changed` (any of `title`, `category`, `language`, `labels`; empty when Moomu had nothing to compare with), `title`, `category`, `platforms` (every platform the same change reached, Twitch first) and, when platforms name the category differently, `categories` (`platform`, `name`). The same change made on several platforms within three minutes is one event: when another platform's update joins it, Moomu rewrites the stored event and sends feeds an `updated` frame (the whole event, same `seq`) to replace it.
 
 `GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
 
-What each platform's API allows, and so what Moomu does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok offers apps no LIVE access, so a TikTok link is a verified profile link only.
+What each platform's API allows, and so what Moomu does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok can no longer be linked: its API offers apps no LIVE access.
 
 ## Song requests
 

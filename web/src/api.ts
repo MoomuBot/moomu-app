@@ -33,8 +33,8 @@ export interface MoomuEvent {
 
 export type EventPlatform = 'twitch' | 'sylva' | 'stripe' | LinkPlatform;
 /** Platforms a channel can link next to Twitch. */
-export type LinkPlatform = 'kick' | 'youtube' | 'tiktok';
-export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', youtube: 'YouTube', tiktok: 'TikTok' };
+export type LinkPlatform = 'kick' | 'youtube';
+export const PLATFORM_NAMES: Record<LinkPlatform, string> = { kick: 'Kick', youtube: 'YouTube' };
 export interface ChatMeta {
   messageId?: string;
   /** `#rrggbb`. */
@@ -67,6 +67,8 @@ export interface PlatformView {
   /** Kick only: Moomu Chat and Moomu Control may change the title too. */
   canEditTitle?: boolean;
   account?: LinkedAccount;
+  /** Off: the link stays, but Moomu ignores the platform until it is switched on. */
+  enabled: boolean;
 }
 export interface PublicPlatform { platform: LinkPlatform; label: string; login: string; name: string; url: string; live: boolean }
 
@@ -576,6 +578,8 @@ export const api = {
     request<{ url: string }>('POST', `${ch(key)}/platforms/${p}/link${edits ? '?edits=1' : ''}`),
   unlinkPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/unlink`),
   refreshPlatform: (key: string, p: LinkPlatform) => request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/refresh`),
+  switchPlatform: (key: string, p: LinkPlatform, on: boolean) =>
+    request<PlatformView[]>('POST', `${ch(key)}/platforms/${p}/${on ? 'on' : 'off'}`),
   publicSongs: (login: string) => request<PublicSongs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`),
   publicProfile: (login: string) => request<PublicProfile>('GET', `/v1/public/${encodeURIComponent(login)}/profile`),
   chatTop: () => request<ChatTopRow[]>('GET', '/v1/chatstats/top'),

@@ -22,11 +22,11 @@
 //!     turns them on again.
 //!   * `GET team`, `POST team` (`{login, role}`) and `POST team/{id}/remove`
 //!     manage the team (see `team`).
-//!   * `GET platforms` lists Kick, YouTube and TikTok with what each can do
+//!   * `GET platforms` lists Kick and YouTube with what each can do
 //!     and the linked account; `POST platforms/{p}/link` starts linking one
 //!     (gives the platform's page), `POST platforms/{p}/unlink` and
 //!     `POST platforms/{p}/refresh` (see `platforms`).
-//! * `GET  /auth/{kick|youtube|tiktok}/callback`: the platform sends the
+//! * `GET  /auth/{kick|youtube}/callback`: the platform sends the
 //!   streamer back here after linking.
 //! * `POST /kick/webhook` receives Kick's webhooks, checks Kick's signature
 //!   and hands each event to the channel the Kick account is linked to.
@@ -71,6 +71,7 @@ mod songs;
 mod spotify;
 mod stats;
 mod store;
+mod stream_info;
 mod streams;
 mod team;
 mod tips;

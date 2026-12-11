@@ -699,6 +699,24 @@ impl DurableObject for ChannelDo {
                 let fresh = q.get("fresh").is_some_and(|v| v == "1");
                 self.app_platform_token(p, fresh).await
             }
+            // Moomu Control changed the YouTube title or category: YouTube
+            // sends no event for it, so the app says so for the activity feed.
+            (Method::Post, ["platforms", "youtube", "info"]) => {
+                let Ok(body) = req.json::<serde_json::Value>().await else {
+                    return Response::error("Send the title and category", 400);
+                };
+                let text = |k: &str| {
+                    body[k]
+                        .as_str()
+                        .map(|s| s.trim().chars().take(200).collect::<String>())
+                        .filter(|s| !s.is_empty())
+                };
+                if self.linked(moomu_core::Platform::Youtube)?.is_some() {
+                    self.note_youtube_info(text("title").as_deref(), text("category").as_deref())
+                        .await?;
+                }
+                Response::empty().map(|r| r.with_status(204))
+            }
             (Method::Post, ["platforms", rest @ ..]) => self.platforms_route(true, rest).await,
             (Method::Get, ["public", "chatstats"]) => Response::from_json(&self.chat_stats()?),
             (Method::Get, ["public", "profile"]) => {
@@ -1306,7 +1324,22 @@ fn send(ws: &WebSocket, frame: &ServerFrame) -> Result<()> {
 impl ChannelDo {
     /// Store an event, then fan it out. Everything here is synchronous, so no
     /// other request can run in between and sequence numbers stay in order.
-    pub(crate) async fn ingest(&self, event: Event) -> Result<IngestResult> {
+    /// The newest event's sequence number.
+    pub(crate) fn head_seq(&self) -> u64 {
+        self.head.get()
+    }
+
+    pub(crate) async fn ingest(&self, mut event: Event) -> Result<IngestResult> {
+        // A platform switched off on the Platforms page: Moomu ignores it.
+        if moomu_core::Platform::SWITCHABLE.contains(&event.platform)
+            && !self.platform_on(event.platform)?
+        {
+            return Ok(IngestResult {
+                seq: self.head.get(),
+                duplicate: true,
+                alert: false,
+            });
+        }
         if event.raw_type == "channel.chat.notification" {
             let duplicate = self.chat_notification(&event).await?;
             return Ok(IngestResult {
@@ -1329,6 +1362,20 @@ impl ChannelDo {
                 duplicate: true,
                 alert: false,
             });
+        }
+
+        // A title or category change: say what changed, and fold the same
+        // change from several platforms into one entry.
+        if moomu_core::stream_info::is_update(&event.raw_type) {
+            if let crate::stream_info::Outcome::Joined(seq) =
+                self.stream_info_update(&mut event).await?
+            {
+                return Ok(IngestResult {
+                    seq,
+                    duplicate: true,
+                    alert: false,
+                });
+            }
         }
 
         let seq = self.head.get() + 1;

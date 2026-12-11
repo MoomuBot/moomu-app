@@ -1,4 +1,5 @@
-// The Platforms page: link Kick, YouTube and TikTok to the channel, and see
+// The Platforms page: link Kick and YouTube to the channel, switch any of them
+// off without unlinking, and see
 // what Moomu can do on each. Linking runs through each platform's own sign
 // in; Moomu keeps the tokens in the channel and never shows them.
 
@@ -6,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, PLATFORM_NAMES, type LinkPlatform, type PlatformCaps, type PlatformView } from './api';
 import { useChannel } from './channel';
 import { PageHead } from './pages';
-import { Avatar, errorText, Icon, num, Row, Sect, SkelRows, useToast } from './ui';
+import { Avatar, errorText, Icon, num, Row, Sect, SkelRows, Switch, useToast } from './ui';
 
 /** The capability rows of the matrix, in the order a streamer thinks of them. */
 const ROWS: { key: keyof PlatformCaps; label: string; hint?: string }[] = [
@@ -30,7 +31,6 @@ const TWITCH: PlatformCaps = {
 const ABOUT: Record<LinkPlatform, string> = {
   kick: 'Kick chat, follows, subs and Kicks come into Moomu. Your commands, timers and moderation work in Kick chat too.',
   youtube: 'Your live chat, memberships and Super Chats come into Moomu while you stream. Replies post as your YouTube channel.',
-  tiktok: 'TikTok gives apps no access to LIVE chat or gifts, so Moomu shows your TikTok on your channel page.',
 };
 
 const FAIL: Record<string, string> = {
@@ -117,7 +117,7 @@ export function PlatformsPage() {
 
   return (
     <div className="page">
-      <PageHead title="Platforms" desc="Twitch is your home. Link Kick, YouTube and TikTok so your chat, alerts and commands follow you there." />
+      <PageHead title="Platforms" desc="Twitch is your home. Link Kick and YouTube so your chat, alerts and commands follow you there. Switch one off when you are not streaming there." />
       <div className="stack">
         <Sect title="Accounts" desc={ch.can.own ? undefined : 'Only the channel owner can link or unlink accounts.'}>
           {failed && !view && <Row title="Could not load your platforms" desc="Refresh to try again." />}
@@ -128,6 +128,7 @@ export function PlatformsPage() {
               onLink={() => void link(v.platform, ask.platform === v.platform && ask.edits)}
               onAllowEdits={() => void link(v.platform, true)}
               onRefresh={() => void run(v.platform, api.refreshPlatform(ch.key, v.platform), `${v.label} is up to date`)}
+              onSwitch={(on) => void run(v.platform, api.switchPlatform(ch.key, v.platform, on), `${v.label} switched ${on ? 'on' : 'off'}`)}
               onUnlink={() => void run(v.platform, api.unlinkPlatform(ch.key, v.platform), `${v.label} unlinked`)} />
           ))}
         </Sect>
@@ -137,16 +138,18 @@ export function PlatformsPage() {
   );
 }
 
-function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, onRefresh, onUnlink }: {
+function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, onRefresh, onUnlink, onSwitch }: {
   v: PlatformView; own: boolean; busy: string | null; focus: boolean; wantsEdits: boolean;
-  onLink(): void; onAllowEdits(): void; onRefresh(): void; onUnlink(): void;
+  onLink(): void; onAllowEdits(): void; onRefresh(): void; onUnlink(): void; onSwitch(on: boolean): void;
 }) {
   const a = v.account;
   const mine = busy === v.platform;
   // Kick: Moomu Chat and Moomu Control can change the title only once Kick allows it.
   const canAllowEdits = v.platform === 'kick' && !!a && !a.needsRelink && v.ready && !v.canEditTitle;
   let status: string;
-  if (a?.needsRelink) status = `${v.label} signed Moomu out. Link it again to keep it working.`;
+  const off = !!a && v.enabled === false;
+  if (off) status = `Switched off. Moomu ignores ${v.label} and posts nothing there until you switch it on.`;
+  else if (a?.needsRelink) status = `${v.label} signed Moomu out. Link it again to keep it working.`;
   else if (focus && wantsEdits && canAllowEdits) status = 'Allow title edits so Moomu Control can change your Kick title and category.';
   else if (focus && !a && v.ready) status = `Link ${v.label} here once, and Moomu Chat and Moomu Control stay signed in to it through Moomu.`;
   else if (a) {
@@ -156,7 +159,7 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
   else status = ABOUT[v.platform];
 
   return (
-    <div id={`pf-${v.platform}`} className={'gr tall pf-row' + (a?.needsRelink ? ' pf-warn' : '') + (focus ? ' pf-focus' : '')}>
+    <div id={`pf-${v.platform}`} className={'gr tall pf-row' + (a?.needsRelink && !off ? ' pf-warn' : '') + (focus ? ' pf-focus' : '') + (off ? ' pf-off' : '')}>
       {a && a.avatar ? <Avatar name={a.name} url={a.avatar} /> : <span className={`pf-mark pf-${v.platform}`}><Icon id={v.platform} /></span>}
       <div className="gr-main">
         <div className="t1">
@@ -167,12 +170,12 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
       </div>
       {own && (
         <div className="gr-ctl">
-          {a && !a.needsRelink && (
+          {a && !a.needsRelink && !off && (
             <button className="btn sm" type="button" disabled={busy !== null} onClick={onRefresh}>
               {mine ? 'Checking' : 'Refresh'}
             </button>
           )}
-          {canAllowEdits && (
+          {canAllowEdits && !off && (
             <button className={'btn sm' + (wantsEdits ? ' primary' : '')} type="button" disabled={busy !== null} onClick={onAllowEdits}>
               {busy === 'kick:edits' ? 'Opening Kick' : 'Allow title edits'}
             </button>
@@ -190,6 +193,7 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
               {mine ? `Opening ${v.label}` : `Link ${v.label}`}
             </button>
           )}
+          {a && <Switch on={v.enabled !== false} label={`Use ${v.label}`} disabled={busy !== null} onChange={onSwitch} />}
         </div>
       )}
     </div>

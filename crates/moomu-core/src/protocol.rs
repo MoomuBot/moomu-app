@@ -90,6 +90,10 @@ pub struct AlertState {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ServerFrame {
     Event(StoredEvent),
+    /// An event already sent changed: the same title or category change came
+    /// from another platform and joined it (see `crate::stream_info`). Feeds
+    /// put it in place of the one with the same `seq`.
+    Updated(StoredEvent),
     #[serde(rename_all = "camelCase")]
     Ready {
         head_seq: u64,
