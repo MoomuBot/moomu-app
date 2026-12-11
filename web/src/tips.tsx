@@ -133,6 +133,8 @@ function tidy(p: PublicTipPage): PublicTipPage {
         min,
         max: Math.max(min, finite(c.max, 1000)),
         suggested: (Array.isArray(c.suggested) ? c.suggested : []).filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0),
+        video: typeof c.video === 'number' && Number.isFinite(c.video) && c.video > 0 ? c.video : null,
+        clips: (Array.isArray(c.clips) ? c.clips : []).map((n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)),
       };
     });
   const currency = currencies.some((c) => c.code === p.currency) ? p.currency : currencies[0]?.code ?? 'USD';
@@ -150,6 +152,7 @@ function tidy(p: PublicTipPage): PublicTipPage {
     note: typeof p.note === 'string' ? p.note : '',
     top: (Array.isArray(p.top) ? p.top : []).filter((t) => t && typeof t.name === 'string' && typeof t.amount === 'number' && Number.isFinite(t.amount)),
     look: p.look && typeof p.look === 'object' ? p.look : undefined,
+    clips: strings(p.clips),
   };
 }
 
@@ -161,6 +164,8 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
   const [amountText, setAmountText] = useState('');
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
+  const [video, setVideo] = useState('');
+  const [clip, setClip] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [custom, setCustom] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +263,10 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
     if (typeof page !== 'object' || !page || !cur || !stripe.current || !elements.current) return;
     setError(null);
     if (!(minor > 0) || amount < cur.min || amount > cur.max) { setError(`Tips here are ${money(cur.min, currency)} to ${money(cur.max, currency)}.`); return; }
+    if (video.trim() && cur.video && amount < cur.video) { setError(`A video needs a tip of ${money(cur.video, currency)} or more.`); return; }
+    const clipAt = page.clips?.indexOf(clip) ?? -1;
+    const clipMin = clipAt >= 0 ? cur.clips?.[clipAt] ?? 0 : 0;
+    if (clip && amount < clipMin) { setError(`That clip needs a tip of ${money(clipMin, currency)} or more.`); return; }
     if (!name.trim()) { setError('Add a name to show with your tip.'); return; }
     if (!agreed) { setError('Tick the box to confirm the tip is a gift.'); return; }
     setBusy(true);
@@ -270,7 +279,8 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
         params: { return_url: back },
       });
       if (e) { setError(e.message); return; }
-      const res = await api.sendTip(login, { amount, currency, name, message, agreed, confirmationToken: confirmationToken.id });
+      const media = video.trim() || clip ? { video: video.trim(), clip } : undefined;
+      const res = await api.sendTip(login, { amount, currency, name, message, agreed, confirmationToken: confirmationToken.id, media });
       // Bank pages come back to this page with the tip's id.
       history.replaceState(null, '', `${location.pathname}?tip=${res.id}`);
       if (res.status === 'requires_action' && res.clientSecret) {
@@ -347,6 +357,10 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
   const own = !!(bg || bgColor);
 
   const chips = cur?.suggested ?? [];
+  // Clips a tip in this currency can play, with the least tip for each.
+  const offers = typeof page === 'object' && page && cur
+    ? (page.clips ?? []).map((name, i) => ({ name, min: cur.clips?.[i] ?? 0 })).filter((o) => o.min > 0)
+    : [];
   const picked = chips.includes(amount) && !custom;
   const other = custom || (!picked && amountText !== '');
   const top = page.top ?? [];
@@ -434,6 +448,24 @@ export function PublicTipPage({ login }: { login: string; signedIn?: boolean }) 
                   <span className="tip-count" aria-hidden="true">{left}</span>
                 </span>
               </label>
+
+              {cur && (cur.video || offers.length > 0) && (
+                <div className="tip-extras">
+                  {cur.video && (
+                    <label className="field">
+                      <span>YouTube video <em>{`Optional, with a tip of ${short(cur.video, currency)} or more`}</em></span>
+                      <input className="input" type="url" inputMode="url" maxLength={200} value={video} onChange={(e) => setVideo(e.target.value)} placeholder="Plays on stream" />
+                    </label>
+                  )}
+                  {offers.length > 0 && (
+                    <div className="field">
+                      <span>Play a clip <em>Optional</em></span>
+                      <Select className="tip-clip" label="Play a clip" value={clip} onChange={setClip}
+                        options={[{ value: '', label: 'No clip' }, ...offers.map((o) => ({ value: o.name, label: `${o.name}, ${short(o.min, currency)} or more` }))]} />
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="tip-method">
                 <div className="tip-stripe" ref={mount} />

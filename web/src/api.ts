@@ -107,14 +107,24 @@ export interface TipsView {
   testTips?: number;
   pageUrl: string | null; currencies: string[]; countries: string[]; brianReady?: boolean;
 }
-export interface TipCurrency { code: string; decimals: number; min: number; max: number; suggested: number[] }
+export interface TipCurrency {
+  code: string; decimals: number; min: number; max: number; suggested: number[];
+  /** The least tip that adds a video, when tips can. */
+  video?: number | null;
+  /** The least tip that plays each clip in `PublicTipPage.clips`, same order. */
+  clips?: number[];
+}
 export interface PublicTipPage {
   open: boolean; account: string | null; currency: string; baseCurrency: string; currencies: TipCurrency[];
   excluded: string[]; allowed?: string[]; order: string[]; messageMax: number; nameMax: number; note: string;
   login: string; name: string; avatar: string; publishableKey?: string; testMode?: boolean;
   top?: { name: string; amount: number }[];
   key?: string; banner?: string; look?: TipLook;
+  /** Clips a tip can play, by name. */
+  clips?: string[];
 }
+/** What a tip asks to play: a YouTube link and a clip name. */
+export interface TipMedia { video?: string; clip?: string }
 export interface TipLook { avatar: string; banner: string; background: string; bgColor: string; bgTile: boolean; tileSize: number }
 
 export interface AlertState {
@@ -204,6 +214,7 @@ export interface MediaFile { id: string; name: string; size: number; at: number 
 /** Where an uploaded file is served. */
 export const mediaUrl = (key: string, id: string) => `/media/${key}/${encodeURIComponent(id)}`;
 export const isSound = (id: string) => /\.(mp3|ogg|wav)$/.test(id);
+export const isVideo = (id: string) => /\.(mp4|webm)$/.test(id);
 export interface AlertSettings { kinds: KindSettings[] }
 
 export type GoalKind = 'follows' | 'subs' | 'bits';
@@ -271,7 +282,7 @@ export interface BotSettings {
   enabled: boolean; commands: BotCommand[]; timers: BotTimer[]; counters: BotCounter[]; quotes: QuoteSettings;
   builtins: BuiltinSetting[];
 }
-export type BuiltinGroup = 'info' | 'fun' | 'commands' | 'quotes' | 'stream' | 'moderation' | 'music';
+export type BuiltinGroup = 'info' | 'fun' | 'commands' | 'quotes' | 'stream' | 'moderation' | 'music' | 'media';
 export interface Builtin {
   name: string; aliases: string[]; group: BuiltinGroup; about: string; usage: string;
   level: UserLevel; min: UserLevel; cooldown: number; on: boolean; needs: 'nothing' | 'commands' | 'moderation';
@@ -453,6 +464,20 @@ export interface NowPlaying { track: string; title: string; author: string; dura
 export interface SpotifyLink { ready: boolean; name: string | null; needsPremium: boolean; needsReconnect: boolean }
 export interface BannedSong { track: string; title: string; author: string }
 export interface SongsView { settings: SongSettings; now: NowPlaying | null; playing: Song | null; requests: Song[]; skipping: number; history: Song[]; spotify: SpotifyLink; banned: BannedSong[] }
+export interface VideoRules { enabled: boolean; who: SongWho; points: number; tip: number; maxSeconds: number; maxQueue: number; perViewer: number; approve: boolean }
+export interface MediaClip { name: string; file: string; points: number; tip: number; enabled: boolean }
+export interface ClipRules { enabled: boolean; who: SongWho; cooldownS: number; list: MediaClip[] }
+export interface MediaSettings { videos: VideoRules; clips: ClipRules; volume: number; liveOnly: boolean }
+export type MediaPaid = { type: 'free' } | { type: 'points'; points: number } | { type: 'tip'; amount: string };
+export interface MediaItem {
+  id: string; lane: 'video' | 'clip'; source: string; title: string; author: string;
+  by: string; byId: string; byLogin: string; paid: MediaPaid; held: boolean; at: number;
+}
+export interface MediaPlaying { item: MediaItem; started: number; deadline: number }
+export interface MediaView {
+  settings: MediaSettings; queue: MediaItem[]; playing: MediaPlaying[]; paused: boolean; history: MediaItem[];
+  overlays: number; pointsOn: boolean; pointsName: string; currency: string;
+}
 export interface PublicSong { title: string; author: string; track?: string; videoId: string; durationS: number; by: string }
 export interface PublicSongs { enabled: boolean; who: SongWho; current: PublicSong | null; queue: PublicSong[]; playing: boolean; positionMs: number; at: number }
 export interface PublicProfile {
@@ -677,11 +702,18 @@ export const api = {
   tipAction: (key: string, id: string, action: 'approve' | 'reject' | 'refund' | 'block' | 'unblock') =>
     request<Tip>('POST', `${ch(key)}/tips/${encodeURIComponent(id)}/${action}`),
   publicTip: (login: string) => request<PublicTipPage>('GET', `/v1/public/${encodeURIComponent(login)}/tip`),
-  sendTip: (login: string, body: { amount: number; currency: string; name: string; message: string; agreed: boolean; confirmationToken: string }) =>
+  sendTip: (login: string, body: { amount: number; currency: string; name: string; message: string; agreed: boolean; confirmationToken: string; media?: TipMedia }) =>
     request<{ id: string; status: string; clientSecret?: string }>('POST', `/v1/public/${encodeURIComponent(login)}/tip`, body),
   tipStatus: (login: string, id: string) =>
     request<{ status: 'pending' | 'paid' | 'failed' | 'closed'; note?: string }>('GET', `/v1/public/${encodeURIComponent(login)}/tip/${encodeURIComponent(id)}`),
   songs: (key: string) => request<SongsView>('GET', `${ch(key)}/songs`),
+  viewerMedia: (key: string) => request<MediaView>('GET', `${ch(key)}/viewer-media`),
+  saveViewerMedia: (key: string, s: MediaSettings) => request<MediaView>('POST', `${ch(key)}/viewer-media`, s),
+  addViewerVideo: (key: string, link: string) => request<MediaView>('POST', `${ch(key)}/viewer-media/add`, { link }),
+  viewerMediaAction: (key: string, action: 'skip' | 'skip-clip' | 'pause' | 'resume' | 'clear') =>
+    request<MediaView>('POST', `${ch(key)}/viewer-media/${action}`),
+  viewerMediaItem: (key: string, id: string, action: 'approve' | 'remove' | 'test') =>
+    request<MediaView>('POST', `${ch(key)}/viewer-media/${encodeURIComponent(id)}/${action}`),
   saveSongSettings: (key: string, s: SongSettings) => request<SongsView>('POST', `${ch(key)}/songs/settings`, s),
   addSong: (key: string, query: string) => request<SongsView>('POST', `${ch(key)}/songs/add`, { query }),
   skipSong: (key: string, id: number | null) => request<SongsView>('POST', `${ch(key)}/songs/skip`, { id }),

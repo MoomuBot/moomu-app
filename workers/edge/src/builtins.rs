@@ -362,6 +362,9 @@ impl ChannelDo {
             | "voteskip" | "play" | "pause" | "vol" | "songlike" | "bansong" | "togglesr" => {
                 self.song_command(name, args, ask, who).await?
             }
+            "vr" | "wrongvideo" | "sound" | "skipvideo" => {
+                self.media_command(name, args, ask, who).await?
+            }
             "ask" => self.ask_reply(args, ask, who).await?,
             "translate" => self.translate_reply(args, ask, who).await?,
             "dictionary" => {

@@ -2694,6 +2694,76 @@ if (!fake || !usesFake) {
     fake.state.noClipping.length = 0;
   });
 
+  await check('viewer media: videos and clips play on their own overlay, one video at a time', async () => {
+    const vkey = `twitch:${randomChannelId()}`;
+    const base = `/v1/channels/${vkey}/viewer-media`;
+    const post = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    let v = await getJson(base);
+    assert.equal(v.settings.videos.enabled, false, 'off until the streamer turns it on');
+    const tooShort = await post(base, { ...v.settings, videos: { ...v.settings.videos, maxSeconds: 3 } });
+    assert.equal(tooShort.status, 400);
+    v = await (await post(base, { ...v.settings, videos: { ...v.settings.videos, enabled: true, approve: false, maxSeconds: 30 } })).json();
+    assert.equal(v.settings.videos.maxSeconds, 30);
+
+    // Nothing plays to an empty room: the first video waits for the overlay.
+    assert.equal((await post(`${base}/add`, { link: 'https://youtu.be/dQw4w9WgXcQ' })).status, 200);
+    v = await getJson(base);
+    assert.equal(v.queue.length, 1);
+    assert.equal(v.playing.length, 0);
+    const blocked = await post(`${base}/add`, { link: 'https://youtu.be/nopenope123' });
+    assert.equal(blocked.status, 400);
+    assert.match(await blocked.text(), /outside YouTube/);
+    assert.equal((await post(`${base}/add`, { link: 'not a link' })).status, 400);
+
+    const media = new Client(vkey, 'media');
+    await media.opened;
+    const control = await media.next((f) => f.type === 'mediaControl');
+    assert.equal(control.paused, false);
+    const first = await media.next((f) => f.type === 'mediaPlay');
+    assert.equal(first.source, 'dQw4w9WgXcQ');
+    assert.equal(first.lane, 'video');
+    assert.equal(first.youtube, true);
+    assert.equal(first.end, 30);
+    assert.equal(first.title, 'Video dQw4w9WgXcQ');
+
+    // A second video waits for the first; a clip plays over it right away.
+    assert.equal((await post(`${base}/add`, { link: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' })).status, 200);
+    const mp3 = Buffer.from('4944330400000000000000', 'hex');
+    const up = await fetch(`${BASE}/v1/channels/${vkey}/media?name=bonk.mp3`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/octet-stream' }, body: mp3,
+    });
+    const file = await up.json();
+    v = await (await post(base, { ...v.settings, clips: { ...v.settings.clips, enabled: true, list: [{ name: 'Bonk', file: file.id, points: 0, tip: 0, enabled: true }] } })).json();
+    assert.equal(v.settings.clips.list[0].name, 'bonk');
+    assert.equal((await post(`${base}/bonk/test`)).status, 200);
+    const clip = await media.next((f) => f.type === 'mediaPlay' && f.lane === 'clip');
+    assert.equal(clip.source, file.id);
+    v = await getJson(base);
+    assert.equal(v.playing.length, 2);
+    assert.equal(v.queue.length, 1, 'the second video waits');
+
+    // The overlay says the first video ended: the next one starts.
+    media.send({ type: 'mediaDone', id: first.id });
+    const second = await media.next((f) => f.type === 'mediaPlay' && f.source === 'aaaaaaaaaaa');
+    media.send({ type: 'mediaDone', id: clip.id });
+    // Skip stops what plays, and a moderator's pause reaches the overlay.
+    assert.equal((await post(`${base}/skip`)).status, 200);
+    await media.next((f) => f.type === 'mediaStop' && f.id === second.id);
+    assert.equal((await post(`${base}/pause`)).status, 200);
+    await media.next((f) => f.type === 'mediaControl' && f.paused === true, 5000, false);
+    v = await getJson(base);
+    assert.equal(v.paused, true);
+    assert.equal(v.history.length, 3);
+
+    // Deleting the file takes the clip away.
+    await fetch(`${BASE}/v1/channels/${vkey}/media/${file.id}/delete`, { method: 'POST', headers: { Authorization: `Bearer ${ADMIN}` } });
+    assert.equal((await getJson(base)).settings.clips.list.length, 0);
+    await media.close();
+  });
+
   await loginChecks({ check, fake, signIn, cookieOf, BASE });
 }
 await fake?.close();

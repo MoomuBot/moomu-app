@@ -74,6 +74,8 @@ class MoomuKey<T extends JsonObject = JsonObject> extends SingletonAction<T> {
 				return "Skipped the alert.";
 			case "skip-redeem":
 				return "Skipped the redeem.";
+			case "skip-video":
+				return "Skipped the video.";
 			default:
 				return "Done.";
 		}
@@ -159,6 +161,13 @@ export class SkipAlert extends MoomuKey {
 export class SkipRedeem extends MoomuKey {
 	constructor() {
 		super("skip-redeem");
+	}
+}
+
+@action({ UUID: "live.moomu.streamdeck.skip-video" })
+export class SkipVideo extends MoomuKey {
+	constructor() {
+		super("skip-video");
 	}
 }
 

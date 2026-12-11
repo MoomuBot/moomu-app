@@ -48,6 +48,8 @@ pub enum Role {
     Feed,
     Widget,
     Redeems,
+    /// The viewer media overlay: videos and clips viewers asked for.
+    Media,
 }
 
 impl Role {
@@ -57,6 +59,7 @@ impl Role {
             Role::Feed => "feed",
             Role::Widget => "widget",
             Role::Redeems => "redeems",
+            Role::Media => "media",
         }
     }
 }
@@ -73,6 +76,14 @@ pub enum ClientFrame {
     #[serde(rename_all = "camelCase")]
     Ack {
         alert_id: u64,
+    },
+    /// The media overlay finished an item. `failed` when it could not play
+    /// (a video that can't be embedded, a file that won't load).
+    #[serde(rename_all = "camelCase")]
+    MediaDone {
+        id: String,
+        #[serde(default)]
+        failed: bool,
     },
     Ping,
 }
@@ -148,6 +159,17 @@ pub enum ServerFrame {
         held: u32,
     },
     Songs(Box<crate::songs::SongsView>),
+    /// For the media overlay: play this now.
+    MediaPlay(crate::viewer_media::Cue),
+    /// For the media overlay: stop this item (skipped or removed).
+    MediaStop {
+        id: String,
+    },
+    /// For the media overlay: hold or go on, and how loud.
+    MediaControl {
+        paused: bool,
+        volume: u32,
+    },
     /// A platform was linked or unlinked (sent to Moomu Chat and Moomu Control,
     /// which then borrow its token again or stop using it).
     Platforms {

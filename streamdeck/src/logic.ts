@@ -18,6 +18,7 @@ export type KeyKind =
 	| "skip-song"
 	| "skip-alert"
 	| "skip-redeem"
+	| "skip-video"
 	| "pause-alerts"
 	| "mute-alerts";
 
@@ -28,6 +29,7 @@ const MODERATOR_KEYS: ReadonlySet<KeyKind> = new Set([
 	"skip-song",
 	"skip-alert",
 	"skip-redeem",
+	"skip-video",
 	"pause-alerts",
 	"mute-alerts",
 ]);
@@ -94,6 +96,8 @@ export function keyRequest(
 			return { path: "alerts/skip", body: {} };
 		case "skip-redeem":
 			return { path: "alerts/skip-redeem", body: {} };
+		case "skip-video":
+			return { path: "viewer-media/skip", body: {} };
 		case "pause-alerts":
 			return { path: state.paused ? "alerts/resume" : "alerts/pause", body: {} };
 		case "mute-alerts":

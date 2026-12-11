@@ -732,6 +732,18 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&serde_json::json!({ "location": location }))
             }
             (_, ["songs", rest @ ..]) => self.songs_route(req, rest).await,
+            (Method::Get, ["viewer-media"]) => Response::from_json(&self.viewer_media_view()?),
+            (Method::Post, ["viewer-media"]) => {
+                let body = req.json().await.unwrap_or(serde_json::Value::Null);
+                self.media_save(body).await
+            }
+            (Method::Post, ["viewer-media", action]) => {
+                self.media_action(None, action, &mut req, "Dashboard").await
+            }
+            (Method::Post, ["viewer-media", id, action]) => {
+                self.media_action(Some(id), action, &mut req, "Dashboard")
+                    .await
+            }
             (Method::Post, ["deck", action]) => self.deck(req, action).await,
             (Method::Get, ["link-callback"]) => {
                 let get = |k: &str| q.get(k).cloned().unwrap_or_default();
@@ -1285,7 +1297,10 @@ impl DurableObject for ChannelDo {
                 // Every OBS source of this channel loads its page again.
                 for ws in self.state.get_websockets() {
                     if socket_info(&ws).is_some_and(|i| {
-                        matches!(i.role, Some(Role::Overlay | Role::Widget | Role::Redeems))
+                        matches!(
+                            i.role,
+                            Some(Role::Overlay | Role::Widget | Role::Redeems | Role::Media)
+                        )
                     }) {
                         let _ = ws.send_with_str(r#"{"type":"reload"}"#);
                     }
@@ -1349,6 +1364,9 @@ impl DurableObject for ChannelDo {
         }
         if let Err(e) = self.run_youtube(now).await {
             console_error!("YouTube chat could not be read: {e}");
+        }
+        if let Err(e) = self.run_viewer_media(now).await {
+            console_error!("Viewer media could not move on: {e}");
         }
         self.schedule().await?;
         Response::ok("ok")
@@ -1424,6 +1442,9 @@ impl DurableObject for ChannelDo {
                 if role == Role::Widget {
                     send(&ws, &ServerFrame::Widgets(self.widget_data()?))?;
                 }
+                if role == Role::Media {
+                    self.media_hello(&ws).await?;
+                }
                 if role == Role::Overlay || role == Role::Redeems {
                     let lane = if role == Role::Redeems {
                         LANE_REDEEM
@@ -1455,6 +1476,12 @@ impl DurableObject for ChannelDo {
                     if self.dispatch().await?.is_none() {
                         self.broadcast_state()?;
                     }
+                }
+            }
+            ClientFrame::MediaDone { id, failed } => {
+                // Only a media overlay may end what plays there.
+                if socket_info(&ws).and_then(|i| i.role) == Some(Role::Media) {
+                    self.media_done(&id, failed).await?;
                 }
             }
             ClientFrame::Ping => {
@@ -2452,6 +2479,7 @@ impl ChannelDo {
         let tips = self.next_tip_at()?;
         let songs = self.next_songs_at()?;
         let youtube = self.next_youtube_at()?;
+        let media = self.next_media_at()?;
         let storage = self.state.storage();
         match alert
             .into_iter()
@@ -2463,6 +2491,7 @@ impl ChannelDo {
             .chain(tips)
             .chain(songs)
             .chain(youtube)
+            .chain(media)
             .min()
         {
             // Careful: a Duration here is an offset from now, not a timestamp.
