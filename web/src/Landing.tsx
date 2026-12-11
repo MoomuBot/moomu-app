@@ -4,9 +4,8 @@
 // dashboard in the hero, Moomu Chat and Moomu Control in the apps section.
 
 import { useEffect, useRef } from 'react';
-import { PLATFORM_NAMES, SIGNIN_PLATFORMS } from './api';
 import { startGlow } from './glow';
-import { Icon, Logo, Wordmark } from './ui';
+import { Logo, Wordmark } from './ui';
 import { MARK64 } from './wordmark';
 import './landing.css';
 
@@ -19,8 +18,8 @@ const DESKTOP_DOWNLOAD = 'https://github.com/MoomuBot/moomu-control/releases/lat
 /** Moomu Chat's installers, the same way. */
 const CHAT_DOWNLOAD = 'https://github.com/MoomuBot/moomu-chat/releases/latest';
 
-export function Landing({ signedIn, error, notice, notFound, signin = false }: {
-  signedIn: boolean; error: string | null; notice: string | null; notFound: boolean; signin?: boolean;
+export function Landing({ signedIn, error, notice, notFound }: {
+  signedIn: boolean; error: string | null; notice: string | null; notFound: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const home = signedIn ? '/app' : START;
@@ -30,13 +29,12 @@ export function Landing({ signedIn, error, notice, notFound, signin = false }: {
     if (!el) return;
     const stops = [...el.querySelectorAll<HTMLCanvasElement>('canvas.lp-glow')].map(startGlow);
     return () => stops.forEach((stop) => stop());
-  }, [notFound, signin]);
+  }, [notFound]);
 
   useEffect(() => {
     document.title = notFound ? 'Page not found \u00b7 Moomu'
-      : signin ? 'Sign in \u00b7 Moomu'
       : 'Moomu \u00b7 Alerts, chat bot and tips for Kick, Twitch and YouTube';
-  }, [notFound, signin]);
+  }, [notFound]);
 
   const header = (
     <header style={{ position: 'absolute', top: '0', left: '0', right: '0', zIndex: '5', paddingTop: '16px' }}>
@@ -51,40 +49,10 @@ export function Landing({ signedIn, error, notice, notFound, signin = false }: {
             <a className="lp-navlink" href="#switching">Switching</a>
             <a className="lp-navlink" href="#faq">FAQ</a>
           </nav>
-          {!signin && <a className="lp-btn lp-btn-dark lp-btn-sm" href={home}>{signedIn ? 'Dashboard' : 'Sign in'}</a>}
+          <a className="lp-btn lp-btn-dark lp-btn-sm" href={home}>{signedIn ? 'Dashboard' : 'Sign in'}</a>
         </div>
       </header>
   );
-
-  if (signin) {
-    return (
-      <div className="lp" ref={root}>
-        <section style={{ position: 'relative', background: '#141516', minHeight: '100vh', display: 'flex', alignItems: 'center', padding: '96px 0 64px' }}>
-          <div aria-hidden="true" style={{ position: 'absolute', inset: '0', overflow: 'hidden' }}>
-            <canvas className="lp-glow" data-base="#141516"></canvas>
-          </div>
-          {header}
-          <div className="lp-wrap" style={{ position: 'relative', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <h1 className="lp-h1" style={{ margin: 0, fontSize: '48px', lineHeight: '56px', fontWeight: 500, letterSpacing: '-0.035em' }}>Sign in to Moomu</h1>
-            <p style={{ margin: '16px 0 0', fontSize: '17px', lineHeight: '26px', color: '#c7cacd', maxWidth: '440px' }}>Use the platform you stream on. You can link the others once you are in.</p>
-            {/* Three equal choices in alphabetical order: none of them is the main one. */}
-            <div className="lp-signin" role="group" aria-label="Sign in with">
-              {SIGNIN_PLATFORMS.map((p) => (
-                <a key={p} className="lp-btn lp-btn-dark lp-signin-btn" href={`/auth/${p}/start`}>
-                  <span className={`lp-signin-mark lp-signin-${p}`}><Icon id={p} /></span>
-                  Continue with {PLATFORM_NAMES[p]}
-                </a>
-              ))}
-            </div>
-            {error && <p className="lp-alert" role="alert">{error}</p>}
-            <p className="lp-faint" style={{ margin: '24px 0 0', fontSize: '13px', lineHeight: '20px', maxWidth: '400px' }}>
-              New to Moomu? Signing in makes your free account. By signing in you accept the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.
-            </p>
-          </div>
-        </section>
-      </div>
-    );
-  }
 
   if (notFound) {
     return (
@@ -362,7 +330,7 @@ export function Landing({ signedIn, error, notice, notFound, signin = false }: {
               <p className="lp-muted" style={{ margin: '14px 0 0', fontSize: '14px', lineHeight: '22px', maxWidth: '240px' }}>The streamer toolkit for Kick, Twitch and YouTube, on the web and on your desktop.</p>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Product</span><a href="#features" style={{ color: '#9b9fa5' }}>Features</a><a href="#tips" style={{ color: '#9b9fa5' }}>Tips</a><a href="#desktop" style={{ color: '#9b9fa5' }}>Apps</a><a href="#switching" style={{ color: '#9b9fa5' }}>Switching</a></div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href={home} style={{ color: '#9b9fa5' }}>Sign in</a><a href="/app" style={{ color: '#9b9fa5' }}>Dashboard</a></div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Account</span><a href="/signin" style={{ color: '#9b9fa5' }}>Sign in</a><a href="/app" style={{ color: '#9b9fa5' }}>Dashboard</a></div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '14px' }}><span style={{ fontWeight: '600' }}>Legal</span><a href="/privacy" style={{ color: '#9b9fa5' }}>Privacy</a><a href="/terms" style={{ color: '#9b9fa5' }}>Terms</a><a href="mailto:contact@moomu.live" style={{ color: '#9b9fa5' }}>contact@moomu.live</a></div>
           </div>
           <div className="lp-faint" style={{ marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,.07)', fontSize: '13px', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}><span>© 2026 Moomu.</span><span>Not affiliated with Kick, Twitch or YouTube.</span></div>

@@ -34,7 +34,7 @@
 
 use moomu_core::auth::{
     cookie, hash_secret, missing_scopes, parse_key, seal, set_cookie, twitch_authorize_url,
-    SessionToken, SESSION_COOKIE, SESSION_DAYS, STATE_COOKIE,
+    SessionToken, SESSION_COOKIE, STATE_COOKIE,
 };
 use serde_json::json;
 use worker::*;
@@ -61,7 +61,7 @@ const SIGNIN_COOKIE: &str = "moomu_signin";
 pub const TWITCH_LINK_COOKIE: &str = "moomu_twlink";
 
 /// Where a sign in may return to: Moomu's own dashboard or device page.
-fn safe_next(next: &str) -> Option<&str> {
+pub(crate) fn safe_next(next: &str) -> Option<&str> {
     let ok_path = next == "/app"
         || next.starts_with("/app/")
         || next.starts_with("/app?")
@@ -455,22 +455,13 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
     }
 
     match finish_sign_in(req, env, code).await {
-        Ok(SignIn::Done(token)) => {
-            let max_age = SESSION_DAYS * 86_400;
-            redirect(
-                &next,
-                &[
-                    clear_state,
-                    clear_next,
-                    set_cookie(
-                        SESSION_COOKIE,
-                        &token.to_cookie_value(),
-                        "/",
-                        max_age,
-                        secure,
-                    ),
-                ],
-            )
+        // Two-factor, when the account has it on, comes before the session.
+        Ok(SignIn::Done(account_id)) => {
+            let mut res =
+                crate::login::begin_session(req, env, &account_id, "twitch", &next).await?;
+            res.headers_mut().append("Set-Cookie", &clear_state)?;
+            res.headers_mut().append("Set-Cookie", &clear_next)?;
+            Ok(res)
         }
         Ok(SignIn::MissingScopes) => fail("scopes"),
         Err(e) => {
@@ -481,7 +472,8 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
 }
 
 enum SignIn {
-    Done(SessionToken),
+    /// The account the Twitch user signed in to.
+    Done(String),
     MissingScopes,
 }
 
@@ -586,29 +578,7 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         Err(e) => console_error!("No app token for {channel}: {e}"),
     }
 
-    Ok(SignIn::Done(new_session(env, &resolved.account_id).await?))
-}
-
-/// Start a web session on an account.
-async fn new_session(env: &Env, account_id: &str) -> Result<SessionToken> {
-    let now = Date::now().as_millis() as i64;
-    let token = SessionToken {
-        account_id: account_id.into(),
-        secret: random_hex(32)?,
-    };
-    let res = call(
-        &account_stub(env, account_id)?,
-        "/sessions",
-        &SessionRequest {
-            hash: hash_secret(&token.secret),
-            expires_at: now + SESSION_DAYS * 86_400_000,
-        },
-    )
-    .await?;
-    if res.status_code() >= 300 {
-        return Err(Error::RustError("could not start the session".into()));
-    }
-    Ok(token)
+    Ok(SignIn::Done(resolved.account_id))
 }
 
 fn twitch_account(
@@ -777,23 +747,20 @@ pub async fn platform_signin(
         return fail("expired");
     };
     let redirect_uri = format!("{}/auth/{}/callback", origin(req)?, p.as_str());
-    let token = match finish_platform_signin(env, p, code, &redirect_uri, verifier).await {
-        Ok(Ok(t)) => t,
+    let account_id = match finish_platform_signin(env, p, code, &redirect_uri, verifier).await {
+        Ok(Ok(a)) => a,
         Ok(Err(why)) => return fail(why),
         Err(e) => {
             console_error!("{} sign in failed: {e}", p.label());
             return fail("failed");
         }
     };
-    let mut cookies = clear.to_vec();
-    cookies.push(set_cookie(
-        SESSION_COOKIE,
-        &token.to_cookie_value(),
-        "/",
-        SESSION_DAYS * 86_400,
-        secure,
-    ));
-    redirect(&next, &cookies)
+    // Two-factor, when the account has it on, comes before the session.
+    let mut res = crate::login::begin_session(req, env, &account_id, p.as_str(), &next).await?;
+    for c in &clear {
+        res.headers_mut().append("Set-Cookie", c)?;
+    }
+    Ok(res)
 }
 
 async fn finish_platform_signin(
@@ -802,7 +769,7 @@ async fn finish_platform_signin(
     code: &str,
     redirect_uri: &str,
     verifier: &str,
-) -> Result<std::result::Result<SessionToken, &'static str>> {
+) -> Result<std::result::Result<String, &'static str>> {
     let adopt =
         match crate::platforms::signin_exchange(env, p, code, redirect_uri, verifier).await? {
             Ok(a) => a,
@@ -826,7 +793,7 @@ async fn finish_platform_signin(
     // 1. This account has signed in before.
     if let Some(account_id) = lookup_account(env, platform, &a.id).await? {
         save_identity(env, &account_id, "", identity()).await?;
-        return Ok(Ok(new_session(env, &account_id).await?));
+        return Ok(Ok(account_id));
     }
 
     // 2. It is linked to a channel: sign in to that channel's owner.
@@ -841,7 +808,7 @@ async fn finish_platform_signin(
                 return Ok(Err("failed"));
             }
             save_identity(env, &account_id, "", identity()).await?;
-            return Ok(Ok(new_session(env, &account_id).await?));
+            return Ok(Ok(account_id));
         }
     }
 
@@ -873,7 +840,7 @@ async fn finish_platform_signin(
         )
         .await;
     }
-    Ok(Ok(new_session(env, &account_id).await?))
+    Ok(Ok(account_id))
 }
 
 /// The end of linking Twitch to a channel made with another platform.

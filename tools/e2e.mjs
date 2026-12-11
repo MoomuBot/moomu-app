@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { ADMIN, BASE, admin, chat, chatLine, Client, follow, getJson, randomChannelId, sendEventSub, sleep } from './lib.mjs';
 import { FAKE_PORT, FAKE_USER, LOYALTY_SCOPES, startFakeTwitch } from './fake-twitch.mjs';
+import { loginChecks } from './e2e-login.mjs';
 
 const results = [];
 async function check(name, fn) {
@@ -2208,6 +2209,8 @@ if (!fake || !usesFake) {
     assert.match(fallback.message, /has not allowed this yet/, 'without the bot, the streamer\'s permission is asked');
     fake.state.noClipping.length = 0;
   });
+
+  await loginChecks({ check, fake, signIn, cookieOf, BASE });
 }
 await fake?.close();
 

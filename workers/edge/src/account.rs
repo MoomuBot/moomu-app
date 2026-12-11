@@ -369,11 +369,15 @@ impl DurableObject for AccountDo {
     fn new(state: State, _env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, ACCOUNT_SCHEMA);
+        apply_schema(&sql, crate::login_store::ACCOUNT_SCHEMA);
         Self { sql }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let path = req.path();
+        if let Some(op) = path.strip_prefix("/login/") {
+            return crate::login_store::account(&self.sql, op, req).await;
+        }
         match (req.method(), path.as_str()) {
             (Method::Post, "/link") => {
                 let link: LinkRequest = req.json().await?;
@@ -551,7 +555,10 @@ impl DurableObject for AccountDo {
                     "channels",
                     "memberships",
                     "meta",
-                ] {
+                ]
+                .into_iter()
+                .chain(crate::login_store::ACCOUNT_TABLES)
+                {
                     self.sql.exec(&format!("DELETE FROM {table}"), None)?;
                 }
                 Response::from_json(&Erased {
@@ -825,12 +832,16 @@ impl DurableObject for DirectoryDo {
     fn new(state: State, _env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, DIRECTORY_SCHEMA);
+        apply_schema(&sql, crate::login_store::DIRECTORY_SCHEMA);
         Self { sql }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         if req.method() != Method::Post {
             return Response::error("Not found", 404);
+        }
+        if let Some(op) = req.path().strip_prefix("/login/") {
+            return crate::login_store::directory(&self.sql, op, req).await;
         }
         match req.path().as_str() {
             "/resolve" => self.resolve(req.json().await?),
@@ -1404,6 +1415,10 @@ impl DirectoryDo {
         }
         self.sql.exec(
             "DELETE FROM identities WHERE account_id = ?",
+            vec![f.account_id.clone().into()],
+        )?;
+        self.sql.exec(
+            "DELETE FROM passkey_index WHERE account_id = ?",
             vec![f.account_id.clone().into()],
         )?;
         self.sql.exec(

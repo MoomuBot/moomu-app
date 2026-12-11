@@ -33,6 +33,8 @@ The flow follows OAuth's device authorization grant (RFC 8628).
 
 Send `Authorization: Bearer moomu_...` on every request. API tokens do not expire on their own; the streamer can remove an app in Settings, after which calls get 401 and the app should sign in again.
 
+An API token can't read or change how the streamer signs in: `/v1/account/sign-in/*` (see [site.md](site.md#signing-in)) takes only the browser session.
+
 | Call | What it does |
 | --- | --- |
 | `GET /v1/me` | The account, its Twitch identity and its channels, each with `key`, `role` (`owner`, `editor`, `moderator` or `viewer`), `name`, `login` and `avatar`. The account's own channel comes first, such as `twitch:12826` in `channels[0].key`; channels it helps run follow. A role's limits are listed under Team in [site.md](site.md); a refused call gets 403 with the reason. |

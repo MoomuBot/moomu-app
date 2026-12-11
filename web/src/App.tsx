@@ -10,6 +10,7 @@ import { DevicePage } from './device';
 import { Landing } from './Landing';
 import { navigate, usePath } from './router';
 import { Shell } from './Shell';
+import { SignInPage } from './signin';
 import { PrivacyPage, TermsPage } from './site';
 import { PublicStorePage } from './store';
 import { PublicTipPage } from './tips';
@@ -59,9 +60,10 @@ export function App() {
   const inApp = path === '/app' || path.startsWith('/app/');
   const signin = path === '/signin' || path === '/signin/';
 
-  // Signed in already: the sign in page has nothing to offer, so open the dashboard.
+  // Signed in already: the sign in page has nothing to offer, so open the
+  // dashboard. Not when Settings sent you to sign in again before a change.
   useEffect(() => {
-    if (signin && me) navigate('/app', true);
+    if (signin && me && !new URLSearchParams(location.search).has('again')) navigate('/app', true);
   }, [signin, me]);
 
   useEffect(() => {
@@ -77,6 +79,7 @@ export function App() {
   useLayoutEffect(() => setArea(area), [area]);
 
   if (path === '/device') return <DevicePage me={me} />;
+  if (signin) return <SignInPage me={me} error={error} />;
   if (path === '/privacy') return <PrivacyPage signedIn={!!me} />;
   if (path === '/terms') return <TermsPage signedIn={!!me} />;
   const store = STORE.exec(path);
@@ -98,8 +101,7 @@ export function App() {
       </ChannelProvider>
     );
   }
-  if (signin && me) return null;
-  return <Landing signedIn={!!me} error={error} notice={notice} signin={signin} notFound={path !== '/' && !signin} />;
+  return <Landing signedIn={!!me} error={error} notice={notice} notFound={path !== '/'} />;
 }
 
 // Channel names: a Twitch login, or the name a Kick or YouTube channel goes by
@@ -114,8 +116,7 @@ const CHANNEL = /^\/([A-Za-z0-9_.-]{1,30})(?:\/(leaderboard|commands|songs))?\/?
  * before the page paints. */
 function areaOf(path: string): Area {
   if (path === '/app' || path.startsWith('/app/')) return 'app';
-  if (path === '/signin' || path === '/signin/') return 'landing';
-  if (path === '/device' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
+  if (path === '/device' || path === '/signin' || path === '/signin/' || path === '/privacy' || path === '/terms' || path === '/c' || path === '/c/') return 'site';
   if (TIP.test(path)) return 'tip';
   if (STORE.test(path) || STATS.test(path)) return 'site';
   const channel = CHANNEL.exec(path);

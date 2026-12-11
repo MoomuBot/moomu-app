@@ -179,6 +179,16 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
             <b>Sign ins:</b> for each browser session and each connected app (such as Moomu Control), a one way hash
             of its secret, when it was made and when an app was last used. Moomu cannot recover the secret from it.
           </li>
+          <li>
+            <b>Ways to sign in, if you add them in Settings:</b> your email address and when you confirmed it; a
+            password as a slow one way hash (Argon2id), never the password itself; each passkey's public key, name,
+            and when it was added and last used (the private key never leaves your device or password manager);
+            and for two-factor, the authenticator secret encrypted by Moomu and a one way hash of each recovery
+            code. Emailed sign-in links and codes are kept as hashes for 15 minutes, until used. Moomu emails you
+            from noreply@moomu.live, sent through Cloudflare Email Service, only for sign-in links, codes and
+            notices about changes to how you sign in. To check a new password against known leaks, Moomu sends
+            the first five characters of its SHA-1 hash to Have I Been Pwned, never the password.
+          </li>
         </ul>
 
         <h2>What Moomu does not do</h2>
@@ -200,9 +210,9 @@ export function PrivacyPage({ signedIn }: { signedIn: boolean }) {
 
         <h2>Cookies and browser storage</h2>
         <p>
-          Moomu sets one cookie to keep you signed in (<code>moomu_session</code>, for up to 30 days) and two
-          short lived cookies while you sign in with Kick, Twitch or YouTube, which protect the sign in and remember the page to
-          return to. Your theme, your Activity filters and which setup steps you finished are kept in this
+          Moomu sets one cookie to keep you signed in (<code>moomu_session</code>, for up to 30 days) and a few
+          short lived cookies while you sign in, which protect the sign in and remember the page to return to
+          (for up to 15 minutes). Your theme, your Activity filters and which setup steps you finished are kept in this
           browser's storage.
           None of these are used for tracking.
         </p>

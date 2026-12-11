@@ -57,6 +57,8 @@ mod games;
 mod giveaway;
 mod grants;
 mod import;
+mod login;
+mod login_store;
 mod loyalty;
 mod media;
 mod migrate;
@@ -177,6 +179,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         }
         (Method::Post, ["kick", "webhook"]) => kick_webhook(req, &env).await,
         (Method::Post, ["auth", "sign-out"]) => auth::sign_out(&req, &env).await,
+        (_, ["v1", "login", rest @ ..]) => {
+            let rest: Vec<&str> = rest.to_vec();
+            login::public(req, &env, &rest).await
+        }
+        (_, ["v1", "account", "sign-in", rest @ ..]) => {
+            let rest: Vec<&str> = rest.to_vec();
+            login::settings(req, &env, &rest).await
+        }
         (Method::Get, ["v1", "me"]) => match auth::caller(&req, &env).await? {
             Some(s) => no_store(Response::from_json(&s.me)?),
             None => Response::error("Not signed in", 401),

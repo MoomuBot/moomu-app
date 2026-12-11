@@ -9,6 +9,7 @@
 // Twitch account. A test signs in as someone else by setting `state.as` to
 // one of `state.users`.
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 
 export const FAKE_PORT = Number(process.env.FAKE_TWITCH_PORT || 8788);
@@ -16,6 +17,8 @@ export const FAKE_USER = {
   id: '424242', login: 'moomutester', display_name: 'MoomuTester',
   profile_image_url: '',
 };
+/** The one password the fake Have I Been Pwned lists. */
+export const BREACHED_PASSWORD = 'correct horse battery staple';
 const CLIENT_ID = 't9z14i1qdp044der47bq7lpu5w0eru';
 const CLIENT_SECRET = 'local-dev-client-secret';
 const SCOPES = ['moderator:read:followers', 'channel:read:subscriptions', 'bits:read',
@@ -399,6 +402,26 @@ export function startFakeTwitch(port = FAKE_PORT) {
       }
       if (path === '/chat/emotes') return json(res, 200, { data: [{ name: 'mapleHi' }, { name: 'mapleGG' }] });
       return json(res, 404, { message: 'not faked: ' + path });
+    }
+
+    // Email sign-in: the Worker posts mail here instead of sending it, and
+    // the tests read it back with GET /_test/outbox?to=.
+    if (req.method === 'POST' && url.pathname === '/outbox') {
+      (state.outbox ??= []).push(JSON.parse(body || '{}'));
+      return json(res, 200, { messageId: 'fake-' + state.outbox.length });
+    }
+    if (req.method === 'GET' && url.pathname === '/_test/outbox') {
+      const to = url.searchParams.get('to');
+      return json(res, 200, (state.outbox ?? []).filter((m) => !to || m.to === to));
+    }
+    // A fake Have I Been Pwned range API: only BREACHED_PASSWORD is listed.
+    if (req.method === 'GET' && url.pathname.startsWith('/pwned/range/')) {
+      const prefix = url.pathname.slice('/pwned/range/'.length).toUpperCase();
+      const full = createHash('sha1').update(BREACHED_PASSWORD).digest('hex').toUpperCase();
+      const lines = ['0018A45C4D1DEF81644B54AB7F969B88D65:0', '00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2'];
+      if (full.startsWith(prefix)) lines.push(full.slice(5) + ':3533661');
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(lines.join('\r\n'));
     }
 
     // A stand-in for StreamElements' API, for the import.

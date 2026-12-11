@@ -109,7 +109,7 @@ export function Shell({ path }: { path: string }) {
 
   // /app/settings opens the Settings window over Home, for older links.
   useEffect(() => {
-    if (isSettings) setSettings((s) => s ?? 'account');
+    if (isSettings) setSettings((s) => s ?? (new URLSearchParams(location.search).get('section') === 'security' ? 'security' : 'account'));
   }, [isSettings]);
 
   useEffect(() => {

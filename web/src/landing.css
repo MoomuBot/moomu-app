@@ -101,13 +101,4 @@ html:has(.lp){scroll-behavior:smooth}
 :root[data-hidden] .lp *, :root[data-hidden] .lp { animation-play-state: paused !important; }
 /* Sign in: three equal choices, one per platform. The platform's own colour
    sits only on its mark, so no choice reads as the main one. */
-.lp-signin{margin-top:32px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:320px}
-.lp-signin-btn{justify-content:flex-start;gap:16px;height:56px;padding:0 16px;border:1px solid rgba(255,255,255,.08)}
-.lp-signin-btn:focus-visible{outline:2px solid #7d9bff;outline-offset:2px}
-.lp-signin-mark{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:4px;flex:none}
-.lp-signin-mark svg{width:18px;height:18px}
-.lp-signin-kick{background:#53fc18;color:#0b0e0f}
-.lp-signin-twitch{background:#9146ff;color:#fff}
-.lp-signin-youtube{background:#ff0000;color:#fff}
-.lp-signin+.lp-alert{max-width:320px}
 .lp-faint a{color:#ececed;text-decoration:underline;text-underline-offset:3px}
