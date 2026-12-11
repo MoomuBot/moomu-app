@@ -165,6 +165,7 @@ function OverlayList({ section }: { section: Section }) {
   };
   const addBuiltin = (kind: 'alerts' | 'chat') =>
     addOverlay({ id: idFor(kind), builtin: kind, name: nameFor(kind === 'alerts' ? 'Alerts' : 'Chat'), sounds: [] });
+  const addSpotlight = () => addOverlay({ id: newId(), builtin: 'spotlight', name: nameFor('Spotlight'), sounds: [] });
   const addCode = (code: CustomCode, name: string) =>
     addOverlay({ id: newId(), name: nameFor(name), code: { ...code, values: { ...code.values } }, sounds: [] });
   const makeActive = (o: Overlay) => {
@@ -237,7 +238,8 @@ function OverlayList({ section }: { section: Section }) {
           <div className="filter-pop add-pop">
             {alertsPage ? (
               <>
-                <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Moomu’s design<span className="count">Change its look and colors</span></button>
+                <button className="filter-opt" type="button" onClick={addSpotlight}><Icon id="sparkles" />Spotlight<span className="count">Every event, many animations</span></button>
+                <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Pill<span className="count">Moomu’s simple design</span></button>
                 <button className="filter-opt" type="button" onClick={() => { setAdding(false); setImporting(true); }}><Icon id="import" />Import<span className="count">StreamElements widget</span></button>
                 <button className="filter-opt" type="button" onClick={() => addCode({ ...BUILTIN.alerts, name: 'My alerts', alerts: true }, 'My alerts')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>
               </>
@@ -287,7 +289,7 @@ function OverlayList({ section }: { section: Section }) {
         <div className="grp empty-overlays">
           <p className="t1">{alertsPage ? 'No alerts yet' : 'No overlays yet'}</p>
           <p className="t2">{alertsPage
-            ? 'Make one from New alert: Moomu’s design, a StreamElements widget, or your own code.'
+            ? 'Make one from New alert: Spotlight or Pill from Moomu, a StreamElements widget, or your own code.'
             : 'Make one from New overlay: Moomu’s chat, a StreamElements widget, or your own code.'}</p>
         </div>
       )}
@@ -303,7 +305,7 @@ function OverlayList({ section }: { section: Section }) {
                 <div className="overlay-meta">
                   <h2 className="t1">{o.name}</h2>
                   <p className="t2">
-                    {o.builtin === 'alerts' && !o.code ? 'Moomu’s design' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : 'Your own code'}
+                    {o.builtin === 'alerts' && !o.code ? 'Moomu’s design' : o.builtin === 'spotlight' ? 'Spotlight, by Moomu' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : 'Your own code'}
                     {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
                     {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
                   </p>
@@ -380,7 +382,8 @@ function Preview({ code }: { code: CustomCode }) {
   const quiet = useMemo(() => ({ ...code, values: { ...code.values, alertSound: '' } }), [code]);
   const onBind = (send: Send | null) => {
     if (!send) return;
-    if (code.alerts) setTimeout(() => testEvent(send, 'subscriber', true), 600);
+    // Alerts stay up in the thumbnail, so the card shows the design.
+    if (code.alerts) setTimeout(() => testEvent(send, 'subscriber', true, 3_600_000), 600);
     else for (let i = 0; i < 4; i++) testEvent(send, 'chat', false);
   };
   return (

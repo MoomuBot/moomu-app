@@ -178,6 +178,10 @@ pub enum EventKind {
     Tip,
     Redemption,
     Raid,
+    /// A donation through Twitch's charity tool.
+    Charity,
+    /// A hype train starting (Twitch). Its progress and end stay `Other`.
+    HypeTrain,
     Chat,
     Other,
 }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::{Event, EventKind};
 
 /// The kinds that can play as alerts, in the order the dashboard lists them.
-pub const ALERT_KINDS: [EventKind; 7] = [
+pub const ALERT_KINDS: [EventKind; 9] = [
     EventKind::Follow,
     EventKind::Subscriber,
     EventKind::CommunityGift,
@@ -19,6 +19,8 @@ pub const ALERT_KINDS: [EventKind; 7] = [
     EventKind::Raid,
     EventKind::Tip,
     EventKind::Redemption,
+    EventKind::Charity,
+    EventKind::HypeTrain,
 ];
 
 pub const MIN_DURATION_MS: u32 = 2_000;
@@ -75,7 +77,11 @@ pub struct AlertSettings {
 pub fn has_minimum(kind: EventKind) -> bool {
     matches!(
         kind,
-        EventKind::CommunityGift | EventKind::Cheer | EventKind::Raid | EventKind::Tip
+        EventKind::CommunityGift
+            | EventKind::Cheer
+            | EventKind::Raid
+            | EventKind::Tip
+            | EventKind::Charity
     )
 }
 
@@ -88,6 +94,8 @@ pub fn default_for(kind: EventKind) -> KindSettings {
         EventKind::Raid => ("Raid", "Raiding with {amount} viewers"),
         EventKind::Tip => ("Tip", "Tipped {amount}"),
         EventKind::Redemption => ("Redemption", "Redeemed {reward}"),
+        EventKind::Charity => ("Charity", "Donated {amount} to {charity}"),
+        EventKind::HypeTrain => ("Hype train", "Level {amount} and climbing"),
         _ => ("Alert", ""),
     };
     KindSettings {
@@ -207,7 +215,14 @@ impl AlertSettings {
             .actor
             .as_ref()
             .map(|a| a.display_name.clone())
-            .unwrap_or_else(|| "Anonymous".into());
+            .unwrap_or_else(|| {
+                // A hype train is the whole chat's, not one viewer's.
+                if event.kind == EventKind::HypeTrain {
+                    "Hype train".into()
+                } else {
+                    "Anonymous".into()
+                }
+            });
         let detail = fill(&k.template, &name, event);
         let message = if k.show_message {
             event.message.clone().filter(|m| !m.trim().is_empty())
@@ -287,9 +302,20 @@ pub(crate) fn amount_text(n: f64) -> String {
 pub fn fill(template: &str, name: &str, event: &Event) -> String {
     let amount = event.amount.map(amount_text).unwrap_or_default();
     let amount = match (&event.currency, event.kind) {
-        (Some(c), EventKind::Tip) if !amount.is_empty() => format!("{amount} {c}"),
+        (Some(c), EventKind::Tip | EventKind::Charity) if !amount.is_empty() => {
+            format!("{amount} {c}")
+        }
         _ => amount,
     };
+    // The charity's name is only in Twitch's own payload, which is left
+    // out when a blocked word had to be taken out of the event.
+    let charity = event
+        .raw
+        .get("charity_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("charity");
     // Kick and YouTube send their own currencies as cheers: say which.
     let unit = match (event.kind, event.currency.as_deref()) {
         (EventKind::Cheer, Some("kicks")) => Some("Kicks"),
@@ -307,6 +333,7 @@ pub fn fill(template: &str, name: &str, event: &Event) -> String {
             "{reward}",
             event.redemption.as_deref().unwrap_or("a reward"),
         )
+        .replace("{charity}", charity)
 }
 
 #[cfg(test)]
@@ -382,6 +409,19 @@ mod tests {
         tip.currency = Some("USD".into());
         assert_eq!(s.view(&tip).detail, "Tipped 5.50 USD");
         assert_eq!(fill("{name} {nope}", "A", &tip), "A {nope}");
+        let mut charity = ev(EventKind::Charity, Some(25.0));
+        charity.currency = Some("USD".into());
+        charity.raw = serde_json::json!({ "charity_name": "Good Trees" });
+        assert_eq!(s.view(&charity).detail, "Donated 25 USD to Good Trees");
+        charity.raw = serde_json::Value::Null;
+        assert_eq!(s.view(&charity).detail, "Donated 25 USD to charity");
+        let mut train = ev(EventKind::HypeTrain, Some(3.0));
+        train.actor = None;
+        let t = s.view(&train);
+        assert_eq!(
+            (t.name.as_str(), t.detail.as_str()),
+            ("Hype train", "Level 3 and climbing")
+        );
     }
 
     #[test]

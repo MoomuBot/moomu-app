@@ -34,6 +34,10 @@ const MAX_SOUNDS: usize = 12;
 /// Code and settings for every overlay together.
 const MAX_BYTES: usize = 900_000;
 pub(crate) const BUILTINS: [&str; 2] = ["alerts", "chat"];
+/// Moomu's second alert design, with many layouts and animations. Unlike the
+/// two above it isn't made for every channel: the streamer adds it from the
+/// Alerts page, as often as they like, each with its own settings.
+pub(crate) const SPOTLIGHT: &str = "spotlight";
 
 /// A sound the overlay plays when something happens.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -56,7 +60,8 @@ fn full() -> f64 {
 pub(crate) struct Overlay {
     pub id: String,
     pub name: String,
-    /// `alerts` or `chat` for the built-in overlays, which take Moomu's code.
+    /// `alerts`, `chat` or `spotlight` for the built-in overlays, which take
+    /// Moomu's code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
     /// Field values for a built-in overlay.
@@ -90,7 +95,7 @@ impl Overlay {
     /// Whether it plays alerts from the queue: Moomu's alert design, or code
     /// that says it plays alerts.
     pub(crate) fn plays_alerts(&self) -> bool {
-        self.builtin.as_deref() == Some("alerts")
+        matches!(self.builtin.as_deref(), Some("alerts" | SPOTLIGHT))
             || self
                 .code
                 .as_ref()
@@ -122,7 +127,7 @@ pub(crate) fn with_active(mut list: Vec<Overlay>) -> Vec<Overlay> {
 /// Source heights an overlay can be made for, with 16:9 widths.
 pub(crate) const RESOLUTIONS: [u32; 4] = [720, 1080, 1440, 2160];
 
-const KINDS: [&str; 11] = [
+const KINDS: [&str; 13] = [
     "any",
     "follow",
     "subscriber",
@@ -132,6 +137,8 @@ const KINDS: [&str; 11] = [
     "tip",
     "redemption",
     "raid",
+    "charity",
+    "hypeTrain",
     "chat",
     "alert",
 ];
@@ -166,7 +173,7 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
                     obj.insert("alerts".into(), Value::Bool(true));
                 }
             }
-            Some("chat") => o.code = None,
+            Some("chat" | SPOTLIGHT) => o.code = None,
             Some(_) => return Err("Unknown built-in overlay".into()),
             None if BUILTINS.contains(&o.id.as_str()) => {
                 return Err("That id belongs to a built-in overlay".into())
@@ -519,6 +526,19 @@ mod tests {
         let mut odd = custom("o3");
         odd.builtin = Some("ticker".into());
         assert!(validated(vec![odd]).is_err());
+    }
+
+    #[test]
+    fn spotlight_plays_alerts_and_takes_no_code() {
+        let mut s = custom("s1");
+        s.builtin = Some(SPOTLIGHT.into());
+        s.values = Some(serde_json::json!({ "layout": "banner" }));
+        s.active = true;
+        let list = validated(vec![alert("alerts"), s]).unwrap();
+        let s = &list[1];
+        assert!(s.plays_alerts() && s.active && !list[0].active);
+        assert!(s.code.is_none());
+        assert_eq!(s.values.as_ref().unwrap()["layout"], "banner");
     }
 
     fn alert(id: &str) -> Overlay {

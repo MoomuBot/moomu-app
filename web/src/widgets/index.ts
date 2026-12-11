@@ -14,10 +14,19 @@ import redeemsHtml from './moomu-redeems.html?raw';
 import redeemsCss from './moomu-redeems.css?raw';
 import redeemsJs from './moomu-redeems.js?raw';
 import redeemsFields from './moomu-redeems.json?raw';
+import spotHtml from './moomu-spotlight.html?raw';
+import spotCss from './moomu-spotlight.css?raw';
+import spotJs from './moomu-spotlight.js?raw';
+import spotFields from './moomu-spotlight.json?raw';
 
 /** Alerts as a black pill that opens from a circle. Plays the alert queue. */
 export const PILL_ALERTS: CustomCode = {
   name: 'Pill alerts', html: pillHtml, css: pillCss, js: pillJs, fields: pillFields, values: {}, alerts: true,
+};
+
+/** Spotlight: the amount lands in a number tile, with many layouts, animations and colors. Plays the alert queue. */
+export const SPOTLIGHT: CustomCode = {
+  name: 'Spotlight', html: spotHtml, css: spotCss, js: spotJs, fields: spotFields, values: {}, alerts: true,
 };
 
 /** Chat the way Twitch shows it, with badges and Twitch, 7TV, BetterTTV and FrankerFaceZ emotes. */

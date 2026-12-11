@@ -5,7 +5,7 @@ import { modView } from './mod-shape';
 
 export type Kind =
   | 'follow' | 'subscriber' | 'giftedSub' | 'communityGift' | 'cheer'
-  | 'tip' | 'redemption' | 'raid' | 'chat' | 'other';
+  | 'tip' | 'redemption' | 'raid' | 'charity' | 'hypeTrain' | 'chat' | 'other';
 
 export interface Actor { id: string; login: string; displayName: string }
 
@@ -222,13 +222,17 @@ export interface Scene { items: SceneItem[] }
 export type SoundOn = 'any' | 'alert' | 'follow' | 'subscriber' | 'communityGift' | 'cheer' | 'raid' | 'redemption' | 'chat';
 export interface OverlaySound { on: SoundOn; media: string; volume: number }
 /** One overlay: a single element that fills its own OBS Browser Source. */
+/** Moomu's own overlay designs: two for alerts, one for chat. */
+export type OverlayDesign = 'alerts' | 'spotlight' | 'chat';
+
 export interface Overlay {
   id: string; name: string;
   /**
-   * 'alerts' or 'chat' for Moomu's own kinds, which use Moomu's code with the
-   * streamer's values. An alerts one with `code` runs that code instead.
+   * 'alerts', 'spotlight' or 'chat' for Moomu's own kinds, which use Moomu's
+   * code with the streamer's values. An alerts one with `code` runs that code
+   * instead.
    */
-  builtin?: 'alerts' | 'chat';
+  builtin?: OverlayDesign;
   values?: Record<string, unknown>;
   code?: CustomCode;
   /**

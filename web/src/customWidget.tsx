@@ -32,6 +32,8 @@ export const sampleEvent = (kind: string) => {
     case 'raid': return { ...base, actor: actor('Hazel', '5'), amount: 42 };
     case 'tip': return { ...base, actor: actor('Willow', '6'), amount: 10, currency: 'USD', message: 'That clutch was unreal' };
     case 'redemption': return { ...base, actor: actor('Birch', '7'), redemption: 'Hydrate' };
+    case 'charity': return { ...base, actor: actor('Linden', '8'), amount: 25, currency: 'USD', raw: { charity_name: 'Good Trees' } };
+    case 'hypeTrain': return { ...base, amount: 2 };
     default: {
       const [who, message] = SAMPLE_LINES[seq % SAMPLE_LINES.length];
       return { ...base, kind: 'chat', actor: actor(who, String(10 + (seq % SAMPLE_LINES.length))), message };
@@ -53,6 +55,8 @@ export const VIEW: Record<string, { label: string; name: string; detail: string 
   raid: { label: 'Raid', name: 'Hazel', detail: 'with 42 viewers' },
   tip: { label: 'Tip', name: 'Willow', detail: '$10.00' },
   redemption: { label: 'Reward', name: 'Birch', detail: 'Hydrate' },
+  charity: { label: 'Charity', name: 'Linden', detail: 'Donated 25 USD to Good Trees' },
+  hypeTrain: { label: 'Hype train', name: 'Hype train', detail: 'Level 2 and climbing' },
 };
 
 export type Send = (m: Record<string, unknown>) => void;
@@ -96,10 +100,10 @@ export function CustomFrame({ code, bind, interactive }: { code: CustomCode; bin
 }
 
 /** Send a test event (or, in alert mode, a test alert) to a preview. */
-export function testEvent(send: Send, kind: string, alerts: boolean) {
+export function testEvent(send: Send, kind: string, alerts: boolean, durationMs = 5000) {
   const e = sampleEvent(kind);
   if (alerts && kind !== 'chat') {
-    send({ type: 'alert', id: e.seq, event: e, view: { ...VIEW[kind], message: (e as { message?: string }).message, durationMs: 5000 } });
+    send({ type: 'alert', id: e.seq, event: e, view: { ...VIEW[kind], message: (e as { message?: string }).message, durationMs } });
   } else {
     send({ type: 'event', event: e });
   }

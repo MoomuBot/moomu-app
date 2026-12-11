@@ -1,0 +1,109 @@
+/* Spotlight: Moomu's alert with a number tile. The amount (bits, a tip,
+   gifted subs, raiders, months) lands in the tile; events without one show
+   an icon there. Everything is laid out at 1920 by 1080 and scaled to the
+   source by moomu-spotlight.js, which also sets the colors and fonts below. */
+html, body { margin: 0; background: transparent; overflow: hidden; }
+.stage {
+  position: fixed; inset: 0; display: flex; box-sizing: border-box;
+  --panel: #121316; --ink: #f4f4f2; --ink2: #c9cacd; --muted: #8b8d93;
+  --tile: #3a5fd9; --tile-ink: #fff; --bubble: rgba(255, 255, 255, .07); --line: rgba(255, 255, 255, .12);
+  --r: 20px; --title: 'Bricolage Grotesque', sans-serif; --body: 'Instrument Sans', sans-serif;
+  --ns: 56px; --nw: 800; --shadow: 0 16px 40px rgba(0, 0, 0, .32); --lines: 3;
+}
+.place { position: relative; flex: none; display: flex; flex-direction: column; }
+.pic { align-self: center; max-width: 220px; max-height: 220px; margin-bottom: 16px; object-fit: contain; }
+
+.spot {
+  position: relative; display: flex; align-items: stretch; box-sizing: border-box;
+  max-width: var(--maxw, 760px); min-width: 0;
+  background: var(--panel); color: var(--ink); border-radius: var(--r);
+  box-shadow: var(--shadow); font-family: var(--body);
+}
+.spot.hairline { box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+.spot.bar { box-shadow: var(--shadow), inset 6px 0 0 var(--tile); }
+.fx { position: absolute; inset: 0; pointer-events: none; }
+.clip { position: absolute; inset: 0; border-radius: var(--r); overflow: hidden; pointer-events: none; }
+
+.tile {
+  position: relative; flex: none; box-sizing: border-box; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px;
+  min-width: 152px; margin: 12px; padding: 16px 20px;
+  border-radius: max(4px, calc(var(--r) - 8px));
+  background: var(--tile); color: var(--tile-ink);
+}
+.tile svg { width: 64px; height: 64px; }
+.tile img { display: block; width: 128px; height: 128px; object-fit: cover; border-radius: max(2px, calc(var(--r) - 14px)); }
+.tile.has-img { padding: 8px; background: transparent; }
+.num {
+  font-family: var(--title); font-weight: 800; font-size: 68px; line-height: .9;
+  letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.big .num { font-size: 76px; }
+.unit { font-weight: 700; font-size: 15px; line-height: 1; letter-spacing: .1em; text-transform: uppercase; opacity: .86; white-space: nowrap; }
+.ring {
+  position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 3px var(--tile); opacity: 0;
+}
+
+.body {
+  min-width: 0; flex: 1 1 auto; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;
+  gap: 6px; padding: 22px 32px 24px 8px;
+}
+.notile .body { padding-left: 32px; }
+.bar.notile .body { padding-left: 38px; }
+.kicker {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  font-weight: 700; font-size: 15px; line-height: 1.2; letter-spacing: .12em; color: var(--muted);
+}
+.kicker.upper { text-transform: uppercase; }
+.kicker.normal { letter-spacing: .01em; font-size: 17px; }
+.kicker svg { flex: none; width: 18px; height: 18px; }
+.kicker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name {
+  font-family: var(--title); font-weight: var(--nw); font-size: var(--ns); line-height: 1.04;
+  letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
+  padding-bottom: .04em;
+}
+.name .ch { display: inline-block; white-space: pre; }
+.line { font-weight: 500; font-size: 25px; line-height: 1.3; color: var(--ink2); overflow-wrap: anywhere; }
+.msg {
+  margin-top: 10px; font-weight: 500; font-size: 22px; line-height: 1.38; color: var(--ink);
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden;
+}
+.msg.bubble { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 10px 16px; border-radius: max(4px, calc(var(--r) - 8px)); background: var(--bubble); }
+.msg.quote { padding-left: 16px; box-shadow: inset 3px 0 0 var(--tile); }
+
+/* Tower: tile on top, everything centered. */
+.tower { flex-direction: column; align-items: center; text-align: center; }
+.tower .tile { margin: 16px 16px 0; }
+.tower .body { align-items: center; padding: 14px 36px 28px; }
+.tower .kicker { justify-content: center; }
+.tower .msg.bubble { align-self: center; }
+.tower.notile .body { padding-top: 28px; }
+
+/* Banner: one wide strip, name and words on one line. */
+.banner { align-items: center; }
+.banner .tile { min-width: 112px; margin: 8px; padding: 10px 16px; flex-direction: row; gap: 10px; }
+.banner .num { font-size: 44px; }
+.banner .unit { font-size: 13px; }
+.banner .tile svg { width: 40px; height: 40px; }
+.banner .tile img { width: 72px; height: 72px; }
+.banner .body { gap: 4px; padding: 14px 28px 14px 8px; }
+.banner .row { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+.banner .name { font-size: calc(var(--ns) * .66); flex: 0 1 auto; min-width: 0; }
+.banner .line { font-size: 22px; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner .msg { width: 100%; margin-top: 4px; font-size: 20px; }
+
+/* Bare: no background, the words carry a shadow to stay readable. */
+.bare { background: transparent; box-shadow: none !important; }
+.bare .body { text-shadow: 0 2px 14px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .5); }
+.bare .kicker { color: var(--ink2); }
+.bare .tile { box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.bare .msg.bubble { text-shadow: none; }
+
+.bit { position: absolute; left: 0; top: 0; width: 10px; height: 14px; border-radius: 2px; }
+.spark { position: absolute; left: 0; top: 0; width: 22px; height: 22px; }
+.shine {
+  position: absolute; top: -20%; bottom: -20%; left: 0; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .28), transparent);
+}
