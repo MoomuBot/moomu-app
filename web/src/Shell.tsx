@@ -61,11 +61,12 @@ const MOVED: Record<string, string> = {
  */
 function alertsMoved(path: string): string | null {
   const q = new URLSearchParams(location.search);
-  if (path === '/app/alerts/style') return '/app/alerts?o=alerts&tab=look';
+  if (path === '/app/alerts/style') return '/app/alerts?o=alerts&tab=design';
   const tab = q.get('tab');
   if (path !== '/app/alerts' || !tab || q.get('o')) return null;
   if (tab === 'chat') return '/app/announcements';
-  return '/app/alerts?' + new URLSearchParams({ o: 'alerts', tab: tab === 'canvas' ? 'overlay' : tab }).toString();
+  const now = ['look', 'colors', 'motion', 'settings'].includes(tab) ? 'design' : ['canvas', 'overlay'].includes(tab) ? 'source' : tab;
+  return '/app/alerts?' + new URLSearchParams({ o: 'alerts', tab: now }).toString();
 }
 
 // Which groups are folded and whether the sidebar is shrunk to its icons are
@@ -294,7 +295,7 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
-    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?o=alerts&tab=look') },
+    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?o=alerts&tab=design') },
     { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },
