@@ -192,7 +192,8 @@ export interface Stats {
   commands: Ranked[];
   /** Chat lines by weekday (0 is Sunday) then hour, in the browser's time. */
   heatmap: number[][];
-  viewers: { at: number; viewers: number }[];
+  /** Each sample's total, and each platform's part where it was counted. */
+  viewers: { at: number; viewers: number; twitch?: number; kick?: number; youtube?: number }[];
   streams: Recap[];
   /** People whose first message ever came in this range. */
   newChatters: number;
@@ -384,7 +385,7 @@ export interface ChatAlertsView {
   settings: ChatAlertSettings; groups: ChatAlertGroup[]; needsGrant: string[];
   permission: 'ok' | 'missing' | 'expired'; sender: { kind: 'sylva' | 'streamer'; id: string; login?: string };
 }
-export interface PointsViewer { id: string; login: string; name: string; balance: number; earned: number }
+export interface PointsViewer { id: string; platform: LinkPlatform; login: string; name: string; balance: number; earned: number }
 export interface PointsEntry { id: number; delta: number; reason: string; at: number }
 
 export interface StoreItem {
@@ -654,8 +655,9 @@ export const api = {
   saveChatAlerts: (key: string, s: ChatAlertSettings) => request<ChatAlertsView>('POST', `${ch(key)}/chat-alerts`, s),
   loyalty: (key: string) => request<LoyaltyView>('GET', `${ch(key)}/loyalty`),
   saveLoyalty: (key: string, s: LoyaltySettings) => request<LoyaltyView>('POST', `${ch(key)}/loyalty`, s),
-  pointsViewers: (key: string, q: string, offset: number, limit = 50) => {
+  pointsViewers: (key: string, q: string, offset: number, limit = 50, platform?: LinkPlatform) => {
     const p = new URLSearchParams({ q, offset: String(offset), limit: String(limit) });
+    if (platform) p.set('platform', platform);
     return request<{ viewers: PointsViewer[]; total: number }>('GET', `${ch(key)}/loyalty/viewers?${p}`);
   },
   adjustPoints: (key: string, id: string, delta: number, reason: string) =>

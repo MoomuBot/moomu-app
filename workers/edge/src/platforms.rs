@@ -89,11 +89,11 @@ enum Answer {
 /// Where YouTube polling stands.
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-struct YoutubeState {
+pub(crate) struct YoutubeState {
     #[serde(default)]
     live_chat_id: String,
     #[serde(default)]
-    broadcast_id: String,
+    pub(crate) broadcast_id: String,
     /// Empty until the first read of a chat, whose backlog is skipped.
     #[serde(default)]
     page_token: String,
@@ -505,7 +505,7 @@ impl ChannelDo {
         kick_api(&self.env)
     }
 
-    fn youtube_api(&self) -> String {
+    pub(crate) fn youtube_api(&self) -> String {
         youtube_api(&self.env)
     }
 
@@ -560,7 +560,7 @@ impl ChannelDo {
         self.set_config(&tokens_key(p), &sealed)
     }
 
-    fn youtube_state(&self) -> Result<YoutubeState> {
+    pub(crate) fn youtube_state(&self) -> Result<YoutubeState> {
         Ok(self
             .config("link_youtube_state")?
             .and_then(|v| serde_json::from_str(&v).ok())

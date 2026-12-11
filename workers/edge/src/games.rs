@@ -121,7 +121,7 @@ impl ChannelDo {
             Some(w) => self.viewer(&w.id)?.map_or(0, |v| v.balance),
             // The test chat plays with what the streamer has, or 1,000.
             None => self
-                .viewer_by_login(&user.to_lowercase())?
+                .viewer_by_login(&user.to_lowercase(), None)?
                 .map_or(0, |v| v.balance)
                 .max(1000),
         };

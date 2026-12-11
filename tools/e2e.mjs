@@ -2385,6 +2385,34 @@ if (!fake || !usesFake) {
     assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Moomu');
     assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');
 
+    // Kick viewers earn points too, with their own balance, and Kick going live alone counts as live.
+    const pointsPath = `/v1/channels/${ownKey}/loyalty`;
+    const adminPost = (p, body) => fetch(`${BASE}${p}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const pointsBefore = (await getJson(pointsPath)).settings;
+    await adminPost(pointsPath, { ...pointsBefore, enabled: true, name: 'points' });
+    const quill = { ...viewer, user_id: 990002, username: 'Quill', channel_slug: 'quill', identity: { username_color: '#E1B12C', badges: [] } };
+    const kickBalance = async () => (await getJson(`${pointsPath}/viewers?q=quill&platform=kick`)).viewers.find((v) => v.id === 'kick:990002')?.balance ?? 0;
+    assert.equal((await hook('channel.followed', { broadcaster, follower: quill })).status, 200);
+    assert.equal(await kickBalance(), 50, 'a Kick follow pays the follow bonus');
+    const kickLive = (live) => hook('livestream.status.updated', { broadcaster, is_live: live, title: 'Kick only',
+      started_at: new Date().toISOString(), ended_at: live ? null : new Date().toISOString() });
+    assert.equal((await kickLive(true)).status, 200);
+    assert.equal((await hook('chat.message.sent', { ...line, message_id: 'kmsg-pts', sender: quill, content: 'hi from kick', emotes: [] })).status, 200);
+    assert.ok(await until(async () => (await kickBalance()) >= 65), 'a Kick chatter is paid for watching and chatting');
+    const kickPoints = (await getJson(`${pointsPath}/viewers?platform=kick`)).viewers.find((v) => v.id === 'kick:990002');
+    assert.equal(kickPoints.platform, 'kick');
+    assert.ok(!(await getJson(`${pointsPath}/viewers?platform=twitch`)).viewers.some((v) => v.id.startsWith('kick:')), 'each platform lists its own viewers');
+    const { entries: kickLedger } = await getJson(`${pointsPath}/viewers/kick%3A990002/ledger`);
+    assert.ok(kickLedger.some((e) => e.reason === 'Watching'));
+    const said = k.chat.length;
+    assert.equal((await hook('chat.message.sent', { ...line, message_id: 'kmsg-pts2', sender: quill, content: '!points', emotes: [] })).status, 200);
+    for (let i = 0; i < 20 && k.chat.length === said; i++) await sleep(100);
+    assert.match(k.chat.at(-1)?.content ?? '', /^Quill has \d[\d,]* points/, 'a Kick viewer checks their own balance');
+    assert.equal((await kickLive(false)).status, 200);
+    await adminPost(pointsPath, { ...pointsBefore });
+
     // The same title and category set on Twitch and Kick together is one activity row naming both.
     const sameTitle = 'One title for every platform';
     const infoCount = async () => (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`))

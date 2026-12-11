@@ -4,7 +4,7 @@
 // every save again. What viewers buy waits in Activity to be marked done.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type LoyaltySettings, type LoyaltyView, type PointsEntry, type PointsViewer, type StoreItem, type StoreSettings, type StoreView } from './api';
+import { api, PLATFORM_NAMES, type LinkPlatform, type LoyaltySettings, type LoyaltyView, type PointsEntry, type PointsViewer, type StoreItem, type StoreSettings, type StoreView } from './api';
 import { AmountField } from './alertEditor';
 import { useChannel } from './channel';
 import { GamesTab } from './games';
@@ -267,12 +267,12 @@ function Earning({ onName }: { onName(n: string): void }) {
   const every = view?.everyMinutes ?? 5;
   const period = every === 1 ? 'every minute' : `every ${every} minutes`;
   const rules: { key: Rule; name: string; desc: string }[] = [
-    { key: 'watch', name: 'Watching', desc: `For every viewer in chat, ${period} you are live` },
+    { key: 'watch', name: 'Watching', desc: `For every viewer in chat, ${period} you are live on any platform` },
     { key: 'active', name: 'Chatting bonus', desc: `Extra for viewers who chatted, ${period}` },
     { key: 'follow', name: 'New follower bonus', desc: 'Given once' },
     { key: 'sub', name: 'Subscribing', desc: 'For each sub and resub' },
     { key: 'gift', name: 'Gifting subs', desc: 'For each sub gifted' },
-    { key: 'cheer', name: 'Cheering', desc: 'For every 100 bits' },
+    { key: 'cheer', name: 'Cheering', desc: 'For every 100 bits, Kicks or Jewels' },
   ];
   const commitName = () => {
     if (!s) return;
@@ -288,7 +288,7 @@ function Earning({ onName }: { onName(n: string): void }) {
       {failed && !s && <div className="notice danger" role="alert">Could not load points. Refresh to try again.</div>}
       {s && view && s.enabled && view.permission === 'missing' && (
         <div className="notice">
-          <span>{ch.can.own ? 'Only viewers who chat earn watch points right now. Let Moomu see who is in your chat so lurkers earn too.' : `Only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>
+          <span>{ch.can.own ? 'On Twitch, only viewers who chat earn watch points right now. Let Moomu see who is in your Twitch chat so lurkers earn too.' : `On Twitch, only viewers who chat earn watch points until ${ch.name} allows the chat list.`}</span>
           {ch.can.own && <a className="btn primary sm" href={ALLOW_URL}><Icon id="twitch" />Allow chat list</a>}
         </div>
       )}
@@ -320,7 +320,7 @@ function Earning({ onName }: { onName(n: string): void }) {
         </div>
       </Gate>
       <div className="earn-foot">
-        <p className="sect-foot">You and your bot never earn. Viewers see the top five with !top, and moderators add or take away with !addpoints @name 100.</p>
+        <p className="sect-foot">Kick and YouTube don't share who is watching, so viewers there count as watching for 30 minutes after they last chat. Each platform keeps its own balance. You and your bot never earn. Viewers see the top five with !top, and moderators add or take away with !addpoints @name 100.</p>
         <SaveState saving={loyalty.saving} savedAt={loyalty.savedAt} canUndo={loyalty.canUndo} onUndo={loyalty.undo} />
       </div>
     </section>
@@ -330,6 +330,7 @@ function Earning({ onName }: { onName(n: string): void }) {
 /* ------------------------------------------------------------- Viewers */
 
 const PAGE = 50;
+const PLATFORMS: LinkPlatform[] = ['twitch', 'kick', 'youtube'];
 
 function Viewers() {
   const ch = useChannel();
@@ -338,6 +339,7 @@ function Viewers() {
   const [total, setTotal] = useState(0);
   const [name, setName] = useState('points');
   const [open, setOpen] = useState<PointsViewer | null>(null);
+  const [on, setOn] = useState<'all' | LinkPlatform>('all');
   const asked = useRef(0);
 
   useEffect(() => { api.loyalty(ch.key).then((v) => setName(v.settings.name || 'points')).catch(() => {}); }, [ch.key]);
@@ -345,14 +347,14 @@ function Viewers() {
   const load = useCallback(async (query: string, offset: number) => {
     const n = ++asked.current;
     try {
-      const r = await api.pointsViewers(ch.key, query.trim(), offset, PAGE);
+      const r = await api.pointsViewers(ch.key, query.trim(), offset, PAGE, on === 'all' ? undefined : on);
       if (n !== asked.current) return;
       setTotal(r.total);
       setList((old) => (offset === 0 ? r.viewers : [...(old ?? []), ...r.viewers]));
     } catch {
       if (n === asked.current) setList((old) => old ?? []);
     }
-  }, [ch.key]);
+  }, [ch.key, on]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(q, 0), q ? 250 : 0);
@@ -362,12 +364,14 @@ function Viewers() {
   const searching = q.trim() !== '';
   return (
     <section className="sect" aria-label="Viewers">
-      <div className="sect-head">
+      <div className="sect-head vw-head">
         <label className="search viewers-search" htmlFor="pts-q">
           <Icon id="search" /><span className="sr-only">Search viewers</span>
           <input id="pts-q" className="input" type="search" placeholder="Search viewers" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <span className="faint small" role="status">{list ? `${num(total)} ${total === 1 ? 'viewer' : 'viewers'}${searching ? ' found' : ''}` : ' '}</span>
+        <Seg small label="Platform" value={on} onChange={(v) => { setList(null); setOn(v); }}
+          options={[{ id: 'all' as const, label: 'All' }, ...PLATFORMS.map((p) => ({ id: p, label: <><Icon id={p} />{PLATFORM_NAMES[p]}</> }))]} />
+        <span className="faint small vw-count" role="status">{list ? `${num(total)} ${total === 1 ? 'viewer' : 'viewers'}${searching ? ' found' : ''}` : ' '}</span>
       </div>
       <div className="tbl-head vw-cols" aria-hidden="true"><span>#</span><span>Viewer</span><span>Earned in all</span><span>{name}</span><span /></div>
       <div className="grp">
@@ -378,7 +382,7 @@ function Viewers() {
         {list?.map((v, i) => (
           <button type="button" className="gr vw-cols vw-row" key={v.id} onClick={() => setOpen(v)}>
             <span className="faint mono">{searching ? '' : i + 1}</span>
-            <span className="t1">{v.name}</span>
+            <span className="t1 vw-name"><Icon id={v.platform} /><span className="sr-only">{PLATFORM_NAMES[v.platform]}: </span>{v.name}</span>
             <span className="muted mono">{num(v.earned)}</span>
             <span className="mono">{num(v.balance)}</span>
             <Icon id="chevron" />
@@ -438,6 +442,7 @@ function ViewerDrawer({ viewer, name, onClose, onSaved }: { viewer: PointsViewer
       <div className="grp viewer-totals">
         <div><span className="faint small">{name}</span><b className="mono">{num(viewer.balance)}</b></div>
         <div><span className="faint small">Earned in all</span><b className="mono">{num(viewer.earned)}</b></div>
+        <div><span className="faint small">Platform</span><b className="vw-plat"><Icon id={viewer.platform} />{PLATFORM_NAMES[viewer.platform]}</b></div>
       </div>
       {ch.can.moderate && (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void apply(1); }}>

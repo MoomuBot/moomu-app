@@ -438,6 +438,14 @@ impl DurableObject for ChannelDo {
             "CREATE INDEX IF NOT EXISTS alerts_lane ON alerts(lane, status, priority DESC, id)",
             None,
         );
+        // Viewer counts used to be Twitch's alone: each platform's own count
+        // sits beside the total.
+        for p in ["twitch", "kick", "youtube"] {
+            let _ = sql.exec(
+                &format!("ALTER TABLE viewer_samples ADD COLUMN {p} INTEGER"),
+                None,
+            );
+        }
         let head = sql
             .exec("SELECT COALESCE(MAX(seq), 0) AS value FROM events", None)
             .and_then(|c| c.one::<ValueRow>())
@@ -1083,20 +1091,25 @@ impl DurableObject for ChannelDo {
             (Method::Get, ["loyalty", "viewers"]) => {
                 let num =
                     |k: &str, d: i64| q.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(d);
-                Response::from_json(&self.loyalty_viewers(
-                    q.get("q").map_or("", String::as_str),
-                    num("limit", 50).clamp(1, 200),
-                    num("offset", 0).max(0),
-                )?)
+                Response::from_json(
+                    &self.loyalty_viewers(
+                        q.get("q").map_or("", String::as_str),
+                        q.get("platform")
+                            .and_then(|p| moomu_core::Platform::parse(p)),
+                        num("limit", 50).clamp(1, 200),
+                        num("offset", 0).max(0),
+                    )?,
+                )
             }
             (Method::Get, ["loyalty", "viewers", id, "ledger"]) => {
-                Response::from_json(&serde_json::json!({ "entries": self.ledger(id)? }))
+                let id = crate::loyalty::viewer_id(id);
+                Response::from_json(&serde_json::json!({ "entries": self.ledger(&id)? }))
             }
             (Method::Post, ["loyalty", "viewers", id, "adjust"]) => {
                 let Ok(body) = req.json::<crate::loyalty::Adjust>().await else {
                     return Response::error("That change could not be read", 400);
                 };
-                match self.adjust_points(id, body)? {
+                match self.adjust_points(&crate::loyalty::viewer_id(id), body)? {
                     Ok(v) => Response::from_json(&v),
                     Err((status, message)) => Response::error(message, status),
                 }
@@ -1622,12 +1635,27 @@ impl ChannelDo {
                 None => {}
             }
         }
+        // A stream starts when the first platform goes live and ends when
+        // the last one goes offline (see `moomu_core::live`).
+        let (went_live, ended) = if moomu_core::live::lifecycle(&stored_raw).is_some()
+            && !stored.event.id.starts_with("sylva:test:")
+        {
+            let before = self.session_upto(Some(seq as i64 - 1))?;
+            let after = self.session_upto(Some(seq as i64))?;
+            let started = after.as_ref().map(|s| s.started_at);
+            let went_live = started.is_some() && before.as_ref().map(|s| s.started_at) != started;
+            // A stream that ended, or that a new one replaced.
+            let ended = before.filter(|b| Some(b.started_at) != started);
+            (went_live, ended)
+        } else {
+            (false, None)
+        };
         // Top labels move with cheers and gifts, and start over when the
         // stream goes live.
         let tops_changed = matches!(
             stored_kind,
             moomu_core::EventKind::Cheer | moomu_core::EventKind::CommunityGift
-        ) || stored_raw == "stream.online";
+        ) || went_live;
         if tops_changed {
             let sockets = self.sockets(Role::Widget);
             if !sockets.is_empty() {
@@ -1653,13 +1681,11 @@ impl ChannelDo {
                 self.run_shoutouts(&stored.event).await;
             }
         }
-        if !stored.event.id.starts_with("sylva:test:") {
-            if let Err(e) = self.chat_stream(&stored_raw, received_at) {
+        if let Some(old) = &ended {
+            if let Err(e) = self.chat_stream("stream.offline", received_at) {
                 console_error!("Chat stats could not note the stream: {e}");
             }
-        }
-        if stored_raw == "stream.offline" {
-            if let Err(e) = self.save_recap(received_at) {
+            if let Err(e) = self.save_recap(old.started_at, received_at) {
                 console_error!("The stream summary could not be saved: {e}");
             }
         }
@@ -1668,7 +1694,10 @@ impl ChannelDo {
                 console_error!("Discord could not hear about the stream: {e}");
             }
         }
-        if stored_raw == "stream.online" {
+        if went_live {
+            if let Err(e) = self.chat_stream("stream.online", received_at) {
+                console_error!("Chat stats could not note the stream: {e}");
+            }
             self.restart_timers(received_at)?;
             self.restart_loyalty(received_at)?;
             self.restart_viewers(received_at)?;
@@ -1992,18 +2021,24 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// The top cheerer and top gifter since the stream went live (the latest
-    /// `stream.online`), or in the last 24 hours when Moomu has not seen one.
+    /// The top cheerer and top gifter since the stream went live on any
+    /// platform (or the latest stream began), or in the last 24 hours when
+    /// Moomu has not seen one.
     fn top(&self) -> Result<Vec<TopEntry>> {
-        let online = self
-            .sql
-            .exec(
-                "SELECT COALESCE(MAX(received_at), 0) AS value FROM events
-                 WHERE kind = 'other' AND json_extract(body, '$.rawType') = 'stream.online'",
-                None,
-            )?
-            .one::<ValueRow>()?
-            .value as i64;
+        let online = match self.live_session()? {
+            Some(s) => s.started_at,
+            None => {
+                self.sql
+                    .exec(
+                        "SELECT COALESCE(MAX(received_at), 0) AS value FROM events
+                         WHERE kind = 'other' AND json_extract(body, '$.rawType')
+                           IN ('stream.online', 'kick.stream.online', 'youtube.stream.online')",
+                        None,
+                    )?
+                    .one::<ValueRow>()?
+                    .value as i64
+            }
+        };
         let since = if online > 0 {
             online
         } else {

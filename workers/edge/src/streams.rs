@@ -72,12 +72,6 @@ struct BodyRow {
     body: String,
 }
 
-#[derive(Deserialize)]
-struct AtRow {
-    at: f64,
-    raw_type: String,
-}
-
 impl ChannelDo {
     /// Work out a stream's summary from the event log.
     pub(crate) fn recap(&self, from: i64, to: Option<i64>) -> Result<Recap> {
@@ -159,26 +153,17 @@ impl ChannelDo {
         Ok(r)
     }
 
-    /// The stream that just ended, kept. Called on `stream.offline`.
-    pub(crate) fn save_recap(&self, ended_at: i64) -> Result<()> {
-        let starts: Vec<AtRow> = self
-            .sql
-            .exec(
-                "SELECT received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
-                 WHERE kind = 'other' AND json_extract(body, '$.rawType') IN ('stream.online', 'stream.offline')
-                   AND received_at < ?
-                 ORDER BY seq DESC LIMIT 1",
-                vec![(ended_at as f64).into()],
-            )?
-            .to_array()?;
-        let Some(start) = starts.first().filter(|s| s.raw_type == "stream.online") else {
-            return Ok(());
-        };
-        let recap = self.recap(start.at as i64, Some(ended_at))?;
+    /// The stream that just ended, kept. Called when the last platform
+    /// goes offline.
+    pub(crate) fn save_recap(&self, started_at: i64, ended_at: i64) -> Result<()> {
+        let recap = self.recap(started_at, Some(ended_at))?;
         self.sql.exec(
             "INSERT INTO stream_recaps (started_at, body) VALUES (?, ?)
              ON CONFLICT(started_at) DO UPDATE SET body = excluded.body",
-            vec![start.at.into(), serde_json::to_string(&recap)?.into()],
+            vec![
+                (started_at as f64).into(),
+                serde_json::to_string(&recap)?.into(),
+            ],
         )?;
         self.sql.exec(
             "DELETE FROM stream_recaps WHERE started_at NOT IN

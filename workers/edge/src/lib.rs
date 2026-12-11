@@ -59,6 +59,7 @@ mod games;
 mod giveaway;
 mod grants;
 mod import;
+mod live;
 mod login;
 mod login_store;
 mod loyalty;
