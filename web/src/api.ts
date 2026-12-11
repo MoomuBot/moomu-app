@@ -522,6 +522,8 @@ export interface SignInPasskey { id: string; name: string; synced: boolean; crea
 export interface SignInOverview {
   email: string | null;
   emailVerifiedAt: number | null;
+  /** What a password signs in with, besides the email address. */
+  username: string | null;
   password: boolean;
   passwordUpdatedAt: number | null;
   totp: boolean;
@@ -532,7 +534,7 @@ export interface SignInOverview {
   emailReady: boolean;
   /** Until when changes need no new check that it's you. */
   recentUntil: number | null;
-  /** Ways in: linked platforms, the email address and each passkey. */
+  /** Ways in: linked platforms, the email address, the password and each passkey. */
   methods: number;
   sessions: number;
   operator: boolean;

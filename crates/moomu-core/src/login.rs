@@ -17,6 +17,27 @@ use sha2::{Digest, Sha256};
 /// The longest address Moomu accepts (RFC 5321's path limit).
 pub const EMAIL_MAX: usize = 254;
 
+/// Longest username, in characters.
+pub const USERNAME_MAX: usize = 30;
+
+/// A username as Moomu keys it: trimmed and lower-cased, or `None` when it
+/// breaks the rules. 3 to 30 of a-z, 0-9, `_`, `.` and `-`, starting and
+/// ending with a letter or digit. It never holds `@`, so a sign-in field can
+/// take a username or an email address and tell them apart.
+pub fn normalize_username(raw: &str) -> Option<String> {
+    let name = raw.trim().to_lowercase();
+    let len = name.chars().count();
+    let edge_ok = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    let ok = (3..=USERNAME_MAX).contains(&len)
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && edge_ok(name.chars().next())
+        && edge_ok(name.chars().last())
+        && !name.contains("..");
+    ok.then_some(name)
+}
+
 /// An email address as Moomu keys it: trimmed and lower-cased, or `None`
 /// when it cannot be an address. This is a sanity check, not RFC 5322: the
 /// address is proved by the link sent to it.
@@ -67,7 +88,8 @@ pub const PASSWORD_MIN: usize = 10;
 pub const PASSWORD_MAX: usize = 200;
 
 /// Why a new password is not accepted, in words for the person, or `None`.
-pub fn password_problem(password: &str, email: Option<&str>) -> Option<&'static str> {
+/// `name` is the email address or username the password signs in with.
+pub fn password_problem(password: &str, name: Option<&str>) -> Option<&'static str> {
     let chars = password.chars().count();
     if chars < PASSWORD_MIN {
         return Some("Use at least 10 characters.");
@@ -76,10 +98,10 @@ pub fn password_problem(password: &str, email: Option<&str>) -> Option<&'static 
         return Some("Use at most 200 characters.");
     }
     let lower = password.to_lowercase();
-    if let Some(email) = email {
-        let local = email.split('@').next().unwrap_or_default();
-        if lower == email || (!local.is_empty() && lower == local) {
-            return Some("Use something other than your email address.");
+    if let Some(name) = name {
+        let local = name.split('@').next().unwrap_or_default();
+        if lower == name || (!local.is_empty() && lower == local) {
+            return Some("Use something other than your email address or username.");
         }
     }
     let distinct = {
@@ -698,6 +720,32 @@ pub fn passkey_name(user_agent: &str, synced: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usernames() {
+        assert_eq!(normalize_username("  Haruxee "), Some("haruxee".into()));
+        assert_eq!(
+            normalize_username("dj.moo-moo_1"),
+            Some("dj.moo-moo_1".into())
+        );
+        assert_eq!(normalize_username("ab"), None);
+        assert_eq!(normalize_username(&"a".repeat(31)), None);
+        assert_eq!(normalize_username(&"a".repeat(30)), Some("a".repeat(30)));
+        assert_eq!(normalize_username("me@example.com"), None);
+        assert_eq!(normalize_username(".moo"), None);
+        assert_eq!(normalize_username("moo-"), None);
+        assert_eq!(normalize_username("mo..o"), None);
+        assert_eq!(normalize_username("mo o"), None);
+        assert_eq!(normalize_username("m\u{f6}\u{f6}"), None);
+        assert_eq!(
+            password_problem("haruxee", Some("haruxee")),
+            Some("Use at least 10 characters.")
+        );
+        assert_eq!(
+            password_problem("moomoomoo1", Some("moomoomoo1")),
+            Some("Use something other than your email address or username.")
+        );
+    }
 
     #[test]
     fn emails() {

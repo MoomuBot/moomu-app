@@ -1,7 +1,8 @@
 // /signin: every way into Moomu on one page. A streaming account (each
-// platform the server lists), a passkey, or an email address with a link,
-// a code or a password. Accounts start from a streaming account; email,
-// passwords and passkeys are added in Settings > Sign-in & security.
+// platform the server lists), a passkey, or a username or email address
+// with a password; once Moomu can send email, an emailed link or code too.
+// Accounts start from a streaming account; a password, email and passkeys
+// are added in Settings > Sign-in & security.
 //
 // Also the second step (?step=2fa) after a password or platform sign-in on
 // an account with two-factor on, and the landing spot for the emailed link
@@ -15,7 +16,7 @@ import { Link } from './router';
 import { SiteFooter } from './site';
 import { Icon, Logo, SkelRows } from './ui';
 
-type View = 'start' | 'password' | 'sent' | '2fa' | 'token';
+type View = 'start' | 'link' | 'sent' | '2fa' | 'token';
 
 const params = () => new URLSearchParams(location.search);
 /** Where to go after signing in. The server only follows Moomu's own pages. */
@@ -31,6 +32,7 @@ export function SignInPage({ me, error: platformError = null }: { me: Me | null 
   const again = p.has('again');
   const [view, setView] = useState<View>(token ? 'token' : p.get('step') === '2fa' ? '2fa' : 'start');
   const [options, setOptions] = useState<{ email: boolean; platforms: string[] } | null>(null);
+  /** A username or an email address: the password form takes either. */
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -84,7 +86,7 @@ export function SignInPage({ me, error: platformError = null }: { me: Me | null 
 
   // Passkeys in the email field's suggestions, where the browser can.
   useEffect(() => {
-    if (view !== 'start' && view !== 'password') return;
+    if (view !== 'start' && view !== 'link') return;
     let live = true;
     void autofillWorks().then((ok) => {
       if (!ok || !live) return;
@@ -105,7 +107,7 @@ export function SignInPage({ me, error: platformError = null }: { me: Me | null 
 
   const sendLink = (e?: FormEvent) => {
     e?.preventDefault();
-    if (!email.trim()) return;
+    if (!email.includes('@')) return;
     void run(async () => {
       await api.login('email', { email, next });
       setView('sent');
@@ -117,7 +119,7 @@ export function SignInPage({ me, error: platformError = null }: { me: Me | null 
   const withPassword = (e: FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) return;
-    void run(async () => go(await api.login('password', { email, password, next })));
+    void run(async () => go(await api.login('password', { login: email, password, next })));
   };
 
   const withCode = (e: FormEvent) => {
@@ -260,58 +262,72 @@ export function SignInPage({ me, error: platformError = null }: { me: Me | null 
           )}
         </div>
       )}
-      {emailOn && (
-        <>
-          <div className="signin-or" role="separator"><span>or use your email</span></div>
-          <form className="device-form" onSubmit={view === 'password' ? withPassword : sendLink}>
-            <label className="field-label" htmlFor="signin-email">Email</label>
+      <div className="signin-or" role="separator"><span>or</span></div>
+      {view === 'link' ? (
+        <form className="device-form" onSubmit={sendLink}>
+          <label className="field-label" htmlFor="signin-email">Email</label>
+          <input
+            id="signin-email"
+            className="input"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email webauthn"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="you@example.com"
+            required
+            autoFocus
+          />
+          {err}
+          <button className="btn primary lg full" type="submit" disabled={busy || !email.includes('@')}>
+            {busy ? 'One moment' : 'Email me a sign-in link'}
+          </button>
+          <button className="btn ghost full" type="button" onClick={() => { setView('start'); setError(null); }}>Use a password instead</button>
+        </form>
+      ) : (
+        <form className="device-form" onSubmit={withPassword}>
+          <label className="field-label" htmlFor="signin-login">Username or email</label>
+          <input
+            id="signin-login"
+            className="input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username webauthn"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+          <label className="field-label" htmlFor="signin-password">Password</label>
+          <div className="signin-secret">
             <input
-              id="signin-email"
+              id="signin-password"
               className="input"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="username webauthn"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="you@example.com"
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
               required
             />
-            {view === 'password' && (
-              <>
-                <label className="field-label" htmlFor="signin-password">Password</label>
-                <div className="signin-secret">
-                  <input
-                    id="signin-password"
-                    className="input"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="current-password"
-                    required
-                    autoFocus
-                  />
-                  <button className="btn ghost sm" type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </>
-            )}
-            {err}
-            <button className="btn primary lg full" type="submit" disabled={busy || !email.trim() || (view === 'password' && !password)}>
-              {busy ? 'One moment' : view === 'password' ? 'Sign in' : 'Email me a sign-in link'}
+            <button className="btn ghost sm" type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? 'Hide' : 'Show'}
             </button>
-            <button className="btn ghost full" type="button" onClick={() => { setView(view === 'password' ? 'start' : 'password'); setError(null); }}>
-              {view === 'password' ? 'Email me a link instead' : 'Use a password instead'}
-            </button>
-          </form>
-        </>
+          </div>
+          {err}
+          <button className="btn primary lg full" type="submit" disabled={busy || !email.trim() || !password}>
+            {busy ? 'One moment' : 'Sign in'}
+          </button>
+          {emailOn && (
+            <button className="btn ghost full" type="button" onClick={() => { setView('link'); setError(null); }}>Email me a link instead</button>
+          )}
+        </form>
       )}
-      {!emailOn && err}
       <p className="field-hint">
-        New to Moomu? Continue with the account you stream on, which makes your free account. Then you can add an email,
-        a password and passkeys in Settings. By signing in you accept the <Link href="/terms">terms</Link> and
-        the <Link href="/privacy">privacy policy</Link>.
+        Forgot your password? Sign in another way{emailOn ? ', like an email link,' : ''} and change it in Settings.
+      </p>
+      <p className="field-hint">
+        New to Moomu? Continue with the account you stream on, which makes your free account. By signing in you accept
+        the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy policy</Link>.
       </p>
     </>,
   );
