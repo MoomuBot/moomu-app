@@ -1,6 +1,8 @@
-// The Platforms page: link Kick, YouTube and TikTok to the channel, and see
-// what Moomu can do on each. Linking runs through each platform's own sign
-// in; Moomu keeps the tokens in the channel and never shows them.
+// The Platforms page: link Kick, Twitch, YouTube and TikTok to the channel,
+// and see what Moomu can do on each. None of them is the main one: the
+// channel was made with whichever the streamer signed in with, and that link
+// stays while the account does. Linking runs through each platform's own sign
+// in; Moomu keeps the tokens and never shows them.
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, PLATFORM_NAMES, type LinkPlatform, type PlatformCaps, type PlatformView } from './api';
@@ -21,14 +23,10 @@ const ROWS: { key: keyof PlatformCaps; label: string; hint?: string }[] = [
   { key: 'liveStatus', label: 'Knows when you go live' },
 ];
 
-const TWITCH: PlatformCaps = {
-  platform: 'twitch', chatRead: true, chatSend: true, follows: true, subs: true, tips: true,
-  raids: true, redemptions: true, moderation: true, liveStatus: true,
-};
-
 /** One line on what linking each platform gives, and who answers there. */
 const ABOUT: Record<LinkPlatform, string> = {
   kick: 'Kick chat, follows, subs and Kicks come into Moomu. Your commands, timers and moderation work in Kick chat too.',
+  twitch: 'Twitch chat, follows, subs, bits, raids and channel points come into Moomu. Your commands, timers and moderation work in Twitch chat too.',
   youtube: 'Your live chat, memberships and Super Chats come into Moomu while you stream. Replies post as your YouTube channel.',
   tiktok: 'TikTok gives apps no access to LIVE chat or gifts, so Moomu shows your TikTok on your channel page.',
 };
@@ -43,6 +41,9 @@ const FAIL: Record<string, string> = {
   profile: 'signed in, but Moomu could not read the account. Try again.',
   channel: 'did not link because the channel was not found. Try again.',
   events: 'is linked, but its events did not start. Press Refresh to try again.',
+  signin: 'did not finish signing in. Try again.',
+  scopes: 'did not give Moomu every permission it needs. Link again and allow all of them.',
+  taken: 'account already has its own Moomu account, so it cannot be linked here.',
   // YouTube: why Google gave no channel, from the server's read of its error.
   yt_api_off: 'signed in, but the YouTube Data API v3 is off in the Google Cloud project behind Moomu. Turn it on under APIs & Services, then Library, and link again.',
   yt_scope: 'signed in without letting Moomu manage your YouTube. Link again and leave the YouTube box ticked on Google’s page.',
@@ -54,7 +55,7 @@ const FAIL: Record<string, string> = {
  * whether the app wants to change the Kick title too. */
 function connectAsk(): { platform: LinkPlatform | null; edits: boolean } {
   const c = new URL(location.href).searchParams.get('connect');
-  if (c === 'kick' || c === 'youtube') return { platform: c, edits: false };
+  if (c === 'kick' || c === 'twitch' || c === 'youtube') return { platform: c, edits: false };
   if (c === 'kick-edits') return { platform: 'kick', edits: true };
   return { platform: null, edits: false };
 }
@@ -117,7 +118,7 @@ export function PlatformsPage() {
 
   return (
     <div className="page">
-      <PageHead title="Platforms" desc="Twitch is your home. Link Kick, YouTube and TikTok so your chat, alerts and commands follow you there." />
+      <PageHead title="Platforms" desc="Link everywhere you stream, so your chat, alerts and commands follow you there." />
       <div className="stack">
         <Sect title="Accounts" desc={ch.can.own ? undefined : 'Only the channel owner can link or unlink accounts.'}>
           {failed && !view && <Row title="Could not load your platforms" desc="Refresh to try again." />}
@@ -150,7 +151,8 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
   else if (focus && wantsEdits && canAllowEdits) status = 'Allow title edits so Moomu Control can change your Kick title and category.';
   else if (focus && !a && v.ready) status = `Link ${v.label} here once, and Moomu Chat and Moomu Control stay signed in to it through Moomu.`;
   else if (a) {
-    status = [a.login ? '@' + a.login : a.name, a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '']
+    status = [a.login ? '@' + a.login : a.name, a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '',
+      v.home ? 'Your channel was made with this account' : '']
       .filter(Boolean).join(' · ');
   } else if (!v.ready) status = `Not set up on this Moomu server yet.`;
   else status = ABOUT[v.platform];
@@ -167,7 +169,7 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
       </div>
       {own && (
         <div className="gr-ctl">
-          {a && !a.needsRelink && (
+          {a && !a.needsRelink && v.platform !== 'twitch' && (
             <button className="btn sm" type="button" disabled={busy !== null} onClick={onRefresh}>
               {mine ? 'Checking' : 'Refresh'}
             </button>
@@ -180,7 +182,7 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
           {a?.needsRelink && v.ready && (
             <button className="btn sm primary" type="button" disabled={busy !== null} onClick={onLink}>Link again</button>
           )}
-          {a && (
+          {a && !v.home && (
             <button className="btn sm danger" type="button" disabled={busy !== null} aria-label={`Unlink ${v.label}`} onClick={onUnlink}>
               Unlink
             </button>
@@ -199,10 +201,7 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
 /** What works where: the page's one honest table, read straight from each
  * platform's API as Moomu uses it. */
 function Matrix({ view }: { view: PlatformView[] }) {
-  const cols: { id: string; label: string; caps: PlatformCaps }[] = [
-    { id: 'twitch', label: 'Twitch', caps: TWITCH },
-    ...view.map((v) => ({ id: v.platform, label: v.label, caps: v.capabilities })),
-  ];
+  const cols = view.map((v) => ({ id: v.platform, label: v.label, caps: v.capabilities }));
   return (
     <Sect title="What works where" desc="Each platform decides what apps may do. A dash means its API does not offer it yet." boxClass="pf-matrix-box">
       <div className="pf-scroll">

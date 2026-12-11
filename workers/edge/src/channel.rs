@@ -454,6 +454,10 @@ impl DurableObject for ChannelDo {
                 | ["public", "songs"]
                 | ["spotify-callback"]
                 | ["link-callback"]
+                | ["adopt-link"]
+                | ["twitch-link"]
+                | ["twitch-id"]
+                | ["forward"]
                 | ["public", "media", _]
                 | ["public", "tips"]
                 | ["public", "tips", _]
@@ -482,11 +486,24 @@ impl DurableObject for ChannelDo {
         }
         match (req.method(), segs.as_slice()) {
             (Method::Post, ["ingest"]) => {
-                let event: Event = req.json().await?;
+                let mut event: Event = req.json().await?;
+                if let Some(to) = self.forward_to()? {
+                    event.channel = to.clone();
+                    return crate::ingest_to(&self.env, &to, &event).await;
+                }
                 Response::from_json(&self.ingest(event).await?)
             }
             (Method::Post, ["ingest-batch"]) => {
-                let events: Vec<Event> = req.json().await?;
+                let mut events: Vec<Event> = req.json().await?;
+                if let Some(to) = self.forward_to()? {
+                    let mut results = Vec::with_capacity(events.len());
+                    for mut e in events.drain(..) {
+                        e.channel = to.clone();
+                        let mut res = crate::ingest_to(&self.env, &to, &e).await?;
+                        results.push(res.json::<serde_json::Value>().await.unwrap_or_default());
+                    }
+                    return Response::from_json(&results);
+                }
                 let mut results = Vec::with_capacity(events.len());
                 for e in events {
                     results.push(self.ingest(e).await?);
@@ -677,6 +694,25 @@ impl DurableObject for ChannelDo {
                     .link_callback(&get("code"), &get("state"), &get("nonce"))
                     .await?;
                 Response::from_json(&serde_json::json!({ "location": location }))
+            }
+            (Method::Post, ["adopt-link"]) => {
+                let a: crate::platforms::Adopt = req.json().await?;
+                self.adopt_link(a).await?;
+                Response::empty().map(|r| r.with_status(204))
+            }
+            (Method::Post, ["twitch-link"]) => {
+                let a: moomu_core::platforms::LinkedAccount = req.json().await?;
+                self.twitch_link(a).await?;
+                Response::empty().map(|r| r.with_status(204))
+            }
+            (Method::Get, ["twitch-id"]) => {
+                Response::from_json(&serde_json::json!({ "id": self.broadcaster_id() }))
+            }
+            (Method::Post, ["forward"]) => {
+                let v: serde_json::Value = req.json().await?;
+                let to = v["to"].as_str().unwrap_or_default();
+                self.set_config("forward_to", to)?;
+                Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, ["platforms-link"]) => {
                 let p = q
@@ -1029,6 +1065,28 @@ impl DurableObject for ChannelDo {
             (Method::Post, ["erase"]) => {
                 // The owner deleted their account. Only the Worker sends this
                 // (it is not in the list it forwards for clients).
+                // Linked platforms stop sending events first (best effort).
+                for p in moomu_core::Platform::LINKABLE {
+                    if self.linked(p).ok().flatten().is_some() {
+                        if let Err(e) = self.unlink(p).await {
+                            console_error!("Unlinking {} on delete failed: {e}", p.label());
+                        }
+                    }
+                }
+                if let (Some(key), Some(tw)) = (
+                    self.key().filter(|k| !k.starts_with("twitch:")),
+                    self.linked(moomu_core::Platform::Twitch).ok().flatten(),
+                ) {
+                    let _ = crate::directory_platform(
+                        &self.env,
+                        "remove",
+                        moomu_core::Platform::Twitch,
+                        &tw.id,
+                        &key,
+                    )
+                    .await;
+                    let _ = crate::set_forward(&self.env, &tw.id, "").await;
+                }
                 for ws in self.state.get_websockets() {
                     let _ = ws.close(Some(CLOSE_LINK_REPLACED), Some("channel deleted"));
                 }
@@ -1875,6 +1933,14 @@ impl ChannelDo {
     /// This object's channel key, such as `twitch:12826`, once it has seen it.
     pub(crate) fn key(&self) -> Option<String> {
         self.config("channel_key").ok().flatten()
+    }
+
+    /// Set on a Twitch channel's own object when that Twitch account is
+    /// linked to a channel made with another platform: its events go there.
+    fn forward_to(&self) -> Result<Option<String>> {
+        Ok(self
+            .config("forward_to")?
+            .filter(|k| !k.is_empty() && self.key().as_deref() != Some(k.as_str())))
     }
 
     fn remember_key(&self, key: &str) -> Result<()> {
