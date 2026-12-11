@@ -110,7 +110,7 @@ export function AnnouncementsPage() {
       </div>
       {view && (
         <p className="sect-foot">
-          Sent by {view.sender.kind === 'sylva' ? 'MoomuBot' : 'your own account'}. What shows on stream is on <Link href="/app/overlays?o=alerts">Overlays</Link>.
+          Sent by {view.sender.kind === 'sylva' ? 'MoomuBot' : 'your own account'}. What shows on stream is on <Link href="/app/alerts">Alerts</Link>.
         </p>
       )}
     </div>

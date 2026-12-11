@@ -1,11 +1,12 @@
-// The Overlays page. Each overlay is one element that fills its own OBS
-// Browser Source; the streamer sizes and places it in OBS, not here. Alerts
-// and Chat are overlays like any other: Moomu makes one of each for a new
-// channel, and the streamer can rename, tag, delete or add more. An alert
-// overlay opens in the alert studio (alertEditor.tsx), where its events are;
-// every other overlay opens in the editor below, the same studio layout with
-// a live preview that stays in view. Saved as you go
-// (workers/edge/src/overlays.rs).
+// The Alerts and Overlays pages. Both list the channel's overlays, each one
+// element that fills its own OBS Browser Source, and save them as one list
+// (workers/edge/src/overlays.rs). Alerts lists the ones that play alerts:
+// one of them is active, and one link shows whichever is active, so the
+// streamer adds it to OBS once and switches alerts here. Overlays lists the
+// rest, each with its own link. An alert opens in the alert studio
+// (alertEditor.tsx), where its events are; every other overlay opens in the
+// editor below, the same studio layout with a live preview that stays in
+// view. Saved as you go.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CustomCode, type Overlay } from './api';
@@ -15,11 +16,12 @@ import { useWidth } from './charts';
 import { CodeDialog, CustomFrame, parseFields, sampleEvent, STARTER, testEvent, VIEW, type Send } from './customWidget';
 import { Floating } from './dropdown';
 import { SoundRules, useMedia } from './mediaPick';
-import { codeOf, FieldGroups, FieldRow, groupsOf, isAlertOverlay, NameField, PILL_GROUPS, PILL_KEYS, TagsField } from './overlayParts';
+import { activeAlert, BUILTIN, codeOf, FieldGroups, FieldRow, groupsOf, isAlertOverlay, NameField, PILL_GROUPS, PILL_KEYS, withActive } from './overlayParts';
 import { Card, PageHead, remember, sendTest, TESTS } from './pages';
+import { Link, navigate } from './router';
 import { ImportDialog } from './seImport';
 import {
-  BgPick, CanvasPanel, ColorsPanel, LookPanel, MotionPanel, ResetRow, SRow, Stage, StudioTabs, useStageBg, useTab,
+  BgPick, CanvasPanel, ColorsPanel, LookPanel, MotionPanel, ResetRow, SRow, sizeText, Stage, StudioTabs, useStageBg, useTab,
   type TabDef, type Values,
 } from './studio';
 import { ArmedButton, errorText, Icon, num, SaveState, Skel, useAutosave, useToast } from './ui';
@@ -32,16 +34,26 @@ const HOLD_MS = 3_600_000;
 const newId = () => 'o' + Math.random().toString(36).slice(2, 9);
 const resOf = (o: Overlay) => o.resolution || 1080;
 const resName = (h: number) => (h === 2160 ? '4K' : `${h}p`);
-const knownTags = (list: Overlay[], skip?: string) => [...new Set(list.flatMap((x) => (x.id === skip ? [] : x.tags ?? [])))];
+
+type Section = 'alerts' | 'overlays';
 
 export function OverlayPage() {
+  return <Section section="overlays" />;
+}
+
+export function AlertsPage() {
+  return <Section section="alerts" />;
+}
+
+function Section({ section }: { section: Section }) {
   const ch = useChannel();
-  if (ch.can.edit) return <Overlays />;
+  const alerts = section === 'alerts';
+  if (ch.can.edit) return <OverlayList key={section} section={section} />;
   return (
     <div className="page">
-      <PageHead title="Overlays" desc="What shows on stream." />
+      <PageHead title={alerts ? 'Alerts' : 'Overlays'} desc={alerts ? 'What plays on stream when something happens.' : 'What shows on stream.'} />
       <QueueBar />
-      <Card id="overlay-locked" title="Only the owner and editors change overlays">
+      <Card id="overlay-locked" title={alerts ? 'Only the owner and editors change alerts' : 'Only the owner and editors change overlays'}>
         <div className="card-body">
           <p className="card-text">
             Overlay links show this channel&apos;s alerts to anyone who has them, so they stay with the owner and editors.
@@ -74,16 +86,16 @@ function TestAlerts() {
   );
 }
 
-function Overlays() {
+function OverlayList({ section }: { section: Section }) {
   const ch = useChannel();
   const toast = useToast();
+  const alertsPage = section === 'alerts';
   const list = useAutosave<Overlay[]>((v) => api.saveOverlays(ch.key, v));
   const [url, setUrl] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('o'));
   const [armed, setArmed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [tag, setTag] = useState<string | null>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
   const closeAdding = useCallback(() => setAdding(false), []);
   const disarm = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -95,31 +107,45 @@ function Overlays() {
   }, [ch.key, toast]);
   useEffect(() => () => clearTimeout(disarm.current), []);
 
-  // The open overlay. Older links ask for "alerts": they open the first alert overlay.
   const items = list.value;
-  const current = items ? items.find((o) => o.id === open) ?? (open === 'alerts' ? items.find(isAlertOverlay) : undefined) : undefined;
+  const active = items ? activeAlert(items) : undefined;
+  // The open overlay. "alerts" in an older link opens the active alert.
+  const found = items ? items.find((o) => o.id === open) ?? (open === 'alerts' ? active : undefined) : undefined;
+  const current = found && isAlertOverlay(found) === alertsPage ? found : undefined;
+
+  // An alert opened from Overlays (an older link) moves to Alerts, and the
+  // other way round, on the same tab.
+  useEffect(() => {
+    if (!found || current) return;
+    const q = new URLSearchParams(location.search);
+    q.set('o', found.id);
+    navigate((alertsPage ? '/app/overlays?' : '/app/alerts?') + q.toString(), true);
+  }, [found, current, alertsPage]);
 
   // Keep the open overlay in the address, so a reload comes back to it.
   useEffect(() => {
-    if (!items) return;
+    if (!items || (found && !current)) return;
     const u = new URL(location.href);
     if (current) u.searchParams.set('o', current.id);
     else { u.searchParams.delete('o'); u.searchParams.delete('tab'); }
     history.replaceState(history.state, '', u.pathname + u.search);
   }, [items, current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const linkOf = (o: Overlay) => (url ? (o.id === 'alerts' ? url : o.id === 'chat' ? url + '&widget=chat' : `${url}&overlay=${o.id}`) : null);
-  const copy = async (o: Overlay) => {
-    const link = linkOf(o);
+  /** Every alert shares the one alert link; other overlays have their own. */
+  const linkOf = (o: Overlay) => (url ? (isAlertOverlay(o) ? url : o.id === 'chat' ? url + '&widget=chat' : `${url}&overlay=${o.id}`) : null);
+  const copyLink = async (link: string | null, done: string, alert: boolean) => {
     if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      if (isAlertOverlay(o)) remember('moomu.overlayCopied');
-      toast(`${o.name} link copied. Paste it into a Browser Source in OBS.`);
+      if (alert) remember('moomu.overlayCopied');
+      toast(done);
     } catch {
       toast('Your browser blocked copying. Use Open and copy its address instead.', true);
     }
   };
+  const copy = (o: Overlay) => isAlertOverlay(o)
+    ? copyLink(url, 'Alert link copied. Paste it into a Browser Source in OBS.', true)
+    : copyLink(linkOf(o), `${o.name} link copied. Paste it into a Browser Source in OBS.`, false);
   /** A name no other overlay has: "Alerts", then "Alerts 2". */
   const nameFor = (base: string) => {
     const taken = new Set((items ?? []).map((o) => o.name.toLowerCase()));
@@ -131,20 +157,32 @@ function Overlays() {
   /** Moomu's own Alerts and Chat take back their first ids when free, so the oldest OBS links work again. */
   const idFor = (kind?: 'alerts' | 'chat') => (kind && !(items ?? []).some((o) => o.id === kind) ? kind : newId());
   const addOverlay = (o: Overlay) => {
-    list.set((l) => [...l, o], true);
+    // A first alert is the active one; later ones wait until you pick them.
+    list.set((l) => [...l, { ...o, active: isAlertOverlay(o) && !l.some(isAlertOverlay) }], true);
     setAdding(false);
     setImporting(false);
-    setTag(null);
     setOpen(o.id);
   };
   const addBuiltin = (kind: 'alerts' | 'chat') =>
     addOverlay({ id: idFor(kind), builtin: kind, name: nameFor(kind === 'alerts' ? 'Alerts' : 'Chat'), sounds: [] });
   const addCode = (code: CustomCode, name: string) =>
     addOverlay({ id: newId(), name: nameFor(name), code: { ...code, values: { ...code.values } }, sounds: [] });
+  const makeActive = (o: Overlay) => {
+    list.set((l) => withActive(l, o.id), true);
+    toast(`${o.name} is on stream now`);
+  };
   const remove = (o: Overlay) => {
-    list.set((l) => l.filter((x) => x.id !== o.id), true);
+    const next = activeAlert((items ?? []).filter((x) => x.id !== o.id));
+    list.set((l) => {
+      const rest = l.filter((x) => x.id !== o.id);
+      const now = activeAlert(rest);
+      return now ? withActive(rest, now.id) : rest;
+    }, true);
     if (current?.id === o.id) setOpen(null);
-    toast(`${o.name} deleted. Make another from New overlay.`);
+    if (!isAlertOverlay(o)) toast(`${o.name} deleted. Make another from New overlay.`);
+    else if (o.id === active?.id && next) toast(`${o.name} deleted. ${next.name} is on stream now.`);
+    else if (o.id === active?.id) toast(`${o.name} deleted. Make another alert to show alerts on stream again.`);
+    else toast(`${o.name} deleted`);
   };
   const replace = async () => {
     if (!armed) {
@@ -176,103 +214,131 @@ function Overlays() {
       onChange: (next: Overlay, now?: boolean) => list.set((l) => l.map((x) => (x.id === next.id ? next : x)), now),
       onDelete: () => remove(current),
     };
-    return isAlertOverlay(current) ? <AlertEditor key={current.id} {...props} /> : <OverlayEditor key={current.id} {...props} />;
+    return isAlertOverlay(current)
+      ? <AlertEditor key={current.id} {...props} active={current.id === active?.id} onActivate={() => makeActive(current)} />
+      : <OverlayEditor key={current.id} {...props} />;
   }
 
   const connected = ch.alerts?.overlaysConnected ?? 0;
-  const tags = items ? knownTags(items) : [];
-  const shownTag = tag && tags.includes(tag) ? tag : null;
-  const shown = items?.filter((o) => !shownTag || (o.tags ?? []).includes(shownTag));
-  return (
-    <div className="page">
-      <PageHead
-        title="Overlays"
-        desc={<>Each overlay is one link. Add it to OBS as a browser source, then size and place it there.{connected > 0 && <> Alerts are on screen in {num(connected)} {connected === 1 ? 'place' : 'places'} now.</>}</>}
-      >
-        {ch.can.own && (
-          <button className={'btn' + (armed ? ' armed' : '')} type="button" disabled={!url} onClick={replace} title="Make new links and stop the old ones">
-            <Icon id="refresh" />{armed ? 'Click again to replace' : 'New links'}
-          </button>
-        )}
-        <div className="filter-wrap">
-          <button ref={addBtn} className="btn primary" type="button" disabled={!items || items.length >= MAX} aria-expanded={adding} onClick={() => setAdding(!adding)}>
-            <Icon id="plus" />New overlay
-          </button>
-          {adding && (
-            <Floating anchor={addBtn} onClose={closeAdding}>
-              <div className="filter-pop add-pop">
-                <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Alerts<span className="count">Moomu’s design</span></button>
+  const shown = items?.filter((o) => isAlertOverlay(o) === alertsPage);
+  const full = !items || items.length >= MAX;
+  const newLinks = ch.can.own && (
+    <button className={'btn' + (armed ? ' armed' : '')} type="button" disabled={!url} onClick={replace} title="Make new links and stop the old ones">
+      <Icon id="refresh" />{armed ? 'Click again to replace' : 'New links'}
+    </button>
+  );
+  const addMenu = (
+    <div className="filter-wrap">
+      <button ref={addBtn} className={'btn' + (alertsPage ? '' : ' primary')} type="button" disabled={full} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        <Icon id="plus" />{alertsPage ? 'New alert' : 'New overlay'}
+      </button>
+      {adding && (
+        <Floating anchor={addBtn} onClose={closeAdding}>
+          <div className="filter-pop add-pop">
+            {alertsPage ? (
+              <>
+                <button className="filter-opt" type="button" onClick={() => addBuiltin('alerts')}><Icon id="bell" />Moomu’s design<span className="count">Change its look and colors</span></button>
+                <button className="filter-opt" type="button" onClick={() => { setAdding(false); setImporting(true); }}><Icon id="import" />Import<span className="count">StreamElements widget</span></button>
+                <button className="filter-opt" type="button" onClick={() => addCode({ ...BUILTIN.alerts, name: 'My alerts', alerts: true }, 'My alerts')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>
+              </>
+            ) : (
+              <>
                 <button className="filter-opt" type="button" onClick={() => addBuiltin('chat')}><Icon id="message" />Chat<span className="count">Twitch style</span></button>
                 <button className="filter-opt" type="button" onClick={() => { setAdding(false); setImporting(true); }}><Icon id="import" />Import<span className="count">StreamElements widget</span></button>
                 <button className="filter-opt" type="button" onClick={() => addCode(STARTER, 'My overlay')}><Icon id="code" />Your own code<span className="count">HTML, CSS, JS</span></button>
-              </div>
-            </Floating>
-          )}
-        </div>
-      </PageHead>
+              </>
+            )}
+          </div>
+        </Floating>
+      )}
+    </div>
+  );
 
-      <QueueBar />
+  return (
+    <div className="page">
+      {alertsPage ? (
+        <PageHead
+          title="Alerts"
+          desc={<>One link shows your active alert. Add it to OBS once, then switch alerts here.{connected > 0 && <> Alerts are on screen in {num(connected)} {connected === 1 ? 'place' : 'places'} now.</>}</>}
+        >
+          {newLinks}
+          {addMenu}
+        </PageHead>
+      ) : (
+        <PageHead title="Overlays" desc={<>Each overlay is one link. Add it to OBS as a browser source, then size and place it there. Alerts are on <Link href="/app/alerts">Alerts</Link>.</>}>
+          {newLinks}
+          {addMenu}
+        </PageHead>
+      )}
 
-      {tags.length > 0 && (
-        <div className="tag-filter" role="group" aria-label="Show overlays with a tag">
-          <button className="chip" type="button" aria-pressed={!shownTag} onClick={() => setTag(null)}>All<span className="chip-count">{items!.length}</span></button>
-          {tags.map((t) => (
-            <button key={t} className="chip" type="button" aria-pressed={shownTag === t} onClick={() => setTag(shownTag === t ? null : t)}>
-              {t}<span className="chip-count">{items!.filter((o) => (o.tags ?? []).includes(t)).length}</span>
-            </button>
-          ))}
+      {alertsPage && <QueueBar />}
+
+      {alertsPage && (
+        <div className="grp alert-link">
+          <SRow title="Alert link" desc={active ? <>Now showing {active.name}. Paste it into a Browser Source in OBS, {sizeText(resOf(active))}. Keep it private.</> : 'Make an alert first, then paste this into a Browser Source in OBS.'}>
+            <a className="btn sm" href={url ? url + '&debug' : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!url}><Icon id="external" />Open</a>
+            <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copyLink(url, 'Alert link copied. Paste it into a Browser Source in OBS.', true)}><Icon id="copy" />Copy alert link</button>
+          </SRow>
         </div>
       )}
 
       {!items && <div className="overlay-grid">{[0, 1, 2].map((i) => <div key={i} className="grp overlay-card"><div className="checker overlay-thumb" /><div className="overlay-meta"><Skel w={90} h={16} /><Skel w={160} h={12} /></div><div className="overlay-actions"><Skel w="100%" h={30} round /></div></div>)}</div>}
-      {items && items.length === 0 && (
+      {shown && shown.length === 0 && (
         <div className="grp empty-overlays">
-          <p className="t1">No overlays yet</p>
-          <p className="t2">Make one from New overlay: Moomu’s alerts or chat, a StreamElements widget, or your own code.</p>
+          <p className="t1">{alertsPage ? 'No alerts yet' : 'No overlays yet'}</p>
+          <p className="t2">{alertsPage
+            ? 'Make one from New alert: Moomu’s design, a StreamElements widget, or your own code.'
+            : 'Make one from New overlay: Moomu’s chat, a StreamElements widget, or your own code.'}</p>
         </div>
       )}
       {shown && shown.length > 0 && (
         <div className="overlay-grid">
-          {shown.map((o) => (
-            <article key={o.id} className="grp overlay-card">
-              <button className="checker overlay-thumb" type="button" onClick={() => setOpen(o.id)} aria-label={`Edit ${o.name}`}>
-                <Preview code={codeOf(o)} />
-              </button>
-              <div className="overlay-meta">
-                <h2 className="t1">{o.name}</h2>
-                <p className="t2">
-                  {o.builtin === 'alerts' && !o.code ? 'Alerts in Moomu’s design' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : isAlertOverlay(o) ? 'Alerts in your own code' : 'Your own code'}
-                  {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
-                  {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
-                </p>
-                {(o.tags ?? []).length > 0 && (
-                  <ul className="tag-list card-tags" aria-label="Tags">
-                    {o.tags!.map((t) => <li key={t} className="alias tag">{t}</li>)}
-                  </ul>
-                )}
-              </div>
-              <div className="overlay-actions">
-                <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy(o)}><Icon id="copy" />Copy OBS link</button>
-                <button className="btn sm" type="button" onClick={() => setOpen(o.id)}><Icon id="edit" />Edit</button>
-                <MoreMenu link={linkOf(o)} name={o.name} onDelete={() => remove(o)} />
-              </div>
-            </article>
-          ))}
+          {shown.map((o) => {
+            const on = alertsPage && o.id === active?.id;
+            return (
+              <article key={o.id} className="grp overlay-card">
+                <button className="checker overlay-thumb" type="button" onClick={() => setOpen(o.id)} aria-label={`Edit ${o.name}`}>
+                  <Preview code={codeOf(o)} />
+                </button>
+                <div className="overlay-meta">
+                  <h2 className="t1">{o.name}</h2>
+                  <p className="t2">
+                    {o.builtin === 'alerts' && !o.code ? 'Moomu’s design' : o.builtin === 'chat' ? 'Your chat, with emotes and badges' : 'Your own code'}
+                    {o.sounds.length ? `, ${o.sounds.length} sound${o.sounds.length === 1 ? '' : 's'}` : ''}
+                    {resOf(o) !== 1080 && `, ${resName(resOf(o))}`}
+                  </p>
+                </div>
+                <div className="overlay-actions">
+                  {alertsPage ? (
+                    on
+                      ? <span className="on-badge"><span className="queue-dot on" aria-hidden="true" />On stream</span>
+                      : <button className="btn sm" type="button" onClick={() => makeActive(o)}><Icon id="play" />Show on stream</button>
+                  ) : (
+                    <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy(o)}><Icon id="copy" />Copy OBS link</button>
+                  )}
+                  <button className="btn sm" type="button" onClick={() => setOpen(o.id)}><Icon id="edit" />Edit</button>
+                  <MoreMenu link={alertsPage ? null : linkOf(o)} name={o.name} onDelete={() => remove(o)} />
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
       <section className="sect overlay-steps" aria-labelledby="obs-steps">
-        <div className="sect-head"><div><h2 id="obs-steps">Adding an overlay to OBS</h2></div></div>
+        <div className="sect-head"><div><h2 id="obs-steps">{alertsPage ? 'Adding alerts to OBS' : 'Adding an overlay to OBS'}</h2></div></div>
         <ol className="grp steps">
-          <li className="gr"><span className="mono faint">1</span><span className="t1">Copy the overlay link</span></li>
+          <li className="gr"><span className="mono faint">1</span><span className="t1">{alertsPage ? 'Copy the alert link' : 'Copy the overlay link'}</span></li>
           <li className="gr"><span className="mono faint">2</span><span className="t1">In OBS, add a Browser source and paste the link</span></li>
-          <li className="gr"><span className="mono faint">3</span><span className="t1">Set it to its overlay's size, 1920 by 1080 unless you picked another resolution, then drag and resize it where you want it</span></li>
+          <li className="gr"><span className="mono faint">3</span><span className="t1">{alertsPage
+            ? 'Set it to 1920 by 1080 unless your alert uses another resolution. Switching alerts here needs no change in OBS.'
+            : 'Set it to its overlay\'s size, 1920 by 1080 unless you picked another resolution, then drag and resize it where you want it'}</span></li>
         </ol>
         <p className="sect-foot">Links work without signing in, so keep them private. If one leaks, use New links at the top of this page.</p>
       </section>
 
-      {importing && (
-        <ImportDialog prefer="alert" alerts={false} askAlerts onClose={() => setImporting(false)} onUse={(c) => addCode(c, c.name || 'Imported widget')} />
-      )}
+      {importing && (alertsPage
+        ? <ImportDialog prefer="alert" alerts onClose={() => setImporting(false)} onUse={(c) => addCode({ ...c, alerts: true }, c.name || 'Imported alerts')} />
+        : <ImportDialog alerts={false} onClose={() => setImporting(false)} onUse={(c) => addCode({ ...c, alerts: false }, c.name || 'Imported widget')} />)}
     </div>
   );
 }
@@ -290,9 +356,11 @@ function MoreMenu({ link, name, onDelete }: { link: string | null; name: string;
       {open && (
         <Floating anchor={btn} onClose={close}>
           <div className="menu more-menu" role="menu">
-            <a className="menu-item" role="menuitem" href={link ? link + '&debug' : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!link} onClick={() => setOpen(false)}>
-              <Icon id="external" />Open in a new tab
-            </a>
+            {link && (
+              <a className="menu-item" role="menuitem" href={link + '&debug'} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}>
+                <Icon id="external" />Open in a new tab
+              </a>
+            )}
             {onDelete && (
               <button className={'menu-item' + (armed ? ' danger' : '')} role="menuitem" type="button" onClick={() => { if (armed) { setOpen(false); onDelete(); } else setArmed(true); }}>
                 <Icon id="trash" />{armed ? 'Click again to delete' : 'Delete'}
@@ -334,7 +402,7 @@ const ALERT_TESTS = [
 const slug = (s: string) => 'f-' + s.toLowerCase().replace(/\W+/g, '-');
 
 /** The studio for an overlay that doesn't play alerts: chat, or anything else from code. */
-function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete }: {
+function OverlayEditor({ o, link, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete }: {
   o: Overlay; others: Overlay[]; link: string | null; saving: boolean; savedAt: number | null; canUndo: boolean; onUndo(): void;
   onBack(): void; onCopy(): void; onChange(o: Overlay, now?: boolean): void; onDelete(): void;
 }) {
@@ -397,7 +465,6 @@ function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBa
 
   const tests = isChat ? [] : [...ALERT_TESTS, { kind: 'chat', label: 'Chat' }];
   const quiet = useMemo(() => ({ ...code, values: { ...code.values, alertSound: '' } }), [code]);
-  const known = knownTags(others, o.id);
 
   return (
     <div className="page page-wide studio-page">
@@ -454,9 +521,6 @@ function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBa
                   <SRow title="Name" htmlFor="ov-name">
                     <NameField value={o.name} onChange={(name) => onChange({ ...o, name })} />
                   </SRow>
-                  <SRow title="Tags" htmlFor="ov-tags" desc="To tell your overlays apart on the list" wide>
-                    <TagsField tags={o.tags ?? []} known={known} onChange={(tags) => onChange({ ...o, tags }, true)} />
-                  </SRow>
                 </div>
                 <CanvasPanel
                   resolution={resOf(o)}
@@ -465,7 +529,7 @@ function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBa
                   onCopy={onCopy}
                 >
                   {o.builtin ? (
-                    <ResetRow title="Start over" desc="Every setting goes back to Moomu's. Its sounds, tags and link stay." label="Reset settings"
+                    <ResetRow title="Start over" desc="Every setting goes back to Moomu's. Its sounds and link stay." label="Reset settings"
                       onReset={() => { onChange({ ...o, values: {} }, true); toast(`${o.name} is back to the default`); }} />
                   ) : (
                     <>
@@ -492,14 +556,14 @@ function OverlayEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBa
           initial={code}
           width={1920}
           height={1080}
-          canPlayAlerts
+          canPlayAlerts={false}
           onClose={() => setCodeOpen(false)}
           onSave={(c) => { onChange({ ...o, code: c }, true); setCodeOpen(false); }}
         />
       )}
       {importing && (
-        <ImportDialog alerts={false} askAlerts onClose={() => setImporting(false)}
-          onUse={(c) => { setImporting(false); onChange({ ...o, code: c }, true); toast(`${o.name} now runs ${c.name}`); }} />
+        <ImportDialog alerts={false} onClose={() => setImporting(false)}
+          onUse={(c) => { setImporting(false); onChange({ ...o, code: { ...c, alerts: false } }, true); toast(`${o.name} now runs ${c.name}`); }} />
       )}
     </div>
   );

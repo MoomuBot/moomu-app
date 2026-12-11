@@ -14,7 +14,7 @@ import { api, mediaUrl, type AlertSettings, type AlertState, type CustomCode, ty
 import { useChannel } from './channel';
 import { CodeDialog, parseFields, sampleEvent, VIEW, type Send } from './customWidget';
 import { MediaPick, playSound, Range, SoundRules, useMedia } from './mediaPick';
-import { codeOf, FieldGroups, groupsOf, NameField, PILL_KEYS, TagsField, type MediaKit } from './overlayParts';
+import { codeOf, FieldGroups, groupsOf, NameField, PILL_KEYS, type MediaKit } from './overlayParts';
 import { PageHead, sendTest, TESTS } from './pages';
 import { Link } from './router';
 import { ImportDialog } from './seImport';
@@ -64,9 +64,9 @@ const kb = (c: CustomCode) => `${Math.max(1, Math.round(new Blob([c.html, c.css,
  * (shared by every alert overlay), the overlay's design, its code and the
  * source itself.
  */
-export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete }: {
-  o: Overlay; others: Overlay[]; link: string | null; saving: boolean; savedAt: number | null; canUndo: boolean; onUndo(): void;
-  onBack(): void; onCopy(): void; onChange(o: Overlay, now?: boolean): void; onDelete(): void;
+export function AlertEditor({ o, link, active, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete, onActivate }: {
+  o: Overlay; others: Overlay[]; link: string | null; active: boolean; saving: boolean; savedAt: number | null; canUndo: boolean; onUndo(): void;
+  onBack(): void; onCopy(): void; onChange(o: Overlay, now?: boolean): void; onDelete(): void; onActivate(): void;
 }) {
   const ch = useChannel();
   const toast = useToast();
@@ -111,7 +111,7 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
     { id: 'events', label: 'Events' },
     ...(pill ? [{ id: 'look' as const, label: 'Look' }, { id: 'colors' as const, label: 'Colors' }, { id: 'motion' as const, label: 'Motion' }] : [{ id: 'settings' as const, label: 'Settings' }]),
     { id: 'code', label: 'Code' },
-    { id: 'overlay', label: 'Overlay' },
+    { id: 'overlay', label: 'Source' },
   ];
   const ids = tabs.map((t) => t.id);
   const [tab, setTab] = useTab<Tab>(ids, 'events');
@@ -197,16 +197,18 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
   const lastAt = Math.max(kinds.savedAt ?? 0, savedAt ?? 0) || null;
   const kindsLast = (kinds.savedAt ?? 0) >= (savedAt ?? 0);
   const extSound = !own && typeof o.values?.alertSound === 'string' && o.values.alertSound ? String(o.values.alertSound) : '';
-  const known = [...new Set(others.flatMap((x) => (x.id === o.id ? [] : x.tags ?? [])))];
 
   return (
     <div className="page page-wide studio-page">
       <div className="editor-head">
-        <button className="btn ghost" type="button" onClick={onBack}><Icon id="chevron-left" />All overlays</button>
+        <button className="btn ghost" type="button" onClick={onBack}><Icon id="chevron-left" />All alerts</button>
       </div>
       <PageHead title={o.name || 'Alerts'}>
         <SaveState saving={anySaving} savedAt={lastAt} canUndo={kindsLast ? kinds.canUndo : canUndo} onUndo={kindsLast ? kinds.undo : onUndo} />
-        <button className="btn primary" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />Copy OBS link</button>
+        {active
+          ? <span className="on-badge"><span className="queue-dot on" aria-hidden="true" />On stream</span>
+          : <button className="btn" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
+        <button className="btn primary" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />Copy alert link</button>
       </PageHead>
 
       <QueueBar />
@@ -246,7 +248,7 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
             {error && <div className="notice danger" role="alert">{error}</div>}
             {shown === 'events' && (
               <>
-                <p className="studio-lead">Which events play, and each one’s sound and image. Every alert overlay shares these.</p>
+                <p className="studio-lead">Which events play, and each one’s sound and image. Every alert shares these.</p>
                 <div className="grp ev-acc">
                   {!kinds.value
                     ? ORDER.map((k) => (
@@ -305,7 +307,7 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
                 <SRow title="Import a StreamElements widget" desc="Replaces this code with the widget’s">
                   <button className="btn sm" type="button" onClick={() => setImporting(true)}><Icon id="import" />Import</button>
                 </SRow>
-                <ResetRow title="Use Moomu’s design" desc="Your code is removed. The events, sounds, tags and OBS link stay." label="Use Moomu’s design"
+                <ResetRow title="Use Moomu’s design" desc="Your code is removed. The events and sounds stay." label="Use Moomu’s design"
                   onReset={() => { onChange({ ...o, builtin: 'alerts', code: undefined, values: {} }, true); toast(`${o.name} uses Moomu’s design again`); }} />
               </div>
             ) : (
@@ -330,8 +332,10 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
                   <SRow title="Name" htmlFor="ov-name">
                     <NameField value={o.name} onChange={(name) => onChange({ ...o, name })} />
                   </SRow>
-                  <SRow title="Tags" htmlFor="ov-tags" desc="To tell your overlays apart on the list" wide>
-                    <TagsField tags={o.tags ?? []} known={known} onChange={(tags) => onChange({ ...o, tags }, true)} />
+                  <SRow title="On stream" desc={active ? 'The alert link shows this alert' : 'The alert link shows another alert now'}>
+                    {active
+                      ? <span className="on-badge"><span className="queue-dot on" aria-hidden="true" />On stream</span>
+                      : <button className="btn sm" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
                   </SRow>
                 </div>
                 <CanvasPanel
@@ -340,6 +344,8 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
                   resolution={o.resolution || 1080}
                   onResolution={(h) => onChange({ ...o, resolution: h === 1080 ? undefined : h }, true)}
                   link={link}
+                  linkTitle="Alert link"
+                  linkDesc="The same link for every alert. It shows the one that is on stream, so switching needs no change in OBS. Keep it private."
                   onCopy={onCopy}
                 >
                   {o.builtin && !own && (
@@ -351,7 +357,7 @@ export function AlertEditor({ o, others, link, saving, savedAt, canUndo, onUndo,
                         toast('Alert design is back to the default');
                       }} />
                   )}
-                  <SRow title="Delete this overlay" desc="Its link stops working in OBS. Make another from New overlay on Overlays.">
+                  <SRow title="Delete this alert" desc={active ? 'Your next alert goes on stream in its place. Make another from New alert.' : 'Make another from New alert on Alerts.'}>
                     <ArmedButton className="sm danger" armedText="Click again to delete" icon="trash" onConfirm={onDelete}>Delete</ArmedButton>
                   </SRow>
                 </CanvasPanel>

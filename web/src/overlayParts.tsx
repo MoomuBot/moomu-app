@@ -1,14 +1,14 @@
 // Pieces the overlay studios share: which code an overlay runs, its settings
-// form built from StreamElements-style fields, its name and its tags.
+// form built from StreamElements-style fields, and its name.
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { mediaUrl, type CustomCode, type MediaFile, type Overlay } from './api';
 import { useChannel } from './channel';
 import { STARTER, type Field } from './customWidget';
 import { Select } from './dropdown';
 import { MediaPick } from './mediaPick';
 import { ColorPick, FontRow, SRow, Slider, type Values } from './studio';
-import { Icon, Switch } from './ui';
+import { Switch } from './ui';
 import { PILL_ALERTS, TWITCH_CHAT } from './widgets';
 
 export const BUILTIN: Record<'alerts' | 'chat', CustomCode> = { alerts: PILL_ALERTS, chat: TWITCH_CHAT };
@@ -26,8 +26,22 @@ export function codeOf(o: Overlay): CustomCode {
   return o.code ?? STARTER;
 }
 
-/** Whether an overlay plays alerts from the queue. */
+/** Whether an overlay plays alerts from the queue. These live on the Alerts page. */
 export const isAlertOverlay = (o: Overlay) => o.builtin === 'alerts' || !!o.code?.alerts;
+
+/**
+ * The alert every alert link shows, as the server picks it
+ * (workers/edge/src/overlays.rs, with_active): the marked one, else the one
+ * with the id "alerts", else the first.
+ */
+export function activeAlert(list: Overlay[]): Overlay | undefined {
+  const alerts = list.filter(isAlertOverlay);
+  return alerts.find((o) => o.active) ?? alerts.find((o) => o.id === 'alerts') ?? alerts[0];
+}
+
+/** The list with `id` as the one active alert. */
+export const withActive = (list: Overlay[], id: string): Overlay[] =>
+  list.map((o) => ({ ...o, active: o.id === id && isAlertOverlay(o) }));
 
 /** The fields that make an overlay Moomu's alert design, edited with the Look, Colors and Motion panels. */
 export const PILL_KEYS = ['layout', 'cardColor', 'animIn'];
@@ -48,52 +62,6 @@ export function NameField({ value, onChange }: { value: string; onChange(v: stri
   return (
     <input id="ov-name" className="input name-field" value={text} maxLength={60}
       onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} />
-  );
-}
-
-export const MAX_TAGS = 8;
-const tidyTag = (t: string) => t.trim().replace(/\s+/g, ' ').slice(0, 24);
-
-/** An overlay's tags: type one and press Enter or a comma. `known` are the tags on other overlays. */
-export function TagsField({ tags, known, onChange }: { tags: string[]; known: string[]; onChange(t: string[]): void }) {
-  const [text, setText] = useState('');
-  const has = (t: string) => tags.some((x) => x.toLowerCase() === t.toLowerCase());
-  const add = (raw: string) => {
-    const next = [...tags];
-    for (const part of raw.split(',')) {
-      const t = tidyTag(part);
-      if (t && next.length < MAX_TAGS && !next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
-    }
-    setText('');
-    if (next.length !== tags.length) onChange(next);
-  };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(text); }
-    else if (e.key === 'Backspace' && !text && tags.length) onChange(tags.slice(0, -1));
-  };
-  const ideas = known.filter((t) => !has(t)).slice(0, 6);
-  const full = tags.length >= MAX_TAGS;
-  return (
-    <div className="tags-field">
-      {tags.length > 0 && (
-        <ul className="tag-list" aria-label="Tags">
-          {tags.map((t) => (
-            <li key={t} className="alias tag">
-              {t}
-              <button type="button" aria-label={`Remove the tag ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))}><Icon id="x" /></button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <input id="ov-tags" className="input tag-input" value={text} maxLength={24} disabled={full}
-        placeholder={full ? `Up to ${MAX_TAGS} tags` : 'Add a tag, then press Enter'}
-        onChange={(e) => setText(e.target.value)} onKeyDown={onKey} onBlur={() => text.trim() && add(text)} />
-      {ideas.length > 0 && !full && (
-        <div className="tag-ideas" role="group" aria-label="Tags on your other overlays">
-          {ideas.map((t) => <button key={t} type="button" className="chip" onClick={() => add(t)}><Icon id="plus" />{t}</button>)}
-        </div>
-      )}
-    </div>
   );
 }
 

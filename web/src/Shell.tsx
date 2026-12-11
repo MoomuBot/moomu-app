@@ -13,7 +13,7 @@ import { CommandsPage } from './bot';
 import { GiveawaysPage } from './giveaways';
 import { HomePage } from './home';
 import { ModerationPage } from './moderation';
-import { OverlayPage } from './overlay';
+import { AlertsPage, OverlayPage } from './overlay';
 import { ActivityPage, NotFoundPage } from './pages';
 import { PermissionNotice } from './permissionNotice';
 import { PointsPage } from './points';
@@ -31,6 +31,7 @@ interface Page { path: string; label: string; icon: string; view: ComponentType;
 const PAGES: Page[] = [
   { path: '/app', label: 'Home', icon: 'home', view: HomePage, group: '' },
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
+  { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
   { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
   { path: '/app/platforms', label: 'Platforms', icon: 'link', view: PlatformsPage, group: 'Stream' },
   { path: '/app/tips', label: 'Tips', icon: 'tip', view: TipsPage, group: 'Stream' },
@@ -55,18 +56,16 @@ const MOVED: Record<string, string> = {
 };
 
 /**
- * Alerts was its own page until alerts became ordinary overlays. Its links
- * open the first alert overlay, on the same tab; its old Chat tab is Chat
- * announcements.
+ * Older Alerts links: a tab on it, or its style page, opens that tab of the
+ * alert on stream; its old Chat tab is Chat announcements.
  */
 function alertsMoved(path: string): string | null {
-  if (path !== '/app/alerts' && path !== '/app/alerts/style') return null;
   const q = new URLSearchParams(location.search);
-  const tab = path === '/app/alerts/style' ? 'look' : q.get('tab');
+  if (path === '/app/alerts/style') return '/app/alerts?o=alerts&tab=look';
+  const tab = q.get('tab');
+  if (path !== '/app/alerts' || !tab || q.get('o')) return null;
   if (tab === 'chat') return '/app/announcements';
-  const next = new URLSearchParams({ o: 'alerts' });
-  if (tab) next.set('tab', tab === 'canvas' ? 'overlay' : tab);
-  return '/app/overlays?' + next.toString();
+  return '/app/alerts?' + new URLSearchParams({ o: 'alerts', tab: tab === 'canvas' ? 'overlay' : tab }).toString();
 }
 
 // Which groups are folded and whether the sidebar is shrunk to its icons are
@@ -295,7 +294,7 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
-    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/overlays?o=alerts&tab=look') },
+    { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?o=alerts&tab=look') },
     { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },

@@ -11,6 +11,11 @@
 //! `&widget=chat` show, so links made before overlays existed keep working.
 //! Any overlay can be deleted, these two included, and made again from the
 //! dashboard's New overlay menu.
+//!
+//! Overlays that play alerts live on the dashboard's Alerts page. One of
+//! them is the active alert (`active`), and every alert link shows it: the
+//! plain overlay link, and `&overlay=<id>` for any alert overlay, so a
+//! streamer adds one Browser Source and switches alerts from the dashboard.
 
 use moomu_core::alerts::{
     default_for, AlertSettings, KindSettings, ALERT_KINDS, DEFAULT_DURATION_MS, MAX_DURATION_MS,
@@ -70,13 +75,49 @@ pub(crate) struct Overlay {
     /// picture. `None` is 1080p: the widget fills the source as it always has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<u32>,
-    /// The streamer's own labels, to tell overlays apart and filter the list.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<String>,
+    /// The alert overlay every alert link shows. Exactly one alert overlay
+    /// has it while there is any (see [`with_active`]); other overlays never.
+    /// Lists saved before it existed have none and get one when read.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub active: bool,
 }
 
-const MAX_TAGS: usize = 8;
-const MAX_TAG_CHARS: usize = 24;
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl Overlay {
+    /// Whether it plays alerts from the queue: Moomu's alert design, or code
+    /// that says it plays alerts.
+    pub(crate) fn plays_alerts(&self) -> bool {
+        self.builtin.as_deref() == Some("alerts")
+            || self
+                .code
+                .as_ref()
+                .and_then(|c| c.get("alerts"))
+                .and_then(Value::as_bool)
+                == Some(true)
+    }
+}
+
+/// Make sure exactly one alert overlay is active while there is any: the
+/// first marked one, else the one with the id `alerts` (what the plain link
+/// showed before), else the first alert overlay. Other overlays are never
+/// active.
+pub(crate) fn with_active(mut list: Vec<Overlay>) -> Vec<Overlay> {
+    let pick = list
+        .iter()
+        .position(|o| o.active && o.plays_alerts())
+        .or_else(|| {
+            list.iter()
+                .position(|o| o.id == "alerts" && o.plays_alerts())
+        })
+        .or_else(|| list.iter().position(Overlay::plays_alerts));
+    for (i, o) in list.iter_mut().enumerate() {
+        o.active = Some(i) == pick;
+    }
+    list
+}
 
 /// Source heights an overlay can be made for, with 16:9 widths.
 pub(crate) const RESOLUTIONS: [u32; 4] = [720, 1080, 1440, 2160];
@@ -137,18 +178,6 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
                 o.values = None;
             }
         }
-        let mut tags: Vec<String> = Vec::new();
-        for t in &o.tags {
-            let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
-            let t: String = t.chars().take(MAX_TAG_CHARS).collect();
-            if !t.is_empty() && !tags.iter().any(|x| x.to_lowercase() == t.to_lowercase()) {
-                tags.push(t);
-            }
-        }
-        if tags.len() > MAX_TAGS {
-            return Err(format!("Up to {MAX_TAGS} tags on one overlay"));
-        }
-        o.tags = tags;
         match o.resolution {
             None | Some(1080) => o.resolution = None,
             Some(r) if RESOLUTIONS.contains(&r) => {}
@@ -171,6 +200,7 @@ pub(crate) fn validated(mut list: Vec<Overlay>) -> std::result::Result<Vec<Overl
             };
         }
     }
+    let list = with_active(list);
     let bytes = serde_json::to_string(&list).map_or(usize::MAX, |s| s.len());
     if bytes > MAX_BYTES {
         return Err("Your overlays are too large. Remove some code or images.".into());
@@ -186,8 +216,8 @@ fn default_overlay(id: &str) -> Overlay {
         values: None,
         code: None,
         sounds: Vec::new(),
-        tags: Vec::new(),
         resolution: None,
+        active: id == "alerts",
     }
 }
 
@@ -430,7 +460,9 @@ impl ChannelDo {
         let saved = self
             .config(KEY)?
             .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok());
-        Ok(saved.unwrap_or_else(|| BUILTINS.iter().map(|b| default_overlay(b)).collect()))
+        Ok(with_active(saved.unwrap_or_else(|| {
+            BUILTINS.iter().map(|b| default_overlay(b)).collect()
+        })))
     }
 
     /// Save the list and send it to every overlay on screen.
@@ -446,12 +478,15 @@ impl ChannelDo {
     }
 
     /// For the widget data: `None` until the streamer saved something, so
-    /// overlay pages keep their defaults.
+    /// overlay pages keep their defaults. The active alert is marked, so the
+    /// alert link knows what to show.
     pub(crate) fn overlays_for_widgets(&self) -> Result<Option<Value>> {
         self.merge_alerts_once()?;
         Ok(self
             .config(KEY)?
-            .and_then(|v| serde_json::from_str(&v).ok()))
+            .and_then(|v| serde_json::from_str::<Vec<Overlay>>(&v).ok())
+            .map(with_active)
+            .and_then(|list| serde_json::to_value(list).ok()))
     }
 }
 
@@ -468,7 +503,7 @@ mod tests {
             code: Some(serde_json::json!({ "html": "<p>hi</p>" })),
             sounds: vec![],
             resolution: None,
-            tags: vec![],
+            active: false,
         }
     }
 
@@ -486,20 +521,54 @@ mod tests {
         assert!(validated(vec![odd]).is_err());
     }
 
+    fn alert(id: &str) -> Overlay {
+        let mut o = custom(id);
+        o.builtin = Some("alerts".into());
+        o.code = None;
+        o
+    }
+
     #[test]
-    fn tags_are_tidied() {
-        let mut o = custom("a1");
-        o.tags = vec![
-            "  Just   chatting ".into(),
-            "just chatting".into(),
-            "".into(),
-            "x".repeat(40),
-        ];
-        let list = validated(vec![o]).unwrap();
-        assert_eq!(list[0].tags, ["Just chatting".to_string(), "x".repeat(24)]);
-        let mut many = custom("a2");
-        many.tags = (0..9).map(|i| format!("t{i}")).collect();
-        assert!(validated(vec![many]).is_err());
+    fn one_alert_is_active() {
+        // Nothing marked: the old `alerts` id wins, as the plain link showed it.
+        let list = validated(vec![custom("c1"), alert("a1"), alert("alerts")]).unwrap();
+        let active: Vec<_> = list
+            .iter()
+            .filter(|o| o.active)
+            .map(|o| o.id.as_str())
+            .collect();
+        assert_eq!(active, ["alerts"]);
+        // The streamer's pick stays, and only one can be picked.
+        let mut a = alert("a1");
+        a.active = true;
+        let mut b = alert("alerts");
+        b.active = true;
+        let list = validated(vec![a, b]).unwrap();
+        assert!(list[0].active && !list[1].active);
+        // Code that plays alerts counts; other overlays never are active.
+        let mut own = custom("own");
+        own.code = Some(serde_json::json!({ "html": "<p>a</p>", "alerts": true }));
+        let mut chat = custom("c2");
+        chat.active = true;
+        let list = validated(vec![chat, own]).unwrap();
+        assert!(!list[0].active && list[1].active);
+        // Deleting the active one moves it to the next alert.
+        let list = validated(vec![custom("c3"), alert("a2")]).unwrap();
+        assert!(list[1].active);
+        assert!(validated(vec![custom("c4")])
+            .unwrap()
+            .iter()
+            .all(|o| !o.active));
+    }
+
+    #[test]
+    fn saved_tags_are_dropped() {
+        let old: Vec<Overlay> = serde_json::from_str(
+            r#"[{"id":"o1","name":"Mine","code":{"html":""},"sounds":[],"tags":["Just chatting"]}]"#,
+        )
+        .unwrap();
+        let text = serde_json::to_string(&validated(old).unwrap()).unwrap();
+        assert!(!text.contains("tags"));
     }
 
     #[test]
@@ -512,7 +581,7 @@ mod tests {
             code: Some(code),
             sounds: vec![],
             resolution: None,
-            tags: vec![],
+            active: false,
         };
         let list = validated(vec![
             builtin(

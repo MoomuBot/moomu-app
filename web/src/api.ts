@@ -227,8 +227,11 @@ export interface Overlay {
   builtin?: 'alerts' | 'chat';
   values?: Record<string, unknown>;
   code?: CustomCode;
-  /** The streamer's own labels, up to 8. */
-  tags?: string[];
+  /**
+   * The alert overlay that every alert link shows. The server keeps exactly
+   * one alert overlay active while there is any.
+   */
+  active?: boolean;
   sounds: OverlaySound[];
   /**
    * The OBS Browser Source's height when it is not 1080p: 720, 1440 or 2160.

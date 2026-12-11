@@ -461,9 +461,9 @@ export const RESOLUTIONS = [{ id: 720, label: '720p' }, { id: 1080, label: '1080
 export const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
 
 /** The source itself: where the overlay sits, its size, its link. */
-export function CanvasPanel({ resolution, onResolution, position, onPosition, link, onCopy, disabled, children }: {
+export function CanvasPanel({ resolution, onResolution, position, onPosition, link, linkTitle = 'OBS link', linkDesc, onCopy, disabled, children }: {
   resolution: number; onResolution(h: number): void; position?: string; onPosition?(p: string): void;
-  link: string | null; onCopy(): void; disabled?: boolean; children?: ReactNode;
+  link: string | null; linkTitle?: string; linkDesc?: string; onCopy(): void; disabled?: boolean; children?: ReactNode;
 }) {
   return (
     <div className="grp">
@@ -475,7 +475,7 @@ export function CanvasPanel({ resolution, onResolution, position, onPosition, li
       <SRow title="Resolution" desc={`Match your OBS canvas. Set the Browser Source to ${sizeText(resolution)}.`}>
         <Seg label="Resolution" disabled={disabled} options={RESOLUTIONS} value={resolution} onChange={onResolution} />
       </SRow>
-      <SRow title="OBS link" desc="Add it to OBS as a Browser Source. Anyone with it sees your overlay, so keep it private.">
+      <SRow title={linkTitle} desc={linkDesc ?? 'Add it to OBS as a Browser Source. Anyone with it sees your overlay, so keep it private.'}>
         <a className="btn sm" href={link ? link + '&debug' : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!link}><Icon id="external" />Open</a>
         <button className="btn sm" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />Copy</button>
       </SRow>
