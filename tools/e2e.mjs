@@ -1066,9 +1066,14 @@ if (!fake || !usesFake) {
     assert.deepEqual(await tryIt({ message: '!top', level: 'everyone' }),
       { reply: 'Most leaves: 1. Giver 200, 2. Hazel 105, 3. Newbie 40', command: 'top' });
     assert.deepEqual(await tryIt({ message: '!addpoints rowan 5', level: 'everyone' }), { skip: 'level', command: 'addpoints' });
-    assert.equal((await tryIt({ message: '!weather Austin, TX', level: 'everyone' })).reply,
-      'Weather in Austin, Texas, United States: Partly cloudy, 21°C (71°F), feels like 20°C (68°F). Humidity 55%. Wind 16 km/h (10 mph) from the S.');
+    // !weather reads odd wording and typos, and leads with °F in the US.
+    const austin = 'Weather in Austin, Texas, United States: Partly cloudy, 71°F (21°C), feels like 68°F (20°C). Humidity 55%. Wind 10 mph (16 km/h) from the S.';
+    for (const message of ['!weather Austin, TX', "!weather what's the weather in austin tx?", '!weather austn texas', '!temp Austin (Texas)']) {
+      assert.equal((await tryIt({ message, level: 'everyone' })).reply, austin, message);
+    }
     assert.match((await tryIt({ message: '!weather Nowhereville', level: 'everyone' })).reply, /Could not find a place called Nowhereville/);
+    assert.match((await tryIt({ message: '!weather', level: 'everyone' })).reply, /Ask for a place/);
+    assert.match((await tryIt({ message: '!weather 30.27, -97.74', level: 'everyone' })).reply, /^Weather in 30\.27, -97\.74: Partly cloudy, 21°C/);
 
     // Games: on by default, bets checked against the limits.
     const giver = { id: '8003', name: 'Giver' };

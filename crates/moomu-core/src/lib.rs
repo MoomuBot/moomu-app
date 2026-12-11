@@ -32,6 +32,7 @@ pub mod tiktok;
 pub mod tips;
 pub mod translate;
 pub mod twitch;
+pub mod weather;
 pub mod widgets;
 pub mod youtube;
 
