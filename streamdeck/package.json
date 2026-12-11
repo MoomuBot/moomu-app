@@ -1,0 +1,30 @@
+{
+  "name": "moomu-streamdeck",
+  "private": true,
+  "type": "module",
+  "description": "The Moomu plugin for Elgato Stream Deck. Keys sign in to Moomu once and run channel actions through the account's own app token.",
+  "scripts": {
+    "icons": "node tools/icons.mjs",
+    "build": "rollup -c",
+    "test": "node --experimental-strip-types --no-warnings --test tools/logic.test.mjs",
+    "check": "tsc -p . --noEmit",
+    "validate": "streamdeck validate live.moomu.streamdeck.sdPlugin --no-update-check",
+    "pack": "npm run build && streamdeck pack live.moomu.streamdeck.sdPlugin --output dist --force --no-update-check --no-file-list"
+  },
+  "devDependencies": {
+    "@elgato/cli": "1.10.7",
+    "@elgato/utils": "^0.7.1",
+    "@rollup/plugin-commonjs": "29.1.1",
+    "@rollup/plugin-node-resolve": "15.3.1",
+    "@rollup/plugin-terser": "1.1.0",
+    "@rollup/plugin-typescript": "12.4.0",
+    "@tsconfig/node24": "24.0.6",
+    "@types/node": "24.1.0",
+    "rollup": "4.70.2",
+    "tslib": "2.9.1",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@elgato/streamdeck": "3.0.8"
+  }
+}

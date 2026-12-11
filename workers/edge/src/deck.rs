@@ -155,7 +155,7 @@ impl ChannelDo {
             Err(_) => {
                 return Ok(done(
                     false,
-                    "Moomu needs your Twitch permission to run ads. Sign in to Moomu Control or allow it again on Moomu's dashboard.",
+                    "Moomu needs the streamer's Twitch permission to run ads. Signing in again on Stream Deck asks for it.",
                 ))
             }
         };

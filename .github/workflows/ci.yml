@@ -62,5 +62,22 @@ jobs:
           cat dev.log; exit 1
       - run: npm run test:e2e
       - run: npm run test:burst -- 2000 50
+      - name: Check, build and pack the Stream Deck plugin
+        working-directory: streamdeck
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+          npm run validate
+          npm run pack
+      - name: Stream Deck keys against the local Worker
+        run: npm run test:deck
+      - name: Keep the Stream Deck installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: moomu-streamdeck-plugin
+          path: streamdeck/dist/live.moomu.streamdeck.streamDeckPlugin
+          if-no-files-found: error
       - if: failure()
         run: cat dev.log
