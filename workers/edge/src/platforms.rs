@@ -38,6 +38,9 @@ const LINK_TTL_MS: i64 = 15 * 60_000;
 const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
 /// Kick allows 500 characters in a chat message.
 const KICK_MAX_CHARS: usize = 500;
+/// The longest title Kick and YouTube take.
+const KICK_MAX_TITLE: usize = 140;
+const YOUTUBE_MAX_TITLE: usize = 100;
 
 /// The cookie that ties a link to the browser that started it.
 pub const LINK_COOKIE: &str = "moomu_link";
@@ -116,18 +119,16 @@ pub struct PlatformView {
     pub account: Option<LinkedAccount>,
     /// Kick only: the link also lets the streamer's apps change the title.
     pub can_edit_title: bool,
+    /// Switched on: Moomu reads its events and speaks there. Off keeps the
+    /// link but Moomu ignores the platform until it is switched on again.
+    pub enabled: bool,
     /// The platform this channel was made with. Its link stays while the
     /// channel does, so it cannot be unlinked.
     pub home: bool,
 }
 
 /// The platforms shown on the Platforms page, in a neutral order.
-const SHOWN: [Platform; 4] = [
-    Platform::Kick,
-    Platform::Tiktok,
-    Platform::Twitch,
-    Platform::Youtube,
-];
+const SHOWN: [Platform; 3] = [Platform::Kick, Platform::Twitch, Platform::Youtube];
 
 /// The platform a channel key was made with: `kick:123` is Kick.
 pub(crate) fn home_platform(key: &str) -> Option<Platform> {
@@ -580,10 +581,44 @@ impl ChannelDo {
                     capabilities: capabilities(p),
                     account: self.linked(p)?,
                     can_edit_title: p == Platform::Kick && self.kick_can_edit()?,
+                    enabled: self.platform_on(p)?,
                     home: home == Some(p),
                 })
             })
             .collect()
+    }
+
+    /// Whether the streamer has `p` switched on (the default) on the
+    /// Platforms page.
+    pub(crate) fn platform_on(&self, p: Platform) -> Result<bool> {
+        Ok(self
+            .config(&format!("platform_off:{}", p.as_str()))?
+            .as_deref()
+            != Some("1"))
+    }
+
+    /// Switch `p` on or off, and tell open apps so they follow at once.
+    async fn set_platform_on(&self, p: Platform, on: bool) -> Result<()> {
+        self.set_config(
+            &format!("platform_off:{}", p.as_str()),
+            if on { "0" } else { "1" },
+        )?;
+        if p == Platform::Youtube && on {
+            // Look for a live stream again straight away.
+            let mut s = self.youtube_state()?;
+            s.next_at = 0;
+            self.save_youtube_state(&s)?;
+        }
+        if p == Platform::Youtube {
+            self.schedule().await?;
+        }
+        let linked = if p == Platform::Twitch {
+            self.broadcaster_id().is_some()
+        } else {
+            self.linked(p)?.is_some()
+        };
+        self.platforms_changed(p, linked && on);
+        Ok(())
     }
 
     /// Keep the Twitch account behind this channel: the one it was made
@@ -654,6 +689,9 @@ impl ChannelDo {
     pub(crate) fn platforms_public(&self) -> Result<Vec<Value>> {
         let mut out = Vec::new();
         for p in SHOWN {
+            if !self.platform_on(p)? {
+                continue;
+            }
             if let Some(a) = self.linked(p)? {
                 out.push(json!({
                     "platform": p,
@@ -958,6 +996,18 @@ impl ChannelDo {
             }))?
             .with_status(409))
         };
+        if let Some(p) = Platform::parse(platform).filter(|p| Platform::SWITCHABLE.contains(p)) {
+            if !self.platform_on(p)? {
+                return needs(
+                    "platform_off",
+                    format!("{site}/app/platforms"),
+                    &format!(
+                        "{} is switched off on Moomu. Switch it on on the Platforms page to use it here.",
+                        p.label()
+                    ),
+                );
+            }
+        }
         match platform {
             "twitch" => {
                 if self.broadcaster_id().is_none() {
@@ -1297,6 +1347,9 @@ impl ChannelDo {
         text: &str,
         parent: Option<&str>,
     ) -> Result<()> {
+        if !self.platform_on(p)? {
+            return Ok(());
+        }
         let Some(account) = self.linked(p)? else {
             return Ok(());
         };
@@ -1428,6 +1481,10 @@ impl ChannelDo {
 
     /// When the YouTube poller wants to run next.
     pub(crate) fn next_youtube_at(&self) -> Result<Option<i64>> {
+        // Switched off: no polling, and no alarm for it.
+        if !self.platform_on(Platform::Youtube)? {
+            return Ok(None);
+        }
         match self.linked(Platform::Youtube)? {
             Some(a) if !a.needs_relink && self.platform_client(Platform::Youtube).is_some() => {
                 Ok(Some(self.youtube_state()?.next_at))
@@ -1591,6 +1648,160 @@ impl ChannelDo {
         Ok(())
     }
 
+    /// Change the title, the category (by name), or both, on a linked Kick
+    /// or YouTube account, for `!settitle` and `!setgame` in chat. `Ok` holds
+    /// the category name the platform now shows; `Err` says why it did not
+    /// change, in words for chat. `None` when `p` is not linked here.
+    pub(crate) async fn platform_set_info(
+        &self,
+        p: Platform,
+        title: Option<&str>,
+        category: Option<&str>,
+    ) -> Result<Option<std::result::Result<Option<String>, String>>> {
+        if self.linked(p)?.is_none() {
+            return Ok(None);
+        }
+        let label = p.label();
+        let r = match p {
+            Platform::Kick => {
+                if !self.kick_can_edit()? {
+                    return Ok(Some(Err(format!(
+                        "{label} needs Allow title edits on Moomu's Platforms page first"
+                    ))));
+                }
+                let mut body = serde_json::Map::new();
+                if let Some(t) = title {
+                    body.insert("stream_title".into(), json!(clip(t, KICK_MAX_TITLE)));
+                }
+                let mut shown = None;
+                if let Some(name) = category {
+                    let base = self.kick_api().replace("/public/v1", "/public/v2");
+                    let url = format!(
+                        "{base}/categories?name={}&limit=10",
+                        moomu_core::auth::encode(name)
+                    );
+                    let found = match self.platform_api(p, Method::Get, &url, None).await? {
+                        Some((200, v)) => v["data"].as_array().cloned().unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    let pick = found
+                        .iter()
+                        .find(|c| {
+                            c["name"]
+                                .as_str()
+                                .is_some_and(|n| moomu_core::stream_info::same_name(n, name))
+                        })
+                        .or_else(|| found.first());
+                    match pick.and_then(|c| Some((c["id"].as_u64()?, c["name"].as_str()?))) {
+                        Some((id, n)) => {
+                            body.insert("category_id".into(), json!(id));
+                            shown = Some(n.to_string());
+                        }
+                        None => {
+                            return Ok(Some(Err(format!("{label} has no category called {name}"))))
+                        }
+                    }
+                }
+                if body.is_empty() {
+                    return Ok(Some(Ok(None)));
+                }
+                let url = format!("{}/channels", self.kick_api());
+                match self
+                    .platform_api(p, Method::Patch, &url, Some(&Value::Object(body)))
+                    .await?
+                {
+                    Some((200..=299, _)) => Ok(shown),
+                    Some((401 | 403, _)) if !self.linked(p)?.is_some_and(|a| a.live) => Err(
+                        format!("{label} only takes changes while you're live there"),
+                    ),
+                    Some((status, v)) => {
+                        console_error!("Kick did not change the stream info ({status}): {v}");
+                        Err(format!("{label} said no"))
+                    }
+                    None => Err(format!("{label} could not be reached")),
+                }
+            }
+            Platform::Youtube => {
+                let api = self.youtube_api();
+                // The stream on now, or else the next one planned.
+                let mut target = self.youtube_state()?.broadcast_id;
+                if target.is_empty() {
+                    let url = format!(
+                        "{api}/liveBroadcasts?part=id,snippet&broadcastStatus=upcoming&broadcastType=all&maxResults=10"
+                    );
+                    if let Some((200, v)) = self.platform_api(p, Method::Get, &url, None).await? {
+                        target = v["items"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .min_by_key(|i| {
+                                i["snippet"]["scheduledStartTime"]
+                                    .as_str()
+                                    .unwrap_or("~")
+                                    .to_string()
+                            })
+                            .and_then(|i| i["id"].as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                    }
+                }
+                if target.is_empty() {
+                    return Ok(Some(Err(format!(
+                        "{label} has no stream on or planned to change"
+                    ))));
+                }
+                let url = format!(
+                    "{api}/videos?part=snippet&id={}",
+                    moomu_core::auth::encode(&target)
+                );
+                let old = match self.platform_api(p, Method::Get, &url, None).await? {
+                    Some((200, v)) => v["items"][0]["snippet"].clone(),
+                    _ => Value::Null,
+                };
+                if !old.is_object() {
+                    return Ok(Some(Err(format!("{label} could not be reached"))));
+                }
+                let mut snippet = serde_json::Map::new();
+                for k in [
+                    "title",
+                    "categoryId",
+                    "description",
+                    "tags",
+                    "defaultLanguage",
+                    "defaultAudioLanguage",
+                ] {
+                    if let Some(x) = old.get(k).filter(|x| !x.is_null()) {
+                        snippet.insert(k.into(), x.clone());
+                    }
+                }
+                if let Some(t) = title {
+                    snippet.insert("title".into(), json!(clip(t, YOUTUBE_MAX_TITLE)));
+                }
+                let mut shown = None;
+                if let Some(name) = category {
+                    let (id, kind) = moomu_core::stream_info::youtube_category(name);
+                    snippet.insert("categoryId".into(), json!(id));
+                    shown = Some(kind.to_string());
+                }
+                let body = json!({ "id": target, "snippet": snippet });
+                let url = format!("{api}/videos?part=snippet");
+                match self.platform_api(p, Method::Put, &url, Some(&body)).await? {
+                    Some((200..=299, _)) => Ok(shown),
+                    Some((403, v)) if quota_spent(&v) => {
+                        Err(format!("{label} is out of requests for today"))
+                    }
+                    Some((status, v)) => {
+                        console_error!("YouTube did not change the stream info ({status}): {v}");
+                        Err(format!("{label} said no"))
+                    }
+                    None => Err(format!("{label} could not be reached")),
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(r))
+    }
+
     /// `platforms/...` from the dashboard. Linking itself starts at the
     /// Worker, which ties it to the browser.
     pub(crate) async fn platforms_route(&self, post: bool, rest: &[&str]) -> Result<Response> {
@@ -1618,6 +1829,10 @@ impl ChannelDo {
             }
             (true, [_, "unlink"], Some(p)) if Platform::LINKABLE.contains(&p) => {
                 self.unlink(p).await?;
+                Response::from_json(&self.platforms_view()?)
+            }
+            (true, [_, s @ ("on" | "off")], Some(p)) if Platform::SWITCHABLE.contains(&p) => {
+                self.set_platform_on(p, *s == "on").await?;
                 Response::from_json(&self.platforms_view()?)
             }
             (true, [_, "refresh"], Some(p)) if Platform::LINKABLE.contains(&p) => {

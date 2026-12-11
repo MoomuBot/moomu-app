@@ -40,8 +40,13 @@ impl Platform {
     }
 
     /// The streaming platforms a streamer can link to their Moomu channel,
-    /// besides Twitch, which they sign in with.
-    pub const LINKABLE: [Platform; 3] = [Platform::Kick, Platform::Youtube, Platform::Tiktok];
+    /// besides Twitch, which they sign in with. TikTok stays a `Platform` for
+    /// old events but can no longer be linked: its API gives apps nothing live.
+    pub const LINKABLE: [Platform; 2] = [Platform::Kick, Platform::Youtube];
+
+    /// The platforms a streamer can switch off on the Platforms page without
+    /// unlinking them: Moomu then ignores their events and stays quiet there.
+    pub const SWITCHABLE: [Platform; 3] = [Platform::Twitch, Platform::Kick, Platform::Youtube];
 
     pub fn parse(s: &str) -> Option<Platform> {
         Some(match s {

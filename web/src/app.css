@@ -248,6 +248,8 @@
 .pf-chip svg, .pf-head svg { width: 12px; height: 12px; }
 .pf-warn .t2 { color: var(--ink); }
 /* The row an app sent the streamer to: a tint, so it stands out without moving the layout. */
+/* Switched off: the account stays, quieter. */
+.pf-off .avatar, .pf-off .pf-mark { filter: grayscale(1); }
 .pf-focus { background: var(--bar); border-radius: var(--radius-sm); scroll-margin-top: 96px; }
 .pf-focus .t2 { color: var(--ink); }
 .pf-scroll { overflow-x: auto; }

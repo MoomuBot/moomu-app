@@ -1851,7 +1851,8 @@ if (!fake || !usesFake) {
     const kickRow = before.find((p) => p.platform === 'kick');
     assert.equal(kickRow.ready, true, 'Kick is on when its keys are set');
     assert.equal(before.find((p) => p.platform === 'youtube').ready, false, 'YouTube stays off without keys');
-    assert.equal(before.find((p) => p.platform === 'tiktok').capabilities.chatRead, false);
+    assert.ok(!before.some((p) => p.platform === 'tiktok'), 'TikTok can no longer be linked');
+    assert.equal(kickRow.enabled, true, 'a platform starts switched on');
 
     // The callback only counts in the browser that started the link.
     const stolen = await approve(await start());
@@ -1953,6 +1954,41 @@ if (!fake || !usesFake) {
     assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Moomu');
     assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');
 
+    // The same title and category set on Twitch and Kick together is one activity row naming both.
+    const sameTitle = 'One title for every platform';
+    const infoCount = async () => (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`))
+      .filter((e) => e.raw?.moomuInfo?.title === sameTitle);
+    assert.equal((await sendEventSub({ subType: 'channel.update', condition: { broadcaster_user_id: FAKE_USER.id },
+      event: { broadcaster_user_id: FAKE_USER.id, broadcaster_user_login: FAKE_USER.login, broadcaster_user_name: FAKE_USER.display_name,
+               title: sameTitle, language: 'en', category_id: '509658', category_name: 'Just Chatting',
+               content_classification_labels: [] } })).status, 204);
+    assert.equal((await hook('livestream.metadata.updated', { broadcaster,
+      metadata: { title: sameTitle, language: 'en', has_mature_content: false,
+                  category: { id: 15, name: 'Just Chatting', thumbnail: '' } } })).status, 200);
+    const merged = await infoCount();
+    assert.equal(merged.length, 1, 'one row for both platforms');
+    assert.deepEqual(merged[0].raw.moomuInfo.platforms, ['twitch', 'kick']);
+    assert.equal(merged[0].rawType, 'channel.update');
+    // A category change on its own says so.
+    await hook('livestream.metadata.updated', { broadcaster,
+      metadata: { title: sameTitle, language: 'en', has_mature_content: false, category: { id: 16, name: 'Minecraft', thumbnail: '' } } });
+    const catRows = (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`))
+      .filter((e) => e.raw?.moomuInfo?.category === 'Minecraft');
+    assert.deepEqual(catRows.map((e) => e.raw.moomuInfo.changed), [['category']]);
+
+    // Switched off: the link stays, Kick's events are ignored and the apps are told it is off.
+    const switched = await fetch(`${ch}/platforms/kick/off`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
+    assert.equal(switched.status, 200);
+    const offRow = (await switched.json()).find((p) => p.platform === 'kick');
+    assert.equal(offRow.enabled, false);
+    assert.equal(offRow.account.login, 'kickharu', 'switching off keeps the link');
+    const offCount = (await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`)).length;
+    await hook('channel.followed', followBody);
+    assert.equal((await getJson(`/v1/channels/${ownKey}/events?after=0&limit=1000`)).length, offCount, 'nothing arrives while off');
+    assert.equal((await fetch(`${ch}/platforms/kick/on`, { method: 'POST', headers: asOwner({ Origin: BASE }) })).status, 200);
+    assert.equal((await (await fetch(`${ch}/platforms`, { headers: asOwner() })).json())
+      .find((p) => p.platform === 'kick').enabled, true);
+
     // Webhooks for a Kick channel nobody linked are accepted and dropped.
     assert.equal((await hook('channel.followed', { broadcaster: { ...broadcaster, user_id: 5 }, follower: viewer })).status, 200);
 
@@ -1991,7 +2027,7 @@ if (!fake || !usesFake) {
 
     const ch = `${BASE}/v1/channels/${kickKey}`;
     let rows = await (await fetch(`${ch}/platforms`, { headers: asKick() })).json();
-    assert.deepEqual(rows.map((r) => r.platform), ['kick', 'tiktok', 'twitch', 'youtube'], 'a neutral order');
+    assert.deepEqual(rows.map((r) => r.platform), ['kick', 'twitch', 'youtube'], 'a neutral order');
     assert.equal(rows.find((r) => r.platform === 'kick').home, true);
     assert.equal(rows.find((r) => r.platform === 'kick').account.login, 'kickharu');
     assert.equal(rows.find((r) => r.platform === 'twitch').account, undefined);

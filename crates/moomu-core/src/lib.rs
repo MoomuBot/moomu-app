@@ -28,6 +28,7 @@ pub mod shoutout;
 pub mod songs;
 pub mod speech;
 pub mod store;
+pub mod stream_info;
 pub mod team;
 pub mod tiktok;
 pub mod tips;

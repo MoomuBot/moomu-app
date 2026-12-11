@@ -129,7 +129,7 @@ function ProfileTab({ p }: { p: PublicProfile }) {
         <p className="ch-bio ch-watch">
           {(p.platforms ?? []).filter((x) => x.url.startsWith('https://')).map((x) => (
             <a key={x.platform} className="btn" href={x.url} target="_blank" rel="noreferrer">
-              <Icon id={x.platform} />{x.platform === 'tiktok' ? 'TikTok' : `${x.live ? 'Live on' : 'Watch on'} ${x.label}`}
+              <Icon id={x.platform} />{`${x.live ? 'Live on' : 'Watch on'} ${x.label}`}
             </a>
           ))}
         </p>

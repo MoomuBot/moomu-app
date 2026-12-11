@@ -921,6 +921,10 @@ impl ChannelDo {
         now: i64,
         parent: Option<&str>,
     ) -> Result<()> {
+        // Switched off on the Platforms page: Moomu stays quiet there.
+        if !self.platform_on(from.platform)? {
+            return Ok(());
+        }
         // Remember it first: Twitch may deliver the echo before it answers.
         self.sql.exec(
             "DELETE FROM bot_sent WHERE at < ?",

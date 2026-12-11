@@ -68,6 +68,44 @@ function money(n: number, currency?: string): string {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD' }).format(n); } catch { return num(n); }
 }
 
+const NAMES: Record<string, string> = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube' };
+
+/** "Twitch, Kick and YouTube". */
+function listOf(xs: string[]): string {
+  return xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
+
+/** What Moomu worked out about a title or category change (`raw.moomuInfo`):
+ * which parts changed, and every platform the same change reached. */
+interface StreamInfoNote {
+  changed?: string[]; title?: string; category?: string; platforms?: string[];
+  categories?: { platform: string; name: string }[];
+}
+
+/** A stream info change as the feed says it: "Title", "Category" or "Title and
+ * category" changed, the new words, and the platforms it was made on. */
+export function streamChange(e: MoomuEvent): { subject: string; message?: string; platforms: string[] } {
+  const raw = e.raw as Record<string, unknown> | null;
+  const n = (raw?.moomuInfo ?? null) as StreamInfoNote | null;
+  const meta = (raw?.metadata ?? {}) as Record<string, unknown>;
+  const kickCat = (meta.category ?? {}) as Record<string, unknown>;
+  const title = n?.title || rawText(e, 'title') || (typeof meta.title === 'string' ? meta.title : '') || '';
+  const category = n?.category || rawText(e, 'category_name') || rawText(e, 'category')
+    || (typeof kickCat.name === 'string' ? kickCat.name : '') || '';
+  const changed = (n?.changed ?? []).filter((f) => ['title', 'category', 'language', 'labels'].includes(f));
+  const words: Record<string, string> = { title: 'title', category: 'category', language: 'language', labels: 'content labels' };
+  const subject = changed.length ? listOf(changed.map((f) => words[f])) : 'Stream info';
+  const platforms = n?.platforms?.length ? n.platforms : [e.platform];
+  // Platforms that name the same game differently show each name.
+  const cats = n?.categories?.length
+    ? n.categories.map((c) => `${c.name} on ${NAMES[c.platform] ?? c.platform}`).join(', ')
+    : category;
+  const showTitle = !changed.length || changed.includes('title');
+  const showCat = !changed.length || changed.includes('category');
+  const message = [showTitle ? title : '', showCat ? cats : ''].filter(Boolean).join(' · ') || undefined;
+  return { subject: subject[0].toUpperCase() + subject.slice(1), message, platforms };
+}
+
 /** One sentence that says what happened, names in bold, plus pills for details. */
 export function describe(e: MoomuEvent): { title: ReactNode; pills: string[]; message?: string } {
   const name = e.actor?.displayName || 'Anonymous';
@@ -119,10 +157,16 @@ export function describe(e: MoomuEvent): { title: ReactNode; pills: string[]; me
         case 'stream.offline': title = <><b>Stream</b> ended</>; break;
         case 'kick.stream.online': case 'youtube.stream.online': title = <><b>You</b> went live</>; break;
         case 'kick.stream.offline': case 'youtube.stream.offline': title = <><b>Stream</b> ended</>; break;
-        case 'channel.update':
-          title = <><b>Stream info</b> changed</>;
-          message = [rawText(e, 'title'), rawText(e, 'category_name')].filter(Boolean).join(' · ') || undefined;
+        case 'channel.update': case 'kick.livestream.metadata.updated': case 'youtube.channel.update': {
+          const c = streamChange(e);
+          title = <><b>{c.subject}</b> changed</>;
+          message = c.message;
+          if (c.platforms.length > 1) {
+            pills.push(listOf(c.platforms.map((p) => NAMES[p] ?? p)));
+            return { title, pills, message };
+          }
           break;
+        }
         case 'channel.raid':
           title = <><b>You</b> raided <b>{rawText(e, 'to_broadcaster_user_name') || 'a channel'}</b></>;
           if (has) pills.push(num(n) + ' ' + plural('viewer', 'viewers'));
@@ -195,6 +239,12 @@ export function platformHue(p: string): string {
   return p === 'kick' ? 'pf-kick' : p === 'youtube' ? 'pf-youtube' : p === 'twitch' ? 'pf-twitch' : 'pf-moomu';
 }
 
+/** An event's square colour, Moomu's own for one change made on several platforms. */
+export function eventHue(e: MoomuEvent): string {
+  const n = (e.raw as Record<string, unknown> | null)?.moomuInfo as StreamInfoNote | undefined;
+  return (n?.platforms?.length ?? 0) > 1 ? 'pf-moomu' : platformHue(e.platform);
+}
+
 export function FeedRow({ e, fresh, onReplay, clock, actions }: {
   e: MoomuEvent; fresh: boolean; onReplay?(e: MoomuEvent): Promise<void>; clock?: boolean; actions?: ReactNode;
 }) {
@@ -206,7 +256,7 @@ export function FeedRow({ e, fresh, onReplay, clock, actions }: {
   const at = Date.parse(e.createdAt);
   return (
     <li className={`item k-${kind}${fresh ? ' fresh' : ''}`}>
-      <EventBox icon={g.ev} hue={platformHue(e.platform)} />
+      <EventBox icon={g.ev} hue={eventHue(e)} />
       <div className="item-main">
         <div className="item-title">{d.title}</div>
         {second.length > 0 && <p className="item-msg">{d.message}{d.message && d.pills.length > 0 ? ' · ' : ''}{d.pills.join(', ')}</p>}

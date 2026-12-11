@@ -7,6 +7,8 @@ import { api, type AlertState, type MoomuEvent } from './api';
 
 export interface Handlers {
   event(e: MoomuEvent): void;
+  /** An event already shown changed: one stream info change reached another platform. */
+  updated?(e: MoomuEvent): void;
   state(s: AlertState): void;
   connected(up: boolean): void;
 }
@@ -28,6 +30,8 @@ export function connect(key: string, lastSeq: number, on: Handlers): () => void 
         if (f.seq <= seen) return;
         seen = f.seq;
         on.event(f as MoomuEvent);
+      } else if (f.type === 'updated') {
+        on.updated?.(f as MoomuEvent);
       } else if (f.type === 'ready') {
         backoff = 500;
         on.connected(true);

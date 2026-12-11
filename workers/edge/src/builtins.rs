@@ -18,6 +18,7 @@ use moomu_core::builtins::{
 };
 use moomu_core::community::{counter_action, CounterAction};
 use moomu_core::event::Actor;
+use moomu_core::Platform;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use worker::*;
@@ -449,10 +450,8 @@ impl ChannelDo {
                 if ask.dry {
                     return Ok(format!("Title changed to: {title}"));
                 }
-                match self.patch_channel(json!({ "title": title })).await? {
-                    Ok(()) => format!("Title changed to: {title}"),
-                    Err(m) => m,
-                }
+                self.set_everywhere(Some(&title), None, &format!("Title changed to: {title}"))
+                    .await?
             }
             "setgame" => self.set_game(args, ask).await?,
             "so" => self.so_command(args, ask).await?,
@@ -754,42 +753,104 @@ impl ChannelDo {
         if wanted.is_empty() {
             return Ok("Change the category with !setgame and its name.".into());
         }
-        let app = App::new(&self.env).await?;
-        let (status, v) = app
-            .helix(
-                Method::Get,
-                &format!(
-                    "/search/categories?query={}&first=10",
-                    moomu_core::auth::encode(&wanted)
-                ),
-                None,
-            )
-            .await?;
-        if status != 200 {
-            return Ok("Twitch did not answer. Try again in a minute.".into());
+        // Twitch's list names the game, when the channel streams there.
+        let mut twitch: Option<(String, String)> = None;
+        if self.broadcaster_id().is_some() {
+            let app = App::new(&self.env).await?;
+            let (status, v) = app
+                .helix(
+                    Method::Get,
+                    &format!(
+                        "/search/categories?query={}&first=10",
+                        moomu_core::auth::encode(&wanted)
+                    ),
+                    None,
+                )
+                .await?;
+            if status == 200 {
+                let found = v["data"].as_array().cloned().unwrap_or_default();
+                let pick = found
+                    .iter()
+                    .find(|c| {
+                        c["name"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
+                    })
+                    .or_else(|| found.first());
+                if let (Some(id), Some(game)) = (
+                    pick.and_then(|c| c["id"].as_str()),
+                    pick.and_then(|c| c["name"].as_str()),
+                ) {
+                    twitch = Some((id.to_string(), game.to_string()));
+                }
+            }
         }
-        let found = v["data"].as_array().cloned().unwrap_or_default();
-        let pick = found
-            .iter()
-            .find(|c| {
-                c["name"]
-                    .as_str()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(&wanted))
-            })
-            .or_else(|| found.first());
-        let (Some(id), Some(game)) = (
-            pick.and_then(|c| c["id"].as_str()),
-            pick.and_then(|c| c["name"].as_str()),
-        ) else {
-            return Ok(format!("Twitch has no category called {wanted}."));
-        };
+        let game = twitch.as_ref().map_or(wanted.clone(), |(_, g)| g.clone());
         if ask.dry {
             return Ok(format!("Category changed to {game}."));
         }
-        Ok(match self.patch_channel(json!({ "game_id": id })).await? {
-            Ok(()) => format!("Category changed to {game}."),
-            Err(m) => m,
-        })
+        let done = format!("Category changed to {game}.");
+        self.set_everywhere(None, Some((twitch, &game)), &done)
+            .await
+    }
+
+    /// Change the title or the category on every platform the channel
+    /// streams on: Twitch, and a linked Kick and YouTube. `category` is
+    /// Twitch's pick (if Twitch had one) and the name to look for elsewhere.
+    /// The answer for chat: `done` when every platform took it, and which
+    /// did not, and why, when one did not.
+    async fn set_everywhere(
+        &self,
+        title: Option<&str>,
+        category: Option<(Option<(String, String)>, &str)>,
+        done: &str,
+    ) -> Result<String> {
+        let mut ok: Vec<Platform> = Vec::new();
+        let mut failed: Vec<String> = Vec::new();
+        if self.broadcaster_id().is_some() && self.platform_on(Platform::Twitch)? {
+            let mut body = json!({});
+            if let Some(t) = title {
+                body["title"] = json!(t);
+            }
+            let mut missing = None;
+            if let Some((twitch, name)) = &category {
+                match twitch {
+                    Some((id, _)) => body["game_id"] = json!(id),
+                    None => missing = Some(format!("Twitch has no category called {name}")),
+                }
+            }
+            if let Some(m) = missing {
+                failed.push(m);
+            } else {
+                match self.patch_channel(body).await? {
+                    Ok(()) => ok.push(Platform::Twitch),
+                    Err(m) => failed.push(m.trim_end_matches('.').to_string()),
+                }
+            }
+        }
+        for p in [Platform::Kick, Platform::Youtube] {
+            if !self.platform_on(p)? {
+                continue;
+            }
+            let name = category.as_ref().map(|(_, n)| *n);
+            match self.platform_set_info(p, title, name).await? {
+                None => {}
+                Some(Ok(shown)) => {
+                    ok.push(p);
+                    if p == Platform::Youtube {
+                        // Boxed: noting it runs the event path, which can run commands.
+                        let note: std::pin::Pin<
+                            Box<dyn std::future::Future<Output = Result<()>> + '_>,
+                        > = Box::pin(self.note_youtube_info(title, shown.as_deref()));
+                        if let Err(e) = note.await {
+                            console_error!("The YouTube change could not be noted: {e}");
+                        }
+                    }
+                }
+                Some(Err(m)) => failed.push(m),
+            }
+        }
+        Ok(everywhere_words(done, &ok, &failed))
     }
 
     /// `!clip`, or `!clip` and a title: everything after the command, as
@@ -1491,4 +1552,24 @@ impl Clip {
             None => format!("Twitch did not make the clip: {}", self.message),
         }
     }
+}
+
+/// Chat's answer to a change made on several platforms: `done` alone when
+/// all of them took it, else where it went and why the rest did not.
+fn everywhere_words(done: &str, ok: &[Platform], failed: &[String]) -> String {
+    if ok.is_empty() && failed.is_empty() {
+        return "Moomu has not heard from this channel yet.".into();
+    }
+    if failed.is_empty() {
+        return done.to_string();
+    }
+    let why = failed.join(". ");
+    if ok.is_empty() {
+        return format!("Nothing changed. {why}.");
+    }
+    let done = done.trim_end_matches('.');
+    format!(
+        "{done} on {}. {why}.",
+        moomu_core::stream_info::platform_list(ok)
+    )
 }

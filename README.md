@@ -2,7 +2,7 @@
 
 Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Its public address is now https://moomu.live. Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address (still answering, so old overlay, webhook and app links keep working; renaming the Worker would start its stored data over), the old bot account `sylva_bot`, which keeps chatting until the new MoomuBot account is connected at `/auth/twitch/bot`, the `sylva` platform value Moomu Control reads, and the GitHub organization. Secrets are read as `MOOMU_*` and fall back to the old `SYLVA_*` names until those are re-added, and app tokens from before the rename (`sylva_...`) still work.
 
-A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation, and TikTok links as a profile (its API has no LIVE access). Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
+A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation. Any platform can be switched off there without unlinking it. Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
 
 This repository is in **Phase 1**. Streamers sign in with Twitch, and Moomu picks up their follows, subs, cheers, raids and chat, plays alerts on an overlay for OBS, and shows everything on its website: a landing page at `/` and a dashboard at `/app`. Read [docs/phase-1.md](docs/phase-1.md), [docs/site.md](docs/site.md) and, for Moomu Control, [docs/api.md](docs/api.md) for what is built and what comes next, and [docs/phase-0-findings.md](docs/phase-0-findings.md) for the tests behind the architecture.
 
@@ -67,9 +67,10 @@ GitHub deploys main to Cloudflare by itself once CI passes on it (`.github/workf
 | `POST /v1/channels/{key}/overlay/rotate` | Replace the overlay link. The old one stops working at once |
 | `GET /v1/channels/{key}/twitch` | Which Twitch events are on |
 | `POST /v1/channels/{key}/twitch/subscribe` | Turn them on again |
-| `GET /v1/channels/{key}/platforms` | Linked Kick, YouTube and TikTok accounts and what each can do |
-| `POST /v1/channels/{key}/platforms/{kick,youtube,tiktok}/{link,refresh,unlink}` | Link (from the Platforms page), read again, or unlink an account |
-| `GET /auth/{kick,youtube,tiktok}/callback` | Where each platform sends the streamer back after linking |
+| `GET /v1/channels/{key}/platforms` | Linked Kick and YouTube accounts, whether each is switched on, and what each can do |
+| `POST /v1/channels/{key}/platforms/{kick,youtube}/{link,refresh,unlink}` | Link (from the Platforms page), read again, or unlink an account |
+| `POST /v1/channels/{key}/platforms/{twitch,kick,youtube}/{on,off}` | Switch a platform on or off without unlinking it |
+| `GET /auth/{kick,youtube}/callback` | Where each platform sends the streamer back after linking |
 | `POST /kick/webhook` | Kick's event webhooks, signed by Kick |
 | `GET /overlay/{key}?token=` | The overlay page |
 
