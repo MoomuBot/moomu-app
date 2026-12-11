@@ -507,10 +507,34 @@ impl ChannelDo {
 
     /// The linked account on a platform, if any.
     pub(crate) fn linked(&self, p: Platform) -> Result<Option<LinkedAccount>> {
-        Ok(self
+        let saved = self
             .config(&link_key(p))?
             .filter(|v| !v.is_empty())
-            .and_then(|v| serde_json::from_str(&v).ok()))
+            .and_then(|v| serde_json::from_str(&v).ok());
+        if saved.is_some() || p != Platform::Twitch {
+            return Ok(saved);
+        }
+        // A channel made with Twitch before Twitch was saved as a link like
+        // the others: its key names the account. The next sign in saves it.
+        let Some(id) = self
+            .key()
+            .and_then(|k| k.strip_prefix("twitch:").map(str::to_owned))
+        else {
+            return Ok(None);
+        };
+        let login = self.channel_login()?.unwrap_or_default();
+        Ok(Some(LinkedAccount {
+            platform: Platform::Twitch,
+            url: profile_url(Platform::Twitch, &id, &login),
+            id,
+            name: login.clone(),
+            login,
+            avatar: String::new(),
+            linked_at: 0,
+            live: false,
+            followers: None,
+            needs_relink: false,
+        }))
     }
 
     fn save_link(&self, a: &LinkedAccount) -> Result<()> {
@@ -570,7 +594,10 @@ impl ChannelDo {
             return Err(Error::RustError("this channel has no key yet".into()));
         };
         let old = self.linked(Platform::Twitch)?;
-        a.linked_at = old.as_ref().map_or_else(now, |o| o.linked_at);
+        a.linked_at = old
+            .as_ref()
+            .filter(|o| o.linked_at > 0)
+            .map_or_else(now, |o| o.linked_at);
         a.url = profile_url(Platform::Twitch, &a.id, &a.login);
         if home_platform(&key) != Some(Platform::Twitch) {
             if let Some(old) = old.filter(|o| o.id != a.id) {

@@ -583,11 +583,11 @@ if (!fake || !usesFake) {
   await check('a callback with the wrong state or a cancel goes back with a reason', async () => {
     const wrong = await fetch(`${BASE}/auth/twitch/callback?code=x&state=abc`,
       { redirect: 'manual', headers: { Cookie: 'moomu_oauth=def' } });
-    assert.equal(wrong.headers.get('location'), '/?signin=expired');
+    assert.equal(wrong.headers.get('location'), '/?signin=expired&from=twitch');
     const none = await fetch(`${BASE}/auth/twitch/callback?code=x&state=abc`, { redirect: 'manual' });
-    assert.equal(none.headers.get('location'), '/?signin=expired');
+    assert.equal(none.headers.get('location'), '/?signin=expired&from=twitch');
     const cancel = await fetch(`${BASE}/auth/twitch/callback?error=access_denied&state=abc`, { redirect: 'manual' });
-    assert.equal(cancel.headers.get('location'), '/?signin=denied');
+    assert.equal(cancel.headers.get('location'), '/?signin=denied&from=twitch');
     assert.equal(fake.state.tokenRequests.filter((r) => r.grant_type === 'authorization_code').length, 0);
   });
 
@@ -1348,7 +1348,7 @@ if (!fake || !usesFake) {
     fake.state.grant = ['bits:read'];
     try {
       const res = await signIn();
-      assert.equal(res.headers.get('location'), '/?signin=scopes');
+      assert.equal(res.headers.get('location'), '/?signin=scopes&from=twitch');
       assert.equal(cookieOf(res, 'moomu_session'), null);
     } finally {
       fake.state.grant = all;
@@ -1913,7 +1913,7 @@ if (!fake || !usesFake) {
       const back = approve.headers.get('location');
       assert.match(back, /\/auth\/kick\/callback\?.*state=signin\./);
       const wrong = await fetch(back, { redirect: 'manual' });
-      assert.equal(wrong.headers.get('location'), '/?signin=expired', 'only the browser that started it');
+      assert.equal(wrong.headers.get('location'), '/?signin=expired&from=kick', 'only the browser that started it');
       return fetch(back, { redirect: 'manual', headers: { Cookie: `moomu_signin=${signin}` } });
     };
     const kickSession = cookieOf(await kickIn(), 'moomu_session');

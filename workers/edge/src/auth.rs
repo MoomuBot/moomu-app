@@ -18,8 +18,8 @@
 //!   sends the browser to the dashboard.
 //! * `POST /auth/sign-out` ends the session.
 //!
-//! Problems send the browser back to `/?signin=<reason>`, where the sign in
-//! page says what happened in plain words.
+//! Problems send the browser back to `/?signin=<reason>&from=<platform>`,
+//! where the sign in page says what happened in plain words.
 //!
 //! `start?next=/device?code=...` returns to that page after signing in, for
 //! approving an app. Only Moomu's own `/app` and `/device` pages are allowed.
@@ -402,7 +402,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
     let clear_bot = set_cookie(BOT_COOKIE, "", "/auth", 0, secure);
     let fail = |reason: &str| {
         redirect(
-            &format!("/?signin={reason}"),
+            &format!("/?signin={reason}&from=twitch"),
             &[clear_state.clone(), clear_next.clone(), clear_bot.clone()],
         )
     };
@@ -710,7 +710,7 @@ pub async fn platform_start(req: &Request, env: &Env, p: moomu_core::Platform) -
         &format!("signin.{random}"),
         &verifier,
     ) else {
-        return redirect("/?signin=off", &[]);
+        return redirect(&format!("/?signin=off&from={}", p.as_str()), &[]);
     };
     let next = req
         .url()?
@@ -753,7 +753,7 @@ pub async fn platform_signin(
         set_cookie(SIGNIN_COOKIE, "", "/auth", 0, secure),
         set_cookie(NEXT_COOKIE, "", "/auth", 0, secure),
     ];
-    let fail = |reason: &str| redirect(&format!("/?signin={reason}"), &clear);
+    let fail = |reason: &str| redirect(&format!("/?signin={reason}&from={}", p.as_str()), &clear);
     let q: std::collections::HashMap<String, String> =
         req.url()?.query_pairs().into_owned().collect();
     if q.contains_key("error") {

@@ -81,8 +81,8 @@ export function PublicStorePage({ login, signedIn }: { login: string; signedIn: 
             Earn {pts} by watching and chatting while {data.channel} is live. Type <code>!{pts.replace(/ /g, '')}</code> in chat to see yours.
           </p>
           <form className="pub-look" onSubmit={(e) => { e.preventDefault(); void look(); }}>
-            <label className="sr-only" htmlFor="pub-who">Your Twitch name</label>
-            <input id="pub-who" className="input" placeholder="Your Twitch name" maxLength={25} value={who} onChange={(e) => { setWho(e.target.value); setFound(null); }} />
+            <label className="sr-only" htmlFor="pub-who">Your name in chat</label>
+            <input id="pub-who" className="input" placeholder="Your name in chat" maxLength={25} value={who} onChange={(e) => { setWho(e.target.value); setFound(null); }} />
             <button className="btn primary" type="submit" disabled={looking || !who.trim()}>Check {pts}</button>
           </form>
           <p className="pub-found" aria-live="polite">
