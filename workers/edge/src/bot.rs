@@ -482,21 +482,12 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Milliseconds since the stream went live, or `None` when it is offline.
+    /// Milliseconds since the stream went live on any platform, or `None`
+    /// when it is offline everywhere.
     pub(crate) fn uptime_ms(&self) -> Result<Option<i64>> {
-        let rows = self
-            .sql
-            .exec(
-                "SELECT received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
-                 WHERE kind = 'other' AND json_extract(body, '$.rawType') IN ('stream.online', 'stream.offline')
-                 ORDER BY seq DESC LIMIT 1",
-                None,
-            )?
-            .to_array::<StreamRow>()?;
-        Ok(rows
-            .first()
-            .filter(|r| r.raw_type == "stream.online")
-            .map(|r| Date::now().as_millis() as i64 - r.at as i64))
+        Ok(self
+            .live_session()?
+            .map(|s| Date::now().as_millis() as i64 - s.started_at))
     }
 
     pub(crate) fn last_used(&self, key: &str) -> Result<Option<i64>> {
@@ -889,7 +880,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn is_echo(&self, text: &str, now: i64) -> Result<bool> {
+    pub(crate) fn is_echo(&self, text: &str, now: i64) -> Result<bool> {
         let rows = self
             .sql
             .exec(
@@ -964,10 +955,4 @@ impl ChannelDo {
         }
         Ok(())
     }
-}
-
-#[derive(Deserialize)]
-struct StreamRow {
-    at: f64,
-    raw_type: String,
 }

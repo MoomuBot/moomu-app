@@ -957,7 +957,13 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; 
 .vw-row svg { width: 16px; height: 16px; color: var(--muted); }
 .viewers-search { width: 320px; max-width: 100%; }
 .viewers-search .input { width: 100%; }
-.viewer-totals { display: grid; grid-template-columns: 1fr 1fr; padding: 16px 0; gap: 16px; }
+.viewer-totals { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 16px 0; gap: 16px; }
+.vw-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vw-name svg, .vw-plat svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.vw-plat { display: flex; align-items: center; gap: 8px; }
+.vw-head { flex-wrap: wrap; }
+.vw-count { margin-left: auto; }
+.seg.sm button svg { width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px; }
 .viewer-totals > div { display: flex; flex-direction: column; gap: 4px; }
 .viewer-totals b { font: 500 20px/28px var(--head); font-variant-numeric: tabular-nums; }
 .ledger-row { min-height: 56px; }

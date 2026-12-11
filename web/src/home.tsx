@@ -12,7 +12,7 @@
 
 import NumberFlow from '@number-flow/react';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type Ranked, type Recap, type StatTotals, type Stats } from './api';
+import { api, PLATFORM_NAMES, type Ranked, type Recap, type StatTotals, type Stats } from './api';
 import { useChannel } from './channel';
 import { niceMax, short, useWidth } from './charts';
 import { Floating } from './dropdown';
@@ -244,7 +244,7 @@ export function HomePage() {
 
 /** The stream that is on now, read again every minute while it lasts. */
 function useLive(key: string) {
-  const [state, setState] = useState<{ rec: Recap; viewers: { at: number; viewers: number }[] } | null>(null);
+  const [state, setState] = useState<{ rec: Recap; viewers: Stats['viewers'] } | null>(null);
   useEffect(() => {
     let live = true;
     let timer = 0;
@@ -265,14 +265,18 @@ function useLive(key: string) {
   return state;
 }
 
-function LiveNow({ rec, viewers, money }: { rec: Recap; viewers: { at: number; viewers: number }[]; money(n: number): string }) {
+function LiveNow({ rec, viewers, money }: { rec: Recap; viewers: Stats['viewers']; money(n: number): string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
   const last = viewers[viewers.length - 1];
   const current = last && now - last.at < 15 * 60_000 ? last.viewers : null;
   const peak = rec.peakViewers ?? (viewers.length ? Math.max(...viewers.map((v) => v.viewers)) : null);
+  // Live on more than one platform: each one's part of the count.
+  const parts = current === null ? [] : (['twitch', 'kick', 'youtube'] as const)
+    .filter((p) => last[p] !== undefined)
+    .map((p) => `${PLATFORM_NAMES[p]} ${num(last[p] ?? 0)}`);
   const cells: { label: string; value: string; foot?: string }[] = [
-    { label: 'Watching now', value: num(current), foot: peak !== null ? `Peak ${num(peak)}` : undefined },
+    { label: 'Watching now', value: num(current), foot: parts.length > 1 ? parts.join(', ') : peak !== null ? `Peak ${num(peak)}` : undefined },
     { label: 'Chatters', value: num(rec.chatters), foot: `${num(rec.chatLines)} ${rec.chatLines === 1 ? 'message' : 'messages'}` },
     { label: 'New followers', value: num(rec.follows) },
     { label: 'New subs', value: num(rec.subs + rec.gifted), foot: rec.gifted ? `${num(rec.gifted)} gifted` : undefined },

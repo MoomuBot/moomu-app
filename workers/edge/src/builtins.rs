@@ -308,7 +308,10 @@ impl ChannelDo {
                     Some(a) => a.trim_start_matches('@').to_lowercase(),
                     None => who.actor.map(|a| a.login.clone()).unwrap_or_else(|| who.name.to_lowercase()),
                 };
-                match self.watch_by_login(&login)? {
+                let on = who
+                    .actor
+                    .map_or(Platform::Twitch, |a| Platform::of_user_id(&a.id));
+                match self.watch_by_login(&login, on)? {
                     Some((user, m)) if m > 0 => format!(
                         "{user} has spent {} watching {channel}.",
                         moomu_core::builtins::watch_words(m)
@@ -506,20 +509,27 @@ impl ChannelDo {
         })
     }
 
-    /// When the latest stream ended, if the channel is offline.
+    /// When the latest stream ended, if the channel is offline everywhere.
     fn offline_since(&self) -> Result<Option<i64>> {
+        if self.uptime_ms()?.is_some() {
+            return Ok(None);
+        }
         let rows = self
             .sql
             .exec(
-                "SELECT seq, received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
-                 WHERE kind = 'other' AND json_extract(body, '$.rawType') IN ('stream.online', 'stream.offline')
-                 ORDER BY seq DESC LIMIT 1",
+                &format!(
+                    "SELECT seq, received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
+                     WHERE kind = 'other' AND event_id NOT LIKE 'sylva:test:%'
+                       AND json_extract(body, '$.rawType') IN {}
+                     ORDER BY seq DESC LIMIT 1",
+                    moomu_core::live::LIFECYCLE
+                ),
                 None,
             )?
             .to_array::<StreamRow>()?;
         Ok(rows
             .first()
-            .filter(|r| r.raw_type == "stream.offline")
+            .filter(|r| r.raw_type.ends_with("stream.offline"))
             .map(|r| r.at as i64))
     }
 

@@ -528,7 +528,7 @@ impl ChannelDo {
             })
             .collect();
         let viewer = match viewer.and_then(moomu_core::loyalty::login_arg) {
-            Some(login) => match self.viewer_by_login(&login)? {
+            Some(login) => match self.viewer_by_login(&login, None)? {
                 Some(v) => Some(PublicViewer {
                     rank: self.rank(v.balance)?,
                     name: v.name,

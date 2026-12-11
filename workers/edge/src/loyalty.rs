@@ -23,6 +23,9 @@ use crate::grants::{Permission, Token};
 use crate::twitch_api::App;
 
 const PURPOSE: &str = "loyalty";
+/// Kick and YouTube share no list of who is watching, so their viewers
+/// count as watching for this long after they last chat.
+pub(crate) const PRESENT_MS: i64 = 30 * 60_000;
 /// The ledger keeps this many of the newest rows.
 const LEDGER_KEEP: i64 = 20_000;
 /// Twitch's chatter list is read in pages of 1,000; at most this many pages.
@@ -44,6 +47,9 @@ struct ViewerRow {
 #[serde(rename_all = "camelCase")]
 pub struct Viewer {
     pub id: String,
+    /// `twitch`, `kick` or `youtube`: each platform's viewers have their own
+    /// balance.
+    pub platform: &'static str,
     pub login: String,
     pub name: String,
     pub balance: i64,
@@ -53,6 +59,7 @@ pub struct Viewer {
 impl From<ViewerRow> for Viewer {
     fn from(r: ViewerRow) -> Viewer {
         Viewer {
+            platform: Platform::of_user_id(&r.user_id).as_str(),
             id: r.user_id,
             login: r.login,
             name: r.name,
@@ -119,6 +126,22 @@ struct ActiveRow {
     user_id: String,
     login: String,
     name: String,
+    at: f64,
+}
+
+/// Where viewers earn points: the platforms with viewers and chat.
+fn earning_platform(p: Platform) -> bool {
+    matches!(p, Platform::Twitch | Platform::Kick | Platform::Youtube)
+}
+
+/// SQL that is true for a `points` row on `p`. Twitch ids are bare, the
+/// others start with the platform.
+fn on_platform(p: Platform) -> &'static str {
+    match p {
+        Platform::Kick => "user_id LIKE 'kick:%'",
+        Platform::Youtube => "user_id LIKE 'youtube:%'",
+        _ => "user_id NOT LIKE '%:%'",
+    }
 }
 
 impl ChannelDo {
@@ -206,12 +229,21 @@ impl ChannelDo {
             .map(Viewer::from))
     }
 
-    pub(crate) fn viewer_by_login(&self, login: &str) -> Result<Option<Viewer>> {
+    /// A viewer by login. The same name can be on more than one platform:
+    /// `prefer` is tried first, then whoever was seen last.
+    pub(crate) fn viewer_by_login(
+        &self,
+        login: &str,
+        prefer: Option<Platform>,
+    ) -> Result<Option<Viewer>> {
+        let first = prefer.map_or("1 = 0", on_platform);
         Ok(self
             .sql
             .exec(
-                "SELECT user_id, login, name, balance, earned FROM points WHERE login = ?
-                 ORDER BY updated_at DESC LIMIT 1",
+                &format!(
+                    "SELECT user_id, login, name, balance, earned FROM points WHERE login = ?
+                     ORDER BY ({first}) DESC, updated_at DESC LIMIT 1"
+                ),
                 vec![login.into()],
             )?
             .to_array::<ViewerRow>()?
@@ -282,12 +314,26 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// The broadcaster and the bot never earn.
+    /// The streamer's own accounts and the bot never earn. Moomu's own
+    /// events, tips and tests have no viewer behind them.
     pub(crate) fn earns(&self, user_id: &str) -> bool {
-        let Some(broadcaster) = self.broadcaster_id() else {
+        if user_id.is_empty() {
             return false;
-        };
-        user_id != broadcaster && user_id != crate::bot::sender(&self.env, &broadcaster).id
+        }
+        match Platform::of_user_id(user_id) {
+            Platform::Twitch => {
+                let Some(broadcaster) = self.broadcaster_id() else {
+                    return false;
+                };
+                user_id != broadcaster && user_id != crate::bot::sender(&self.env, &broadcaster).id
+            }
+            p @ (Platform::Kick | Platform::Youtube) => self
+                .linked(p)
+                .ok()
+                .flatten()
+                .is_none_or(|a| p.user_id(&a.id) != user_id),
+            _ => false,
+        }
     }
 
     /// A chat line: its sender counts as active until the next payment.
@@ -295,9 +341,23 @@ impl ChannelDo {
         let Some(a) = e.actor.as_ref() else {
             return Ok(());
         };
-        if e.platform != Platform::Twitch || !self.earns(&a.id) || !self.loyalty_settings()?.enabled
+        if !earning_platform(e.platform) || !self.earns(&a.id) || !self.loyalty_settings()?.enabled
         {
             return Ok(());
+        }
+        // On Kick and YouTube the streamer's account carries the
+        // broadcaster role, and the bot's own lines come back as echoes.
+        if e.platform != Platform::Twitch {
+            let now = Date::now().as_millis() as i64;
+            if crate::bot::event_badges(e)
+                .iter()
+                .any(|b| b == "broadcaster")
+                || e.message
+                    .as_deref()
+                    .is_some_and(|m| self.is_echo(m, now).unwrap_or(false))
+            {
+                return Ok(());
+            }
         }
         self.sql.exec(
             "INSERT INTO points_active (user_id, login, name, at) VALUES (?, ?, ?, ?)
@@ -313,9 +373,10 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Bonuses for follows, subs, gifts and cheers.
+    /// Bonuses for follows, subs, gifts and cheers, on every platform:
+    /// Kick's Kicks and YouTube's Jewels count as cheers.
     pub(crate) fn loyalty_event(&self, e: &Event) -> Result<()> {
-        if e.platform != Platform::Twitch {
+        if !earning_platform(e.platform) {
             return Ok(());
         }
         let Some(a) = e.actor.as_ref().filter(|a| !a.id.is_empty()) else {
@@ -369,17 +430,28 @@ impl ChannelDo {
         // Move the clock first, so a failure below cannot pay twice.
         self.set_config("loyalty_tick", &(now + self.tick_ms()).to_string())?;
         let s = self.loyalty_settings()?;
-        let active: Vec<ActiveRow> = self
+        // Who chatted since the last payment gets the chatting bonus.
+        let since = due - self.tick_ms();
+        let seen: Vec<ActiveRow> = self
             .sql
-            .exec("SELECT user_id, login, name FROM points_active", None)?
+            .exec("SELECT user_id, login, name, at FROM points_active", None)?
             .to_array()?;
-        self.sql.exec("DELETE FROM points_active", None)?;
+        // Twitch viewers are read from the chatter list each time. Kick and
+        // YouTube viewers stay for a while after they last chat.
+        self.sql.exec(
+            "DELETE FROM points_active WHERE user_id NOT LIKE 'kick:%'
+               AND user_id NOT LIKE 'youtube:%' OR at < ?",
+            vec![((now - PRESENT_MS) as f64).into()],
+        )?;
+        let active: Vec<&ActiveRow> = seen.iter().filter(|a| a.at as i64 >= since).collect();
         let mut watching: Vec<Actor> = self.chatters().await.unwrap_or_else(|e| {
             console_error!("Could not read the chatter list: {e}");
             Vec::new()
         });
-        for a in &active {
-            if !watching.iter().any(|w| w.id == a.user_id) {
+        for a in &seen {
+            let present = Platform::of_user_id(&a.user_id) != Platform::Twitch
+                && a.at as i64 >= now - PRESENT_MS;
+            if (present || a.at as i64 >= since) && !watching.iter().any(|w| w.id == a.user_id) {
                 watching.push(Actor {
                     id: a.user_id.clone(),
                     login: a.login.clone(),
@@ -437,8 +509,12 @@ impl ChannelDo {
         Ok(rows.first().map(|r| r.minutes as i64))
     }
 
-    /// `(display name, minutes)` for a login.
-    pub(crate) fn watch_by_login(&self, login: &str) -> Result<Option<(String, i64)>> {
+    /// `(display name, minutes)` for a login, on `prefer` first.
+    pub(crate) fn watch_by_login(
+        &self,
+        login: &str,
+        prefer: Platform,
+    ) -> Result<Option<(String, i64)>> {
         #[derive(serde::Deserialize)]
         struct Row {
             name: String,
@@ -447,18 +523,29 @@ impl ChannelDo {
         let rows: Vec<Row> = self
             .sql
             .exec(
-                "SELECT name, minutes FROM watch_time WHERE login = ?",
+                &format!(
+                    "SELECT name, minutes FROM watch_time WHERE login = ?
+                     ORDER BY ({}) DESC LIMIT 1",
+                    on_platform(prefer)
+                ),
                 vec![login.to_lowercase().into()],
             )?
             .to_array()?;
         Ok(rows.first().map(|r| (r.name.clone(), r.minutes as i64)))
     }
 
-    /// Everyone in chat, from Twitch, when the streamer allowed it.
+    /// Everyone in chat, from Twitch, when the streamer allowed it and is
+    /// live there.
     async fn chatters(&self) -> Result<Vec<Actor>> {
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(Vec::new());
         };
+        if !self
+            .live_session()?
+            .is_some_and(|s| s.has(Platform::Twitch))
+        {
+            return Ok(Vec::new());
+        }
         let Token::Ok(token) = self.user_token(PURPOSE).await? else {
             return Ok(Vec::new());
         };
@@ -499,14 +586,18 @@ impl ChannelDo {
         Ok(out)
     }
 
-    /// A viewer by login: from the points table, or else from Twitch.
-    pub(crate) async fn find_viewer(&self, login: &str) -> Result<Option<Actor>> {
-        if let Some(v) = self.viewer_by_login(login)? {
+    /// A viewer by login: from the points table, on `on` first, or else
+    /// from Twitch when the one asking is on Twitch.
+    pub(crate) async fn find_viewer(&self, login: &str, on: Platform) -> Result<Option<Actor>> {
+        if let Some(v) = self.viewer_by_login(login, Some(on))? {
             return Ok(Some(Actor {
                 id: v.id,
                 login: v.login,
                 display_name: v.name,
             }));
+        }
+        if on != Platform::Twitch {
+            return Ok(None);
         }
         let app = App::new(&self.env).await?;
         let (status, v) = app
@@ -580,18 +671,19 @@ impl ChannelDo {
         } = *ask;
         let name = &s.name;
         let key = who.map_or("test", |w| w.id.as_str());
+        let on = who.map_or(Platform::Twitch, |w| Platform::of_user_id(&w.id));
         match cmd {
             PointsCommand::Balance(other) => {
                 if !self.cooled(&format!("p:{key}"), level, now, dry)? {
                     return Ok(None);
                 }
                 let (label, viewer) = match &other {
-                    Some(login) => (login.clone(), self.viewer_by_login(login)?),
+                    Some(login) => (login.clone(), self.viewer_by_login(login, Some(on))?),
                     None => (
                         user.to_string(),
                         match who {
                             Some(w) => self.viewer(&w.id)?,
-                            None => self.viewer_by_login(&user.to_lowercase())?,
+                            None => self.viewer_by_login(&user.to_lowercase(), None)?,
                         },
                     ),
                 };
@@ -635,7 +727,7 @@ impl ChannelDo {
                         grouped(have)
                     )));
                 }
-                let Some(to) = self.find_viewer(&login).await? else {
+                let Some(to) = self.find_viewer(&login, on).await? else {
                     return Ok(Some(format!("There is no viewer called {login}.")));
                 };
                 if !self.earns(&to.id) {
@@ -655,13 +747,13 @@ impl ChannelDo {
                     return Ok(None);
                 }
                 if dry {
-                    let had = self.viewer_by_login(&login)?.map_or(0, |v| v.balance);
+                    let had = self.viewer_by_login(&login, None)?.map_or(0, |v| v.balance);
                     return Ok(Some(format!(
                         "{login} now has {} {name}.",
                         grouped((had + n).max(0))
                     )));
                 }
-                let Some(to) = self.find_viewer(&login).await? else {
+                let Some(to) = self.find_viewer(&login, on).await? else {
                     return Ok(Some(format!("There is no viewer called {login}.")));
                 };
                 let by = who.map_or("a moderator", |w| w.display_name.as_str());
@@ -676,7 +768,16 @@ impl ChannelDo {
         }
     }
 
-    pub(crate) fn loyalty_viewers(&self, q: &str, limit: i64, offset: i64) -> Result<ViewerList> {
+    /// The dashboard's viewer list, searched by name, on one platform when
+    /// `on` is given.
+    pub(crate) fn loyalty_viewers(
+        &self,
+        q: &str,
+        on: Option<Platform>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<ViewerList> {
+        let only = on.map_or("1", on_platform);
         let pattern = format!(
             "%{}%",
             q.trim()
@@ -689,9 +790,11 @@ impl ChannelDo {
         let viewers = self
             .sql
             .exec(
-                "SELECT user_id, login, name, balance, earned FROM points
-                 WHERE login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\'
-                 ORDER BY balance DESC, updated_at LIMIT ? OFFSET ?",
+                &format!(
+                    "SELECT user_id, login, name, balance, earned FROM points
+                     WHERE (login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\') AND {only}
+                     ORDER BY balance DESC, updated_at LIMIT ? OFFSET ?"
+                ),
                 vec![
                     pattern.as_str().into(),
                     pattern.as_str().into(),
@@ -704,8 +807,10 @@ impl ChannelDo {
             .map(Viewer::from)
             .collect();
         let total = self.count(
-            "SELECT COUNT(*) AS n FROM points
-             WHERE login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\'",
+            &format!(
+                "SELECT COUNT(*) AS n FROM points
+                 WHERE (login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\') AND {only}"
+            ),
             vec![pattern.as_str().into(), pattern.as_str().into()],
         )?;
         Ok(ViewerList { viewers, total })
@@ -763,6 +868,12 @@ impl ChannelDo {
             })
             .collect())
     }
+}
+
+/// A viewer id from a path, where Kick and YouTube ids arrive with their
+/// colon encoded.
+pub(crate) fn viewer_id(segment: &str) -> String {
+    segment.replace("%3A", ":").replace("%3a", ":")
 }
 
 /// Settings from the dashboard, checked.

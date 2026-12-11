@@ -17,6 +17,7 @@ pub mod games;
 pub mod giveaway;
 pub mod import;
 pub mod kick;
+pub mod live;
 pub mod login;
 pub mod loyalty;
 pub mod media;
