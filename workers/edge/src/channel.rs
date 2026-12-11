@@ -402,6 +402,7 @@ impl DurableObject for ChannelDo {
             .split(';')
             .chain(crate::tips::SCHEMA.split(';'))
             .chain(crate::chat_stats::SCHEMA.split(';'))
+            .chain(crate::weather::SCHEMA.split(';'))
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
@@ -1064,6 +1065,8 @@ impl DurableObject for ChannelDo {
                     "chat_commands",
                     "chat_hashtags",
                     "chat_se",
+                    "weather_cache",
+                    "weather_calls",
                 ] {
                     self.sql.exec(&format!("DELETE FROM {table}"), None)?;
                 }

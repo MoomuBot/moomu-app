@@ -80,6 +80,7 @@ mod translate;
 mod twitch_admin;
 mod twitch_api;
 mod util;
+mod weather;
 mod web;
 
 pub use account::{AccountDo, DirectoryDo};
