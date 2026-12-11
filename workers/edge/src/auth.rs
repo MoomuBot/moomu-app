@@ -24,7 +24,7 @@
 
 use moomu_core::auth::{
     cookie, hash_secret, missing_scopes, parse_key, seal, set_cookie, twitch_authorize_url,
-    SessionToken, SESSION_COOKIE, SESSION_DAYS, STATE_COOKIE,
+    SessionToken, SESSION_COOKIE, STATE_COOKIE,
 };
 use serde_json::json;
 use worker::*;
@@ -46,7 +46,7 @@ pub struct Session {
 const NEXT_COOKIE: &str = "moomu_next";
 
 /// Where a sign in may return to: Moomu's own dashboard or device page.
-fn safe_next(next: &str) -> Option<&str> {
+pub(crate) fn safe_next(next: &str) -> Option<&str> {
     let ok_path = next == "/app"
         || next.starts_with("/app/")
         || next.starts_with("/app?")
@@ -410,22 +410,13 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
     }
 
     match finish_sign_in(req, env, code).await {
-        Ok(SignIn::Done(token)) => {
-            let max_age = SESSION_DAYS * 86_400;
-            redirect(
-                &next,
-                &[
-                    clear_state,
-                    clear_next,
-                    set_cookie(
-                        SESSION_COOKIE,
-                        &token.to_cookie_value(),
-                        "/",
-                        max_age,
-                        secure,
-                    ),
-                ],
-            )
+        // Two-factor, when the account has it on, comes before the session.
+        Ok(SignIn::Done(account_id)) => {
+            let mut res =
+                crate::login::begin_session(req, env, &account_id, "twitch", &next).await?;
+            res.headers_mut().append("Set-Cookie", &clear_state)?;
+            res.headers_mut().append("Set-Cookie", &clear_next)?;
+            Ok(res)
         }
         Ok(SignIn::MissingScopes) => fail("scopes"),
         Err(e) => {
@@ -436,7 +427,8 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
 }
 
 enum SignIn {
-    Done(SessionToken),
+    /// The account the Twitch user signed in to.
+    Done(String),
     MissingScopes,
 }
 
@@ -530,23 +522,7 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         Err(e) => console_error!("No app token for {channel}: {e}"),
     }
 
-    let token = SessionToken {
-        account_id: resolved.account_id,
-        secret: random_hex(32)?,
-    };
-    let res = call(
-        &account,
-        "/sessions",
-        &SessionRequest {
-            hash: hash_secret(&token.secret),
-            expires_at: now + SESSION_DAYS * 86_400_000,
-        },
-    )
-    .await?;
-    if res.status_code() >= 300 {
-        return Err(Error::RustError("could not start the session".into()));
-    }
-    Ok(SignIn::Done(token))
+    Ok(SignIn::Done(resolved.account_id))
 }
 
 pub async fn sign_out(req: &Request, env: &Env) -> Result<Response> {

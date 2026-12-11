@@ -47,6 +47,14 @@ new_sqlite_classes = ["KokoroDo"]
 tag = "v4"
 deleted_classes = ["KokoroDo"]
 
+# Cloudflare Email Service: sign-in links, codes and sign-in change notices,
+# sent from MOOMU_EMAIL_FROM. Until moomu.live is onboarded (Compute > Email
+# Service > Email Sending > Onboard Domain), sends fail and email sign-in
+# stays hidden; an operator's "Send a test email" in Settings > Sign-in &
+# security turns it on once a send works.
+[[send_email]]
+name = "EMAIL"
+
 # Workers AI: the stand-in voice for tip messages, used when Polly cannot answer.
 [ai]
 binding = "AI"
@@ -107,6 +115,14 @@ KICK_AUTH_URL = ""
 KICK_API_URL = ""
 YOUTUBE_API_URL = ""
 GOOGLE_TOKEN_URL = ""
+
+# Email sign-in (see src/login.rs). Leave the two URLs empty: the end to end
+# tests point them at a local outbox and a fake Have I Been Pwned.
+MOOMU_EMAIL_FROM = "noreply@moomu.live"
+MOOMU_EMAIL_CHECK_TO = "contact@moomu.live"
+MOOMU_EMAIL_DAILY_LIMIT = "500"
+MOOMU_EMAIL_OUTBOX_URL = ""
+MOOMU_PWNED_URL = ""
 
 # Workers Logs: keeps console output (such as rejected webhooks) for 7 days.
 [observability]
