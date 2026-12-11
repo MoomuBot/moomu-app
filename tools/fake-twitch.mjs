@@ -166,7 +166,7 @@ export function startFakeTwitch(port = FAKE_PORT) {
     if (!authed()) return json(res, 401, { message: 'Unauthorized' });
     if (req.method === 'GET' && path === '/api/users') return json(res, 200, { data: [k.user] });
     if (req.method === 'GET' && path === '/api/channels') {
-      return json(res, 200, { data: [{ broadcaster_user_id: k.user.user_id, slug: k.slug, stream: { is_live: true } }] });
+      return json(res, 200, { data: [{ broadcaster_user_id: k.user.user_id, slug: k.slug, stream: { is_live: true, viewer_count: 7 } }] });
     }
     if (path === '/api/events/subscriptions') {
       if (req.method === 'POST') {

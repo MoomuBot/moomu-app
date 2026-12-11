@@ -2,8 +2,9 @@
 //! comparison, leaderboards, command usage, when chat is busiest, viewer
 //! counts and each stream in the range. Everything is worked out from the
 //! event log when asked, except viewer counts, which the channel samples
-//! from Twitch every few minutes while live.
+//! from every platform it is live on every few minutes.
 
+use moomu_core::Platform;
 use serde::{Deserialize, Serialize};
 use worker::*;
 
@@ -52,6 +53,14 @@ struct Ranked {
 struct Sample {
     at: f64,
     viewers: f64,
+    /// Each platform's part of `viewers`, where it was counted. Samples
+    /// from before Kick and YouTube were counted have only the total.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    twitch: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kick: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    youtube: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -372,7 +381,8 @@ impl ChannelDo {
         let viewers: Vec<Sample> = self
             .sql
             .exec(
-                "SELECT at, viewers FROM viewer_samples WHERE at >= ? AND at < ? ORDER BY at",
+                "SELECT at, viewers, twitch, kick, youtube FROM viewer_samples
+                 WHERE at >= ? AND at < ? ORDER BY at",
                 range(),
             )?
             .to_array()?;
@@ -439,9 +449,9 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// When the next viewer count is due, while live.
+    /// When the next viewer count is due, while live on any platform.
     pub(crate) fn next_viewers_at(&self) -> Result<Option<i64>> {
-        if self.uptime_ms()?.is_none() || self.broadcaster_id().is_none() {
+        if self.uptime_ms()?.is_none() {
             return Ok(None);
         }
         Ok(Some(
@@ -456,7 +466,8 @@ impl ChannelDo {
         self.set_config("viewers_tick", &(now + 60_000).to_string())
     }
 
-    /// Ask Twitch how many people are watching, and keep it.
+    /// Ask every platform the channel is live on how many people are
+    /// watching, and keep each count and their total.
     pub(crate) async fn run_viewers(&self, now: i64) -> Result<()> {
         let Some(due) = self.next_viewers_at()? else {
             return Ok(());
@@ -466,27 +477,107 @@ impl ChannelDo {
         }
         // Move the clock first, so a failure cannot retry in a tight loop.
         self.set_config("viewers_tick", &(now + VIEWER_EVERY_MS).to_string())?;
-        let Some(id) = self.broadcaster_id() else {
+        let Some(session) = self.live_session()? else {
             return Ok(());
         };
-        let app = App::new(&self.env).await?;
-        let (status, v) = app
-            .helix(Method::Get, &format!("/streams?user_id={id}"), None)
-            .await?;
-        if status != 200 {
-            return Err(Error::RustError(format!("Twitch answered {status}")));
+        let mut counts: [Option<f64>; 3] = [None; 3];
+        for (i, p) in [Platform::Twitch, Platform::Kick, Platform::Youtube]
+            .into_iter()
+            .enumerate()
+        {
+            if !session.has(p) {
+                continue;
+            }
+            counts[i] = match self.viewer_count(p).await {
+                Ok(c) => c,
+                Err(e) => {
+                    console_error!("{} viewers could not be read: {e}", p.label());
+                    None
+                }
+            };
         }
-        let Some(count) = v["data"][0]["viewer_count"].as_f64() else {
+        if counts.iter().all(Option::is_none) {
             return Ok(());
-        };
+        }
+        let total: f64 = counts.iter().flatten().sum();
         self.sql.exec(
-            "INSERT OR REPLACE INTO viewer_samples (at, viewers) VALUES (?, ?)",
-            vec![(now as f64).into(), count.into()],
+            "INSERT OR REPLACE INTO viewer_samples (at, viewers, twitch, kick, youtube)
+             VALUES (?, ?, ?, ?, ?)",
+            vec![
+                (now as f64).into(),
+                total.into(),
+                counts[0].into(),
+                counts[1].into(),
+                counts[2].into(),
+            ],
         )?;
         self.sql.exec(
             "DELETE FROM viewer_samples WHERE at < ?",
             vec![((now - VIEWER_KEEP_MS) as f64).into()],
         )?;
         Ok(())
+    }
+
+    /// How many are watching on one platform, or `None` when it did not say.
+    async fn viewer_count(&self, p: Platform) -> Result<Option<f64>> {
+        match p {
+            Platform::Twitch => {
+                let Some(id) = self.broadcaster_id() else {
+                    return Ok(None);
+                };
+                let app = App::new(&self.env).await?;
+                let (status, v) = app
+                    .helix(Method::Get, &format!("/streams?user_id={id}"), None)
+                    .await?;
+                if status != 200 {
+                    return Err(Error::RustError(format!("Twitch answered {status}")));
+                }
+                Ok(v["data"][0]["viewer_count"].as_f64())
+            }
+            Platform::Kick => {
+                let Some(a) = self.linked(p)? else {
+                    return Ok(None);
+                };
+                let url = format!(
+                    "{}/channels?broadcaster_user_id={}",
+                    self.kick_api(),
+                    moomu_core::auth::encode(&a.id)
+                );
+                Ok(match self.platform_api(p, Method::Get, &url, None).await? {
+                    Some((200, v)) => {
+                        let stream = &v["data"][0]["stream"];
+                        stream["is_live"]
+                            .as_bool()
+                            .unwrap_or(true)
+                            .then(|| stream["viewer_count"].as_f64())
+                            .flatten()
+                    }
+                    Some((status, _)) => {
+                        return Err(Error::RustError(format!("Kick answered {status}")))
+                    }
+                    None => None,
+                })
+            }
+            Platform::Youtube => {
+                let id = self.youtube_state()?.broadcast_id;
+                if id.is_empty() {
+                    return Ok(None);
+                }
+                // One quota unit.
+                let url = format!(
+                    "{}/videos?part=liveStreamingDetails&id={}",
+                    self.youtube_api(),
+                    moomu_core::auth::encode(&id)
+                );
+                Ok(match self.platform_api(p, Method::Get, &url, None).await? {
+                    Some((200, v)) => moomu_core::youtube::concurrent_viewers(&v),
+                    Some((status, _)) => {
+                        return Err(Error::RustError(format!("YouTube answered {status}")))
+                    }
+                    None => None,
+                })
+            }
+            _ => Ok(None),
+        }
     }
 }

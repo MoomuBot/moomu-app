@@ -123,6 +123,16 @@ pub fn poll_delay_ms(polling_interval_millis: Option<i64>, min_ms: i64) -> i64 {
     polling_interval_millis.unwrap_or(0).max(min_ms)
 }
 
+/// How many are watching, from a `videos.list?part=liveStreamingDetails`
+/// answer. YouTube sends the count as a string, and leaves it out when the
+/// streamer hides it.
+pub fn concurrent_viewers(list: &Value) -> Option<f64> {
+    let v = &list["items"][0]["liveStreamingDetails"]["concurrentViewers"];
+    v.as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| v.as_f64())
+}
+
 /// The live broadcast in a `liveBroadcasts.list?mine=true` answer:
 /// `(broadcast id, live chat id)`.
 pub fn live_chat(list: &Value) -> Option<(String, String)> {
@@ -336,6 +346,15 @@ mod tests {
                 "PERMISSION_DENIED"
             ]
         );
+    }
+
+    #[test]
+    fn concurrent_viewers_reads_the_string() {
+        let live = json!({"items": [{"liveStreamingDetails": {"concurrentViewers": "42"}}]});
+        assert_eq!(concurrent_viewers(&live), Some(42.0));
+        let hidden = json!({"items": [{"liveStreamingDetails": {}}]});
+        assert_eq!(concurrent_viewers(&hidden), None);
+        assert_eq!(concurrent_viewers(&json!({"items": []})), None);
     }
 
     #[test]
