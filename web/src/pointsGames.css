@@ -60,3 +60,5 @@
   .pg-controls > .btn { width: 100%; }
   .pg-bet .input { width: 100%; }
 }
+.pg-failed { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.pg-failed .btn { min-height: 44px; }

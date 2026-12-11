@@ -52,3 +52,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npm run deploy
+      # The release is only done once the live site answers with it.
+      - name: Check the live site
+        run: node tools/live-check.mjs https://moomu.live haruxee
