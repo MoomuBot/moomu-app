@@ -168,7 +168,8 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
           sandbox="allow-scripts"
           tabIndex={-1}
           className="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
-          style={{ width: W, height: H, transform: `scale(${scale})` }}
+          // A frame whose color scheme differs from the page's gets painted white.
+          style={{ width: W, height: H, transform: `scale(${scale})`, colorScheme: 'light' }}
         />
       )}
     </div>

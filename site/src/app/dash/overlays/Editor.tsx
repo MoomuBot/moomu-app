@@ -163,9 +163,14 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-6 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:pb-0">
+      <div className="grid min-h-0 flex-1 content-start gap-6 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:pb-0">
         <div className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pb-8">
-          <Stage ref={stage} title={`Preview of ${o.name}`} code={code} values={code.values} backdrop={backdrop} sound={sound} />
+          <Stage ref={stage} title={`Preview of ${o.name}`} code={code} values={code.values} backdrop={backdrop} sound={sound}
+            onLoaded={() => {
+              // Something on the canvas from the start, so the design shows.
+              if (o.builtin === 'chat') stage.current?.press('testChat');
+              else play(alerts ? 'follow' : 'chat');
+            }} />
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-2 text-sm text-muted-foreground">{alerts ? 'Play a made-up' : 'Send a made-up'}</span>

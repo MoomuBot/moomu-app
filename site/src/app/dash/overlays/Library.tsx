@@ -132,16 +132,16 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
                   aria-current={on ? 'true' : undefined}
                   className={cn(
                     'flex min-h-11 w-full flex-col items-start rounded-xl px-4 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    on ? 'bg-foreground text-background' : 'hover:bg-muted',
+                    on ? 'bg-muted' : 'hover:bg-muted/60',
                   )}
                 >
                   <span className="flex w-full items-center justify-between gap-2">
                     <span className="truncate font-semibold">{o.name}</span>
                     {alerts && o.id === live?.id && (
-                      <span className={cn('shrink-0 text-xs font-semibold', on ? 'text-background' : 'text-brand-ink')}>On stream</span>
+                      <span className="shrink-0 text-xs font-semibold text-brand-ink">On stream</span>
                     )}
                   </span>
-                  <span className={cn('text-sm', on ? 'text-background/75' : 'text-muted-foreground')}>{describe(o, o.id === pinned?.id)}</span>
+                  <span className="text-sm text-muted-foreground">{describe(o, o.id === pinned?.id)}</span>
                 </button>
               </li>
             );
@@ -216,7 +216,8 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
     const e = order[next.current++ % order.length];
     playKind(e.kind);
   };
-  const playEvent = () => stage.current?.play(['follow', 'subscriber', 'cheer', 'chat', 'raid', 'chat'][next.current++ % 6]);
+  const MIX = ['chat', 'follow', 'chat', 'subscriber', 'chat', 'cheer', 'chat', 'raid'];
+  const playEvent = () => stage.current?.play(MIX[next.current++ % MIX.length]);
 
   // Start again from the first event when the picked design changes.
   useEffect(() => {
@@ -238,7 +239,16 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         title={`Preview of ${o.name}`}
         code={code}
         values={values}
-        onLoaded={() => { if (alerts && playing && !reduce) playNext(); }}
+        onLoaded={() => {
+          if (alerts) {
+            if (playing && !reduce) playNext();
+          } else if (o.builtin === 'chat') {
+            // moomu chat has its own sample conversation.
+            stage.current?.press('testChat');
+          } else {
+            playEvent();
+          }
+        }}
         onDone={() => {
           if (!alerts || !playing || reduce) return;
           timer.current = window.setTimeout(playNext, 900);
