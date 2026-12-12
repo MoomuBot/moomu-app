@@ -74,3 +74,11 @@
 .dc-texts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .dc-text { display: grid; gap: 4px; align-content: start; }
 @media (max-width: 560px) { .dc-texts { grid-template-columns: 1fr; } }
+
+/* New YouTube videos: the card takes YouTube's red, a platform color. */
+.dc-embed.video { --bar-color: #ff0033; }
+.dc-thumb { display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 400px; border-radius: var(--radius-sm); background: var(--sunk); color: var(--muted); }
+.dc-thumb svg { width: 32px; height: 32px; }
+.dc-where-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dc-video-connect { display: grid; gap: 8px; justify-items: start; }
+.dc-test { align-content: end; }

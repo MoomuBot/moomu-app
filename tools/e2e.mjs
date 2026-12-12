@@ -1073,6 +1073,28 @@ if (!fake || !usesFake) {
     assert.equal(roled.settings.recapMessage, 'GG {name}');
     const odd = await (await post(`${dpath}/settings`, { ...linked.settings, mention: 'role', mentionRole: '@everyone' })).json();
     assert.equal(odd.settings.mention, 'none', 'a role that is not a role id pings nobody');
+
+    // New YouTube videos can go to a channel of their own.
+    assert.equal(odd.youtube, null, 'no YouTube channel is linked');
+    assert.equal(odd.videoHook, null);
+    const videoHook = String(Number(hookId) + 1);
+    const vtoken = 'tok_' + randomUUID().replaceAll('-', '');
+    const withVideo = await (await post(`${dpath}/videos/webhook`, { url: `https://discord.com/api/webhooks/${videoHook}/${vtoken}` })).json();
+    assert.ok(withVideo.videoHook, 'the video channel is connected');
+    assert.ok(!JSON.stringify(withVideo).includes(vtoken), 'its token never comes back either');
+    const vs = await (await post(`${dpath}/settings`, { ...withVideo.settings, videos: true, videoOwnChannel: true, videoMessage: 'New: {title}', videoMention: 'role', videoMentionRole: '613' })).json();
+    assert.equal(vs.settings.videoMentionRole, '613');
+    assert.deepEqual(vs.videoRoles.map((r) => r.name), ['Mods', 'Stream pings']);
+    const n = (await all()).length;
+    assert.equal((await post(`${dpath}/videos/test`)).status, 200);
+    const vpost = (await all())[n];
+    assert.equal(vpost.hook, videoHook, 'the video test went to the video channel');
+    assert.equal(vpost.content, 'New: Your newest video');
+    assert.deepEqual(vpost.allowed_mentions, { parse: [] }, 'a test post pings nobody');
+    assert.match(vpost.embeds[0].url, /^https:\/\/www\.youtube\.com\/watch\?v=/);
+    const gone = await (await post(`${dpath}/videos/disconnect`)).json();
+    assert.equal(gone.videoHook, null);
+    assert.equal(gone.connected, true, 'the go-live channel stays');
   });
 
   await check('loyalty points pay viewers while live, and chat can check and move them', async () => {

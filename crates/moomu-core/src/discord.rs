@@ -31,6 +31,14 @@ pub const PLATFORMS: [Platform; 3] = [Platform::Twitch, Platform::Kick, Platform
 pub const DEFAULT_MESSAGE: &str = "{name} is live! {title}";
 pub const DEFAULT_ENDED: &str = "{name} was live for {duration}.";
 pub const DEFAULT_RECAP: &str = "Thanks for hanging out! Here's how {name}'s stream went.";
+pub const DEFAULT_VIDEO_MESSAGE: &str = "{name} posted a new video: {title}";
+pub const DEFAULT_VIDEO_FOOTER: &str = "New on YouTube";
+/// YouTube's red, for the new video post.
+pub const VIDEO_COLOR: u32 = 0xff0033;
+/// How often Moomu looks for new videos.
+pub const VIDEO_CHECK_MS: i64 = 15 * 60_000;
+/// Videos older than this when first seen are not announced.
+pub const VIDEO_FRESH_MS: i64 = 24 * 3_600_000;
 pub const DEFAULT_LIVE_FOOTER: &str = "Live now";
 pub const DEFAULT_WATCH_LABEL: &str = "Watch on";
 pub const DEFAULT_ENDED_DESCRIPTION: &str = "Streamed for {duration} on {platforms}";
@@ -100,6 +108,17 @@ pub struct DiscordSettings {
     pub ended_footer: String,
     pub recap_title: String,
     pub thanks_label: String,
+    /// Post each new YouTube video.
+    pub videos: bool,
+    /// Post videos in their own channel (the second webhook) rather than
+    /// with the go-live posts.
+    pub video_own_channel: bool,
+    /// With `{name}`, `{title}` and `{link}`.
+    pub video_message: String,
+    pub video_mention: Mention,
+    pub video_mention_role: String,
+    pub video_mention_custom: String,
+    pub video_footer: String,
     /// The text the go-live post changes to once the stream ended, with the
     /// same placeholders and `{duration}`. Empty leaves just the card.
     pub ended_message: String,
@@ -130,6 +149,13 @@ impl Default for DiscordSettings {
             ended_footer: DEFAULT_ENDED_FOOTER.into(),
             recap_title: DEFAULT_RECAP_TITLE.into(),
             thanks_label: DEFAULT_THANKS_LABEL.into(),
+            videos: false,
+            video_own_channel: false,
+            video_message: DEFAULT_VIDEO_MESSAGE.into(),
+            video_mention: Mention::None,
+            video_mention_role: String::new(),
+            video_mention_custom: String::new(),
+            video_footer: DEFAULT_VIDEO_FOOTER.into(),
             ended_message: DEFAULT_ENDED.into(),
             recap_message: DEFAULT_RECAP.into(),
             platforms: PLATFORMS.to_vec(),
@@ -160,37 +186,68 @@ impl DiscordSettings {
         self.ended_footer = label(&self.ended_footer, DEFAULT_ENDED_FOOTER);
         self.recap_title = label(&self.recap_title, DEFAULT_RECAP_TITLE);
         self.thanks_label = label(&self.thanks_label, DEFAULT_THANKS_LABEL);
-        self.mention_custom = self
-            .mention_custom
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(CUSTOM_PING_MAX)
-            .collect();
         self.headline_text = self.headline_text.trim().chars().take(LABEL_MAX).collect();
         if self.headline == Headline::Custom && self.headline_text.is_empty() {
             self.headline = Headline::Title;
         }
-        if self.mention == Mention::Custom && self.mention_custom.is_empty() {
-            self.mention = Mention::None;
+        clean_ping(
+            &mut self.mention,
+            &mut self.mention_role,
+            &mut self.mention_custom,
+        );
+        self.video_message = cut(&self.video_message);
+        if self.video_message.is_empty() {
+            self.video_message = DEFAULT_VIDEO_MESSAGE.into();
         }
-        self.mention_role = self.mention_role.trim().to_string();
-        let role_ok = !self.mention_role.is_empty()
-            && self.mention_role.len() <= 24
-            && self.mention_role.bytes().all(|b| b.is_ascii_digit());
-        if !role_ok {
-            self.mention_role.clear();
-            if self.mention == Mention::Role {
-                self.mention = Mention::None;
-            }
-        }
+        self.video_footer = label(&self.video_footer, DEFAULT_VIDEO_FOOTER);
+        clean_ping(
+            &mut self.video_mention,
+            &mut self.video_mention_role,
+            &mut self.video_mention_custom,
+        );
         self.platforms = PLATFORMS
             .into_iter()
             .filter(|p| self.platforms.contains(p))
             .collect();
         self.recap_min_minutes = self.recap_min_minutes.min(240);
         self
+    }
+}
+
+/// Keep a ping's role id and custom text within bounds; a role ping without a
+/// role, or a custom ping with no text, pings nobody.
+fn clean_ping(mention: &mut Mention, role: &mut String, custom: &mut String) {
+    *custom = custom
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(CUSTOM_PING_MAX)
+        .collect();
+    *role = role.trim().to_string();
+    let role_ok = !role.is_empty() && role.len() <= 24 && role.bytes().all(|b| b.is_ascii_digit());
+    if !role_ok {
+        role.clear();
+    }
+    if (*mention == Mention::Role && role.is_empty())
+        || (*mention == Mention::Custom && custom.is_empty())
+    {
+        *mention = Mention::None;
+    }
+}
+
+/// What a post opens with, and who Discord lets it ping.
+pub fn ping(mention: Mention, role: &str, custom: &str) -> (String, Value) {
+    match mention {
+        Mention::None => (String::new(), json!({ "parse": [] })),
+        Mention::Here => ("@here".into(), json!({ "parse": ["everyone"] })),
+        Mention::Everyone => ("@everyone".into(), json!({ "parse": ["everyone"] })),
+        Mention::Role if !role.is_empty() => (
+            format!("<@&{role}>"),
+            json!({ "parse": [], "roles": [role] }),
+        ),
+        Mention::Role => (String::new(), json!({ "parse": [] })),
+        Mention::Custom => (custom.to_string(), custom_allowed(custom)),
     }
 }
 
@@ -408,17 +465,7 @@ pub fn headline(s: &DiscordSettings, live: &Live) -> Option<String> {
 /// The go-live post: Moomu's card, with the streamer's message above it.
 pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
     let text = fill(&s.message, live);
-    let (ping, allowed) = match s.mention {
-        Mention::None => (String::new(), json!({ "parse": [] })),
-        Mention::Here => ("@here".into(), json!({ "parse": ["everyone"] })),
-        Mention::Everyone => ("@everyone".into(), json!({ "parse": ["everyone"] })),
-        Mention::Role if !s.mention_role.is_empty() => (
-            format!("<@&{}>", s.mention_role),
-            json!({ "parse": [], "roles": [s.mention_role] }),
-        ),
-        Mention::Role => (String::new(), json!({ "parse": [] })),
-        Mention::Custom => (s.mention_custom.clone(), custom_allowed(&s.mention_custom)),
-    };
+    let (ping, allowed) = ping(s.mention, &s.mention_role, &s.mention_custom);
     let content = format!("{ping} {text}");
     let mut embed = json!({
         "author": author(live),
@@ -652,6 +699,138 @@ pub fn recap_post(s: &DiscordSettings, live: &Live, ended_at: i64, r: &RecapNumb
     })
 }
 
+/// A video on the streamer's YouTube channel, from its public feed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Video {
+    pub id: String,
+    pub title: String,
+    /// Unix ms.
+    pub published: i64,
+}
+
+impl Video {
+    pub fn url(&self) -> String {
+        format!("https://www.youtube.com/watch?v={}", self.id)
+    }
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn tag<'a>(block: &'a str, name: &str) -> Option<&'a str> {
+    let open = format!("<{name}>");
+    let start = block.find(&open)? + open.len();
+    let end = block[start..].find(&format!("</{name}>"))? + start;
+    Some(&block[start..end])
+}
+
+/// Read a channel's YouTube feed (`/feeds/videos.xml?channel_id=`), newest
+/// first as YouTube lists it. Entries Moomu cannot read are left out.
+pub fn parse_feed(xml: &str) -> Vec<Video> {
+    xml.split("<entry>")
+        .skip(1)
+        .filter_map(|e| {
+            let id = tag(e, "yt:videoId")?.trim();
+            if id.is_empty()
+                || id.len() > 20
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return None;
+            }
+            let published = tag(e, "published")
+                .and_then(|p| chrono::DateTime::parse_from_rfc3339(p.trim()).ok())
+                .map(|d| d.timestamp_millis())?;
+            Some(Video {
+                id: id.into(),
+                title: unescape(tag(e, "title").unwrap_or_default().trim()),
+                published,
+            })
+        })
+        .collect()
+}
+
+/// What Moomu remembers about the streamer's videos between checks.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VideoWatch {
+    /// The YouTube channel watched. Another channel starts over.
+    pub channel: String,
+    /// The first check only learns what is there; nothing old is posted.
+    pub primed: bool,
+    /// Videos already seen, newest last, at most 50.
+    pub seen: Vec<String>,
+    pub next_at: i64,
+}
+
+impl VideoWatch {
+    /// The new videos in `feed` worth a post, oldest first, and remember all
+    /// of them. A video already posted, older than a day, or seen on the
+    /// first check is skipped.
+    pub fn take_new(&mut self, feed: &[Video], now: i64) -> Vec<Video> {
+        let mut out: Vec<Video> = feed
+            .iter()
+            .filter(|v| {
+                self.primed && !self.seen.contains(&v.id) && now - v.published < VIDEO_FRESH_MS
+            })
+            .cloned()
+            .collect();
+        out.sort_by_key(|v| v.published);
+        for v in feed.iter().rev() {
+            if !self.seen.contains(&v.id) {
+                self.seen.push(v.id.clone());
+            }
+        }
+        let extra = self.seen.len().saturating_sub(50);
+        self.seen.drain(..extra);
+        self.primed = true;
+        out
+    }
+}
+
+/// The post for a new video.
+pub fn video_post(s: &DiscordSettings, name: &str, avatar: &str, v: &Video) -> Value {
+    let url = v.url();
+    let text = s
+        .video_message
+        .replace("{name}", name)
+        .replace("{title}", &v.title)
+        .replace("{link}", &format!("<{url}>"));
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (ping, allowed) = ping(
+        s.video_mention,
+        &s.video_mention_role,
+        &s.video_mention_custom,
+    );
+    let mut author = json!({ "name": name });
+    if avatar.starts_with("https://") {
+        author["icon_url"] = json!(avatar);
+    }
+    let mut embed = json!({
+        "author": author,
+        "title": shorten(&v.title, 256),
+        "url": url,
+        "color": VIDEO_COLOR,
+        "image": { "url": format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", v.id) },
+        "footer": { "text": s.video_footer },
+    });
+    if let Some(t) = iso(v.published) {
+        embed["timestamp"] = json!(t);
+    }
+    json!({
+        "content": format!("{ping} {text}").trim(),
+        "embeds": [embed],
+        "allowed_mentions": allowed,
+    })
+}
+
 /// The stream as Moomu follows it across platforms, kept between events.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -747,6 +926,44 @@ mod tests {
             spots: vec![spot(Platform::Twitch), spot(Platform::Kick)],
             started_at: 1_700_000_000_000,
         }
+    }
+
+    #[test]
+    fn videos() {
+        let xml = r#"<feed><title>Haru</title>
+<entry><id>yt:video:abc123DEF45</id><yt:videoId>abc123DEF45</yt:videoId><title>Ranked &amp; chill</title>
+<published>2026-12-11T20:00:00+00:00</published></entry>
+<entry><yt:videoId>old_video_01</yt:videoId><title>Old one</title><published>2026-12-01T20:00:00+00:00</published></entry>
+<entry><yt:videoId>bad id!</yt:videoId><title>x</title><published>2026-12-11T20:00:00+00:00</published></entry>
+</feed>"#;
+        let feed = parse_feed(xml);
+        assert_eq!(feed.len(), 2);
+        assert_eq!(feed[0].title, "Ranked & chill");
+        let now = feed[0].published + 3_600_000;
+        let mut w = VideoWatch::default();
+        assert!(
+            w.take_new(&feed, now).is_empty(),
+            "the first check posts nothing"
+        );
+        let newer = Video {
+            id: "zzz999".into(),
+            title: "New".into(),
+            published: now - 60_000,
+        };
+        let mut next = vec![newer.clone()];
+        next.extend(feed.clone());
+        assert_eq!(w.take_new(&next, now), vec![newer.clone()]);
+        assert!(w.take_new(&next, now).is_empty(), "posted once");
+        let s = DiscordSettings {
+            video_mention: Mention::Here,
+            ..Default::default()
+        };
+        let p = video_post(&s, "Haru", "", &newer);
+        assert_eq!(p["content"], "@here Haru posted a new video: New");
+        assert_eq!(
+            p["embeds"][0]["url"],
+            "https://www.youtube.com/watch?v=zzz999"
+        );
     }
 
     #[test]

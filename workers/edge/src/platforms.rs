@@ -329,7 +329,7 @@ fn kick_api(env: &Env) -> String {
     env_var(env, "KICK_API_URL").unwrap_or_else(|| "https://api.kick.com/public/v1".into())
 }
 
-fn youtube_api(env: &Env) -> String {
+pub(crate) fn youtube_api(env: &Env) -> String {
     env_var(env, "YOUTUBE_API_URL").unwrap_or_else(|| youtube::API.into())
 }
 
