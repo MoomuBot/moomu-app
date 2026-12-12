@@ -16,16 +16,27 @@
     "test:e2e": "node tools/e2e.mjs",
     "test:web": "node --experimental-strip-types --no-warnings tools/web-units.mjs",
     "test:burst": "node tools/burst.mjs",
-    "test:deck": "node tools/deck-sim.mjs"
+    "test:deck": "node tools/deck-sim.mjs",
+    "dev:site": "vite site",
+    "build:site": "tsc -p site && vite build site"
   },
   "devDependencies": {
+    "@floating-ui/dom": "1.8.0",
+    "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "@number-flow/react": "0.6.2",
+    "@paper-design/shaders-react": "0.0.76",
+    "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.2",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "clsx": "2.1.1",
     "cmdk": "1.1.1",
+    "lucide-react": "1.29.0",
+    "motion": "12.43.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "tailwind-merge": "3.6.0",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "wrangler": "4.159.0"

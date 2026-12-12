@@ -1,0 +1,56 @@
+// Talking to the moomu Worker (workers/edge). Every call is same-origin with
+// the session cookie; a failed call throws Problem with the server's words.
+
+export class Problem extends Error {
+  constructor(message: string, readonly status: number, readonly body?: unknown) {
+    super(message);
+  }
+}
+
+export async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json' },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new Problem("We couldn't reach moomu. Check your connection and try again.", 0);
+  }
+  const text = await res.text();
+  let data: unknown = text;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    /* a plain text answer */
+  }
+  if (!res.ok) {
+    const said = data && typeof data === 'object' ? (data as { error?: unknown }).error : undefined;
+    const message = typeof said === 'string' && said ? said : typeof data === 'string' && data ? data : `Something went wrong (${res.status}).`;
+    throw new Problem(message, res.status, data);
+  }
+  return data as T;
+}
+
+export type Platform = 'twitch' | 'kick' | 'youtube';
+
+export const PLATFORM: Record<Platform, string> = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube' };
+
+/** The fields of /v1/me the site reads. */
+export interface Me {
+  channels: { key: string; login: string; displayName: string; platform?: string; avatar?: string }[];
+}
+
+export interface SignInStep {
+  next?: string;
+  twoFactor?: boolean;
+  sent?: boolean;
+}
+
+export const me = () => call<Me>('GET', '/v1/me');
+
+/** Sign-in steps that don't go through a streaming platform (workers/edge/src/login.rs). */
+export const login = <T = SignInStep>(step: string, body?: unknown) =>
+  body === undefined ? call<T>('GET', `/v1/login/${step}`) : call<T>('POST', `/v1/login/${step}`, body);

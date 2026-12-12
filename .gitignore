@@ -6,3 +6,4 @@
 *.log
 web/dist/
 workers/edge/wrangler.test.toml
+site/dist/
