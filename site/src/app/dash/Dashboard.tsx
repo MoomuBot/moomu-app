@@ -25,6 +25,11 @@ const MOVED: Record<string, string> = {
   '/app/stats': '/app',
   '/app/home': '/app',
   '/app/alerts/style': '/app/alerts',
+  '/app/overlay': '/app/overlays',
+  '/app/bot': '/app/commands',
+  '/app/chat-alerts': '/app/announcements',
+  '/app/loyalty': '/app/points',
+  '/app/store': '/app/points',
 };
 
 export function Dashboard({ me, path }: { me: Me | null | undefined; path: string }) {

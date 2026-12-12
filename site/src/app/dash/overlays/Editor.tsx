@@ -141,7 +141,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           aria-label="Name"
           onChange={(e) => update((x) => ({ ...x, name: e.target.value }))}
           onBlur={(e) => { if (!e.target.value.trim()) update((x) => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true); }}
-          className="min-h-11 min-w-0 flex-1 rounded-xl bg-transparent px-2 text-xl font-extrabold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"
+          className="min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-xl font-extrabold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"
         />
         <SaveState />
         <div className="ml-auto flex flex-wrap gap-2">
