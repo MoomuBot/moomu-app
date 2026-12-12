@@ -82,6 +82,16 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "image/png",
             "public, max-age=86400",
         ),
+        "/lost-bot.webp" => (
+            web_file!("lost-bot.webp"),
+            "image/webp",
+            "public, max-age=86400",
+        ),
+        "/LICENSE-Bot-Avatars.txt" => (
+            web_file!("LICENSE-Bot-Avatars.txt"),
+            "text/plain; charset=utf-8",
+            "public, max-age=86400",
+        ),
         "/moomubot.png" => (
             web_file!("moomubot.png"),
             "image/png",

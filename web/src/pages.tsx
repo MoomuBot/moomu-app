@@ -2,7 +2,6 @@
 // page for an address that does not exist.
 
 import { Tabs } from './TaskViews';
-import { Mosaic } from './Mosaic';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Kind, type Redemption, type MoomuEvent } from './api';
 import { PAGE, useChannel } from './channel';
@@ -329,17 +328,24 @@ function RewardRow({ r, busy, can, onSettle }: { r: Redemption; busy: boolean; c
 
 /* ---------------------------------------------------------------- 404 */
 
-export function NotFoundPage() {
+export function NotFoundPage({ previous, onSearch }: {
+  previous: { path: string; label: string; icon: string };
+  onSearch(): void;
+}) {
   return (
     <div className="page missing-page">
       <div>
-        <Mosaic shape="lost" /><span className="missing-code">404</span>
-        <h1>Page not found</h1>
-        <p>This address doesn’t lead to a tool. Choose a destination or search the workspace.</p>
+        {/* Still rendered with Libraries.dev bot-avatars 0.2.2, ghost, fabric, headphones. */}
+        <div className="missing-code" aria-hidden="true">
+          4<img src="/lost-bot.webp" alt="" width="112" height="112" />4
+        </div>
+        <h1><span className="sr-only">404 · </span>Page not found</h1>
+        <p>This link may be out of date. Search for a tool or go back to {previous.label}.</p>
         <div className="page-actions">
-          <Link className="btn primary" href="/app"><Icon id="home" />Overview</Link>
-          <Link className="btn" href="/app/activity"><Icon id="activity" />Activity</Link>
-          <Link className="btn" href="/app/overlays"><Icon id="layers" />Overlays</Link>
+          <button type="button" className="btn primary" onClick={onSearch} aria-haspopup="dialog">
+            <Icon id="search" />Search workspace
+          </button>
+          <Link className="btn" href={previous.path}><Icon id={previous.icon} />{previous.label}</Link>
         </div>
       </div>
     </div>

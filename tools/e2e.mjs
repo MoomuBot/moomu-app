@@ -1025,6 +1025,14 @@ if (!fake || !usesFake) {
     assert.ok(done.past[0].endedAt >= done.past[0].startedAt);
   });
 
+  await check('Missing-page illustration and its license are served', async () => {
+    const image = await fetch(BASE + '/lost-bot.webp');
+    assert.equal(image.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+    const license = await fetch(BASE + '/LICENSE-Bot-Avatars.txt');
+    assert.match(await license.text(), /Jakub Antalik/);
+  });
+
   await check('Root-level site pictures are files, not channel pages', async () => {
     for (const f of ['/moomubot.png', '/mod-badge.png', '/apple-touch-icon.png']) {
       const r = await fetch(`${BASE}${f}`);

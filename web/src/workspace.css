@@ -22,7 +22,11 @@ html[data-area="app"] .main > .page:not(.home) {
     font:500 15px/22px var(--sans);color:var(--muted);background:transparent;
   }
   & .tabs-line [role=tab]:hover {color:var(--ink)}
-  & .tabs-line [aria-selected=true] {color:var(--ink);box-shadow:inset 0 -2px var(--accent-text)}
+  & .tabs-line [aria-selected=true] {color:var(--ink);box-shadow:none}
+  & .tabs-line .tab-indicator {
+    position:absolute;inset:auto 0 0;height:2px;transform-origin:left;
+    background:var(--accent-text);border-radius:2px;pointer-events:none;
+  }
   & .tabs-line [role=tab]::before {content:none}
   & .task-pane, & .stack {min-width:0}
   & .sect {min-width:0; margin-top:0}
@@ -146,10 +150,15 @@ html[data-area="app"] .main > .page:not(.home) {
   & .lib-mon-foot {gap:12px;flex-wrap:wrap}
   & .lib-mon-foot .chip {background:var(--quiet);font:400 14px/20px var(--sans);padding-inline:12px}
   & .lib-mon-foot .chip[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-text)}
-  &.missing-page {justify-items:center;text-align:center}
-  &.missing-page .mosaic {margin:0 auto 16px}
-  &.missing-page .missing-code {font-size:16px}
-  &.missing-page .page-actions {justify-content:center}
+  &.missing-page {justify-items:center;text-align:center;min-height:72dvh}
+  &.missing-page .missing-code {
+    display:flex;align-items:center;justify-content:center;gap:.03em;
+    font:500 clamp(88px,12vw,126px)/1 var(--head);letter-spacing:-.04em;color:var(--ink-2);
+  }
+  &.missing-page img {width:.96em;height:auto}
+  &.missing-page h1 {margin:24px 0 10px}
+  &.missing-page p {max-width:38ch;text-wrap:balance;line-height:1.55;margin:0 auto 24px}
+  &.missing-page .page-actions {justify-content:center;flex-wrap:wrap;gap:10px}
 }
 
 html[data-area="app"] {
@@ -326,4 +335,41 @@ html[data-area="app"] {
   html[data-area="app"] dialog.palette-scrim {padding-top:12px}
   html[data-area="app"] .palette footer {display:none}
   html[data-area="app"] .palette [cmdk-list] {max-height:min(48dvh,430px)}
+}
+
+/* Origin-aware menus, following the free transitions.dev dropdown pattern. */
+html[data-area="app"] {
+  & .dd-list {padding:5px;scrollbar-width:thin;transform-origin:top center;animation:none}
+  & .dd-list[data-up] {transform-origin:bottom center}
+  & .dd-opt {border-radius:6px;gap:12px}
+  & .dd-label {min-width:0;overflow-wrap:anywhere}
+  & .dd-opt > svg {flex:none}
+  & .dd-empty {padding:12px;text-align:center;font:400 14px/20px var(--sans);color:var(--muted)}
+  & input.select.dd {display:block;cursor:text;text-overflow:ellipsis;caret-color:var(--accent-text)}
+  & input.select.dd::placeholder {color:var(--muted);opacity:1}
+  & input.select.dd.open {background-image:none;padding-right:12px}
+  & .switch::after {left:4px;transform:translateX(0);transition:none}
+  & .switch[aria-checked=true]::after {left:4px;transform:translateX(24px)}
+}
+@keyframes menu-arrive {
+  from {opacity:0;transform:scale(.97)}
+  to {opacity:1;transform:scale(1)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html[data-area="app"]:not([data-motion="reduce"]) {
+    --motion-settle:cubic-bezier(.22,1,.36,1);
+    & .dd-list {animation:menu-arrive 170ms var(--motion-settle)}
+    & .switch::after {transition:transform 180ms cubic-bezier(.2,.85,.36,1.12),background-color 120ms linear}
+    & .modal, & .palette {animation:menu-arrive 180ms var(--motion-settle)}
+    & .drawer {animation:drawer-in 210ms var(--motion-settle)}
+  }
+}
+@media (pointer:coarse) {
+  html[data-area="app"] input.select.dd {font-size:16px}
+}
+
+@media (max-width:480px) {
+  html[data-area="app"] .main > .missing-page .page-actions {
+    display:grid;grid-template-columns:minmax(0,1fr);max-width:260px;margin-inline:auto;
+  }
 }

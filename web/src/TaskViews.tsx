@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type KeyboardEvent as ReactKey, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type KeyboardEvent as ReactKey, type ReactElement, type ReactNode } from 'react';
 import { navigate, useSearch } from './router';
 import { Select } from './dropdown';
 
@@ -14,7 +14,26 @@ export function Tabs<T extends string>({ label, tabs, value, onChange }: {
 }) {
   const list = useRef<HTMLDivElement>(null);
   const compact = useSyncExternalStore(watchPhone, () => phone.matches);
-  if (compact && tabs.length >= 4) {
+  const picker = compact && tabs.length >= 4;
+  const previous = useRef<HTMLButtonElement | null>(null);
+  // Adapt the sliding tabs pattern from transitions.dev. The rule lives on the
+  // selected tab, so it stays aligned through font loads and count changes.
+  useLayoutEffect(() => {
+    const current = list.current?.querySelector<HTMLButtonElement>('[aria-selected=true]') ?? null;
+    const from = previous.current;
+    previous.current = current;
+    const rule = current?.querySelector<HTMLElement>('.tab-indicator');
+    if (!from?.isConnected || !current || !rule || !current.offsetWidth || from.offsetTop !== current.offsetTop
+      || document.documentElement.dataset.motion === 'reduce') return;
+    const x = from.offsetLeft - current.offsetLeft;
+    const scale = from.offsetWidth / current.offsetWidth;
+    const move = rule.animate([
+      { transform: `translateX(${x}px) scaleX(${scale})` },
+      { transform: 'none' },
+    ], { duration: 210, easing: 'cubic-bezier(.22,1,.36,1)' });
+    return () => move.cancel();
+  }, [value, picker]);
+  if (picker) {
     return <Select<T> label={label} className="view-picker" value={value} onChange={onChange}
       options={tabs.map(t => ({ value: t.id, text: String(t.label),
         label: t.count ? <>{t.label} ({t.count})</> : t.label }))} />;
@@ -33,6 +52,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange }: {
       {tabs.map((t) => (
         <button key={t.id} type="button" role="tab" data-tab={t.id} aria-selected={t.id === value} tabIndex={t.id === value ? 0 : -1}
           onClick={() => t.id !== value && onChange(t.id)}>
+          {t.id === value && <span aria-hidden="true" className="tab-indicator" />}
           {t.label}{t.count ? <span className="tab-count">{t.count}</span> : null}
         </button>
       ))}

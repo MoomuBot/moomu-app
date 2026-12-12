@@ -1,6 +1,6 @@
 // Moomu's own dropdown, used everywhere instead of the browser's <select>.
-// A button shows the picked option; its list opens in a layer above the page
-// (so cards that clip their content never cut it off), lands on a spring, and
+// The trigger shows the picked option. Its list opens in a layer above the page
+// (so cards that clip their content never cut it off), opens from its trigger, and
 // works with the mouse, touch and the keyboard: arrows, Home, End, Enter,
 // Space, Escape, Tab and typing the first letters of an option.
 
@@ -35,12 +35,21 @@ function words<T extends string | number>(o: Option<T>): string {
 export function Select<T extends string | number>({ value, options, onChange, id, label, className, style, disabled, placeholder }: Props<T>) {
   const autoId = useId();
   const listId = autoId + '-list';
-  const btn = useRef<HTMLButtonElement>(null);
+  const btn = useRef<HTMLButtonElement | HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [place, setPlace] = useState<Place | null>(null);
   const typed = useRef({ text: '', at: 0 });
+
+  // Long text lists can be narrowed down in place. A query is never a value:
+  // only choosing an enabled option can change the form.
+  const searchable = document.documentElement.dataset.area === 'app' && options.length >= 10
+    && options.every(o => typeof o.label === 'string');
+  const [query, setQuery] = useState('');
+  const matches = (o: Option<T>, q: string) => words(o).includes(q.trim().toLowerCase());
+  const filtering = searchable && open && !!query.trim();
+  const visible = (o: Option<T>) => !filtering || matches(o, query);
 
   const picked = options.findIndex((o) => o.value === value);
   const current = picked >= 0 ? options[picked] : null;
@@ -66,6 +75,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
   const show = (start?: number) => {
     if (disabled || !options.some(o => !o.disabled)) return;
     typed.current.text = '';
+    setQuery('');
     btn.current?.focus({ preventScroll: true });
     measure();
     setActive(start ?? (picked >= 0 && !options[picked].disabled ? picked : nextEnabled(-1, 1)));
@@ -77,7 +87,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
   };
   const choose = (i: number) => {
     const o = options[i];
-    if (!o || o.disabled) return;
+    if (!o || o.disabled || !visible(o)) return;
     hide();
     if (o.value !== value) onChange(o.value);
   };
@@ -86,7 +96,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
     for (let k = 1; k <= options.length; k++) {
       const i = from + step * k;
       if (i < 0 || i >= options.length) break;
-      if (!options[i].disabled) return i;
+      if (!options[i].disabled && visible(options[i])) return i;
     }
     return from;
   }
@@ -99,10 +109,12 @@ export function Select<T extends string | number>({ value, options, onChange, id
       if (event.target !== list.current) measure();
     };
     window.visualViewport?.addEventListener('resize', onMove);
+    window.visualViewport?.addEventListener('scroll', onMove);
     window.addEventListener('resize', onMove);
     window.addEventListener('scroll', onMove, true);
     return () => {
       window.visualViewport?.removeEventListener('resize', onMove);
+      window.visualViewport?.removeEventListener('scroll', onMove);
       window.removeEventListener('resize', onMove);
       window.removeEventListener('scroll', onMove, true);
     };
@@ -119,6 +131,12 @@ export function Select<T extends string | number>({ value, options, onChange, id
     document.addEventListener('pointerdown', onDown, true);
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [open]);
+
+  // Typing again replaces the previous selection, even after Enter or Escape.
+  useLayoutEffect(() => {
+    const field = btn.current;
+    if (!open && field instanceof HTMLInputElement && field === document.activeElement) field.select();
+  }, [open, value]);
 
   // The highlighted option stays in view.
   useEffect(() => {
@@ -141,8 +159,9 @@ export function Select<T extends string | number>({ value, options, onChange, id
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled) return;
+    if (disabled || e.nativeEvent.isComposing) return;
     const k = e.key;
+    if (searchable && (k.length === 1 || (filtering && (k === 'Home' || k === 'End')))) return;
     if (!open) {
       if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') {
         e.preventDefault();
@@ -153,36 +172,53 @@ export function Select<T extends string | number>({ value, options, onChange, id
       return;
     }
     if (k === 'ArrowDown') { e.preventDefault(); setActive((a) => nextEnabled(a, 1)); }
-    else if (k === 'ArrowUp') { e.preventDefault(); setActive((a) => nextEnabled(a, -1)); }
+    else if (k === 'ArrowUp') { e.preventDefault(); setActive((a) => nextEnabled(a < 0 ? options.length : a, -1)); }
     else if (k === 'Home') { e.preventDefault(); setActive(nextEnabled(-1, 1)); }
-    else if (k === 'End') { e.preventDefault(); setActive(nextEnabled(options.length, -1)); }
+    else if (k === 'End') {
+      e.preventDefault();
+      const last = nextEnabled(options.length, -1);
+      if (last < options.length) setActive(last);
+    }
     else if (k === 'Enter' || k === ' ') { e.preventDefault(); choose(active); }
     else if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hide(); }
     else if (k === 'Tab') { setOpen(false); }
     else if (k.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) typeahead(k);
   };
 
+  const trigger = {
+    id, style, onKeyDown,
+    ref: (node: HTMLButtonElement | HTMLInputElement | null) => { btn.current = node; },
+    className: 'select dd' + (className ? ' ' + className : '') + (open ? ' open' : ''),
+    role: 'combobox',
+    'aria-haspopup': 'listbox' as const,
+    'aria-expanded': open,
+    'aria-controls': open ? listId : undefined,
+    'aria-activedescendant': open && active >= 0 ? `${listId}-${active}` : undefined,
+    'aria-label': label,
+    disabled: disabled || !options.some(o => !o.disabled),
+    onBlur: (e: React.FocusEvent) => { if (!list.current?.contains(e.relatedTarget as Node)) setOpen(false); },
+  };
+
   return (
     <>
-      <button
-        ref={btn}
-        id={id}
-        type="button"
-        className={'select dd' + (className ? ' ' + className : '') + (open ? ' open' : '')}
-        style={style}
-        role="combobox"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-        aria-label={label}
-        disabled={disabled || !options.some(o => !o.disabled)}
-        onClick={() => (open ? hide() : show())}
-        onKeyDown={onKeyDown}
-        onBlur={(e) => { if (!list.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
-      >
-        <span className={'dd-value' + (current ? '' : ' dd-placeholder')}>{current ? current.label : placeholder ?? 'Pick one'}</span>
-      </button>
+      {searchable ? (
+        <input {...trigger} type="text" autoComplete="off" aria-autocomplete="list" spellCheck={false}
+          size={className?.split(' ').includes('sm') ? 12 : 18}
+          value={open ? query : String(current?.label ?? '')}
+          placeholder={open ? 'Type to filter' : placeholder ?? 'Pick one'}
+          onFocus={e => e.currentTarget.select()}
+          onClick={() => { if (!open) show(); }}
+          onChange={e => {
+            const q = e.currentTarget.value;
+            if (!open) show();
+            setQuery(q);
+            setActive(options.findIndex(o => !o.disabled && matches(o, q)));
+          }} />
+      ) : (
+        <button {...trigger} type="button" onClick={() => (open ? hide() : show())}>
+          <span className={'dd-value' + (current ? '' : ' dd-placeholder')}>{current ? current.label : placeholder ?? 'Pick one'}</span>
+        </button>
+      )}
       {open && place && createPortal(
         <ul
           ref={list}
@@ -195,7 +231,10 @@ export function Select<T extends string | number>({ value, options, onChange, id
           data-up={place.bottom !== undefined ? '' : undefined}
           onMouseDown={(e) => e.preventDefault()}
         >
-          {options.map((o, i) => (
+          {filtering && !options.some(visible) && (
+            <li className="dd-empty" role="option" aria-selected="false" aria-disabled="true">No matches</li>
+          )}
+          {options.map((o, i) => visible(o) && (
             <li
               key={String(o.value)}
               id={`${listId}-${i}`}
@@ -204,7 +243,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
               aria-selected={o.value === value}
               aria-disabled={o.disabled || undefined}
               className={'dd-opt' + (i === active ? ' active' : '')}
-              onPointerMove={() => { if (!o.disabled && i !== active) setActive(i); }}
+              onPointerMove={e => { if (e.pointerType === 'mouse' && !o.disabled && i !== active) setActive(i); }}
               onClick={() => choose(i)}
             >
               <span className="dd-label">{o.label}</span>

@@ -104,7 +104,7 @@ export function Shell({ path }: { path: string }) {
   const isSettings = clean === '/app/settings';
   const page = isSettings ? PAGES[0] : [...PAGES, ...SUBPAGES].find((p) => p.path === clean);
   const navPath = page?.nav ?? page?.path;
-  const View = page?.view ?? NotFoundPage;
+  const View = page?.view;
 
   // Old page addresses move to where that page lives now.
   useEffect(() => {
@@ -298,7 +298,7 @@ export function Shell({ path }: { path: string }) {
             </div>
           )}
           <PermissionNotice path={path} />
-          <View />
+          {View ? <View /> : <NotFoundPage previous={recent[0] ?? PAGES[0]} onSearch={() => setPalette(true)} />}
         </main>
       </div>
       {palette && <Palette pages={PAGES} recent={recent.filter(p => p.path !== clean).slice(0, 3)} onClose={() => setPalette(false)} openSettings={(s) => setSettings(s)} />}
