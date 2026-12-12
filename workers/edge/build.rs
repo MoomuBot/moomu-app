@@ -25,7 +25,7 @@ const FILES: &[&str] = &[
     "moomubot.png",
     "lost-bot.webp",
     "LICENSE-Bot-Avatars.txt",
-    "apps/forest.webp",
+    "apps/mist.webp",
     "apps/moomu-chat.webp",
     "apps/moomu-control.webp",
     "apps/moomu-dashboard-1280.webp",

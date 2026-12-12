@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Icon, Logo } from './ui';
+import { Icon, Logo, Wordmark } from './ui';
+import { startGlow } from './glow';
 import screenshots from './screenshots.json';
 import './landing.css';
 
@@ -41,6 +42,14 @@ const products = {
   },
 };
 type Product = keyof typeof products;
+
+function Glow() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (canvas.current) return startGlow(canvas.current);
+  }, []);
+  return <div className="lp-glow" aria-hidden="true"><canvas ref={canvas} /></div>;
+}
 
 function Screenshot({ product }: { product: Product }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -132,15 +141,17 @@ export function Landing({ signedIn, error, notice, notFound }: {
       ) : (
         <main id="content">
           <section className="lp-hero">
-            <div className="lp-scene" aria-hidden="true" />
-            <h1>Your stream, <em>in sync.</em></h1>
-            <p>Manage alerts, chat, and tips across Twitch, Kick, and YouTube from one free dashboard.</p>
-            <div className="lp-actions">
-              {start}
-              <a className="lp-button" href="#desktop"><Icon id="monitor" />Desktop apps</a>
+            <div className="lp-intro">
+              <Glow />
+              <h1>Your stream, <em>in sync.</em></h1>
+              <p>Manage alerts, chat, and tips across Twitch, Kick, and YouTube from one free dashboard.</p>
+              <div className="lp-actions">
+                {start}
+                <a className="lp-button" href="#desktop"><Icon id="monitor" />Desktop apps</a>
+              </div>
+              {error && <p className="lp-feedback" role="alert">{error}</p>}
+              {notice && <p className="lp-feedback" role="status">{notice}</p>}
             </div>
-            {error && <p className="lp-feedback" role="alert">{error}</p>}
-            {notice && <p className="lp-feedback" role="status">{notice}</p>}
             <Screenshot product="dashboard" />
           </section>
 
@@ -177,7 +188,7 @@ export function Landing({ signedIn, error, notice, notFound }: {
               <h2>Bring your setup</h2>
               <p>In Settings, choose Import to bring over commands, timers, loyalty points, and past streams from StreamElements.</p>
               <p>Switching from Nightbot or Fossabot? Enter your channel name to copy your commands. For Streamlabs, upload a CSV export.</p>
-              {signedIn ? <a className="lp-button" href="/app/settings?section=import">Open import<Icon id="arrow" /></a> : start}
+              {signedIn && <a className="lp-button" href="/app/settings?section=import">Open import<Icon id="arrow" /></a>}
             </div>
             <div id="faq">
               <h2>Common questions</h2>
@@ -185,6 +196,14 @@ export function Landing({ signedIn, error, notice, notFound }: {
                 <details key={q}><summary>{q}<Icon id="plus" /></summary><p>{a}</p></details>
               ))}
             </div>
+          </section>
+
+          <section className="lp-closing">
+            <Glow />
+            <div aria-hidden="true" className="lp-watermark"><Wordmark /></div>
+            <h2>Ready for your next stream?</h2>
+            <p>{signedIn ? 'Check your alerts and overlays before you go live.' : 'Sign in with Twitch, Kick, or YouTube to set up your channel.'}</p>
+            {start}
           </section>
         </main>
       )}

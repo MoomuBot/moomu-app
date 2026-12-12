@@ -52,20 +52,53 @@
 .lp-button:hover svg:last-child { transform: translateX(3px); }
 
 .lp-hero { isolation: isolate; position: relative; padding: 58px 0 0; text-align: center; }
-.lp-scene {
+.lp-intro { position: relative; }
+.lp-glow {
   position: absolute;
-  inset: 0 0 auto;
-  top: max(0px, 240px - 16vw);
-  aspect-ratio: 880 / 340;
-  margin-inline: auto;
-  max-width: 1920px;
-  background: url('/apps/forest.webp') center top / 100% 100% no-repeat;
-  image-rendering: pixelated;
+  inset: -58px 0 auto;
+  height: calc(100% + 380px);
   z-index: -1;
+  pointer-events: none;
+  background: url('/apps/mist.webp') center / cover no-repeat;
+  mask-image: linear-gradient(transparent 2%, #0003 24%, #000d 60%, transparent 100%);
 }
-@media (min-width: 1921px) {
-  .lp-scene { mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent); }
+/* Keep the brightest wisps away from the text as they drift. */
+.lp-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 520px 35% at 50% 32%, #0e0f1199 30%, transparent);
 }
+.lp-closing .lp-glow::after {
+  background: radial-gradient(ellipse 500px 42% at 50% 48%, #0e0f1199 32%, transparent);
+}
+.lp-glow canvas { display: block; width: 100%; height: 100%; opacity: 0; }
+.lp-glow canvas.on { opacity: 1; }
+.lp-closing {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  padding: clamp(88px, 10vw, 148px) 20px clamp(104px, 12vw, 180px);
+  text-align: center;
+}
+.lp-closing .lp-glow {
+  inset: 0;
+  height: 100%;
+  mask-image: linear-gradient(transparent, #0002 25%, #0007 54%, #000c 76%, transparent);
+}
+.lp-watermark {
+  position: absolute;
+  top: 5%;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  z-index: -1;
+  color: rgb(255 255 255 / 3%);
+  font-size: min(23vw, 288px);
+  pointer-events: none;
+}
+.lp-closing h2 { font-size: clamp(36px, 4vw, 56px); }
+.lp-closing p { margin: 16px auto 26px; font-size: 18px; color: #d1d5d9; text-wrap: balance; }
 .lp-hero h1 em { font-style: normal; color: var(--mint); }
 .lp-hero p { margin: 18px auto 0; max-width: min(540px, 90%); font-size: 19px; color: #d1d5d9; text-wrap: balance; }
 .lp-actions { justify-content: center; gap: 12px; margin: 28px auto 0; }
@@ -166,9 +199,10 @@ html:has(.lp-viewer[open]) { overflow: hidden; }
   .lp-hero { padding-top: 32px; }
   .lp-hero h1 { font-size: clamp(40px,8vw,54px); max-width: 94%; margin-inline: auto; }
   .lp-hero p { max-width: min(90%,450px); margin-top: 16px; }
-  .lp-hero .lp-preview { margin-top: 90px; border-radius: 7px; box-shadow: 0 8px 24px #0004, 0 0 0 3px #b3efce14; }
+  .lp-intro .lp-glow { top: -32px; height: calc(100% + 224px); }
+  .lp-closing p { font-size: 16px; }
+  .lp-hero .lp-preview { margin-top: 46px; border-radius: 7px; box-shadow: 0 8px 24px #0004, 0 0 0 3px #b3efce14; }
   .lp-hero { overflow: clip; padding-bottom: 16px; }
-  .lp-scene { top: auto; bottom: calc((100vw - 40px)*.7297 + 106px - 38.636vw); }
   .lp-actions { margin-top: 24px; gap: 8px; }
   .lp-actions .lp-button { font-size: 15px; padding-inline: 12px; gap: 6px; }
   .lp-apps,.lp-support { grid-template-columns: 1fr; }
@@ -180,8 +214,6 @@ html:has(.lp-viewer[open]) { overflow: hidden; }
   .lp footer { gap: 0 16px; }
 }
 @media (max-width: 560px) {
-  .lp-scene { inset-inline: -9%; bottom: calc((100vw - 40px)*.7297 + 110px - 45.59vw); }
-  .lp-hero .lp-preview { margin-top: 106px; }
   .lp-hero h1 { max-width: min(96%,370px); font-size: clamp(44px,13vw,56px); line-height: 1; }
   .lp-hero h1 em { display: block; }
   .lp-features { grid-template-columns: 1fr; }
