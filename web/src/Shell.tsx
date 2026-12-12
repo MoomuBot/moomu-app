@@ -5,7 +5,7 @@
 // opens as a window over the page.
 
 import { Command } from 'cmdk';
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { api } from './api';
 import { AnnouncementsPage } from './announcements';
 import { ROLE_NAMES, useChannel } from './channel';
@@ -92,6 +92,9 @@ export function Shell({ path }: { path: string }) {
   const [folded, setFolded] = useState<string[]>(() => (readStore(FOLD_KEY) ?? '').split(',').filter(Boolean));
   const [quick, setQuick] = useState(false);
   const quickButton = useRef<HTMLButtonElement>(null);
+  // Keep a short, session-only page history. Never record queries or channel data.
+  const [recent, setRecent] = useState<Page[]>([]);
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   const [palette, setPalette] = useState(false);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -121,6 +124,9 @@ export function Shell({ path }: { path: string }) {
   }, [isSettings]);
 
   useEffect(() => {
+    if (page && !isSettings) {
+      setRecent(last => [page, ...last.filter(item => item.path !== page.path)].slice(0, 4));
+    }
     document.title = `${isSettings ? 'Settings' : page?.label ?? 'Not found'} · Moomu`;
     setQuick(false);
     setOpen(false);
@@ -246,8 +252,8 @@ export function Shell({ path }: { path: string }) {
           </button>
           <Link className="side-brand top-brand" href="/app" aria-label="Moomu home"><Logo small /></Link>
           <div className="crumbs"><Link href="/app">Dashboard</Link><Icon id="chevron" /><span>{page?.label ?? 'Page not found'}</span></div>
-          <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label="Search pages and actions">
-            <Icon id="search" /><span className="top-search-text">Search pages and actions</span><span className="kbd">Ctrl K</span>
+          <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label={`Search pages and actions ${shortcut}`} aria-haspopup="dialog" aria-expanded={palette}>
+            <Icon id="search" /><span className="top-search-text">Search pages and actions</span>{' '}<span className="kbd" aria-hidden="true">{shortcut}</span>
           </button>
           <div className="top-actions">
             {ch.can.moderate && (
@@ -295,28 +301,56 @@ export function Shell({ path }: { path: string }) {
           <View />
         </main>
       </div>
-      {palette && <Palette pages={PAGES} onClose={() => setPalette(false)} openSettings={(s) => setSettings(s)} />}
+      {palette && <Palette pages={PAGES} recent={recent.filter(p => p.path !== clean).slice(0, 3)} onClose={() => setPalette(false)} openSettings={(s) => setSettings(s)} />}
       {settings && <SettingsWindow section={settings} onSection={setSettings} onClose={closeSettings} />}
     </div>
   );
 }
 
 /** Jump to any page or run a common action by typing (cmdk). */
-function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): void; openSettings(s: SettingsSection): void }) {
+function Palette({ pages, recent, onClose, openSettings }: { pages: Page[]; recent: Page[]; onClose(): void; openSettings(s: SettingsSection): void }) {
   const ch = useChannel();
   const toast = useToast();
-  const go = (to: string) => { onClose(); navigate(to); scrollTo(0, 0); };
+  const modal = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState('');
+  useLayoutEffect(() => {
+    const node = modal.current!;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    node.showModal();
+    node.querySelector('input')?.focus();
+    return () => {
+      node.close();
+      document.body.style.overflow = overflow;
+    };
+  }, []);
+  const go = (to: string, target?: string) => {
+    onClose();
+    navigate(to);
+    scrollTo(0, 0);
+    if (target) requestAnimationFrame(() => {
+      const el = document.getElementById(target);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'center' });
+    });
+  };
   const s = ch.alerts;
   const alertAction = async (a: 'pause' | 'resume' | 'mute' | 'unmute' | 'skip', done: string) => {
     onClose();
     try { ch.setAlerts(await api.alert(ch.key, a)); toast(done); } catch (x) { toast(errorText(x), true); }
   };
-  const actions: { label: string; icon: string; run(): void; when: boolean }[] = [
+  const actions: { label: string; icon: string; run(): void; when: boolean; keywords?: string[] }[] = [
     { label: s?.paused ? 'Resume alerts' : 'Pause alerts', icon: s?.paused ? 'play' : 'pause', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.paused ? 'resume' : 'pause', s?.paused ? 'Alerts resumed' : 'Alerts paused') },
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
+    { label: 'Pending rewards', icon: 'gem', keywords: ['refund', 'queue', 'redemptions'], when: true, run: () => go('/app/activity?tab=pending') },
+    { label: 'Test a chat message', icon: 'shield', keywords: ['moderation', 'filters', 'rules'], when: true, run: () => go('/app/moderation', 'mod-try-text') },
+    { label: 'Banned words and sites', icon: 'shield', keywords: ['block', 'moderation'], when: true, run: () => go('/app/moderation?tab=lists') },
+    { label: 'Viewer balances', icon: 'gem', keywords: ['loyalty', 'points'], when: true, run: () => go('/app/points?tab=viewers') },
+    { label: 'Playback rules', icon: 'video', keywords: ['youtube', 'video requests'], when: true, run: () => go('/app/media?tab=rules') },
+    { label: 'Song history', icon: 'music', keywords: ['spotify', 'played'], when: true, run: () => go('/app/songs?tab=history') },
     ...['Timers', 'Counters', 'Quotes'].map(label => ({ label, icon: 'terminal', when: true, run: () => go('/app/commands?tab=' + label.toLowerCase()) })),
     { label: 'Points earning rules', icon: 'gem', when: true, run: () => go('/app/points?tab=earning') },
     { label: 'Song request rules', icon: 'music', when: true, run: () => go('/app/songs?tab=rules') },
@@ -330,30 +364,46 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },
     { label: 'Open Settings', icon: 'settings', when: true, run: () => { onClose(); openSettings('account'); } },
-    { label: 'Change theme', icon: 'palette', when: true, run: () => { onClose(); openSettings('appearance'); } },
+    { label: 'Change theme', keywords: ['appearance', 'dark', 'light'], icon: 'palette', when: true, run: () => { onClose(); openSettings('appearance'); } },
   ];
+  const showRecent = !query.trim() && recent.length > 0;
+  const pageItem = (p: Page) => (
+    <Command.Item key={p.path} value={p.label} keywords={[p.group]} onSelect={() => go(p.path)}>
+      <Icon id={p.icon} /><span>{p.label}</span><small>{p.group}</small>
+    </Command.Item>
+  );
   return (
-    <div className="palette-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <Command className="palette" label="Search" loop onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-        <div className="palette-input"><Icon id="search" /><Command.Input autoFocus placeholder="Search pages and actions" /></div>
+    <dialog ref={modal} aria-label="Search pages and actions" className="palette-scrim"
+      onCancel={e => { e.preventDefault(); onClose(); }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <Command className="palette" label="Search pages and actions" loop>
+        <div className="palette-input">
+          <Icon id="search" />
+          <Command.Input value={query} onValueChange={setQuery} placeholder="Search pages and actions" />
+          {/* Keep Enter on Close from activating the highlighted command. */}
+          <button className="icon-btn" type="button" onClick={onClose} aria-label="Close search"
+            onKeyDown={e => { if (e.key === 'Enter') e.stopPropagation(); }}><Icon id="x" /></button>
+        </div>
         <Command.List>
-          <Command.Empty>Nothing by that name.</Command.Empty>
+          <Command.Empty>No matches. Try “rewards”, “timers” or “theme”.</Command.Empty>
+          {showRecent && <Command.Group heading="Recent pages">{recent.map(pageItem)}</Command.Group>}
           <Command.Group heading="Pages">
-            {pages.map((p) => (
-              <Command.Item key={p.path} value={p.label} onSelect={() => go(p.path)}>
-                <Icon id={p.icon} />{p.label}
-              </Command.Item>
-            ))}
+            {pages.filter(p => !showRecent || !recent.includes(p)).map(pageItem)}
           </Command.Group>
           <Command.Group heading="Actions">
-            {actions.filter((a) => a.when).map((a) => (
-              <Command.Item key={a.label} value={a.label} onSelect={a.run}>
-                <Icon id={a.icon} />{a.label}
+            {actions.filter(a => a.when).map(a => (
+              <Command.Item key={a.label} value={a.label} keywords={a.keywords} onSelect={a.run}>
+                <Icon id={a.icon} /><span>{a.label}</span>
               </Command.Item>
             ))}
           </Command.Group>
         </Command.List>
+        <footer aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+          <span><kbd>Enter</kbd> Select</span>
+          <span><kbd>Esc</kbd> Close</span>
+        </footer>
       </Command>
-    </div>
+    </dialog>
   );
 }

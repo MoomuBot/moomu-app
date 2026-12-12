@@ -295,3 +295,35 @@ html[data-area="app"] .main {
   & .page:not(.home) .save-state-row {min-height:36px}
   & .page:not(.home) .save-state-row .faint {color:var(--muted);font:400 13px/20px var(--sans)}
 }
+
+html[data-area="app"] {
+  & .main .page:not(.home) .sect-head p a {
+    color:var(--accent-text);text-decoration:underline;text-underline-offset:3px;
+  }
+  & dialog.palette-scrim {
+    width:100%;height:100dvh;max-width:none;max-height:none;margin:0;
+    border:0;color:var(--ink);padding:clamp(12px,12dvh,120px) 0 0;
+  }
+  & dialog.palette-scrim:not([open]) {display:none}
+  & dialog.palette-scrim::backdrop {background:transparent}
+  & .palette-scrim .palette {width:min(600px,calc(100vw - 24px));border-radius:12px;background:var(--raised)}
+  & .palette .palette-input {gap:12px;height:62px;padding:0 12px 0 20px;border-bottom:1px solid var(--line)}
+  & .palette .palette-input input {min-width:0;color:var(--ink);font-size:16px}
+  & .palette .palette-input input:focus {outline:none}
+  & .palette .palette-input:focus-within > svg {color:var(--accent-text)}
+  & .palette .palette-input button {flex:none}
+  & .palette [cmdk-list] {max-height:min(450px,calc(85dvh - 122px));padding:6px 8px 10px;overscroll-behavior:contain;scrollbar-width:thin}
+  & .palette [cmdk-group-heading] {padding:12px 12px 6px;font:500 13px/20px var(--sans)}
+  & .palette [cmdk-item] {height:auto;min-height:44px;gap:12px;padding:10px 12px;border-radius:7px;font:400 15px/22px var(--sans)}
+  & .palette [cmdk-item] svg {width:17px;height:17px;flex:none}
+  & .palette [cmdk-item] small {margin-left:auto;color:var(--muted);font:400 13px var(--sans)}
+  & .palette [cmdk-item][data-selected=true] :is(svg,small) {color:var(--accent-text)}
+  & .palette footer {display:flex;gap:20px;padding:12px 18px;color:var(--muted);font-size:13px;background:var(--sidebar)}
+  & .palette footer span {display:flex;align-items:center;gap:5px}
+  & .palette kbd {padding:3px 6px;font:500 12px/16px var(--sans);background:var(--bar);color:var(--ink-2);border-radius:4px}
+}
+@media(max-width:580px),(pointer:coarse) {
+  html[data-area="app"] dialog.palette-scrim {padding-top:12px}
+  html[data-area="app"] .palette footer {display:none}
+  html[data-area="app"] .palette [cmdk-list] {max-height:min(48dvh,430px)}
+}

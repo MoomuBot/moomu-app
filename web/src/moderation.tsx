@@ -455,7 +455,7 @@ function TryBox({ draft }: { draft: ModSettings | null }) {
         <input id="mod-try-text" className="input" placeholder="Type a chat message" value={text} maxLength={500}
           autoComplete="off" spellCheck={false} onChange={(e) => { setText(e.target.value); setResult(null); }} />
         <div className="mod-try-row">
-          <Select<string> id="mod-try-as" className="sm" value={as} onChange={setAs}
+          <Select<string> id="mod-try-as" label="Chatter role" className="sm" value={as} onChange={setAs}
             options={TRY_AS.map((x) => ({ value: x.id, label: x.label }))} />
           <button className="btn sm" type="submit" disabled={!draft || !text.trim()}>Try</button>
         </div>
