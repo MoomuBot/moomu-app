@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { api, type DiscordPlatform, type DiscordSettings, type DiscordView } from './api';
 import { useChannel } from './channel';
+import { Select } from './dropdown';
 import { PageHead } from './pages';
 import { ArmedButton, Avatar, errorText, Gate, Icon, SaveState, Sect, Seg, Skel, Switch, timeOf, useAutosave, useToast } from './ui';
 import './discord.css';
@@ -16,6 +17,23 @@ const PLATFORMS: { id: DiscordPlatform; label: string }[] = [
   { id: 'twitch', label: 'Twitch' }, { id: 'kick', label: 'Kick' }, { id: 'youtube', label: 'YouTube' },
 ];
 const PLACEHOLDERS = ['{name}', '{title}', '{category}', '{platforms}', '{link}'];
+const ENDED_PLACEHOLDERS = [...PLACEHOLDERS, '{duration}'];
+
+function Placeholders({ list }: { list: string[] }) {
+  return <p className="field-hint">You can use {list.map((p, i) => <span key={p}><code>{p}</code>{i < list.length - 2 ? ', ' : i === list.length - 2 ? (list.length > 2 ? ', and ' : ' and ') : ''}</span>)}.</p>;
+}
+
+/** What the go-live post opens with, as Discord shows it. */
+function pingOf(view: DiscordView, s: DiscordSettings) {
+  if (s.mention === 'here' || s.mention === 'everyone') return `@${s.mention}`;
+  if (s.mention === 'role' && s.mentionRole) return '@' + (view.roles.find((r) => r.id === s.mentionRole)?.name ?? 'role');
+  if (s.mention === 'custom') {
+    return s.mentionCustom.trim()
+      .replace(/<@&(\d+)>/g, (_, id: string) => '@' + (view.roles.find((r) => r.id === id)?.name ?? 'role'))
+      .replace(/<@!?(\d+)>/g, '@someone');
+  }
+  return '';
+}
 /** What the preview shows for the parts only a real stream knows. */
 const EXAMPLE = { title: 'Your stream title', category: 'Just Chatting', minutes: 134 };
 
@@ -61,7 +79,8 @@ export function DiscordPage() {
             <Connection view={view} onView={setView} />
             <Gate on={ch.can.edit && view.connected} className="stack">
               <LivePost view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
-              <Recap settings={settings} onChange={(v) => s.set(v, true)} />
+              <Ended view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
+              <Recap view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
             </Gate>
           </div>
           <Preview view={view} settings={settings} />
@@ -138,62 +157,167 @@ function Connection({ view, onView }: { view: DiscordView; onView(v: DiscordView
   );
 }
 
-function LivePost({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange(v: DiscordSettings, now?: boolean): void }) {
-  const toggle = (p: DiscordPlatform) => {
-    const on = settings.platforms.includes(p);
-    if (on && settings.platforms.length === 1) return;
-    onChange({ ...settings, platforms: on ? settings.platforms.filter((x) => x !== p) : PLATFORMS.map((x) => x.id).filter((x) => x === p || settings.platforms.includes(x)) }, true);
-  };
+type Change = (v: DiscordSettings, now?: boolean) => void;
+
+/** A short line of the card's own words, empty meaning Moomu's. */
+function TextField({ id, label, value, on, onChange, hint }: { id: string; label: string; value: string; on: boolean; onChange(v: string): void; hint?: string }) {
   return (
-    <Sect title="When you go live" action={<Switch label="Post when you go live" on={settings.live} onChange={(v) => onChange({ ...settings, live: v }, true)} />}>
-      <div className={'gr dc-field' + (settings.live ? '' : ' dc-off')}>
+    <div className="dc-text">
+      <label className="t1" htmlFor={id}>{label}</label>
+      <input id={id} className="input" maxLength={100} disabled={!on} value={value} onChange={(e) => onChange(e.target.value)} />
+      {hint && <p className="field-hint">{hint}</p>}
+    </div>
+  );
+}
+
+function LivePost({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange: Change }) {
+  const on = settings.live;
+  const toggle = (p: DiscordPlatform) => {
+    const has = settings.platforms.includes(p);
+    if (has && settings.platforms.length === 1) return;
+    onChange({ ...settings, platforms: has ? settings.platforms.filter((x) => x !== p) : PLATFORMS.map((x) => x.id).filter((x) => x === p || settings.platforms.includes(x)) }, true);
+  };
+  const field = 'gr dc-field' + (on ? '' : ' dc-off');
+  return (
+    <Sect title="When you go live" action={<Switch label="Post when you go live" on={on} onChange={(v) => onChange({ ...settings, live: v }, true)} />}>
+      <div className={field}>
         <label className="t1" htmlFor="dc-message">Message</label>
-        <textarea id="dc-message" className="input" rows={2} maxLength={view.messageMax} disabled={!settings.live}
+        <textarea id="dc-message" className="input" rows={2} maxLength={view.messageMax} disabled={!on}
           value={settings.message} onChange={(e) => onChange({ ...settings, message: e.target.value })} />
-        <p className="field-hint">You can use {PLACEHOLDERS.map((p, i) => <span key={p}><code>{p}</code>{i < PLACEHOLDERS.length - 2 ? ', ' : i === PLACEHOLDERS.length - 2 ? ' and ' : ''}</span>)}.</p>
+        <Placeholders list={PLACEHOLDERS} />
       </div>
-      <div className={'gr dc-field' + (settings.live ? '' : ' dc-off')}>
+      <div className={field}>
         <div className="t1">Ping</div>
-        <Seg<DiscordSettings['mention']> small label="Who the post pings" disabled={!settings.live} value={settings.mention}
-          options={[{ id: 'none', label: 'Nobody' }, { id: 'here', label: '@here' }, { id: 'everyone', label: '@everyone' }]}
-          onChange={(v) => onChange({ ...settings, mention: v }, true)} />
+        <Seg<DiscordSettings['mention']> small label="Who the post pings" disabled={!on} value={settings.mention}
+          options={[{ id: 'none', label: 'Nobody' }, { id: 'here', label: '@here' }, { id: 'everyone', label: '@everyone' }, { id: 'role', label: 'A role' }, { id: 'custom', label: 'Custom' }]}
+          onChange={(v) => onChange({ ...settings, mention: v, mentionRole: v === 'role' ? settings.mentionRole || view.roles[0]?.id || '' : settings.mentionRole }, v !== 'custom')} />
+        {settings.mention === 'role' && <RolePicker view={view} settings={settings} onChange={onChange} />}
+        {settings.mention === 'custom' && (
+          <>
+            <input className="input" aria-label="Custom ping" maxLength={200} disabled={!on} placeholder="@Stream pings"
+              value={settings.mentionCustom} onChange={(e) => onChange({ ...settings, mentionCustom: e.target.value })} />
+            <p className="field-hint">Type one or more: @here, @everyone, or a role by its name, like @Stream pings. For a person, use &lt;@their user ID&gt;.</p>
+          </>
+        )}
       </div>
-      <div className={'gr dc-field' + (settings.live ? '' : ' dc-off')}>
+      <div className={field}>
+        <div className="t1">Headline</div>
+        <Seg<DiscordSettings['headline']> small label="The post's headline" disabled={!on} value={settings.headline}
+          options={[{ id: 'title', label: 'Stream title' }, { id: 'custom', label: 'Your own' }, { id: 'none', label: 'None' }]}
+          onChange={(v) => onChange({ ...settings, headline: v }, v !== 'custom')} />
+        {settings.headline === 'custom' && (
+          <input className="input" aria-label="Headline text" maxLength={100} disabled={!on} placeholder="{name} is live"
+            value={settings.headlineText} onChange={(e) => onChange({ ...settings, headlineText: e.target.value })} />
+        )}
+        <p className="field-hint">{settings.headline === 'title' ? 'Long titles are shortened to fit, at a word.' : settings.headline === 'custom' ? 'The same placeholders work here.' : 'The card starts with your name and category.'}</p>
+      </div>
+      <div className={field}>
         <div className="t1" id="dc-platforms">Announce going live on</div>
         <div className="dc-chips" role="group" aria-labelledby="dc-platforms">
           {PLATFORMS.map((p) => (
-            <button key={p.id} type="button" className="chip" aria-pressed={settings.platforms.includes(p.id)} disabled={!settings.live} onClick={() => toggle(p.id)}>
+            <button key={p.id} type="button" className="chip" aria-pressed={settings.platforms.includes(p.id)} disabled={!on} onClick={() => toggle(p.id)}>
               <Icon id={p.id} />{p.label}
             </button>
           ))}
         </div>
         <p className="field-hint">Going live on a second platform during the same stream adds it to the post rather than posting again.</p>
       </div>
-    </Sect>
-  );
-}
-
-function Recap({ settings, onChange }: { settings: DiscordSettings; onChange(v: DiscordSettings): void }) {
-  return (
-    <Sect title="When you finish" action={<Switch label="Post a recap" on={settings.recap} onChange={(v) => onChange({ ...settings, recap: v })} />}
-      foot="The go-live post turns grey with how long you streamed. A recap with your numbers follows it, five minutes after the stream ends, so a dropped connection is not an end.">
-      <div className={'gr dc-field' + (settings.recap ? '' : ' dc-off')}>
-        <div className="t1">Skip the recap for streams under</div>
-        <Seg<number> small label="Shortest stream that gets a recap" disabled={!settings.recap} value={settings.recapMinMinutes}
-          options={[{ id: 0, label: 'No limit' }, { id: 10, label: '10 min' }, { id: 30, label: '30 min' }, { id: 60, label: '1 hour' }]}
-          onChange={(v) => onChange({ ...settings, recapMinMinutes: v })} />
+      <div className={field + ' dc-texts'}>
+        <TextField id="dc-watch" label="Links label" value={settings.watchLabel} on={on} onChange={(v) => onChange({ ...settings, watchLabel: v })} />
+        <TextField id="dc-live-foot" label="Footer" value={settings.liveFooter} on={on} onChange={(v) => onChange({ ...settings, liveFooter: v })} />
       </div>
     </Sect>
   );
 }
 
+function RolePicker({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange: Change }) {
+  if (view.roles.length > 0) {
+    return (
+      <Select<string> label="Role to ping" value={settings.mentionRole} disabled={!settings.live} placeholder="Pick a role"
+        options={view.roles.map((r) => ({ value: r.id, label: r.name }))}
+        onChange={(v) => onChange({ ...settings, mentionRole: v }, true)} />
+    );
+  }
+  return (
+    <>
+      <label className="t1" htmlFor="dc-role">Role ID</label>
+      <input id="dc-role" className="input" inputMode="numeric" disabled={!settings.live} value={settings.mentionRole}
+        onChange={(e) => onChange({ ...settings, mentionRole: e.target.value.replace(/\D/g, '') })} />
+      <p className="field-hint">
+        {view.addBotUrl
+          ? <><a href={view.addBotUrl} target="_blank" rel="noreferrer">Add Moomu to your server</a> to pick from your roles, or paste a role ID. </>
+          : null}
+        In Discord, turn on Developer Mode in Advanced settings, then right-click the role and choose Copy Role ID.
+      </p>
+    </>
+  );
+}
+
+function Ended({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange: Change }) {
+  const on = settings.ended && settings.live;
+  const field = 'gr dc-field' + (on ? '' : ' dc-off');
+  return (
+    <Sect title="When the stream ends" action={<Switch label="Update the post when the stream ends" on={settings.ended} disabled={!settings.live} onChange={(v) => onChange({ ...settings, ended: v }, true)} />}
+      foot="The go-live post turns grey five minutes after the stream ends, so a dropped connection is not an end. Off leaves the post as it was.">
+      <div className={field}>
+        <label className="t1" htmlFor="dc-ended">Message</label>
+        <textarea id="dc-ended" className="input" rows={2} maxLength={view.messageMax} disabled={!on}
+          value={settings.endedMessage} onChange={(e) => onChange({ ...settings, endedMessage: e.target.value })} />
+        <Placeholders list={ENDED_PLACEHOLDERS} />
+      </div>
+      <div className={field + ' dc-texts'}>
+        <TextField id="dc-ended-desc" label="Card text" value={settings.endedDescription} on={on} onChange={(v) => onChange({ ...settings, endedDescription: v })} />
+        <TextField id="dc-ended-foot" label="Footer" value={settings.endedFooter} on={on} onChange={(v) => onChange({ ...settings, endedFooter: v })} />
+      </div>
+    </Sect>
+  );
+}
+
+function Recap({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange: Change }) {
+  const on = settings.recap;
+  const field = 'gr dc-field' + (on ? '' : ' dc-off');
+  return (
+    <Sect title="Recap" action={<Switch label="Post a recap" on={on} onChange={(v) => onChange({ ...settings, recap: v }, true)} />}
+      foot="A new post with your numbers and who to thank, five minutes after the stream ends.">
+      <div className={field}>
+        <label className="t1" htmlFor="dc-recap">Message</label>
+        <textarea id="dc-recap" className="input" rows={2} maxLength={view.messageMax} disabled={!on}
+          value={settings.recapMessage} onChange={(e) => onChange({ ...settings, recapMessage: e.target.value })} />
+        <Placeholders list={ENDED_PLACEHOLDERS} />
+      </div>
+      <div className={field + ' dc-texts'}>
+        <TextField id="dc-recap-title" label="Title" value={settings.recapTitle} on={on} onChange={(v) => onChange({ ...settings, recapTitle: v })} />
+        <TextField id="dc-thanks" label="Thanks label" value={settings.thanksLabel} on={on} onChange={(v) => onChange({ ...settings, thanksLabel: v })} />
+      </div>
+      <div className={field}>
+        <div className="t1">Skip the recap for streams under</div>
+        <Seg<number> small label="Shortest stream that gets a recap" disabled={!on} value={settings.recapMinMinutes}
+          options={[{ id: 0, label: 'No limit' }, { id: 10, label: '10 min' }, { id: 30, label: '30 min' }, { id: 60, label: '1 hour' }]}
+          onChange={(v) => onChange({ ...settings, recapMinMinutes: v }, true)} />
+      </div>
+    </Sect>
+  );
+}
+
+/** "Twitch", "Twitch and Kick", "Twitch, Kick, and YouTube", as moomu_core::discord::platform_list. */
+function listOf(names: string[]) {
+  if (names.length < 3) return names.join(' and ');
+  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
+}
+
 /** The same filling as moomu_core::discord::fill. */
-function fill(template: string, name: string, platforms: string[]) {
-  const list = platforms.length < 2 ? platforms.join('') : `${platforms.slice(0, -1).join(', ')} and ${platforms[platforms.length - 1]}`;
+function fill(template: string, name: string, platforms: string[], duration = '') {
   return template
     .replaceAll('{name}', name).replaceAll('{title}', EXAMPLE.title).replaceAll('{category}', EXAMPLE.category)
-    .replaceAll('{platforms}', list).replaceAll('{link}', 'twitch.tv/…')
+    .replaceAll('{platforms}', listOf(platforms)).replaceAll('{link}', 'twitch.tv/…').replaceAll('{duration}', duration)
     .split(/\s+/).filter(Boolean).join(' ');
+}
+
+/** The card's headline, as moomu_core::discord::headline. */
+function headlineOf(s: DiscordSettings, name: string, platforms: string[]) {
+  if (s.headline === 'none') return '';
+  if (s.headline === 'custom' && s.headlineText.trim()) return fill(s.headlineText, name, platforms);
+  return EXAMPLE.title;
 }
 
 function Preview({ view, settings }: { view: DiscordView; settings: DiscordSettings }) {
@@ -201,10 +325,13 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
   const [stage, setStage] = useState<Stage>('live');
   const names = PLATFORMS.filter((p) => settings.platforms.includes(p.id));
   const labels = names.map((p) => p.label);
-  const mention = settings.mention === 'none' ? '' : `@${settings.mention} `;
+  const mention = pingOf(view, settings);
   const poster = view.name || 'Moomu';
   const time = timeOf(Date.now());
-  const ended = stage !== 'live';
+  // With the ended update off, the go-live post stays as it was.
+  const ended = stage === 'ended' && settings.ended;
+  const headline = headlineOf(settings, ch.name, labels);
+  const took = '2h 14m';
 
   return (
     <aside className="dc-preview" aria-label="Preview of the Discord post">
@@ -217,46 +344,49 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
         <p className="dc-none">{stage === 'recap' ? 'Recaps are off, so nothing is posted after the stream.' : 'Go-live posts are off, so nothing is posted when you go live.'}</p>
       ) : (
       <div className="dc-msg">
-        <span className="dc-bot" aria-hidden="true"><Icon id="discord" /></span>
+        <img className="dc-bot" src="/moomubot.png" alt="" width={40} height={40} />
         <div className="dc-body">
           <div className="dc-who"><b>{poster}</b><span className="dc-app">App</span><span className="dc-time">Today at {time}</span></div>
           {stage === 'recap' ? (
+            <>
+            {settings.recapMessage && <p className="dc-content">{fill(settings.recapMessage, ch.name, labels, took)}</p>}
             <div className="dc-embed">
               <div className="dc-author"><Avatar name={ch.name} url={ch.avatar} /><span>{ch.name}</span></div>
-              <div className="dc-title">Stream recap</div>
-              <p className="dc-desc">2h 14m on {labels.join(' and ') || 'Twitch'} · {EXAMPLE.category}</p>
+              <div className="dc-title">{settings.recapTitle || 'Stream recap'}</div>
+              <p className="dc-desc">{took} on {listOf(labels) || 'Twitch'} · {EXAMPLE.category}</p>
               <div className="dc-fields">
                 {[['Peak viewers', '128'], ['New followers', '24'], ['New subs', '6'], ['Chat messages', '1,912'], ['Chatters', '87'], ['Raids', '1 (32 raiders)']].map(([k, v]) => (
                   <div key={k}><span className="dc-k">{k}</span><span className="dc-v">{v}</span></div>
                 ))}
               </div>
-              <div className="dc-k">Thanks to</div>
+              <div className="dc-k">{settings.thanksLabel || 'Thanks to'}</div>
               <p className="dc-v">Most chat: <b>a regular</b> (214 messages)</p>
-              <p className="dc-foot">{EXAMPLE.title} · Today at {time}</p>
+              <p className="dc-foot">{headline ? `${headline} · ` : ''}Today at {time}</p>
             </div>
+            </>
           ) : (
             <>
               {ended
-                ? <p className="dc-content">{ch.name} was live.</p>
+                ? settings.endedMessage && <p className="dc-content">{fill(settings.endedMessage, ch.name, labels, took)}</p>
                 : <p className="dc-content">{mention && <span className="dc-ping">{mention}</span>}{fill(settings.message, ch.name, labels)}</p>}
               <div className={'dc-embed' + (ended ? ' ended' : '')}>
                 <div className="dc-author"><Avatar name={ch.name} url={ch.avatar} /><span>{ch.name}</span></div>
-                <div className="dc-title link">{EXAMPLE.title}</div>
+                {headline && <div className={'dc-title' + (ended ? '' : ' link')}>{headline}</div>}
                 {ended
-                  ? <p className="dc-desc">Streamed for 2h 14m on {labels.join(' and ') || 'Twitch'}</p>
+                  ? <p className="dc-desc">{fill(settings.endedDescription || 'Streamed for {duration} on {platforms}', ch.name, labels.length ? labels : ['Twitch'], took)}</p>
                   : <>
                     <p className="dc-desc">{EXAMPLE.category}</p>
-                    <span className="dc-k">Watch on</span>
+                    <span className="dc-k">{settings.watchLabel || 'Watch on'}</span>
                     <p className="dc-v">{names.map((p, i) => <span key={p.id}>{i > 0 && '  ·  '}<span className="dc-a">{p.label}</span></span>)}</p>
                   </>}
-                <p className="dc-foot">{ended ? 'Stream ended' : 'Live now'} · Today at {time}</p>
+                <p className="dc-foot">{ended ? settings.endedFooter || 'Stream ended' : settings.liveFooter || 'Live now'} · Today at {time}</p>
               </div>
             </>
           )}
         </div>
       </div>
       )}
-      <p className="field-hint">Your title and numbers fill in from the real stream.</p>
+      <p className="field-hint">{stage === 'ended' && !settings.ended && settings.live ? 'The ended update is off, so the go-live post stays like this. ' : ''}Your title and numbers fill in from the real stream.</p>
     </aside>
   );
 }

@@ -463,7 +463,10 @@ export interface Song { id: number; track: string; videoId: string; title: strin
 export interface NowPlaying { track: string; title: string; author: string; durationMs: number; positionMs: number; playing: boolean; requestId: number | null; at: number }
 export type DiscordPlatform = 'twitch' | 'kick' | 'youtube';
 export interface DiscordSettings {
-  live: boolean; message: string; mention: 'none' | 'here' | 'everyone';
+  live: boolean; message: string; mention: 'none' | 'here' | 'everyone' | 'role' | 'custom'; mentionRole: string; mentionCustom: string;
+  headline: 'title' | 'custom' | 'none'; headlineText: string;
+  ended: boolean; endedMessage: string; recapMessage: string;
+  liveFooter: string; watchLabel: string; endedDescription: string; endedFooter: string; recapTitle: string; thanksLabel: string;
   platforms: DiscordPlatform[]; recap: boolean; recapMinMinutes: number;
 }
 export interface DiscordView {
@@ -471,6 +474,7 @@ export interface DiscordView {
   settings: DiscordSettings; error: string | null;
   last: { kind: 'live' | 'recap' | 'test'; at: number } | null;
   live: DiscordPlatform[]; messageMax: number;
+  roles: { id: string; name: string; color: number }[]; addBotUrl: string | null;
 }
 export interface SpotifyLink { ready: boolean; name: string | null; needsPremium: boolean; needsReconnect: boolean }
 export interface BannedSong { track: string; title: string; author: string }

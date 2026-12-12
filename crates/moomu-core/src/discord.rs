@@ -29,6 +29,20 @@ pub const STALE_MS: i64 = 36 * 3_600_000;
 pub const PLATFORMS: [Platform; 3] = [Platform::Twitch, Platform::Kick, Platform::Youtube];
 
 pub const DEFAULT_MESSAGE: &str = "{name} is live! {title}";
+pub const DEFAULT_ENDED: &str = "{name} was live for {duration}.";
+pub const DEFAULT_RECAP: &str = "Thanks for hanging out! Here's how {name}'s stream went.";
+pub const DEFAULT_LIVE_FOOTER: &str = "Live now";
+pub const DEFAULT_WATCH_LABEL: &str = "Watch on";
+pub const DEFAULT_ENDED_DESCRIPTION: &str = "Streamed for {duration} on {platforms}";
+pub const DEFAULT_ENDED_FOOTER: &str = "Stream ended";
+pub const DEFAULT_RECAP_TITLE: &str = "Stream recap";
+pub const DEFAULT_THANKS_LABEL: &str = "Thanks to";
+/// The longest card label (a footer, a field name, the recap's title).
+pub const LABEL_MAX: usize = 100;
+/// Stream titles longer than this are cut, at a word, for the card's headline.
+pub const HEADLINE_MAX: usize = 100;
+/// The longest custom ping.
+pub const CUSTOM_PING_MAX: usize = 200;
 
 /// Who the go-live post pings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -40,6 +54,24 @@ pub enum Mention {
     Here,
     /// `@everyone`.
     Everyone,
+    /// One role, `mention_role`.
+    Role,
+    /// What the streamer typed in `mention_custom`: any mix of `@here`,
+    /// `@everyone`, `<@user id>` and `<@&role id>`.
+    Custom,
+}
+
+/// The card's headline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Headline {
+    /// The stream's title, cut to fit.
+    #[default]
+    Title,
+    /// `headline_text`, with the message placeholders.
+    Custom,
+    /// No headline.
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +83,28 @@ pub struct DiscordSettings {
     /// `{platforms}` and `{link}`.
     pub message: String,
     pub mention: Mention,
+    /// The role's id when `mention` is a role.
+    pub mention_role: String,
+    /// The ping when `mention` is custom.
+    pub mention_custom: String,
+    /// Change the go-live post when the stream ends (grey, with how long it
+    /// ran). Off leaves the post as it was.
+    pub ended: bool,
+    pub headline: Headline,
+    pub headline_text: String,
+    /// The card's own words. Each falls back to Moomu's when left empty.
+    pub live_footer: String,
+    pub watch_label: String,
+    /// With the message placeholders and `{duration}`.
+    pub ended_description: String,
+    pub ended_footer: String,
+    pub recap_title: String,
+    pub thanks_label: String,
+    /// The text the go-live post changes to once the stream ended, with the
+    /// same placeholders and `{duration}`. Empty leaves just the card.
+    pub ended_message: String,
+    /// The text above the recap card, placeholders as `ended_message`.
+    pub recap_message: String,
     /// Platforms whose going live is announced.
     pub platforms: Vec<Platform>,
     /// Post a recap when the stream ends.
@@ -65,6 +119,19 @@ impl Default for DiscordSettings {
             live: true,
             message: DEFAULT_MESSAGE.into(),
             mention: Mention::None,
+            mention_role: String::new(),
+            mention_custom: String::new(),
+            ended: true,
+            headline: Headline::Title,
+            headline_text: String::new(),
+            live_footer: DEFAULT_LIVE_FOOTER.into(),
+            watch_label: DEFAULT_WATCH_LABEL.into(),
+            ended_description: DEFAULT_ENDED_DESCRIPTION.into(),
+            ended_footer: DEFAULT_ENDED_FOOTER.into(),
+            recap_title: DEFAULT_RECAP_TITLE.into(),
+            thanks_label: DEFAULT_THANKS_LABEL.into(),
+            ended_message: DEFAULT_ENDED.into(),
+            recap_message: DEFAULT_RECAP.into(),
             platforms: PLATFORMS.to_vec(),
             recap: true,
             recap_min_minutes: 10,
@@ -75,7 +142,49 @@ impl Default for DiscordSettings {
 impl DiscordSettings {
     /// Keep what was sent within bounds.
     pub fn clean(mut self) -> Self {
-        self.message = self.message.trim().chars().take(MESSAGE_MAX).collect();
+        let cut = |m: &str| m.trim().chars().take(MESSAGE_MAX).collect::<String>();
+        self.message = cut(&self.message);
+        self.ended_message = cut(&self.ended_message);
+        self.recap_message = cut(&self.recap_message);
+        let label = |m: &str, or: &str| {
+            let m: String = m.trim().chars().take(LABEL_MAX).collect();
+            if m.is_empty() {
+                or.to_string()
+            } else {
+                m
+            }
+        };
+        self.live_footer = label(&self.live_footer, DEFAULT_LIVE_FOOTER);
+        self.watch_label = label(&self.watch_label, DEFAULT_WATCH_LABEL);
+        self.ended_description = label(&self.ended_description, DEFAULT_ENDED_DESCRIPTION);
+        self.ended_footer = label(&self.ended_footer, DEFAULT_ENDED_FOOTER);
+        self.recap_title = label(&self.recap_title, DEFAULT_RECAP_TITLE);
+        self.thanks_label = label(&self.thanks_label, DEFAULT_THANKS_LABEL);
+        self.mention_custom = self
+            .mention_custom
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(CUSTOM_PING_MAX)
+            .collect();
+        self.headline_text = self.headline_text.trim().chars().take(LABEL_MAX).collect();
+        if self.headline == Headline::Custom && self.headline_text.is_empty() {
+            self.headline = Headline::Title;
+        }
+        if self.mention == Mention::Custom && self.mention_custom.is_empty() {
+            self.mention = Mention::None;
+        }
+        self.mention_role = self.mention_role.trim().to_string();
+        let role_ok = !self.mention_role.is_empty()
+            && self.mention_role.len() <= 24
+            && self.mention_role.bytes().all(|b| b.is_ascii_digit());
+        if !role_ok {
+            self.mention_role.clear();
+            if self.mention == Mention::Role {
+                self.mention = Mention::None;
+            }
+        }
         self.platforms = PLATFORMS
             .into_iter()
             .filter(|p| self.platforms.contains(p))
@@ -170,14 +279,43 @@ fn iso(ms: i64) -> Option<String> {
         .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }
 
-/// "Twitch", "Twitch and Kick", "Twitch, Kick and YouTube".
+/// "Twitch", "Twitch and Kick", "Twitch, Kick, and YouTube".
 pub fn platform_list(spots: &[Spot]) -> String {
     let names: Vec<&str> = spots.iter().map(|s| s.platform.label()).collect();
     match names.as_slice() {
         [] => String::new(),
         [one] => (*one).into(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
+}
+
+/// Who a custom ping reaches: `allowed_mentions` for the users, roles,
+/// `@here` and `@everyone` it names. Anything else in it is plain text.
+pub fn custom_allowed(ping: &str) -> Value {
+    let mut users: Vec<String> = Vec::new();
+    let mut roles: Vec<String> = Vec::new();
+    let mut rest = ping;
+    while let Some(i) = rest.find("<@") {
+        rest = &rest[i + 2..];
+        let (is_role, body) = match rest.as_bytes().first() {
+            Some(b'&') => (true, &rest[1..]),
+            Some(b'!') => (false, &rest[1..]),
+            _ => (false, rest),
+        };
+        let digits: String = body.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() && digits.len() <= 24 && body[digits.len()..].starts_with('>') {
+            let list = if is_role { &mut roles } else { &mut users };
+            if !list.contains(&digits) && list.len() < 100 {
+                list.push(digits);
+            }
+        }
+    }
+    let mut parse: Vec<&str> = Vec::new();
+    if ping.contains("@everyone") || ping.contains("@here") {
+        parse.push("everyone");
+    }
+    json!({ "parse": parse, "users": users, "roles": roles })
 }
 
 /// "2h 14m", "45m", "under a minute".
@@ -194,6 +332,11 @@ pub fn duration(ms: i64) -> String {
 /// Fill the go-live message. Links are wrapped in `<>` so Discord does not
 /// add its own preview under Moomu's card.
 pub fn fill(template: &str, live: &Live) -> String {
+    fill_ended(template, live, "")
+}
+
+/// [`fill`] with `{duration}`, for the ended post and the recap.
+pub fn fill_ended(template: &str, live: &Live, duration: &str) -> String {
     let link = live
         .spots
         .first()
@@ -204,7 +347,8 @@ pub fn fill(template: &str, live: &Live) -> String {
         .replace("{title}", &live.title)
         .replace("{category}", &live.category)
         .replace("{platforms}", &platform_list(&live.spots))
-        .replace("{link}", &link);
+        .replace("{link}", &link)
+        .replace("{duration}", duration);
     // A placeholder left empty can leave stray spaces.
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -226,45 +370,73 @@ fn watch_links(spots: &[Spot]) -> String {
         .join("  ·  ")
 }
 
-fn title_of(live: &Live) -> String {
-    let t = live.title.trim();
-    let t = if t.is_empty() {
-        format!("{} is live", live.name)
-    } else {
-        t.to_string()
+/// Cut `text` to `max` characters at a word, with an ellipsis when cut.
+pub fn shorten(text: &str, max: usize) -> String {
+    let t = text.trim();
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    let cut: String = t.chars().take(max.saturating_sub(1)).collect();
+    let at_word = match cut.rfind(char::is_whitespace) {
+        Some(i) if i > max / 2 => &cut[..i],
+        _ => cut.as_str(),
     };
-    t.chars().take(256).collect()
+    format!(
+        "{}…",
+        at_word.trim_end_matches(|c: char| c.is_whitespace() || ",.;:-–|".contains(c))
+    )
+}
+
+/// The card's headline, or None for no headline.
+pub fn headline(s: &DiscordSettings, live: &Live) -> Option<String> {
+    match s.headline {
+        Headline::None => None,
+        Headline::Custom => {
+            Some(shorten(&fill(&s.headline_text, live), 256)).filter(|h| !h.is_empty())
+        }
+        Headline::Title => {
+            let t = live.title.trim();
+            Some(if t.is_empty() {
+                format!("{} is live", live.name)
+            } else {
+                shorten(t, HEADLINE_MAX)
+            })
+        }
+    }
 }
 
 /// The go-live post: Moomu's card, with the streamer's message above it.
 pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
-    let mut content = fill(&s.message, live);
-    let parse: Vec<&str> = match s.mention {
-        Mention::None => vec![],
-        Mention::Here => {
-            content = format!("@here {content}");
-            vec!["everyone"]
-        }
-        Mention::Everyone => {
-            content = format!("@everyone {content}");
-            vec!["everyone"]
-        }
+    let text = fill(&s.message, live);
+    let (ping, allowed) = match s.mention {
+        Mention::None => (String::new(), json!({ "parse": [] })),
+        Mention::Here => ("@here".into(), json!({ "parse": ["everyone"] })),
+        Mention::Everyone => ("@everyone".into(), json!({ "parse": ["everyone"] })),
+        Mention::Role if !s.mention_role.is_empty() => (
+            format!("<@&{}>", s.mention_role),
+            json!({ "parse": [], "roles": [s.mention_role] }),
+        ),
+        Mention::Role => (String::new(), json!({ "parse": [] })),
+        Mention::Custom => (s.mention_custom.clone(), custom_allowed(&s.mention_custom)),
     };
+    let content = format!("{ping} {text}");
     let mut embed = json!({
         "author": author(live),
-        "title": title_of(live),
         "color": LIVE_COLOR,
-        "footer": { "text": "Live now" },
+        "footer": { "text": s.live_footer },
     });
-    if let Some(first) = live.spots.first() {
-        embed["url"] = json!(first.url);
+    if let Some(h) = headline(s, live) {
+        embed["title"] = json!(h);
+        if let Some(first) = live.spots.first() {
+            embed["url"] = json!(first.url);
+        }
     }
     if !live.category.is_empty() {
         embed["description"] = json!(live.category);
     }
     let links = watch_links(&live.spots);
     if !links.is_empty() {
-        embed["fields"] = json!([{ "name": "Watch on", "value": links }]);
+        embed["fields"] = json!([{ "name": s.watch_label, "value": links }]);
     }
     if let Some(t) = iso(live.started_at) {
         embed["timestamp"] = json!(t);
@@ -272,29 +444,39 @@ pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
     json!({
         "content": content.trim(),
         "embeds": [embed],
-        "allowed_mentions": { "parse": parse },
+        "allowed_mentions": allowed,
     })
+}
+
+/// The go-live post as it is edited when another platform joins: the same
+/// text without the ping, since an edit pings nobody and the ping would only
+/// show as text.
+pub fn live_edit(s: &DiscordSettings, live: &Live) -> Value {
+    let quiet = DiscordSettings {
+        mention: Mention::None,
+        ..s.clone()
+    };
+    live_post(&quiet, live)
 }
 
 /// The go-live post once the stream is over: grey, with how long it ran.
 /// Editing a post pings nobody.
-pub fn ended_post(live: &Live, ended_at: i64) -> Value {
+pub fn ended_post(s: &DiscordSettings, live: &Live, ended_at: i64) -> Value {
+    let took = duration(ended_at - live.started_at);
     let mut embed = json!({
         "author": author(live),
-        "title": title_of(live),
         "color": ENDED_COLOR,
-        "description": format!(
-            "Streamed for {} on {}",
-            duration(ended_at - live.started_at),
-            platform_list(&live.spots)
-        ),
-        "footer": { "text": "Stream ended" },
+        "description": fill_ended(&s.ended_description, live, &took),
+        "footer": { "text": s.ended_footer },
     });
+    if let Some(h) = headline(s, live) {
+        embed["title"] = json!(h);
+    }
     if let Some(t) = iso(ended_at) {
         embed["timestamp"] = json!(t);
     }
     json!({
-        "content": format!("{} was live.", live.name),
+        "content": fill_ended(&s.ended_message, live, &took),
         "embeds": [embed],
         "allowed_mentions": { "parse": [] },
     })
@@ -430,7 +612,7 @@ fn thanks(r: &RecapNumbers) -> Vec<String> {
 }
 
 /// The recap posted after the stream.
-pub fn recap_post(live: &Live, ended_at: i64, r: &RecapNumbers) -> Value {
+pub fn recap_post(s: &DiscordSettings, live: &Live, ended_at: i64, r: &RecapNumbers) -> Value {
     let mut desc = format!(
         "{} on {}",
         duration(ended_at - live.started_at),
@@ -445,22 +627,29 @@ pub fn recap_post(live: &Live, ended_at: i64, r: &RecapNumbers) -> Value {
         .collect();
     let t = thanks(r);
     if !t.is_empty() {
-        fields.push(json!({ "name": "Thanks to", "value": t.join("\n"), "inline": false }));
+        fields.push(json!({ "name": s.thanks_label, "value": t.join("\n"), "inline": false }));
     }
     let mut embed = json!({
         "author": author(live),
-        "title": "Stream recap",
+        "title": s.recap_title,
         "description": desc,
         "color": LIVE_COLOR,
         "fields": fields,
     });
-    if !live.title.trim().is_empty() {
-        embed["footer"] = json!({ "text": live.title.chars().take(200).collect::<String>() });
+    if let Some(h) = headline(s, live)
+        .filter(|_| !live.title.trim().is_empty() || s.headline == Headline::Custom)
+    {
+        embed["footer"] = json!({ "text": h });
     }
     if let Some(t) = iso(ended_at) {
         embed["timestamp"] = json!(t);
     }
-    json!({ "embeds": [embed], "allowed_mentions": { "parse": [] } })
+    let took = duration(ended_at - live.started_at);
+    json!({
+        "content": fill_ended(&s.recap_message, live, &took),
+        "embeds": [embed],
+        "allowed_mentions": { "parse": [] },
+    })
 }
 
 /// The stream as Moomu follows it across platforms, kept between events.
@@ -561,6 +750,40 @@ mod tests {
     }
 
     #[test]
+    fn headlines() {
+        let long = "Ranked grind with friends until we hit Diamond, then chill games, then a giveaway at the end, come hang";
+        let l = Live {
+            title: long.into(),
+            ..live()
+        };
+        let s = DiscordSettings::default();
+        let h = headline(&s, &l).unwrap();
+        assert!(h.ends_with('…') && h.chars().count() <= HEADLINE_MAX, "{h}");
+        assert!(long.starts_with(h.trim_end_matches('…')));
+        let custom = DiscordSettings {
+            headline: Headline::Custom,
+            headline_text: "{name} is on!".into(),
+            ..Default::default()
+        };
+        assert_eq!(live_post(&custom, &l)["embeds"][0]["title"], "Haru is on!");
+        let none = DiscordSettings {
+            headline: Headline::None,
+            ..Default::default()
+        };
+        let p = live_post(&none, &l);
+        assert!(p["embeds"][0].get("title").is_none());
+        assert!(p["embeds"][0].get("url").is_none());
+        assert_eq!(
+            platform_list(&[
+                spot(Platform::Twitch),
+                spot(Platform::Kick),
+                spot(Platform::Youtube)
+            ]),
+            "Twitch, Kick, and YouTube"
+        );
+    }
+
+    #[test]
     fn webhook_links() {
         let t = "abcdefghijklmnopqrstuvwxyz_ABCDEFG-123456";
         let ok = format!("https://discord.com/api/webhooks/123456789012345678/{t}");
@@ -614,8 +837,51 @@ mod tests {
         assert_eq!(loud["allowed_mentions"]["parse"], json!(["everyone"]));
         assert_eq!(loud["embeds"][0]["url"], "https://example.test/twitch");
         // Editing never pings.
+        let quiet_edit = live_edit(&s, &l);
+        assert_eq!(quiet_edit["allowed_mentions"]["parse"], json!([]));
+        assert!(quiet_edit["content"].as_str().unwrap().starts_with("Haru"));
+        let ended = ended_post(&s, &l, l.started_at + 90 * 60_000);
+        assert_eq!(ended["allowed_mentions"]["parse"], json!([]));
+        assert_eq!(ended["content"], "Haru was live for 1h 30m.");
+        let role = DiscordSettings {
+            mention: Mention::Role,
+            mention_role: "123456789".into(),
+            ..Default::default()
+        }
+        .clean();
+        let pinged = live_post(&role, &l);
+        assert!(pinged["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("<@&123456789> Haru"));
         assert_eq!(
-            ended_post(&l, l.started_at)["allowed_mentions"]["parse"],
+            pinged["allowed_mentions"],
+            json!({ "parse": [], "roles": ["123456789"] })
+        );
+        let bad = DiscordSettings {
+            mention: Mention::Role,
+            mention_role: "<@&1>".into(),
+            ..Default::default()
+        }
+        .clean();
+        assert_eq!(bad.mention, Mention::None);
+        let custom = DiscordSettings {
+            mention: Mention::Custom,
+            mention_custom: "  <@&42>   <@!7> <@9> @here <@&x> ".into(),
+            ..Default::default()
+        }
+        .clean();
+        let p = live_post(&custom, &l);
+        assert!(p["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("<@&42> <@!7> <@9> @here <@&x> Haru"));
+        assert_eq!(
+            p["allowed_mentions"],
+            json!({ "parse": ["everyone"], "users": ["7", "9"], "roles": ["42"] })
+        );
+        assert_eq!(
+            live_edit(&custom, &l)["allowed_mentions"]["parse"],
             json!([])
         );
     }
@@ -628,7 +894,8 @@ mod tests {
         assert_eq!(duration(134 * 60_000), "2h 14m");
         let l = live();
         assert_eq!(
-            ended_post(&l, l.started_at + 134 * 60_000)["embeds"][0]["description"],
+            ended_post(&DiscordSettings::default(), &l, l.started_at + 134 * 60_000)["embeds"][0]
+                ["description"],
             "Streamed for 2h 14m on Twitch and Kick"
         );
     }
@@ -656,7 +923,12 @@ mod tests {
             ]
         );
         let l = live();
-        let post = recap_post(&l, l.started_at + 3_600_000, &r);
+        let post = recap_post(
+            &DiscordSettings::default(),
+            &l,
+            l.started_at + 3_600_000,
+            &r,
+        );
         let thanks = post["embeds"][0]["fields"][3]["value"].as_str().unwrap();
         assert_eq!(thanks, "Most chat: **@\u{200b}x\\_y** (40 messages)");
     }

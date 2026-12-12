@@ -1041,6 +1041,7 @@ if (!fake || !usesFake) {
     const linked = await (await post(`${dpath}/webhook`, { url: `https://discord.com/api/webhooks/${hookId}/${token}` })).json();
     assert.equal(linked.connected, true);
     assert.ok(!JSON.stringify(linked).includes(token), 'the token never comes back');
+    assert.deepEqual(linked.roles.map((r) => r.name), ['Mods', 'Stream pings'], 'roles for people, highest first');
 
     const before = (await (await fetch(`http://localhost:${FAKE_PORT}/_test/discord`)).json()).length;
     assert.equal((await post(`${dpath}/test`)).status, 200);
@@ -1058,6 +1059,12 @@ if (!fake || !usesFake) {
     await streamState(did, true);
     await sleep(500);
     assert.equal((await all()).length, 2, 'a repeat online event does not post again');
+
+    const roled = await (await post(`${dpath}/settings`, { ...linked.settings, mention: 'role', mentionRole: '611', recapMessage: 'GG {name}' })).json();
+    assert.equal(roled.settings.mentionRole, '611');
+    assert.equal(roled.settings.recapMessage, 'GG {name}');
+    const odd = await (await post(`${dpath}/settings`, { ...linked.settings, mention: 'role', mentionRole: '@everyone' })).json();
+    assert.equal(odd.settings.mention, 'none', 'a role that is not a role id pings nobody');
   });
 
   await check('loyalty points pay viewers while live, and chat can check and move them', async () => {
