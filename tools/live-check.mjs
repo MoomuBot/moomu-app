@@ -4,6 +4,14 @@
 //
 //   node tools/live-check.mjs https://moomu.live haruxee
 
+import { readFileSync } from 'node:fs';
+
+// Check the same versioned URLs the homepage uses, including both dashboard sizes.
+const screenshots = JSON.parse(readFileSync(new URL('../web/src/screenshots.json', import.meta.url), 'utf8'));
+const captures = Object.values(screenshots).map(path => ({
+  path, expected: readFileSync(new URL('../web/public' + path.split('?')[0], import.meta.url)),
+}));
+
 const [site = 'https://moomu.live', login = 'haruxee'] = process.argv.slice(2);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -17,6 +25,12 @@ async function get(path, init) {
 
 async function once() {
   const problems = [];
+  await Promise.all(captures.map(async ({ path, expected }) => {
+    const res = await fetch(site + path, { headers: { 'User-Agent': 'moomu-live-check' } });
+    if (!res.ok || !expected.equals(new Uint8Array(await res.arrayBuffer()))) {
+      problems.push(`screenshot differs from this release: ${path} (HTTP ${res.status})`);
+    }
+  }));
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');
@@ -37,11 +51,11 @@ let last;
 for (let i = 0; i < 12; i++) {
   last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: ${captures.length} screenshots matched, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);
   await wait(10_000);
 }
-console.log('::error::The live site does not answer the games page as this release should.');
+console.log('::error::The live site does not match this release.');
 process.exit(1);

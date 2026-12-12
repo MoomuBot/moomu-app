@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon, Logo } from './ui';
+import screenshots from './screenshots.json';
 import './landing.css';
 
 const sections = [
@@ -25,16 +26,16 @@ const questions = [
 
 const products = {
   dashboard: {
-    name: 'Moomu dashboard', src: '/apps/moomu-dashboard-2560.webp?v=a6bac81', width: 2560, height: 1868,
+    name: 'Moomu dashboard', src: screenshots.dashboardLarge, width: 2560, height: 1868,
     alt: 'Dashboard with live viewer counts, a daily audience chart, and chat activity by hour.',
   },
   chat: {
-    name: 'Moomu Chat', src: '/apps/moomu-chat.webp?v=0.23.0', width: 840, height: 1640,
+    name: 'Moomu Chat', src: screenshots.chat, width: 840, height: 1640,
     alt: 'Chat showing a live poll, messages from three platforms, and a highlighted mention.',
     description: 'Read Twitch, Kick, and YouTube together. Catch mentions, follow polls, and choose where to reply.',
   },
   control: {
-    name: 'Moomu Control', src: '/apps/moomu-control.webp?v=0.25.0', width: 840, height: 1520,
+    name: 'Moomu Control', src: screenshots.control, width: 840, height: 1520,
     alt: 'Control showing live viewers, an ad countdown, recent activity, and four quick actions.',
     description: 'See who followed, gifted, or tipped. Snooze an ad break or pause alerts without leaving your game.',
   },
@@ -49,8 +50,8 @@ function Screenshot({ product }: { product: Product }) {
     <>
       <button className="lp-preview" aria-label={`Enlarge ${name} screenshot`} aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}>
-        <img src={dashboard ? '/apps/moomu-dashboard-1280.webp?v=a6bac81' : src}
-          srcSet={dashboard ? `/apps/moomu-dashboard-1280.webp?v=a6bac81 1280w, ${src} 2560w` : undefined}
+        <img src={dashboard ? screenshots.dashboard : src}
+          srcSet={dashboard ? `${screenshots.dashboard} 1280w, ${src} 2560w` : undefined}
           sizes={dashboard ? '(max-width: 1140px) 94vw, 1080px' : undefined}
           width={width} height={height} alt={alt} decoding="async"
           loading={dashboard ? 'eager' : 'lazy'} fetchPriority={dashboard ? 'high' : 'auto'} />
