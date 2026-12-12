@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var api = window.Moomu || window.Sylva;
+  var api = window.Moomu;
   var moomu = api && typeof api.on === 'function' ? api : null;
   var stage = document.getElementById('stage');
   var F = {};

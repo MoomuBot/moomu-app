@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Kind, type Redemption, type MoomuEvent } from './api';
 import { PAGE, useChannel } from './channel';
 import { FeedRow, groupOf, GROUPS, matchesShown, useTick } from './feed';
+import { Select } from './dropdown';
 import { Link } from './router';
 import { errorText, Icon, num, Skel, SkelRows, timeOf, useToast } from './ui';
 
@@ -207,7 +208,7 @@ export function ActivityPage() {
       const time = d.toTimeString().slice(0, 8);
       if (l.ev) {
         const e = l.ev;
-        rows.push([date, time, groupOf(e.kind).label, e.actor?.displayName ?? '', e.amount ?? '', e.currency ?? '', e.message ?? '', e.platform === 'sylva' ? 'yes' : ''].map(csvCell).join(','));
+        rows.push([date, time, groupOf(e.kind).label, e.actor?.displayName ?? '', e.amount ?? '', e.currency ?? '', e.message ?? '', e.platform === 'moomu' ? 'yes' : ''].map(csvCell).join(','));
       } else if (l.red) {
         const r = l.red;
         rows.push([date, time, 'Reward: ' + r.itemName, r.name, r.cost, 'points', r.input, ''].map(csvCell).join(','));
@@ -238,11 +239,9 @@ export function ActivityPage() {
           <span className="sr-only">Search activity</span>
           <input className="input" type="search" placeholder="Search names and messages" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-        <div className="act-chips" role="group" aria-label="Show">
-          {CHIPS.map((c) => (
-            <button key={c.id} type="button" className="btn sm" aria-pressed={show === c.id} onClick={() => setShow(c.id)}>{c.label}</button>
-          ))}
-        </div>
+        <Select label="Activity type" value={show} onChange={setShow}
+          options={CHIPS.map(c => ({ value: c.id, label: c.id === 'all' ? 'All activity' : c.label }))} />
+        {(query || show !== 'all') && <button className="btn ghost" onClick={() => { setQuery(''); setShow('all'); }}>Clear filters</button>}
       </div>
 
       {firstLoad ? (
@@ -306,10 +305,16 @@ function RewardRow({ r, busy, can, onSettle }: { r: Redemption; busy: boolean; c
 
 export function NotFoundPage() {
   return (
-    <div className="page">
-      <PageHead title="Page not found" desc="That page does not exist in your dashboard.">
-        <Link className="btn primary" href="/app">Go to Home</Link>
-      </PageHead>
+    <div className="page missing-page">
+      <div>
+        <span className="missing-code">404</span>
+        <h1>Page not found</h1>
+        <p>This link may be out of date. Search for a tool above or pick up where you left off.</p>
+        <div className="page-actions">
+          <Link className="btn primary" href="/app"><Icon id="home" />Overview</Link>
+          <Link className="btn" href="/app/activity"><Icon id="activity" />Recent activity</Link>
+        </div>
+      </div>
     </div>
   );
 }

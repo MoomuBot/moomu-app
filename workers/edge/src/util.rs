@@ -36,21 +36,11 @@ fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A Worker secret by its Moomu name, such as `MOOMU_TOKEN_KEY`. Until the
-/// secret is added under that name, the one set before the rename
-/// (`SYLVA_TOKEN_KEY`) is used, so deploys never wait on the dashboard.
 pub fn secret(env: &Env, name: &str) -> Result<Secret> {
     env.secret(name)
-        .or_else(|e| match name.strip_prefix("MOOMU_") {
-            Some(rest) => env.secret(&format!("SYLVA_{rest}")),
-            None => Err(e),
-        })
 }
 
-/// The keys that seal tokens and AI keys at rest. `current` seals: it is
-/// `MOOMU_TOKEN_KEY`, or `SYLVA_TOKEN_KEY` until that is added. When both are
-/// set and differ, the old one still opens what was sealed before the rename,
-/// so a new `MOOMU_TOKEN_KEY` doesn't lock out saved keys and sign ins.
+/// A previous key can remain available during key rotation.
 pub struct SealKeys {
     pub current: [u8; 32],
     old: Option<[u8; 32]>,
@@ -61,7 +51,7 @@ impl SealKeys {
         let current = moomu_core::auth::parse_key(&secret(env, "MOOMU_TOKEN_KEY")?.to_string())
             .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
         let old = env
-            .secret("SYLVA_TOKEN_KEY")
+            .secret("MOOMU_PREVIOUS_TOKEN_KEY")
             .ok()
             .and_then(|s| moomu_core::auth::parse_key(&s.to_string()))
             .filter(|k| *k != current);

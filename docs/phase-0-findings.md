@@ -4,7 +4,7 @@ Phase 0 had one job: prove the risky parts of the plan before building features 
 
 **Short version:** nothing blocks the plan. Every Durable Object feature we need works from Rust, the bundle is tiny next to the limit and starts in 5 ms, real Twitch verified our webhook shard, alerts survive an OBS reload in a real browser, and one channel takes about 600 to 780 events per second on Cloudflare with nothing lost.
 
-All tests below ran on 25 Nov 2026 with workers-rs 0.9.0, wrangler 4.159.0 and Rust 1.97, locally under `wrangler dev` (the same workerd runtime Cloudflare uses) and on Cloudflare at `sylva-edge.haruxe.workers.dev`.
+All tests below ran on 25 Nov 2026 with workers-rs 0.9.0, wrangler 4.159.0 and Rust 1.97, locally under `wrangler dev` (the same workerd runtime Cloudflare uses) and on Cloudflare.
 
 ## 1. Rust Durable Objects in workers-rs
 
@@ -91,7 +91,7 @@ A Playwright run of the real overlay page in Chromium showed alert 1, reloaded t
 
 `npm run test:burst` plays a raid against one channel: 90 percent chat, 10 percent follows, plus 2 percent Twitch retries. Each event is one signed webhook, exactly as Twitch sends them. A feed client stays connected and must receive every event exactly once, with seq 1 to N and no gaps.
 
-On Cloudflare (`sylva-edge.haruxe.workers.dev`, 25 Nov 2026, 5,000 events per run):
+On Cloudflare (25 Nov 2026, 5,000 events per run):
 
 | Concurrent senders | Events per second | p50 | p99 | Every event once, in order | Errors |
 | --- | --- | --- | --- | --- | --- |
@@ -130,6 +130,6 @@ How to read this:
 
 ## Deployed
 
-* Worker: `https://sylva-edge.haruxe.workers.dev`, deployed with `npm run deploy`.
-* Worker secrets: `TWITCH_CLIENT_SECRET` (set by Josh in the Cloudflare dashboard), plus `TWITCH_EVENTSUB_SECRET` and `SYLVA_ADMIN_TOKEN` (random, set with `wrangler secret put`). Rotate the last two with `wrangler secret put` whenever needed.
+* Worker: `https://moomu.live`, deployed with `npm run deploy`.
+* Worker secrets: `TWITCH_CLIENT_SECRET` (set by Josh in the Cloudflare dashboard), plus `TWITCH_EVENTSUB_SECRET` and `MOOMU_ADMIN_TOKEN` (random, set with `wrangler secret put`). Rotate the last two with `wrangler secret put` whenever needed.
 * Twitch conduit with one webhook shard pointing at `/twitch/eventsub`.

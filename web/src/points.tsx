@@ -13,8 +13,8 @@ import { Link, navigate, useSearch } from './router';
 import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tabs, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
-type Tab = 'rewards' | 'viewers' | 'games';
-const TABS: { id: Tab; label: string }[] = [{ id: 'rewards', label: 'Rewards' }, { id: 'viewers', label: 'Viewers' }, { id: 'games', label: 'Games' }];
+type Tab = 'rewards' | 'earning' | 'viewers' | 'games';
+const TABS: { id: Tab; label: string }[] = [{ id: 'rewards', label: 'Rewards' }, { id: 'earning', label: 'Earning' }, { id: 'viewers', label: 'Viewers' }, { id: 'games', label: 'Games' }];
 const ALLOW_URL = '/auth/twitch/start?scopes=loyalty&next=/app/points';
 const COOLDOWNS = [0, 1, 5, 10, 15, 30, 60, 120, 360, 720, 1440, 10080];
 const MAX_RULE = 100_000;
@@ -28,7 +28,7 @@ function wait(m: number): string {
 
 function tabFromUrl(): Tab {
   const t = new URLSearchParams(location.search).get('tab');
-  if (t === 'viewers' || t === 'games') return t;
+  if (t === 'earning' || t === 'viewers' || t === 'games') return t;
   return location.hash === '#games' ? 'games' : 'rewards';
 }
 
@@ -45,15 +45,11 @@ export function PointsPage() {
         desc={<>Viewers earn {name ? <b className="strong">{name}</b> : 'points'} by watching and chatting, then spend them on rewards.</>}
       />
       <Tabs<Tab> label="Points sections" tabs={TABS} value={tab} onChange={go} />
-      {tab === 'rewards' && (
-        <div className="points-cols">
-          <Rewards />
-          <Earning onName={setName} />
-        </div>
-      )}
+      {tab === 'rewards' && <Rewards />}
+      {tab === 'earning' && <Earning onName={setName} />}
       {tab === 'viewers' && <Viewers />}
       {tab === 'games' && <GamesTab />}
-      {tab !== 'rewards' && <NameOnly onName={setName} />}
+      {tab !== 'earning' && <NameOnly onName={setName} />}
     </div>
   );
 }
@@ -122,7 +118,7 @@ function Rewards() {
         </div>
       </div>
       {failed && !s && <div className="notice danger" role="alert">Could not load your rewards. Refresh to try again.</div>}
-      {view && !view.pointsOn && <div className="notice"><span>Rewards are bought with points, which are off. Turn points on in How viewers earn.</span></div>}
+      {view && !view.pointsOn && <div className="notice"><span>Points are off. <Link href="/app/points?tab=earning">Set up earning</Link> so viewers can buy rewards.</span></div>}
       {view && view.pointsOn && s?.enabled && !view.botOn && (
         <div className="notice"><span>Viewers buy with <code>!redeem</code> in chat, which only answers while the chat bot is on.</span><Link className="btn sm" href="/app/commands">Open Commands</Link></div>
       )}

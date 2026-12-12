@@ -2,6 +2,7 @@
 // and read what Moomu did. Saves as you go. The rules match
 // crates/moomu-core/src/moderation.rs, which checks every save again.
 
+import { TaskPanel, TaskViews } from './TaskViews';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   api, type ModAction, type ModEntry, type ModFilter, type ModPreset, type ModRule, type ModRules, type ModSettings,
@@ -9,7 +10,7 @@ import {
 } from './api';
 import { useChannel } from './channel';
 import { Card, PageHead } from './pages';
-import { errorText, Gate, Icon, SaveState, Seg, Skel, SkelRows, Switch, useAutosave, useToast } from './ui';
+import { errorText, Gate, Icon, SaveState, Skel, SkelRows, Switch, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
 const PRESETS: { id: ModPreset; label: string; what: string }[] = [
@@ -138,7 +139,7 @@ export function ModerationPage() {
 
   return (
     <div className="page moderation-page">
-      <PageHead title="Moderation" desc="Moomu cleans up chat for you. It removes the message first, and times out chatters who keep going.">
+      <PageHead title="Moderation" desc="Filter messages and set timeouts for repeat violations.">
         <SaveState saving={mod.saving} savedAt={mod.savedAt} canUndo={mod.canUndo} onUndo={mod.undo} />
       </PageHead>
       {failed && !view && <div className="notice danger" role="alert">Could not load moderation. Refresh to try again.</div>}
@@ -159,7 +160,7 @@ export function ModerationPage() {
           <a className="btn primary sm" href="/auth/twitch/bot" target="_blank" rel="noopener"><Icon id="twitch" />Set up MoomuBot</a>
         </div>
       ) : (
-        <div className="notice"><span>MoomuBot is not set up to moderate yet, so your rules are paused. Moomu is fixing this, and nothing is needed from you.</span></div>
+        <div className="notice"><span>Rules are paused until MoomuBot is connected. You can still test messages here.</span></div>
       ))}
       {view?.permission === 'missing' && (
         <div className="notice">
@@ -172,134 +173,140 @@ export function ModerationPage() {
         </div>
       )}
 
-      <div className="mod-cols">
-        <div className="stack">
-          <Gate on={ch.can.edit} className="stack">
-            <section className="sect" aria-labelledby="mod-filters">
-              <div className="sect-head">
-                <div><h2 id="mod-filters">Filters</h2>{what && <p>{what}</p>}</div>
-                <div className="page-actions">
-                  {draft ? <Seg label="How strict" small options={PRESETS.map((p) => ({ id: p.id, label: p.label }))} value={draft.preset} onChange={pick} /> : <Skel w={300} h={32} round />}
-                </div>
-              </div>
-              {!draft ? <div className="grp"><SkelRows n={7} tile={false} /></div> : (
-                <fieldset className="grp mod-rules" disabled={off}>
-                  <legend className="sr-only">Filters</legend>
-                  <RuleRow name="Links" desc="Any website that is not on your allowed list" on={draft.rules.links} onToggle={(v) => rule('links', v)} {...tuneProps('links')!} />
-                  <RuleRow name="All caps" on={draft.rules.caps.on} onToggle={(v) => rule('caps', { ...draft.rules.caps, on: v })} {...tuneProps('caps')!}>
-                    <NumberField label="Percent capitals" value={draft.rules.caps.percent} min={10} max={100} onChange={(n) => rule('caps', { ...draft.rules.caps, percent: n })} />
-                    <span>% or more, from</span>
-                    <NumberField label="Letters" value={draft.rules.caps.min} min={1} max={500} onChange={(n) => rule('caps', { ...draft.rules.caps, min: n })} />
-                    <span>letters</span>
-                  </RuleRow>
-                  <RuleRow name="Symbols" on={draft.rules.symbols.on} onToggle={(v) => rule('symbols', { ...draft.rules.symbols, on: v })} {...tuneProps('symbols')!}>
-                    <NumberField label="Percent symbols" value={draft.rules.symbols.percent} min={10} max={100} onChange={(n) => rule('symbols', { ...draft.rules.symbols, percent: n })} />
-                    <span>% or more, from</span>
-                    <NumberField label="Characters" value={draft.rules.symbols.min} min={1} max={500} onChange={(n) => rule('symbols', { ...draft.rules.symbols, min: n })} />
-                    <span>characters</span>
-                  </RuleRow>
-                  <RuleRow name="Emote spam" on={draft.rules.emotes.on} onToggle={(v) => rule('emotes', { ...draft.rules.emotes, on: v })} {...tuneProps('emotes')!}>
-                    <span>More than</span>
-                    <NumberField label="Most emotes" value={draft.rules.emotes.max} min={1} max={100} onChange={(n) => rule('emotes', { ...draft.rules.emotes, max: n })} />
-                    <span>emotes</span>
-                  </RuleRow>
-                  <RuleRow name="Long messages" on={draft.rules.length.on} onToggle={(v) => rule('length', { ...draft.rules.length, on: v })} {...tuneProps('length')!}>
-                    <span>More than</span>
-                    <NumberField label="Most characters" value={draft.rules.length.max} min={20} max={500} onChange={(n) => rule('length', { ...draft.rules.length, max: n })} />
-                    <span>characters</span>
-                  </RuleRow>
-                  <RuleRow name="Repeated characters" on={draft.rules.repeats.on} onToggle={(v) => rule('repeats', { ...draft.rules.repeats, on: v })} {...tuneProps('repeats')!}>
-                    <span>More than</span>
-                    <NumberField label="Most in a row" value={draft.rules.repeats.max} min={3} max={100} onChange={(n) => rule('repeats', { ...draft.rules.repeats, max: n })} />
-                    <span>of one character in a row</span>
-                  </RuleRow>
-                  <RuleRow name="Glitched text" desc="Letters with stacked marks, often used to cover up chat" on={draft.rules.zalgo} onToggle={(v) => rule('zalgo', v)} {...tuneProps('zalgo')!} />
-                </fieldset>
-              )}
-            </section>
+      <TaskViews label="Moderation">
+        <TaskPanel id="rules" label="Rules and testing">
+          <div className="mod-cols">
+            <div className="stack">
+              <Gate on={ch.can.edit} className="stack">
+                <section className="sect" aria-labelledby="mod-filters">
+                  <div className="sect-head">
+                    <div><h2 id="mod-filters">Filters</h2>{what && <p>{what}</p>}</div>
+                    <div className="page-actions">
+                      {draft ? <Select<ModPreset> label="Filter preset" className="sm" options={PRESETS.map(({ id, label }) => ({ value: id, label }))} value={draft.preset} onChange={pick} /> : <Skel w={300} h={32} round />}
+                    </div>
+                  </div>
+                  {!draft ? <div className="grp"><SkelRows n={7} tile={false} /></div> : (
+                    <fieldset className="grp mod-rules" disabled={off}>
+                      <legend className="sr-only">Filters</legend>
+                      <RuleRow name="Links" desc="Any website that is not on your allowed list" on={draft.rules.links} onToggle={(v) => rule('links', v)} {...tuneProps('links')!} />
+                      <RuleRow name="All caps" on={draft.rules.caps.on} onToggle={(v) => rule('caps', { ...draft.rules.caps, on: v })} {...tuneProps('caps')!}>
+                        <NumberField label="Percent capitals" value={draft.rules.caps.percent} min={10} max={100} onChange={(n) => rule('caps', { ...draft.rules.caps, percent: n })} />
+                        <span>% or more, from</span>
+                        <NumberField label="Letters" value={draft.rules.caps.min} min={1} max={500} onChange={(n) => rule('caps', { ...draft.rules.caps, min: n })} />
+                        <span>letters</span>
+                      </RuleRow>
+                      <RuleRow name="Symbols" on={draft.rules.symbols.on} onToggle={(v) => rule('symbols', { ...draft.rules.symbols, on: v })} {...tuneProps('symbols')!}>
+                        <NumberField label="Percent symbols" value={draft.rules.symbols.percent} min={10} max={100} onChange={(n) => rule('symbols', { ...draft.rules.symbols, percent: n })} />
+                        <span>% or more, from</span>
+                        <NumberField label="Characters" value={draft.rules.symbols.min} min={1} max={500} onChange={(n) => rule('symbols', { ...draft.rules.symbols, min: n })} />
+                        <span>characters</span>
+                      </RuleRow>
+                      <RuleRow name="Emote spam" on={draft.rules.emotes.on} onToggle={(v) => rule('emotes', { ...draft.rules.emotes, on: v })} {...tuneProps('emotes')!}>
+                        <span>More than</span>
+                        <NumberField label="Most emotes" value={draft.rules.emotes.max} min={1} max={100} onChange={(n) => rule('emotes', { ...draft.rules.emotes, max: n })} />
+                        <span>emotes</span>
+                      </RuleRow>
+                      <RuleRow name="Long messages" on={draft.rules.length.on} onToggle={(v) => rule('length', { ...draft.rules.length, on: v })} {...tuneProps('length')!}>
+                        <span>More than</span>
+                        <NumberField label="Most characters" value={draft.rules.length.max} min={20} max={500} onChange={(n) => rule('length', { ...draft.rules.length, max: n })} />
+                        <span>characters</span>
+                      </RuleRow>
+                      <RuleRow name="Repeated characters" on={draft.rules.repeats.on} onToggle={(v) => rule('repeats', { ...draft.rules.repeats, on: v })} {...tuneProps('repeats')!}>
+                        <span>More than</span>
+                        <NumberField label="Most in a row" value={draft.rules.repeats.max} min={3} max={100} onChange={(n) => rule('repeats', { ...draft.rules.repeats, max: n })} />
+                        <span>of one character in a row</span>
+                      </RuleRow>
+                      <RuleRow name="Glitched text" desc="Letters with stacked marks, often used to cover up chat" on={draft.rules.zalgo} onToggle={(v) => rule('zalgo', v)} {...tuneProps('zalgo')!} />
+                    </fieldset>
+                  )}
+                </section>
 
-            <section className="sect" aria-labelledby="mod-steps">
-              <div className="sect-head"><div><h2 id="mod-steps">Timeouts</h2></div></div>
-              {!draft ? <div className="grp"><SkelRows n={4} tile={false} /></div> : (
-                <fieldset className="grp" disabled={off}>
-                  <legend className="sr-only">Timeouts</legend>
-                  {steps.map((label, i) => (
-                    <div className="gr" key={label}>
-                      <div className="gr-main"><label className="t1" htmlFor={`mod-step-${i}`}>{label}</label></div>
-                      <div className="gr-ctl">
-                        <Select<number> id={`mod-step-${i}`} className="sm" value={draft.steps[i]}
-                          onChange={(v) => { const next = [...draft.steps] as ModSettings['steps']; next[i] = v; tune({ steps: next }); }}
-                          options={(STEP_CHOICES.includes(draft.steps[i]) ? STEP_CHOICES : [...STEP_CHOICES, draft.steps[i]].sort((a, b) => a - b)).map((x) => ({ value: x, label: timeoutText(x) }))} />
+                <section className="sect" aria-labelledby="mod-steps">
+                  <div className="sect-head"><div><h2 id="mod-steps">Timeouts</h2></div></div>
+                  {!draft ? <div className="grp"><SkelRows n={4} tile={false} /></div> : (
+                    <fieldset className="grp" disabled={off}>
+                      <legend className="sr-only">Timeouts</legend>
+                      {steps.map((label, i) => (
+                        <div className="gr" key={label}>
+                          <div className="gr-main"><label className="t1" htmlFor={`mod-step-${i}`}>{label}</label></div>
+                          <div className="gr-ctl">
+                            <Select<number> id={`mod-step-${i}`} className="sm" value={draft.steps[i]}
+                              onChange={(v) => { const next = [...draft.steps] as ModSettings['steps']; next[i] = v; tune({ steps: next }); }}
+                              options={(STEP_CHOICES.includes(draft.steps[i]) ? STEP_CHOICES : [...STEP_CHOICES, draft.steps[i]].sort((a, b) => a - b)).map((x) => ({ value: x, label: timeoutText(x) }))} />
+                          </div>
+                        </div>
+                      ))}
+                      <div className="gr">
+                        <div className="gr-main"><label className="t1" htmlFor="mod-exempt">Never moderated</label><div className="t2">You and your moderators never are</div></div>
+                        <div className="gr-ctl">
+                          <Select<ModTrust> id="mod-exempt" className="sm" value={draft.exempt} onChange={(v) => tune({ exempt: v })}
+                            options={EXEMPT.map((x) => ({ value: x.id, label: x.label }))} />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                  <div className="gr">
-                    <div className="gr-main"><label className="t1" htmlFor="mod-exempt">Never moderated</label><div className="t2">You and your moderators never are</div></div>
-                    <div className="gr-ctl">
-                      <Select<ModTrust> id="mod-exempt" className="sm" value={draft.exempt} onChange={(v) => tune({ exempt: v })}
-                        options={EXEMPT.map((x) => ({ value: x.id, label: x.label }))} />
-                    </div>
-                  </div>
-                  <div className="gr">
-                    <div className="gr-main">
-                      <div className="t1">Regulars</div>
-                      <div className="t2">Chatters without a badge count as regulars once Moomu has seen this many of their messages</div>
-                    </div>
-                    <div className="gr-ctl">
-                      <NumberField label="Messages to be a regular" value={draft.regulars} min={1} max={MAX_REGULARS} onChange={(n) => mod.set({ ...draft, regulars: n }, true)} />
-                    </div>
-                  </div>
-                  <div className="gr">
-                    <div className="gr-main"><div className="t1">Say why in chat</div><div className="t2">Such as &ldquo;@Maple, links are not allowed here (message removed)&rdquo;</div></div>
-                    <div className="gr-ctl"><Switch label="Say why in chat" on={draft.notice} onChange={(v) => mod.set({ ...draft, notice: v }, true)} /></div>
-                  </div>
-                </fieldset>
-              )}
-              <p className="sect-foot">Strikes are forgotten after an hour without one. Adjust on a filter sets who it skips and what it does.</p>
-            </section>
+                      <div className="gr">
+                        <div className="gr-main">
+                          <div className="t1">Regulars</div>
+                          <div className="t2">Chatters without a badge count as regulars once Moomu has seen this many of their messages</div>
+                        </div>
+                        <div className="gr-ctl">
+                          <NumberField label="Messages to be a regular" value={draft.regulars} min={1} max={MAX_REGULARS} onChange={(n) => mod.set({ ...draft, regulars: n }, true)} />
+                        </div>
+                      </div>
+                      <div className="gr">
+                        <div className="gr-main"><div className="t1">Say why in chat</div><div className="t2">Such as &ldquo;@Maple, links are not allowed here (message removed)&rdquo;</div></div>
+                        <div className="gr-ctl"><Switch label="Say why in chat" on={draft.notice} onChange={(v) => mod.set({ ...draft, notice: v }, true)} /></div>
+                      </div>
+                    </fieldset>
+                  )}
+                  <p className="sect-foot">Strikes are forgotten after an hour without one. Adjust on a filter sets who it skips and what it does.</p>
+                </section>
 
-            <section className="sect" aria-labelledby="mod-lists">
-              <div className="sect-head"><div><h2 id="mod-lists">Words and sites</h2><p>Banned words apply whatever the filters, and match whole words, ignoring capitals.</p></div></div>
-              <fieldset className="grp mod-lists" disabled={!draft || off}>
-                <legend className="sr-only">Words and sites</legend>
-                <TagList
-                  id="mod-words"
-                  label="Banned words and phrases"
-                  placeholder={draft?.words.length ? 'Add another' : 'A word or a whole phrase'}
-                  items={draft?.words ?? []}
-                  max={MAX_WORDS}
-                  hint={`${draft?.words.length ?? 0} / ${MAX_WORDS}`}
-                  clean={(raw) => {
-                    const w = cleanWord(raw);
-                    return w.length > MAX_WORD_LEN ? { error: `Banned words can be up to ${MAX_WORD_LEN} characters.` } : { value: w };
-                  }}
-                  onChange={setWords}
-                />
-                {draft && <TuneLine {...tuneProps('words')!} name="Banned words" />}
-                <TagList
-                  id="mod-sites"
-                  label="Allowed sites"
-                  placeholder={draft?.allowedLinks.length ? 'Add another' : 'Such as clips.twitch.tv'}
-                  items={draft?.allowedLinks ?? []}
-                  max={MAX_SITES}
-                  hint="Their subdomains count too"
-                  mono
-                  clean={(raw) => {
-                    const h = cleanSite(raw);
-                    return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? { value: h } : { error: 'Use a site name, such as clips.twitch.tv.' };
-                  }}
-                  onChange={setSites}
-                />
-              </fieldset>
-              <p className="sect-foot">Press Enter to add one. Each change saves right away.</p>
-            </section>
-          </Gate>
-        </div>
-        <div className="stack">
-          <TryBox draft={draft} />
+                <section className="sect" aria-labelledby="mod-lists">
+                  <div className="sect-head"><div><h2 id="mod-lists">Words and sites</h2><p>Banned words apply whatever the filters, and match whole words, ignoring capitals.</p></div></div>
+                  <fieldset className="grp mod-lists" disabled={!draft || off}>
+                    <legend className="sr-only">Words and sites</legend>
+                    <TagList
+                      id="mod-words"
+                      label="Banned words and phrases"
+                      placeholder={draft?.words.length ? 'Add another' : 'A word or a whole phrase'}
+                      items={draft?.words ?? []}
+                      max={MAX_WORDS}
+                      hint={`${draft?.words.length ?? 0} / ${MAX_WORDS}`}
+                      clean={(raw) => {
+                        const w = cleanWord(raw);
+                        return w.length > MAX_WORD_LEN ? { error: `Banned words can be up to ${MAX_WORD_LEN} characters.` } : { value: w };
+                      }}
+                      onChange={setWords}
+                    />
+                    {draft && <TuneLine {...tuneProps('words')!} name="Banned words" />}
+                    <TagList
+                      id="mod-sites"
+                      label="Allowed sites"
+                      placeholder={draft?.allowedLinks.length ? 'Add another' : 'Such as clips.twitch.tv'}
+                      items={draft?.allowedLinks ?? []}
+                      max={MAX_SITES}
+                      hint="Their subdomains count too"
+                      mono
+                      clean={(raw) => {
+                        const h = cleanSite(raw);
+                        return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? { value: h } : { error: 'Use a site name, such as clips.twitch.tv.' };
+                      }}
+                      onChange={setSites}
+                    />
+                  </fieldset>
+                  <p className="sect-foot">Press Enter to add one. Each change saves right away.</p>
+                </section>
+              </Gate>
+            </div>
+            <div className="stack">
+              <TryBox draft={draft} />
+            </div>
+          </div>
+        </TaskPanel>
+        <TaskPanel id="history" label="Action log">
           <ActionLog permission={view?.permission ?? 'ok'} />
-        </div>
-      </div>
+        </TaskPanel>
+      </TaskViews>
     </div>
   );
 }

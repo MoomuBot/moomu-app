@@ -4,6 +4,7 @@
 // over it. The rules match crates/moomu-core/src/viewer_media.rs, and the
 // server side is workers/edge/src/viewer_media.rs.
 
+import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Builtin, type BotView, type BuiltinSetting, type MediaClip, type MediaItem, type MediaSettings, type MediaView, type SongWho, type UserLevel } from './api';
 import { useChannel } from './channel';
@@ -64,16 +65,26 @@ export function MediaPage() {
 
   return (
     <div className="page vm-page">
-      <PageHead title="Viewer media" desc="Viewers ask for YouTube videos with !vr and play your sound or video clips with !sound, for points or with a tip. Everything plays on your media overlay, one video at a time." />
+      <PageHead title="Viewer media" desc="Play YouTube requests (!vr) and clips (!sound) on your media overlay." />
       {failed && !view && <div className="notice danger" role="alert">Could not load viewer media. Refresh to try again.</div>}
       {!view && !failed && <SkelCard rows={4} />}
       {view && (
         <div className="stack">
           <OnStream view={view} onRun={run} />
-          <Videos view={view} onRun={run} onSave={save} />
-          <Clips view={view} onRun={run} onSave={save} />
-          <MediaCommands />
-          {view.history.length > 0 && <Played view={view} />}
+          <TaskViews label="Viewer media">
+            <TaskPanel id="videos" label="Videos">
+              <Videos view={view} onRun={run} onSave={save} />
+            </TaskPanel>
+            <TaskPanel id="clips" label="Clips">
+              <Clips view={view} onRun={run} onSave={save} />
+            </TaskPanel>
+            <TaskPanel id="commands" label="Commands">
+              <MediaCommands />
+            </TaskPanel>
+            <TaskPanel id="history" label="History">
+              {view.history.length ? <Played view={view} /> : <p className="empty">Played videos and clips appear here.</p>}
+            </TaskPanel>
+          </TaskViews>
         </div>
       )}
     </div>
@@ -96,7 +107,7 @@ function OnStream({ view, onRun }: { view: MediaView; onRun: Run }) {
   const video = view.playing.find((p) => p.item.lane === 'video');
   const clip = view.playing.find((p) => p.item.lane === 'clip');
   const status = view.overlays === 0
-    ? 'Not open in OBS yet. Add it as a Browser Source, 1920 by 1080, and tick "Control audio via OBS" so you can set its volume there.'
+    ? 'Add a 1920 × 1080 Browser Source in OBS and enable "Control audio via OBS".'
     : `Open in ${view.overlays === 1 ? 'one place' : `${view.overlays} places`}. Nothing plays while it is closed.`;
 
   return (

@@ -11,19 +11,21 @@
 // Nothing here is estimated: what Moomu did not record shows as a dash.
 
 import NumberFlow from '@number-flow/react';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, PLATFORM_NAMES, type Ranked, type Recap, type StatTotals, type Stats } from './api';
 import { useChannel } from './channel';
 import { niceMax, short, useWidth } from './charts';
-import { Floating } from './dropdown';
+import { FeedRow } from './feed';
+import { Floating, Select } from './dropdown';
 import { Link } from './router';
 import { PageHead } from './pages';
-import { Icon, num, Seg, Skel } from './ui';
+import { Drawer, Icon, num, Seg, Skel } from './ui';
 
-type Range = 'today' | 'week' | 'month' | 'year' | 'all' | 'custom';
+type Range = 'recent' | 'today' | 'week' | 'month' | 'year' | 'all' | 'custom';
 type Metric = 'viewers' | 'follows' | 'subs' | 'bits' | 'tips' | 'chatters';
 
 const RANGES: { id: Range; label: string; short: string }[] = [
+  { id: 'recent', label: 'Last 30 days', short: '30 days' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'week', label: 'This week', short: 'Week' },
   { id: 'month', label: 'This month', short: 'Month' },
@@ -73,6 +75,10 @@ interface Plan {
 
 function plan(range: Range, custom: { from: string; to: string }): Plan {
   const today = midnight(new Date());
+  if (range === 'recent') {
+    return { days: 30, end: 0, compare: { days: 30, end: 30 },
+      label: span(addDays(today, -29), today), vs: span(addDays(today, -59), addDays(today, -30)) };
+  }
   if (range === 'today') {
     return { days: 7, end: 0, lastDayOnly: true, vs: 'yesterday', label: today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) };
   }
@@ -142,9 +148,27 @@ function store(key: string, v: string) {
   try { localStorage.setItem(key, v); } catch { /* private window: this visit only */ }
 }
 
+function exportDays(stats: Stats, todayOnly: boolean, currency: string) {
+  const viewers = viewerCells(stats.viewers, false);
+  const days = todayOnly ? stats.series.slice(-1) : stats.series;
+  const rows = days.map(day => {
+    const date = isoDay(new Date(day.start));
+    const cell = viewers.get(date);
+    return [date, cell ? Math.round(cell.sum / cell.n) : '', cell?.peak ?? '', day.follows,
+      day.subs + day.gifted, day.bits, day.tips, day.chatters, day.chat].join(',');
+  });
+  const header = ['Date', 'Average viewers', 'Peak viewers', 'Followers', 'Subscriptions', 'Bits',
+    'Tips ' + currency.replace(/[^A-Z]/g, ''), 'Chatters', 'Messages'].join(',');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([[header, ...rows].join('\r\n')], { type: 'text/csv' }));
+  link.download = 'moomu-daily-' + isoDay(new Date()) + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export function HomePage() {
   const ch = useChannel();
-  const [range, setRange] = useState<Range>(() => saved(SAVED, RANGES.map((r) => r.id), 'month'));
+  const [range, setRange] = useState<Range>(() => saved(SAVED, RANGES.map((r) => r.id), 'recent'));
   const today = isoDay(new Date());
   const [custom, setCustom] = useState({ from: isoDay(addDays(new Date(), -13)), to: today });
   const [picking, setPicking] = useState(false);
@@ -193,20 +217,17 @@ export function HomePage() {
   return (
     <div className="page home">
       <PageHead
-        title={name ? `Hello ${name}` : 'Hello'}
+        title={name ? `Welcome back, ${name}` : 'Overview'}
         desc={<>{p.label}{p.vs && <span className="home-vs">, compared with {p.vs}</span>}{ch.role !== 'owner' && <span className="home-vs"> on {ch.name}'s channel</span>}</>}
         big
       >
         <div className="home-range">
-        <Seg
-          label="Date range"
-          options={RANGES.map((r) => ({ id: r.id, label: <><span className="wide-only">{r.label}</span><span className="phone-only">{r.short}</span></> }))}
-          value={range === 'custom' ? ('' as Range) : range}
-          onChange={(r) => { setRange(r); setPicking(false); }}
-        />
+        <Select<Range> label="Date range" value={range} placeholder="Custom dates"
+          options={RANGES.map(r => ({ value: r.id, label: r.label }))}
+          onChange={(r) => { setRange(r); setPicking(false); }} />
         <div className="pop-wrap">
           <button ref={dateBtn} className="btn" type="button" aria-pressed={range === 'custom'} aria-expanded={picking} aria-label="Custom dates" onClick={() => setPicking(!picking)}>
-            <Icon id="calendar" /><span className="wide-only">Custom dates</span>
+            <Icon id="calendar" />
           </button>
           {picking && (
             <Floating anchor={dateBtn} onClose={closeDates}>
@@ -219,21 +240,39 @@ export function HomePage() {
             </Floating>
           )}
         </div>
+        <button className="btn primary" type="button" disabled={!s?.series.length} onClick={() => s && exportDays(s, !!p.lastDayOnly, currency || 'USD')}>
+          <Icon id="download" />Export CSV
+        </button>
         </div>
       </PageHead>
 
       {failed && !ready && <div className="notice danger" role="alert">Moomu could not load your numbers. Refresh to try again.</div>}
 
+      {ch.loaded && !ch.events.length && !s?.streams.length && s && range === 'recent' && ch.can.edit && (
+        <section className="first-stream">
+          <h2>Set up your stream</h2>
+          <div className="page-actions">
+            <Link className="btn" href="/app/platforms"><Icon id="link" />Check connections</Link>
+            <Link className="btn" href="/app/alerts"><Icon id="bell" />Preview an alert</Link>
+            <Link className="btn" href="/app/commands?new=1"><Icon id="plus" />Create a command</Link>
+          </div>
+        </section>
+      )}
       {onAir && <LiveNow rec={onAir.rec} viewers={onAir.viewers} money={money} />}
 
+      {onAir && ch.events.length > 0 && (
+        <details className="live-events">
+          <summary>Latest activity</summary>
+          <ol className="feed">{ch.events.slice(0, 4).map(e => (
+            <FeedRow key={e.seq} e={e} fresh={false} clock onReplay={ch.can.moderate ? ch.replay : undefined} />
+          ))}</ol>
+        </details>
+      )}
       <Overview stats={s} compare={ready?.compare ?? null} nums={nums} plan={p} range={range} metric={metric} setMetric={setMetric} money={money} currency={currency || 'USD'} />
 
+      <Streams stats={s} />
       <div className="home-split">
-        <Streams stats={s} />
         <People stats={s} />
-      </div>
-      <div className="home-split">
-        <Heat stats={s} />
         <Commands stats={s} />
       </div>
     </div>
@@ -286,7 +325,7 @@ function LiveNow({ rec, viewers, money }: { rec: Recap; viewers: Stats['viewers'
   return (
     <section className="home-live" aria-label="Live now">
       <div className="home-live-head">
-        <span className="home-live-tag"><i aria-hidden="true" />Live now</span>
+        <span className="home-live-tag">Live now</span>
         <span className="home-live-for">for {length(now - rec.startedAt)}, since {clock(rec.startedAt)}</span>
         <Link className="btn sm link home-live-link" href="/app/activity">Activity<Icon id="arrow" /></Link>
       </div>
@@ -411,9 +450,16 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
   let best: Bucket | null = null;
   for (const b of data?.list ?? []) if (b.value && (!best || b.value > (best.value ?? 0))) best = b;
   const unit = data?.monthly ? 'month' : 'day';
-  const title = `${m.chart} per ${unit}${p.lastDayOnly ? ', last 7 days' : ''}`;
+  const title = `${metric === 'follows' ? 'Follower growth' : m.chart} per ${unit}${p.lastDayOnly ? ', last 7 days' : ''}`;
   const ghostLabel = p.lastDayOnly ? 'The 7 days before' : p.vs ? p.vs.charAt(0).toUpperCase() + p.vs.slice(1) : null;
   const hasGhost = !!ghostLabel && !!data?.list.some((b) => b.before !== null);
+
+  const trends = useMemo(() => METRICS.map(({ id }) => {
+    if (!stats) return [];
+    const series = buckets(stats, null, null, id).list.slice(-9);
+    const max = Math.max(...series.map(b => b.value ?? 0));
+    return series.map(b => max ? Math.round((b.value ?? 0) / max * 5) : 0);
+  }), [stats]);
 
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = METRICS.length;
@@ -445,7 +491,8 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
               onClick={() => setMetric(x.id)}
               onKeyDown={(e) => onKey(e, i)}
             >
-              <span className="home-tab-label">{x.label}</span>
+              <span className="home-tab-label"><Icon id={['eye', 'heart', 'star', 'ev-bits', 'tip', 'users'][i]} />{x.label}</span>
+              <span className="metric-value">
               <span className="home-tab-num">
                 {!n ? <Skel w={88} h={28} /> : n.value === null ? '-' : (
                   <NumberFlow
@@ -455,6 +502,8 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
                       : n.value >= 100_000 ? { notation: 'compact', maximumFractionDigits: 1 } : undefined}
                   />
                 )}
+              </span>
+              <span className="mini-trend" aria-hidden="true">{trends[i].map((height, j) => <i key={j} style={{ height: height * 5 }} />)}</span>
               </span>
               <span className="home-tab-foot">
                 {!n ? <Skel w="60%" h={11} /> : (
@@ -474,6 +523,7 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
         })}
       </div>
 
+      <div className="trend-pair">
       <div className="home-chart" id="home-chart" role="tabpanel" aria-labelledby={`home-tab-${metric}`}>
         <div className="home-chart-head">
           <div>
@@ -515,6 +565,8 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
           </button>
         </div>
       </div>
+      <Heat stats={stats} />
+      </div>
     </section>
   );
 }
@@ -524,10 +576,11 @@ function Overview({ stats, compare, nums, plan: p, range, metric, setMetric, mon
 function Chart({ list, best, fmt, title, ghost, metric, money }: {
   list: Bucket[] | null; best: Bucket | null; fmt(v: number): string; title: string; ghost: string | null; metric: Metric; money(n: number, whole?: boolean): string;
 }) {
+  const pattern = useId().replace(/:/g, '');
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const phone = width > 0 && width < 560;
-  const h = phone ? 220 : 300;
+  const h = phone ? 212 : 240;
   const pl = phone ? 32 : 44, pr = 4, pt = 16, pb = 28;
   const iw = Math.max(0, width - pl - pr), ih = h - pt - pb;
 
@@ -539,9 +592,12 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
   const { top, step } = niceMax(max, 4);
   const n = list.length;
   const slot = iw / Math.max(1, n);
-  const gap = Math.min(10, Math.max(2, slot * 0.28));
-  const bw = Math.max(1, slot - gap);
-  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / (phone ? 52 : 68)))));
+  // Subdivide wide day buckets, leaving a small gutter between days.
+  const cell = slot / Math.max(1, Math.round(slot / 9));
+  const gap = Math.min(2, slot * 0.22);
+  const bw = Math.max(0, slot - gap);
+  const row = ih / Math.round(ih / Math.max(5, cell));
+  const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 72))));
   const y = (v: number) => pt + ih - (top ? (ih * v) / top : 0);
   const ticks: number[] = [];
   for (let t = 0; t <= top + 1e-9; t += step) { ticks.push(t); if (empty) break; }
@@ -562,7 +618,16 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
   const tipTop = shown ? Math.max(0, y(Math.max(shown.value ?? 0, ghost ? shown.before ?? 0 : 0)) - 112) : 0;
 
   return (
-    <div ref={ref} className="home-plot" style={{ height: h }} onMouseLeave={() => setHover(null)}>
+    <div ref={ref} className="home-plot" style={{ height: h }} onMouseLeave={() => setHover(null)}
+      tabIndex={empty ? undefined : 0} onBlur={() => setHover(null)}
+      onKeyDown={e => {
+        if (e.key === 'Escape') setHover(null);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHover(i => i === null ? (e.key === 'ArrowRight' ? 0 : n - 1) :
+            Math.min(n - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1))));
+        }
+      }}>
       <svg
         className="chart"
         style={{ width: '100%', height: h }}
@@ -570,27 +635,33 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
         role="img"
         aria-label={`${title}. ${best ? `Highest ${best.long} with ${fmt(best.value ?? 0)}.` : 'Nothing yet.'} Use Show as table for every number.`}
       >
+        <defs>
+          <pattern id={pattern} patternUnits="userSpaceOnUse" x={pl} y={pt} width={cell} height={row}>
+            <rect width={Math.max(0, cell - gap)} height={row - 1.6} rx={Math.min(1.25, cell / 5)} fill="white" />
+          </pattern>
+          <mask id={pattern + '-dots'}>
+            <rect x={pl} y={pt} width={iw} height={ih} fill={`url(#${pattern})`} />
+          </mask>
+        </defs>
         <g className="grid">
           {ticks.map((t) => (
             <g key={t}>
-              <line x1={pl} x2={width - pr} y1={y(t)} y2={y(t)} className={t === 0 ? 'baseline' : undefined} />
               <text x={pl - 8} y={y(t) + 4} textAnchor="end">{tick(t)}</text>
             </g>
           ))}
         </g>
-        {list.map((b, i) => {
-          const v = b.value ?? 0;
-          const x = pl + i * slot + gap / 2;
-          const yy = y(v);
-          const bh = pt + ih - yy;
-          const r = Math.min(4, bw / 2, bh);
-          const d = bh <= 0 ? '' : `M${x},${pt + ih}V${yy + r}Q${x},${yy} ${x + r},${yy}H${x + bw - r}Q${x + bw},${yy} ${x + bw},${yy + r}V${pt + ih}Z`;
-          const cls = 'bar' + (hover === i ? ' on' : hover !== null ? ' dim' : best === b ? ' best' : '');
-          return d ? <path key={b.key} d={d} className={cls} /> : null;
-        })}
+        {!empty && <g mask={`url(#${pattern}-dots)`}>
+          <rect x={pl} y={pt} width={iw} height={ih} fill="var(--bar)" />
+          {list.map((b, i) => {
+            const v = b.value ?? 0;
+            const height = Math.min(ih, Math.max(row, Math.round((pt + ih - y(v)) / row) * row));
+            return v > 0 && <rect key={b.key} x={pl + i * slot} y={pt + ih - height} width={slot} height={height}
+              fill={hover === i ? 'var(--accent-text)' : 'var(--ink)'} />;
+          })}
+        </g>}
         {path && <path d={path} className="ghost" />}
         {list.map((b, i) => (i % every === 0 ? (
-          <text key={'l' + b.key} className="axis" x={pl + i * slot + slot / 2} y={h - 8} textAnchor="middle">{b.label}</text>
+          <text key={'l' + b.key} className="axis" x={pl + i * slot + slot / 2} y={h - 8} textAnchor={i === n - 1 ? 'end' : 'middle'}>{b.label}</text>
         ) : null))}
         {list.map((b, i) => (
           <rect key={'h' + b.key} className="hit" x={pl + i * slot} y={pt} width={slot} height={ih}
@@ -599,9 +670,9 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
       </svg>
       {empty && <p className="home-plot-empty">{metric === 'viewers' ? 'Viewer counts appear here once you stream with Moomu connected.' : 'Nothing to draw yet for these dates.'}</p>}
       {shown && (
-        <div className="chart-tip home-tip" style={{ left: tipLeft, top: tipTop }} aria-hidden="true">
+        <div className="chart-tip home-tip" style={{ left: tipLeft, top: tipTop }} role="status">
           <div className="home-tip-when">{shown.long}</div>
-          <div className="home-tip-row"><i className="sw now" /><b>{shown.value === null ? 'No stream' : fmt(shown.value)}</b></div>
+          <div className="home-tip-row"><i className="sw now" /><b>{shown.value === null ? 'No samples' : fmt(shown.value)}</b></div>
           {metric === 'viewers' && shown.peak !== undefined && <div className="home-tip-row sub">Peak {num(shown.peak)}</div>}
           {ghost && shown.before !== null && <div className="home-tip-row"><i className="sw before" />{fmt(shown.before)}</div>}
         </div>
@@ -612,9 +683,60 @@ function Chart({ list, best, fmt, title, ghost, metric, money }: {
 
 /* -------------------------------------------------------------- streams */
 
+/** Show only samples inside this broadcast. Empty intervals are unknown, not zero. */
+function Review({ rec, viewers, onClose }: { rec: Recap; viewers: Stats['viewers']; onClose(): void }) {
+  const end = rec.endedAt ?? Date.now();
+  const duration = Math.max(1, end - rec.startedAt);
+  const samples = viewers.filter(s => s.at >= rec.startedAt && s.at <= end);
+  const peak = samples.reduce<Stats['viewers'][number] | null>((p, s) => !p || s.viewers > p.viewers ? s : p, null);
+  const interval = Math.max(1, Math.ceil(duration / 36 / 60000)) * 60000;
+  const groups = Array.from({ length: Math.ceil(duration / interval) }, () => [] as Stats['viewers']);
+  for (const s of samples) groups[Math.min(groups.length - 1, Math.floor((s.at - rec.startedAt) / interval))].push(s);
+  const list = groups.map((group, i) => {
+    const start = rec.startedAt + i * interval;
+    const v = viewerSummary(group);
+    return { start, key: String(i), label: clock(start), long: clock(start) + ' – ' + clock(Math.min(end, start + interval)),
+      value: v.avg, peak: v.peak ?? undefined, before: null };
+  });
+  const imported = rec.source === 'streamelements';
+  return (
+    <Drawer title="Stream review" icon="chart" onClose={onClose}>
+      <section className="review">
+        <h3>{mdy(new Date(rec.startedAt))}</h3>
+        <p>{clock(rec.startedAt)} – {rec.endedAt ? clock(end) : 'Live now'} · {length(duration)}</p>
+        <dl>
+          <dt>Average viewers</dt><dd>{rec.avgViewers == null ? '—' : num(rec.avgViewers)}</dd>
+          <dt>Peak viewers</dt><dd>{rec.peakViewers == null ? '—' : num(rec.peakViewers)}</dd>
+        </dl>
+        {peak && !imported ? <>
+          <h3>Audience over time</h3>
+          <p>{num(peak.viewers)} viewers at {clock(peak.at)}, the highest count recorded in this range.</p>
+          <Chart list={list} title="Average viewers by interval" metric="viewers" best={null} ghost={null}
+            fmt={n => num(n) + ' viewers'} money={num} />
+          <p>Each column averages up to {interval / 60000} min. Blank intervals have no samples or zero viewers.</p>
+          <details><summary>View exact counts</summary>
+            <dl>{list.map(b => <div key={b.start}><dt>{b.long}</dt><dd>{b.value === null ? 'No samples' : num(b.value)}</dd></div>)}</dl>
+          </details>
+        </> : <p>No audience samples are available for this stream in the selected range.</p>}
+        <h3>Community</h3>
+        <dl>
+          <dt>New followers</dt><dd>{num(rec.follows)}</dd>
+          <dt>New subscriptions</dt><dd>{num(rec.subs + rec.gifted)}</dd>
+          {!imported && <>
+            <dt>Chatters</dt><dd>{num(rec.chatters)}</dd>
+            <dt>Messages</dt><dd>{num(rec.chatLines)}</dd>
+            {rec.topChatter && <><dt>Top chatter</dt><dd>{rec.topChatter.name} · {num(rec.topChatter.amount)}</dd></>}
+          </>}
+        </dl>
+      </section>
+    </Drawer>
+  );
+}
+
 const SHOW_STREAMS = 6;
 
 function Streams({ stats }: { stats: Stats | null }) {
+  const [review, setReview] = useState<Recap | null>(null);
   const [all, setAll] = useState(false);
   const list = stats?.streams ?? null;
   const liveMs = list ? list.reduce((a, r) => a + ((r.endedAt ?? Date.now()) - r.startedAt), 0) : 0;
@@ -625,15 +747,27 @@ function Streams({ stats }: { stats: Stats | null }) {
     for (const r of list) if (!best || score(r) > score(best)) best = r;
     if (best && score(best) <= 0) best = null;
   }
-  const rows = list ? (all ? list : list.slice(0, SHOW_STREAMS)) : [];
+  const [sort, setSort] = useState<'recent' | 'viewers' | 'follows' | 'subs'>('recent');
+  const ranked = [...(list ?? [])];
+  if (sort !== 'recent') {
+    const score = (r: Recap) => sort === 'viewers' ? r.avgViewers ?? -1 : sort === 'subs' ? r.subs + r.gifted : r.follows;
+    ranked.sort((a, b) => score(b) - score(a));
+  }
+  const rows = all ? ranked : ranked.slice(0, SHOW_STREAMS);
   const dash = (v: number | null | undefined) => (v === null || v === undefined ? '-' : num(v));
 
   return (
     <section className="home-block home-streams" aria-labelledby="home-streams-title">
       <div className="home-block-head">
-        <h2 id="home-streams-title">Streams</h2>
+        <div className="stream-sort">
+          <h2 id="home-streams-title">{sort === 'recent' ? 'Recent streams' : 'Top streams'}</h2>
+          {list && list.length > 1 && <Select<typeof sort> className="sm" label="Sort streams" value={sort} onChange={setSort}
+            options={[{ value: 'recent', label: 'Newest first' }, { value: 'viewers', label: 'Avg. viewers' },
+              { value: 'follows', label: 'New followers' }, { value: 'subs', label: 'New subs' }]} />}
+        </div>
         <p>{!list ? <Skel w={160} h={11} /> : list.length ? `${num(list.length)} ${list.length === 1 ? 'stream' : 'streams'}, ${hours(liveMs)} live` : 'None in this range'}</p>
       </div>
+      {review && stats && <Review rec={review} viewers={stats.viewers} onClose={() => setReview(null)} />}
       {!list ? (
         <div className="home-skel-rows">{[0, 1, 2, 3].map((i) => <Skel key={i} w="100%" h={20} />)}</div>
       ) : !list.length ? (
@@ -658,8 +792,10 @@ function Streams({ stats }: { stats: Stats | null }) {
                   return (
                     <tr key={r.startedAt} className={r === best ? 'best' : undefined}>
                       <th scope="row">
-                        <span className="home-when">{start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
-                        <span className="home-at">{clock(r.startedAt)}</span>
+                        <button className="review-link" aria-label={`Review stream on ${mdy(start)} at ${clock(r.startedAt)}`} onClick={() => setReview(r)}>
+                          <span className="home-when">{start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+                          <span className="home-at">{clock(r.startedAt)}</span><Icon id="chevron" />
+                        </button>
                         {r.endedAt === null && <span className="home-tag live">Live</span>}
                         {r === best && <span className="home-tag">Best</span>}
                       </th>
@@ -761,7 +897,7 @@ function Heat({ stats }: { stats: Stats | null }) {
   return (
     <section className="home-block home-heat" aria-labelledby="home-heat-title">
       <div className="home-block-head">
-        <h2 id="home-heat-title">When chat is busiest</h2>
+        <h2 id="home-heat-title">Chat activity</h2>
         <p>{blurb ?? <Skel w={200} h={11} />}</p>
       </div>
       {!grid ? <div className="home-heat-skel"><Skel w="100%" h={168} /></div> : !max ? (

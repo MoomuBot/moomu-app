@@ -10,8 +10,6 @@
 .home-live { margin-bottom: 24px; padding: 16px 24px 24px; background: var(--accent-soft); border-radius: var(--radius-md); }
 .home-live-head { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; min-height: 32px; }
 .home-live-tag { display: inline-flex; align-items: center; gap: 8px; font: 600 14px/20px var(--sans); color: var(--accent-text); }
-.home-live-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-text) 50%, transparent); animation: home-pulse 2s ease-out infinite; }
-@keyframes home-pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .home-live-tag i { animation: none; } }
 .home-live-for { font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .home-live-link { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }

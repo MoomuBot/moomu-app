@@ -19,7 +19,7 @@ export type SettingsSection = 'account' | 'security' | 'team' | 'apps' | 'import
 const SECTIONS: { id: SettingsSection; label: string; title: string; desc: string; group: 'you' | 'channel'; icon: string; owner?: boolean; words: string }[] = [
   { id: 'account', label: 'Account', title: 'Account', desc: 'Your sign-ins, what Moomu may do on your channel, and leaving Moomu.', group: 'you', icon: 'user', words: 'profile twitch events permissions delete account sign out' },
   { id: 'security', label: 'Sign-in & security', title: 'Sign-in & security', desc: 'How you sign in to Moomu: email, password, passkeys and two-factor.', group: 'you', icon: 'lock', words: 'sign in login email magic link password passkey two-factor 2fa authenticator totp recovery codes security sessions sign out everywhere' },
-  { id: 'apps', label: 'Connected apps', title: 'Connected apps', desc: 'Moomu Chat, Moomu Control and anything else signed in as you.', group: 'you', icon: 'plug', words: 'moomu sylva control chat desktop device tokens remove' },
+  { id: 'apps', label: 'Connected apps', title: 'Connected apps', desc: 'Moomu Chat, Moomu Control and anything else signed in as you.', group: 'you', icon: 'plug', words: 'moomu control chat desktop device tokens remove' },
   { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'How the dashboard looks on this device.', group: 'you', icon: 'palette', words: 'theme dark light system density compact clock 12 24 hour motion animation' },
   { id: 'team', label: 'Team', title: 'Team', desc: 'People who help run your channel, and what each of them can change.', group: 'channel', icon: 'team', owner: true, words: 'moderators editors viewers people roles' },
   { id: 'import', label: 'Import', title: 'Import from another service', desc: 'Bring commands, timers, points and more over from the bot you used before.', group: 'channel', icon: 'import', owner: true, words: 'import move migrate switch streamelements streamlabs nightbot fossabot moobot wizebot csv commands timers points watch time tips history jwt' },
@@ -37,11 +37,14 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
   const shown = needle ? list.filter((s) => (s.title + ' ' + s.words).toLowerCase().includes(needle)) : list;
   const current = list.find((s) => s.id === section) ?? list[0];
 
+  const close = useRef(onClose);
+  close.current = onClose;
   // Escape closes; focus stays inside the window and goes back where it was.
   useEffect(() => {
     back.current = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current(); }
       if (e.key !== 'Tab' || !box.current) return;
       const f = [...box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
       if (!f.length) return;
@@ -56,7 +59,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
       document.body.style.overflow = overflow;
       back.current?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -70,7 +73,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
           <label className="search settings-search">
             <Icon id="search" />
             <span className="sr-only">Search settings</span>
-            <input className="input" type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            <input className="input" type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search settings" />
           </label>
           <nav aria-label="Settings sections">
             {GROUPS.map((g) => {
@@ -101,7 +104,7 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
             </div>
             <button className="icon-btn" type="button" aria-label="Close settings" onClick={onClose}><Icon id="x" /></button>
           </div>
-          <div className="settings-body">
+          <div className="settings-body" key={current.id}>
             {current.id === 'account' && <AccountSection />}
             {current.id === 'security' && <SignInSection />}
             {current.id === 'team' && <TeamCard />}

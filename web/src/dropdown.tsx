@@ -49,19 +49,26 @@ export function Select<T extends string | number>({ value, options, onChange, id
     const b = btn.current;
     if (!b) return;
     const r = b.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom - GAP - 8;
-    const above = r.top - GAP - 8;
-    const want = Math.min(320, options.length * 36 + 12);
-    const width = Math.max(r.width, 180);
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    if (below >= Math.min(want, 200) || below >= above) setPlace({ left, width, top: r.bottom + GAP, maxHeight: Math.max(120, below) });
-    else setPlace({ left, width, bottom: window.innerHeight - r.top + GAP, maxHeight: Math.max(120, above) });
+    const viewport = window.visualViewport;
+    const viewHeight = viewport?.height ?? innerHeight;
+    const viewWidth = viewport?.width ?? innerWidth;
+    const origin = viewport?.offsetTop ?? 0;
+    const below = origin + viewHeight - r.bottom - GAP - 8;
+    const above = r.top - origin - GAP - 8;
+    const want = Math.min(340, options.length * 44 + 12);
+    const width = Math.min(Math.max(r.width, 208, list.current?.offsetWidth ?? 0), viewWidth - 16);
+    const edge = (viewport?.offsetLeft ?? 0) + 8;
+    const left = Math.max(edge, Math.min(r.left, edge + viewWidth - width - 16));
+    if (below >= want || below >= above) setPlace({ left, width, top: r.bottom + GAP, maxHeight: Math.min(340, below) });
+    else setPlace({ left, width, bottom: window.innerHeight - r.top + GAP, maxHeight: Math.min(340, above) });
   }, [options.length]);
 
   const show = (start?: number) => {
-    if (disabled) return;
+    if (disabled || !options.some(o => !o.disabled)) return;
+    typed.current.text = '';
+    btn.current?.focus({ preventScroll: true });
     measure();
-    setActive(start ?? (picked >= 0 ? picked : nextEnabled(-1, 1)));
+    setActive(start ?? (picked >= 0 && !options[picked].disabled ? picked : nextEnabled(-1, 1)));
     setOpen(true);
   };
   const hide = (refocus = true) => {
@@ -88,10 +95,14 @@ export function Select<T extends string | number>({ value, options, onChange, id
   useLayoutEffect(() => {
     if (!open) return;
     measure();
-    const onMove = () => measure();
+    const onMove = (event: Event) => {
+      if (event.target !== list.current) measure();
+    };
+    window.visualViewport?.addEventListener('resize', onMove);
     window.addEventListener('resize', onMove);
     window.addEventListener('scroll', onMove, true);
     return () => {
+      window.visualViewport?.removeEventListener('resize', onMove);
       window.removeEventListener('resize', onMove);
       window.removeEventListener('scroll', onMove, true);
     };
@@ -120,8 +131,9 @@ export function Select<T extends string | number>({ value, options, onChange, id
     const t = typed.current;
     t.text = (now - t.at > 700 ? '' : t.text) + key.toLowerCase();
     t.at = now;
+    if (t.text.length > 1 && [...t.text].every(c => c === t.text[0])) t.text = t.text[0];
     const start = open ? active : picked;
-    const order = options.map((_, k) => (Math.max(0, start) + k + (t.text.length === 1 ? 1 : 0)) % options.length);
+    const order = options.map((_, k) => (Math.max(0, start + (t.text.length === 1 ? 1 : 0)) + k) % options.length);
     const hit = order.find((i) => !options[i].disabled && words(options[i]).startsWith(t.text));
     if (hit === undefined) return;
     if (open) setActive(hit);
@@ -164,7 +176,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         aria-label={label}
-        disabled={disabled}
+        disabled={disabled || !options.some(o => !o.disabled)}
         onClick={() => (open ? hide() : show())}
         onKeyDown={onKeyDown}
         onBlur={(e) => { if (!list.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
@@ -179,7 +191,7 @@ export function Select<T extends string | number>({ value, options, onChange, id
           role="listbox"
           aria-label={label}
           tabIndex={-1}
-          style={{ left: place.left, minWidth: place.width, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}
+          style={{ left: place.left, width: place.width, top: place.top, bottom: place.bottom, maxHeight: place.maxHeight }}
           data-up={place.bottom !== undefined ? '' : undefined}
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -224,9 +236,12 @@ export function Floating({ anchor, onClose, align = 'end', children }: {
     const r = a.getBoundingClientRect();
     const h = b?.offsetHeight ?? 0;
     const w = b?.offsetWidth ?? 0;
-    const up = h > 0 && r.bottom + GAP + h > window.innerHeight - 8 && r.top - GAP - h > 8;
+    const below = innerHeight - r.bottom - GAP - 8;
+    const above = r.top - GAP - 8;
+    const up = (b?.scrollHeight ?? h) > below && above > below;
     const left = align === 'end' ? r.right - w : r.left;
     setPos({
+      maxHeight: Math.max(0, up ? above : below),
       left: Math.max(8, Math.min(left, window.innerWidth - w - 8)),
       ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),
     });
@@ -251,7 +266,13 @@ export function Floating({ anchor, onClose, align = 'end', children }: {
       if (box.current?.contains(t) || anchor.current?.contains(t)) return;
       onClose();
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        onClose();
+        anchor.current?.focus({ preventScroll: true });
+      }
+    };
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', esc);
     return () => {
@@ -260,8 +281,31 @@ export function Floating({ anchor, onClose, align = 'end', children }: {
     };
   }, [anchor, onClose]);
 
+  useLayoutEffect(() => {
+    if (!pos) return;
+    box.current?.querySelector<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)')?.focus({ preventScroll: true });
+  }, [!!pos]);
+
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      const targets = box.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)');
+      if (targets && e.target === targets[e.shiftKey ? 0 : targets.length - 1]) {
+        anchor.current?.focus({ preventScroll: true });
+        onClose();
+      }
+      return;
+    }
+    if (e.target instanceof HTMLInputElement) return;
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (!items.length) return;
+    const next = e.key === 'ArrowDown' ? (i + 1) % items.length : e.key === 'ArrowUp' ? (i + items.length - 1) % items.length :
+      e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (next >= 0) { e.preventDefault(); items[next].focus(); }
+  };
+
   return createPortal(
-    <div ref={box} className="floating" style={{ ...(pos ?? { left: 0, top: 0, visibility: 'hidden' }) }}>{children}</div>,
+    <div onKeyDown={move} ref={box} className="floating" style={{ ...(pos ?? { left: 0, top: 0, visibility: 'hidden' }) }}>{children}</div>,
     document.body,
   );
 }

@@ -26,13 +26,13 @@ import { PlatformsPage } from './platforms';
 import { SongsPage } from './songs';
 import { MediaPage } from './media';
 import { Avatar, errorText, Icon, Logo, useToast } from './ui';
-import { Select } from './dropdown';
+import { Floating, Select } from './dropdown';
 
 interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string }
 
 const PAGES: Page[] = [
-  { path: '/app', label: 'Home', icon: 'home', view: HomePage, group: '' },
-  { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: '' },
+  { path: '/app', label: 'Overview', icon: 'home', view: HomePage, group: 'Workspace' },
+  { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: 'Workspace' },
   { path: '/app/alerts', label: 'Alerts', icon: 'bell', view: AlertsPage, group: 'Stream' },
   { path: '/app/overlays', label: 'Overlays', icon: 'layers', view: OverlayPage, group: 'Stream' },
   { path: '/app/platforms', label: 'Platforms', icon: 'link', view: PlatformsPage, group: 'Stream' },
@@ -40,7 +40,7 @@ const PAGES: Page[] = [
   { path: '/app/songs', label: 'Song requests', icon: 'music', view: SongsPage, group: 'Stream' },
   { path: '/app/media', label: 'Viewer media', icon: 'video', view: MediaPage, group: 'Stream' },
   { path: '/app/commands', label: 'Commands', icon: 'terminal', view: CommandsPage, group: 'Chat' },
-  { path: '/app/announcements', label: 'Chat announcements', icon: 'message', view: AnnouncementsPage, group: 'Chat' },
+  { path: '/app/announcements', label: 'Announcements', icon: 'message', view: AnnouncementsPage, group: 'Chat' },
   { path: '/app/moderation', label: 'Moderation', icon: 'shield', view: ModerationPage, group: 'Chat' },
   { path: '/app/points', label: 'Points', icon: 'gem', view: PointsPage, group: 'Community' },
   { path: '/app/redeems', label: 'Point redeems', icon: 'ev-redeem', view: RedeemsPage, group: 'Community' },
@@ -90,6 +90,8 @@ export function Shell({ path }: { path: string }) {
   const [open, setOpen] = useState(false);
   const [rail, setRail] = useState(() => readStore(RAIL_KEY) === '1');
   const [folded, setFolded] = useState<string[]>(() => (readStore(FOLD_KEY) ?? '').split(',').filter(Boolean));
+  const [quick, setQuick] = useState(false);
+  const quickButton = useRef<HTMLButtonElement>(null);
   const [palette, setPalette] = useState(false);
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -120,17 +122,18 @@ export function Shell({ path }: { path: string }) {
 
   useEffect(() => {
     document.title = `${isSettings ? 'Settings' : page?.label ?? 'Not found'} · Moomu`;
+    setQuick(false);
     setOpen(false);
   }, [page, isSettings]);
 
   // Ctrl or Cmd + K opens the search from anywhere.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!settings && !document.querySelector('.drawer, .modal')) { setQuick(false); setOpen(false); setPalette((v) => !v); } }
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
-  }, []);
+  }, [settings]);
 
   // The phone drawer: focus moves into it when it opens and back to the menu
   // button when it closes; the page behind it is inert meanwhile.
@@ -198,6 +201,13 @@ export function Shell({ path }: { path: string }) {
             <Icon id="x" />
           </button>
         </div>
+        <div className="workspace">
+          <Avatar name={ch.name} url={ch.avatar} />
+          {ch.channels.length > 1 ? (
+            <Select className="sm" label="Switch channel" value={ch.key} onChange={ch.switchTo}
+              options={ch.channels.map(c => ({ value: c.key, label: c.name || c.login || 'Your channel' }))} />
+          ) : <div><strong>{ch.name}</strong><small>{ch.role === 'owner' ? 'My channel' : ROLE_NAMES[ch.role]}</small></div>}
+        </div>
         <nav className="side-nav" aria-label="Pages">
           {groups.map((g) => {
             const shut = !!g.name && folded.includes(g.name);
@@ -221,17 +231,9 @@ export function Shell({ path }: { path: string }) {
           })}
         </nav>
         <div className="side-foot">
-          {ch.channels.length > 1 && (
-            <div className="side-channel">
-              <Select className="sm" style={{ width: '100%' }} label="Channel" value={ch.key} onChange={(k) => ch.switchTo(k)}
-                options={ch.channels.map((c) => ({ value: c.key, label: (c.name || c.login || 'Your channel') + (c.role === 'owner' ? '' : ` (${ROLE_NAMES[c.role]})`) }))} />
-            </div>
-          )}
           <div className="side-me">
-            <Avatar name={ch.you} url={ch.identity?.avatar} />
-            <span className="side-me-name">{ch.you}{ch.role !== 'owner' && <small>{ROLE_NAMES[ch.role]} for {ch.name}</small>}</span>
-            <button className="icon-btn" type="button" aria-label="Settings" title="Settings" onClick={() => { setOpen(false); setSettings('account'); }}>
-              <Icon id="settings" />
+            <button className="si workspace-settings" type="button" aria-label="Settings" title="Settings" onClick={() => { setOpen(false); setSettings('account'); }}>
+              <Icon id="settings" /><span>Settings</span>
             </button>
           </div>
         </div>
@@ -243,12 +245,28 @@ export function Shell({ path }: { path: string }) {
             <Icon id="menu" />
           </button>
           <Link className="side-brand top-brand" href="/app" aria-label="Moomu home"><Logo small /></Link>
+          <div className="crumbs"><Link href="/app">Dashboard</Link><Icon id="chevron" /><span>{page?.label ?? 'Page not found'}</span></div>
           <button className="top-search" type="button" onClick={() => setPalette(true)} aria-keyshortcuts="Control+K Meta+K" aria-label="Search pages and actions">
-            <Icon id="search" /><span className="top-search-text">Search</span><span className="kbd">Ctrl K</span>
+            <Icon id="search" /><span className="top-search-text">Search pages and actions</span><span className="kbd">Ctrl K</span>
           </button>
           <div className="top-actions">
-            {ch.can.edit && (
-              <Link className="btn ghost top-new" href="/app/commands?new=1"><Icon id="plus" /><span>New command</span></Link>
+            {ch.can.moderate && (
+              <>
+                <button ref={quickButton} type="button" aria-label="Quick actions" aria-expanded={quick} aria-haspopup="menu"
+                  className="btn top-new" onClick={() => setQuick(!quick)}><Icon id="plus" /><span>Quick actions</span></button>
+                {quick && (
+                  <Floating anchor={quickButton} onClose={() => setQuick(false)}>
+                    <div className="menu quick-menu" role="menu" aria-label="Quick actions" onClick={() => setQuick(false)}>
+                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/commands?new=1"><Icon id="terminal" />New command</Link>}
+                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/commands?tab=timers"><Icon id="clock" />Manage timers</Link>}
+                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/alerts"><Icon id="bell" />Preview alerts</Link>}
+                      <Link role="menuitem" className="menu-item" href="/app/giveaways"><Icon id="ticket" />Manage giveaway</Link>
+                      <Link role="menuitem" className="menu-item" href="/app/songs"><Icon id="music" />Song queue</Link>
+                      <Link role="menuitem" className="menu-item" href="/app/redeems"><Icon id="ev-redeem" />Review redeems</Link>
+                    </div>
+                  </Floating>
+                )}
+              </>
             )}
             {ch.can.moderate && s && (
               <>
@@ -299,6 +317,14 @@ function Palette({ pages, onClose, openSettings }: { pages: Page[]; onClose(): v
     { label: s?.muted ? 'Unmute alerts' : 'Mute alerts', icon: s?.muted ? 'vol' : 'volx', when: ch.can.moderate && !!s,
       run: () => void alertAction(s?.muted ? 'unmute' : 'mute', s?.muted ? 'Alerts unmuted' : 'Alerts muted') },
     { label: 'Skip the alert on screen', icon: 'skip', when: ch.can.moderate && s?.playing !== null && !!s, run: () => void alertAction('skip', 'Skipped the alert on screen') },
+    ...['Timers', 'Counters', 'Quotes'].map(label => ({ label, icon: 'terminal', when: true, run: () => go('/app/commands?tab=' + label.toLowerCase()) })),
+    { label: 'Points earning rules', icon: 'gem', when: true, run: () => go('/app/points?tab=earning') },
+    { label: 'Song request rules', icon: 'music', when: true, run: () => go('/app/songs?tab=rules') },
+    { label: 'Media clips', icon: 'video', when: true, run: () => go('/app/media?tab=clips') },
+    { label: 'Redeem speech settings', icon: 'ev-redeem', when: true, run: () => go('/app/redeems?tab=speech') },
+    { label: 'Moderation log', icon: 'shield', when: true, run: () => go('/app/moderation?tab=history') },
+    { label: 'Sign-in and security', icon: 'shield', when: true, run: () => { onClose(); openSettings('security'); } },
+    { label: 'Import channel data', icon: 'import', when: ch.can.own, run: () => { onClose(); openSettings('import'); } },
     { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?o=alerts&tab=design') },
     { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
     { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },

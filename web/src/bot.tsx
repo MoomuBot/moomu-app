@@ -176,7 +176,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
 
   return (
     <>
-      {askBuiltin && <ChatbotCard ask={view.ask} chatbot={view.chatbot} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
+
 
       <section className="sect" aria-labelledby="cmds-title">
         <div className="sect-head">
@@ -209,6 +209,8 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
           ))}
         </div>
       </section>
+
+      {askBuiltin && <ChatbotCard ask={view.ask} chatbot={view.chatbot} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
 
       <section className="sect" aria-labelledby="builtin-title">
         <div className="sect-head"><div><h2 id="builtin-title">Built in</h2><p>Ready in every channel. A command of yours with the same name takes its place. Song request commands are on the <Link href="/app/songs">Song requests</Link> page.</p></div></div>

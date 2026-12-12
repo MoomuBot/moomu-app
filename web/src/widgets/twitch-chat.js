@@ -29,7 +29,7 @@ window.addEventListener('onWidgetLoad', function (obj) {
 
 // New settings from the dashboard's editor, taken in place so the lines on
 // screen stay.
-var moomuApi = window.Moomu || window.Sylva;
+var moomuApi = window.Moomu;
 if (moomuApi && typeof moomuApi.on === 'function') moomuApi.on('fields', apply);
 
 var fontLinks = {};

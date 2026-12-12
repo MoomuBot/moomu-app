@@ -1,8 +1,8 @@
 # Moomu
 
-Moomu was called Sylva until December 2026, and its bot was Sylva_Bot (now MoomuBot). Its public address is now https://moomu.live. Some names that live outside this code keep the old one for now: the Worker `sylva-edge` and its workers.dev address (still answering, so old overlay, webhook and app links keep working; renaming the Worker would start its stored data over), the old bot account `sylva_bot`, which keeps chatting until the new MoomuBot account is connected at `/auth/twitch/bot`, the `sylva` platform value Moomu Control reads, and the GitHub organization. Secrets are read as `MOOMU_*` and fall back to the old `SYLVA_*` names until those are re-added, and app tokens from before the rename (`sylva_...`) still work.
+[Moomu](https://moomu.live) brings streaming tools for Twitch, Kick and YouTube together. The dashboard runs at `/app`. The Cloudflare Worker is `moomu-edge`. Use the public domain for integrations.
 
-A friendly web toolkit for streamers: alerts, overlays, an activity feed, a chatbot and loyalty points. Twitch first; Kick and YouTube link to a channel from the Platforms page and share its feed, alerts, commands and moderation. Any platform can be switched off there without unlinking it. Moomu Control (the desktop app in `SylvaBot/sylva-control`, formerly Sylva Control, Sylva Desktop and Cortex) connects to Moomu with an API token. Moomu Chat, a Twitch chat app, lives in `SylvaBot/sylva-chat`.
+Desktop apps: [Moomu Control](https://github.com/MoomuBot/moomu-control) and [Moomu Chat](https://github.com/MoomuBot/moomu-chat).
 
 This repository is in **Phase 1**. Streamers sign in with Twitch, and Moomu picks up their follows, subs, cheers, raids and chat, plays alerts on an overlay for OBS, and shows everything on its website: a landing page at `/` and a dashboard at `/app`. Read [docs/phase-1.md](docs/phase-1.md), [docs/site.md](docs/site.md) and, for Moomu Control, [docs/api.md](docs/api.md) for what is built and what comes next, and [docs/phase-0-findings.md](docs/phase-0-findings.md) for the tests behind the architecture.
 

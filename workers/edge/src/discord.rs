@@ -478,7 +478,7 @@ impl ChannelDo {
             "stream.offline" | "kick.stream.offline" | "youtube.stream.offline" => false,
             _ => return Ok(()),
         };
-        if e.id.starts_with("sylva:test:") || !dc::PLATFORMS.contains(&e.platform) {
+        if e.id.starts_with("moomu:test:") || !dc::PLATFORMS.contains(&e.platform) {
             return Ok(());
         }
         let mut session = self.discord_session()?;

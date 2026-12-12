@@ -31,7 +31,7 @@ impl Platform {
     pub fn as_str(self) -> &'static str {
         match self {
             Platform::Twitch => "twitch",
-            Platform::Moomu => "sylva",
+            Platform::Moomu => "moomu",
             Platform::Stripe => "stripe",
             Platform::Kick => "kick",
             Platform::Youtube => "youtube",
@@ -51,7 +51,7 @@ impl Platform {
     pub fn parse(s: &str) -> Option<Platform> {
         Some(match s {
             "twitch" => Platform::Twitch,
-            "sylva" => Platform::Moomu,
+            "moomu" => Platform::Moomu,
             "stripe" => Platform::Stripe,
             "kick" => Platform::Kick,
             "youtube" => Platform::Youtube,

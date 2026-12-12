@@ -31,7 +31,7 @@ export interface MoomuEvent {
   chat?: ChatMeta;
 }
 
-export type EventPlatform = 'twitch' | 'sylva' | 'stripe' | LinkPlatform;
+export type EventPlatform = 'twitch' | 'moomu' | 'stripe' | LinkPlatform;
 /** Platforms a channel can link. None is the main one: a channel is made
  * with whichever the streamer signed in with, and links the rest. */
 export type LinkPlatform = 'kick' | 'twitch' | 'youtube';
@@ -298,7 +298,7 @@ export interface Quote { id: number; text: string; by: string; game: string; at:
 export interface TimerStatus { id: string; nextAt?: number; waiting?: 'off' | 'bot' | 'live' | 'chat'; linesNeeded?: number }
 export interface BotView {
   settings: BotSettings;
-  sender: { kind: 'sylva' | 'streamer'; id: string; login?: string };
+  sender: { kind: 'moomu' | 'streamer'; id: string; login?: string };
   timers: TimerStatus[];
   live: boolean;
   builtins: Builtin[];
@@ -394,7 +394,7 @@ export interface ChatAlertInfo { id: string; label: string; default: string; var
 export interface ChatAlertGroup { id: string; title: string; desc: string; alerts: ChatAlertInfo[] }
 export interface ChatAlertsView {
   settings: ChatAlertSettings; groups: ChatAlertGroup[]; needsGrant: string[];
-  permission: 'ok' | 'missing' | 'expired'; sender: { kind: 'sylva' | 'streamer'; id: string; login?: string };
+  permission: 'ok' | 'missing' | 'expired'; sender: { kind: 'moomu' | 'streamer'; id: string; login?: string };
 }
 export interface PointsViewer { id: string; platform: LinkPlatform; login: string; name: string; balance: number; earned: number }
 export interface PointsEntry { id: number; delta: number; reason: string; at: number }

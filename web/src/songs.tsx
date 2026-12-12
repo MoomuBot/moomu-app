@@ -2,8 +2,9 @@
 // waiting, and the rules and chat commands for them. !sr adds songs straight to
 // the streamer's Spotify queue; the rules match crates/moomu-core/src/songs.rs.
 
+import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongService, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
+import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { NumberField } from './moderation';
@@ -26,12 +27,6 @@ const CMD_WHO: { id: UserLevel; label: string }[] = [
 ];
 const ORDER: UserLevel[] = ['everyone', 'subscriber', 'vip', 'moderator', 'broadcaster'];
 const LENGTHS = [180, 300, 420, 600, 900, 1200, 1800, 3600];
-const SERVICES: { id: SongService; label: string; ready: boolean }[] = [
-  { id: 'spotify', label: 'Spotify', ready: true },
-  { id: 'youtube', label: 'YouTube', ready: false },
-  { id: 'soundcloud', label: 'SoundCloud', ready: false },
-];
-
 /** Where a song lives: Spotify, or YouTube for songs queued before Spotify. */
 export function songLink(s: { track?: string; videoId: string }): string {
   return s.track ? `https://open.spotify.com/track/${s.track}` : `https://youtu.be/${s.videoId}`;
@@ -84,7 +79,7 @@ export function SongsPage() {
 
   return (
     <div className="page">
-      <PageHead title="Song requests" desc="Viewers ask for songs with !sr. They go straight into your Spotify queue, and Moomu keeps track of who asked for what.">
+      <PageHead title="Song requests" desc="Viewers use !sr to add songs to your Spotify queue.">
         {view && (
           <label className="sr-master">
             <span>{view.settings.enabled ? 'Taking requests' : 'Requests off'}</span>
@@ -96,15 +91,23 @@ export function SongsPage() {
       {failed && !view && <Card><div className="card-body"><p className="card-text">Could not load song requests. Refresh to try again.</p></div></Card>}
       {!view && !failed && <SkelCard rows={4} />}
       {view && (
-        <div className="stack">
-          <Service view={view} onSave={saveSettings} onRun={run} />
-          <NowPlaying view={view} onRun={run} />
-          <Requests view={view} onRun={run} />
-          <Rules view={view} onSave={saveSettings} />
-          <SongCommands />
-          {view.banned.length > 0 && <Banned list={view.banned} onRun={run} />}
-          {view.history.length > 0 && <History list={view.history} />}
-        </div>
+        <TaskViews label="Song requests">
+          <TaskPanel id="queue" label="Queue">
+            <Service view={view} onSave={saveSettings} onRun={run} />
+            {view.spotify.name && <NowPlaying view={view} onRun={run} />}
+            {(view.spotify.name || view.requests.length > 0) && <Requests view={view} onRun={run} />}
+          </TaskPanel>
+          <TaskPanel id="rules" label="Rules">
+            <Rules view={view} onSave={saveSettings} />
+            {view.banned.length > 0 && <Banned list={view.banned} onRun={run} />}
+          </TaskPanel>
+          <TaskPanel id="commands" label="Commands">
+            <SongCommands />
+          </TaskPanel>
+          <TaskPanel id="history" label="History">
+            {view.history.length ? <History list={view.history} /> : <p className="empty">Songs appear here after they play.</p>}
+          </TaskPanel>
+        </TaskViews>
       )}
     </div>
   );
@@ -115,21 +118,13 @@ function Service({ view, onSave, onRun }: { view: SongsView; onSave(s: SongSetti
   const ch = useChannel();
   const current = view.settings.service ?? 'spotify';
   return (
-    <section className="sect" aria-labelledby="sr-svc-title">
-      <div className="sect-head"><div><h2 id="sr-svc-title">Where requests go</h2></div></div>
-      <div className="sr-svc">
-        <div className="seg sm" role="radiogroup" aria-labelledby="sr-svc-title">
-          {SERVICES.map((x) => (
-            <button key={x.id} type="button" role="radio" aria-checked={current === x.id}
-              disabled={!ch.can.edit || !x.ready}
-              onClick={() => { if (current !== x.id) onSave({ ...view.settings, service: x.id }, `Requests go to ${x.label}`); }}>
-              {x.label}{!x.ready && <span className="sr-soon">Soon</span>}
-            </button>
-          ))}
-        </div>
-        {current === 'spotify' && <SpotifyLinkRow view={view} onRun={onRun} />}
-      </div>
-    </section>
+    <div className="sr-svc">
+      {current === 'spotify' ? <SpotifyLinkRow view={view} onRun={onRun} /> :
+        <button type="button" className="btn" disabled={!ch.can.edit}
+          onClick={() => onSave({ ...view.settings, service: 'spotify' }, 'Requests go to Spotify')}>
+          Send requests to Spotify
+        </button>}
+    </div>
   );
 }
 
@@ -168,7 +163,7 @@ function SpotifyLinkRow({ view, onRun }: { view: SongsView; onRun(p: Promise<Son
   if (!sp.name) {
     return (
       <div className="notice">
-        <span>Connect your Spotify to take requests. Songs go into your Spotify queue, which needs Spotify Premium.</span>
+        <span>Connect a Spotify Premium account to start taking requests.</span>
         {connectBtn('Connect Spotify', true)}
       </div>
     );

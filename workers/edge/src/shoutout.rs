@@ -206,7 +206,7 @@ impl ChannelDo {
     }
 
     async fn run_shoutouts_inner(&self, ev: &Event) -> Result<()> {
-        if ev.id.starts_with("sylva:test:") || !self.bot_settings()?.enabled {
+        if ev.id.starts_with("moomu:test:") || !self.bot_settings()?.enabled {
             return Ok(());
         }
         let settings = self.shoutout_settings()?;

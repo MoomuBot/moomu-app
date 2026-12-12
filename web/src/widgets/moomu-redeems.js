@@ -5,7 +5,7 @@
 // colours, how long it stays and the speech.
 (function () {
   'use strict';
-  var api = window.Moomu || window.Sylva;
+  var api = window.Moomu;
   if (!api || typeof api.on !== 'function') return;
   api.paced = true;
 

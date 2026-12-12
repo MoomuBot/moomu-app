@@ -26,8 +26,6 @@ pub const POLL_SECS: i64 = 5;
 /// Every API token starts with this, so it can be told apart from the admin
 /// token and spotted by secret scanners.
 pub const API_TOKEN_PREFIX: &str = "moomu_";
-/// The prefix tokens had before the rename. Apps paired then keep working.
-pub const OLD_API_TOKEN_PREFIX: &str = "sylva_";
 pub const MAX_APP_NAME: usize = 40;
 
 /// Letters only, without vowels (no accidental words) and without the
@@ -67,14 +65,10 @@ pub fn api_token(token: &SessionToken) -> String {
     format!("{API_TOKEN_PREFIX}{}", token.to_cookie_value())
 }
 
-/// Read `Authorization: Bearer moomu_...` (or `sylva_...` from before the
-/// rename). Other bearer values (the admin token) give `None`.
+/// Accept only Moomu app bearer tokens.
 pub fn parse_api_token(authorization: &str) -> Option<SessionToken> {
     let value = authorization.strip_prefix("Bearer ")?.trim();
-    let rest = value
-        .strip_prefix(API_TOKEN_PREFIX)
-        .or_else(|| value.strip_prefix(OLD_API_TOKEN_PREFIX))?;
-    SessionToken::parse(rest)
+    SessionToken::parse(value.strip_prefix(API_TOKEN_PREFIX)?)
 }
 
 /// A friendly, safe app name for the token list.
@@ -168,12 +162,6 @@ mod tests {
             None
         );
         assert_eq!(parse_api_token("Bearer local-dev-admin-token"), None);
-        let old = format!("Bearer sylva_{}", t.to_cookie_value());
-        assert_eq!(
-            parse_api_token(&old),
-            Some(t.clone()),
-            "tokens from before the rename"
-        );
         assert_eq!(
             parse_api_token(&api_token(&t)),
             None,

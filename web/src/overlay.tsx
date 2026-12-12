@@ -101,6 +101,7 @@ function Library({ section }: { section: Section }) {
   const alertsPage = section === 'alerts';
   const list = useAutosave<Overlay[]>((v) => api.saveOverlays(ch.key, v));
   const [url, setUrl] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
   const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.search).get('o'));
   const [sel, setSel] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -141,7 +142,9 @@ function Library({ section }: { section: Section }) {
     const mine = (items ?? []).filter((o) => isAlertOverlay(o) === alertsPage);
     return pinned ? [pinned, ...mine.filter((o) => o.id !== pinned.id)] : mine;
   }, [items, alertsPage, pinned]);
-  const selected = shown.find((o) => o.id === sel) ?? (alertsPage ? active : undefined) ?? shown[0];
+  const query = filter.trim().toLowerCase();
+  const results = query ? shown.filter(o => o.name.toLowerCase().includes(query)) : shown;
+  const selected = results.find(o => o.id === sel) ?? (alertsPage && !query ? active : undefined) ?? results[0];
 
   /** Every alert shares the one alert link; other overlays have their own. */
   const linkOf = (o: Overlay) => (url ? (isAlertOverlay(o) ? url : o.id === 'chat' ? url + '&widget=chat' : `${url}&overlay=${o.id}`) : null);
@@ -240,7 +243,7 @@ function Library({ section }: { section: Section }) {
   }
 
   const connected = ch.alerts?.overlaysConnected ?? 0;
-  const mine = shown.filter((o) => o.id !== pinned?.id);
+  const mine = results.filter((o) => o.id !== pinned?.id);
 
   return (
     <div className="page page-wide lib-page">
@@ -267,7 +270,11 @@ function Library({ section }: { section: Section }) {
       <div className="lib">
         <div className="lib-list" role="group" aria-label={alertsPage ? 'Your alerts' : 'Your overlays'}>
           {!items && [0, 1, 2].map((i) => <div key={i} className="lib-row skel-row"><Skel w={140} h={14} /><Skel w={90} h={12} /></div>)}
-          {items && pinned && (
+          {(shown.length > 5 || filter) && (
+            <input type="search" className="input sm" value={filter} onChange={e => setFilter(e.target.value)}
+              aria-label="Filter by name" placeholder={alertsPage ? 'Find an alert' : 'Find an overlay'} />
+          )}
+          {items && pinned && results.includes(pinned) && (
             <>
               <p className="lib-label">Built in</p>
               <Row o={pinned} pinned on={pinned.id === active?.id} picked={selected?.id === pinned.id} onPick={() => setSel(pinned.id)} onEdit={() => edit(pinned.id)} />
@@ -277,7 +284,8 @@ function Library({ section }: { section: Section }) {
           {items && mine.map((o) => (
             <Row key={o.id} o={o} pinned={false} on={alertsPage && o.id === active?.id} picked={selected?.id === o.id} onPick={() => setSel(o.id)} onEdit={() => edit(o.id)} />
           ))}
-          {items && mine.length === 0 && (
+          {items && query && !results.length && <p className="lib-empty">No matching names. <button className="btn link" onClick={() => setFilter('')}>Clear search</button></p>}
+          {items && !query && mine.length === 0 && (
             <p className="lib-empty">{alertsPage
               ? 'Nothing of your own yet. New alert starts one from scratch and opens it in the editor.'
               : 'No overlays yet. New overlay adds Moomu’s chat or one of your own.'}</p>

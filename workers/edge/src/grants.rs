@@ -190,7 +190,7 @@ impl ChannelDo {
     fn bot_moderates(&self) -> Option<String> {
         let broadcaster = self.broadcaster_id()?;
         let s = crate::bot::sender(&self.env, &broadcaster);
-        (s.kind == "sylva").then_some(s.id)
+        (s.kind == "moomu").then_some(s.id)
     }
 
     /// The token moderation acts with: MoomuBot's own, so deletes, timeouts

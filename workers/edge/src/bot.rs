@@ -31,7 +31,7 @@ const ECHO_MS: i64 = 60_000;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sender {
-    /// `sylva` for the shared bot, `streamer` for the streamer's own account.
+    /// `moomu` for the shared bot, `streamer` for the streamer's own account.
     pub kind: &'static str,
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -200,7 +200,7 @@ pub(crate) fn bot_account(env: &Env) -> Option<(String, Option<String>)> {
 pub fn sender(env: &Env, broadcaster_id: &str) -> Sender {
     match bot_account(env) {
         Some((id, login)) if id != broadcaster_id => Sender {
-            kind: "sylva",
+            kind: "moomu",
             id,
             login,
             platform: moomu_core::Platform::Twitch,
@@ -689,7 +689,7 @@ impl ChannelDo {
         // and YouTube the bot's account is not known here, so any line that
         // repeats a reply just sent is taken as its echo.
         let own = if e.platform == moomu_core::Platform::Twitch {
-            actor.id == from.id && (from.kind == "sylva" || self.is_echo(text, now)?)
+            actor.id == from.id && (from.kind == "moomu" || self.is_echo(text, now)?)
         } else {
             self.is_echo(text, now)?
         };
@@ -843,7 +843,7 @@ impl ChannelDo {
         let Some(actor) = e.actor.as_ref() else {
             return Ok(());
         };
-        if from.kind != "sylva" || from.platform != moomu_core::Platform::Twitch {
+        if from.kind != "moomu" || from.platform != moomu_core::Platform::Twitch {
             return Ok(());
         }
         let ask_on = settings
@@ -927,7 +927,7 @@ impl ChannelDo {
         )?;
         if from.platform != moomu_core::Platform::Twitch {
             return self
-                .platform_say(from.platform, from.kind == "sylva", text, parent)
+                .platform_say(from.platform, from.kind == "moomu", text, parent)
                 .await;
         }
         let mut body = json!({

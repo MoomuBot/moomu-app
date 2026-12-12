@@ -1553,11 +1553,11 @@ async fn test_event(mut req: Request, env: &Env, key: &str) -> Result<Response> 
     let created_at = js_sys::Date::from(now.clone()).to_iso_string().into();
     let name = t.name.unwrap_or_else(|| "Moomu".into());
     let event = Event {
-        id: format!("sylva:test:{}:{}", now.as_millis(), js_random()),
+        id: format!("moomu:test:{}:{}", now.as_millis(), js_random()),
         channel: key.to_string(),
         platform: Platform::Moomu,
         kind: t.kind.unwrap_or(EventKind::Follow),
-        raw_type: "sylva.test".into(),
+        raw_type: "moomu.test".into(),
         created_at,
         actor: Some(Actor {
             id: "0".into(),

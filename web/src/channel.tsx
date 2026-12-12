@@ -145,11 +145,11 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
             if (e.kind === 'chat') {
               setChat((c) => (c.some((x) => x.seq === e.seq) ? c : [...c, e].slice(-CHAT_MAX)));
             } else {
-              if (e.platform === 'sylva') arrived.current.set(e.seq, Date.now());
+              if (e.platform === 'moomu') arrived.current.set(e.seq, Date.now());
               setEvents((list) => (list.some((x) => x.seq === e.seq) ? list : [e, ...list]));
             }
             // Test alerts show in the feed but never count toward totals.
-            if (e.platform !== 'sylva') setSummary((s) => s && {
+            if (e.platform !== 'moomu') setSummary((s) => s && {
               ...s,
               counts: { ...s.counts, [e.kind]: (s.counts[e.kind] || 0) + 1 },
               bits: s.bits + (e.kind === 'cheer' ? e.amount || 0 : 0),
@@ -182,7 +182,7 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
   // Test events leave the lists 30 seconds after they came in, the same
   // moment the server stops listing them, so every list agrees.
   useEffect(() => {
-    const tests = events.filter((e) => e.platform === 'sylva');
+    const tests = events.filter((e) => e.platform === 'moomu');
     if (!tests.length) return;
     // Live ones count from when they arrived here, so a clock that is off
     // does not hide them early; loaded ones from the server's time.
@@ -191,7 +191,7 @@ function OpenChannel({ me, open, switchTo, onSignedOut, children }: {
       return Math.min(TEST_TTL, Math.max(0, from + TEST_TTL - Date.now()));
     };
     const t = setTimeout(() => {
-      setEvents((list) => list.filter((e) => e.platform !== 'sylva' || left(e) > 0));
+      setEvents((list) => list.filter((e) => e.platform !== 'moomu' || left(e) > 0));
     }, Math.min(...tests.map(left)) + 50);
     return () => clearTimeout(t);
   }, [events]);

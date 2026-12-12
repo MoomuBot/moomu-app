@@ -624,7 +624,7 @@ impl ChannelDo {
             _ => Some(message),
         };
         let event = Event {
-            id: format!("sylva:test:redeem:{at}:{}", random_hex(6)?),
+            id: format!("moomu:test:redeem:{at}:{}", random_hex(6)?),
             channel: self.key().unwrap_or_default(),
             platform: Platform::Moomu,
             kind: EventKind::Redemption,

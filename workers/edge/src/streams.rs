@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use worker::*;
 
-use crate::channel::{ChannelDo, REAL_EVENTS};
+use crate::channel::{ChannelDo, EVENT_SUM, REAL_EVENTS};
 
 /// Summaries kept, newest first.
 const KEEP: i64 = 1000;
@@ -80,8 +80,10 @@ impl ChannelDo {
         let rows: Vec<KindRow> = self
             .sql
             .exec(
-                &format!("SELECT kind, COUNT(*) AS n, COALESCE(SUM(COALESCE(json_extract(body, '$.raw.sylvaBase'), json_extract(body, '$.amount'))), 0) AS amount
-                 FROM {REAL_EVENTS} WHERE received_at >= ? AND received_at <= ? GROUP BY kind"),
+                &format!(
+                    "SELECT kind, COUNT(*) AS n, COALESCE({EVENT_SUM}, 0) AS amount
+                 FROM {REAL_EVENTS} WHERE received_at >= ? AND received_at <= ? GROUP BY kind"
+                ),
                 range(),
             )?
             .to_array()?;
@@ -118,11 +120,7 @@ impl ChannelDo {
             .first()
             .map_or(0, |c| c.n as u64);
         let leader = |kind: &str, sum: bool| -> Result<Option<Leader>> {
-            let what = if sum {
-                "SUM(COALESCE(json_extract(body, '$.raw.sylvaBase'), json_extract(body, '$.amount')))"
-            } else {
-                "COUNT(*)"
-            };
+            let what = if sum { EVENT_SUM } else { "COUNT(*)" };
             let rows: Vec<LeaderRow> = self
                 .sql
                 .exec(

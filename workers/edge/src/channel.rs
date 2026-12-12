@@ -38,13 +38,22 @@ pub const TEST_EVENT_TTL_MS: i64 = 30_000;
 
 /// Leaves out test events older than [`TEST_EVENT_TTL_MS`]. Takes one
 /// argument: the cutoff time.
-const NOT_OLD_TEST: &str = "AND NOT (event_id LIKE 'sylva:test:%' AND received_at < ?)";
+const NOT_OLD_TEST: &str = "AND NOT (event_id LIKE '%:test:%' AND received_at < ?)";
 
 /// Every stored event except the "Try it" tests, for use as `FROM {REAL_EVENTS}`.
 /// Stats, stream summaries, goals and top labels read from this, so a test
 /// alert never counts toward a real number.
 pub(crate) const REAL_EVENTS: &str =
-    "(SELECT * FROM events WHERE event_id NOT LIKE 'sylva:test:%') AS events";
+    "(SELECT * FROM events WHERE event_id NOT LIKE '%:test:%') AS events";
+
+// Older tip events need the amount recorded in the channel's base currency.
+pub(crate) const EVENT_SUM: &str = "SUM(COALESCE(
+    json_extract(body, '$.raw.baseAmount'),
+    CASE WHEN kind = 'tip' THEN
+        (SELECT base FROM tips WHERE id = json_extract(events.body, '$.raw.tip'))
+    END,
+    json_extract(body, '$.amount')
+))";
 
 /// Test events this old leave the log for good, unless an alert still needs them.
 const TEST_EVENT_KEEP_MS: i64 = 10 * 60_000;
@@ -1665,7 +1674,7 @@ impl ChannelDo {
         // A stream starts when the first platform goes live and ends when
         // the last one goes offline (see `moomu_core::live`).
         let (went_live, ended) = if moomu_core::live::lifecycle(&stored_raw).is_some()
-            && !stored.event.id.starts_with("sylva:test:")
+            && !stored.event.id.starts_with("moomu:test:")
         {
             let before = self.session_upto(Some(seq as i64 - 1))?;
             let after = self.session_upto(Some(seq as i64))?;
@@ -2275,7 +2284,7 @@ impl ChannelDo {
         let cutoff = Date::now().as_millis() as i64 - TEST_EVENT_KEEP_MS;
         let head = self.head.get() as i64;
         let old = "SELECT seq FROM events
-                   WHERE event_id LIKE 'sylva:test:%' AND received_at < ? AND seq < ?
+                   WHERE event_id LIKE '%:test:%' AND received_at < ? AND seq < ?
                      AND seq NOT IN (SELECT event_seq FROM alerts WHERE status IN ('queued', 'playing'))";
         self.sql.exec(
             &format!("DELETE FROM alerts WHERE event_seq IN ({old})"),

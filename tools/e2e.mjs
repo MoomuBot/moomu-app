@@ -2420,7 +2420,7 @@ if (!fake || !usesFake) {
     assert.equal((await fetch(`${BASE}/badges/kick/nope.svg`)).status, 404);
     for (let i = 0; i < 20 && !k.chat.length; i++) await sleep(100);
     assert.equal(k.chat.at(-1)?.content, 'Hi Bramble from Moomu');
-    assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'sylva' ? 'bot' : 'user', 'the right Kick account answers');
+    assert.equal(k.chat.at(-1)?.type, bot.sender.kind === 'moomu' ? 'bot' : 'user', 'the right Kick account answers');
 
     // Kick viewers earn points too, with their own balance, and Kick going live alone counts as live.
     const pointsPath = `/v1/channels/${ownKey}/loyalty`;
@@ -2722,10 +2722,10 @@ if (!fake || !usesFake) {
     let sender;
     for (let i = 0; i < 40; i++) {
       sender = (await getJson(somewhere)).sender;
-      if (sender.kind === 'sylva') break;
+      if (sender.kind === 'moomu') break;
       await sleep(2000);
     }
-    assert.deepEqual([sender.kind, sender.id, sender.login], ['sylva', '8902', 'moomubot']);
+    assert.deepEqual([sender.kind, sender.id, sender.login], ['moomu', '8902', 'moomubot']);
     // The bot itself renews its approval with no Moomu sign in.
     assert.match(await approveBot(chosen, null), /moomubot is ready/);
     // Then it is pinned to that Twitch user id: nobody else takes it over,

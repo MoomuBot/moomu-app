@@ -20,7 +20,7 @@
   "hiddenUsers": {
     "type": "text",
     "label": "Hide these users (comma separated)",
-    "value": "moomubot, sylva_bot, streamelements, nightbot, moobot, fossabot, streamlabs, wizebot, soundalerts, sery_bot, kofistreambot",
+    "value": "moomubot, streamelements, nightbot, moobot, fossabot, streamlabs, wizebot, soundalerts, sery_bot, kofistreambot",
     "group": "Hiding"
   },
   "fontFamily": {

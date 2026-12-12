@@ -61,7 +61,6 @@ const BOTS: &[&str] = &[
     "fossabot",
     "moobot",
     "moomubot",
-    "sylva_bot",
     "wizebot",
     "streamlabs",
     "soundalerts",
@@ -165,7 +164,7 @@ impl ChannelDo {
 
     async fn count_chat_inner(&self, line: &StoredEvent, command: Option<String>) -> Result<()> {
         let e = &line.event;
-        if e.id.starts_with("sylva:test:") {
+        if e.id.starts_with("moomu:test:") {
             return Ok(());
         }
         let Some(actor) = e.actor.as_ref() else {

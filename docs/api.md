@@ -111,7 +111,7 @@ Network trouble reaching Twitch or Kick is a 5xx; keep the token you have and tr
 
 A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it from the dashboard's Platforms page, and their events arrive in the same feed, history and socket as Twitch's. Apps tell them apart by:
 
-- `platform` on every event: `twitch`, `kick`, `youtube` (also `sylva` for tests and `stripe` for tips).
+- `platform` on every event: `twitch`, `kick`, `youtube` (also `moomu` for tests and `stripe` for tips).
 - `actor.id`, which carries the platform for Kick and YouTube (`kick:123456`, `youtube:UCxxxx`), so ids never collide with Twitch ids. Twitch ids stay bare.
 - `chat` on Kick and YouTube chat lines, in place of the Twitch payload in `raw`: `messageId`, `color`, `roles` (Twitch's names: `broadcaster`, `moderator`, `vip`, `subscriber`, `verified`), `avatar`, `emotes` (`text` and `url`) and `replyTo`. Draw a line from `message` and `chat.emotes`.
 - Kicks arrive as `cheer` with `currency: "kicks"`, YouTube's Jewels gifts with `currency: "jewels"`; Super Chats and Super Stickers as `tip` with their real currency; YouTube memberships and Kick subs as `subscriber`, gifts as `communityGift`.

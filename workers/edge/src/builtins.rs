@@ -522,7 +522,7 @@ impl ChannelDo {
             .exec(
                 &format!(
                     "SELECT seq, received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
-                     WHERE kind = 'other' AND event_id NOT LIKE 'sylva:test:%'
+                     WHERE kind = 'other' AND event_id NOT LIKE '%:test:%'
                        AND json_extract(body, '$.rawType') IN {}
                      ORDER BY seq DESC LIMIT 1",
                     moomu_core::live::LIFECYCLE

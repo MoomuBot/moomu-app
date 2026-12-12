@@ -53,8 +53,7 @@
   });
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
-  // `Sylva` is the same object, so widgets written before the rename keep working.
-  window.Moomu = window.Sylva = {
+  window.Moomu = {
     fields: {},
     data: null,
     site: '',
@@ -352,8 +351,7 @@
   addEventListener('message', (m) => {
     if (m.source !== parent) return;
     const f = m.data;
-    // Pages from before the rename to Moomu say `sylva`.
-    if (!f || (f.moomu !== true && f.sylva !== true)) return;
+    if (!f || f.moomu !== true) return;
     if (f.type === 'assets') {
       if (f.assets && typeof f.assets === 'object') assets = { badges: f.assets.badges || {}, emotes: f.assets.emotes || {} };
     } else if (f.type === 'load') {

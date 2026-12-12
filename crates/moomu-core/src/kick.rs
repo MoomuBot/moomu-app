@@ -638,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn alerts_map_to_sylva_kinds() {
+    fn alerts_map_to_moomu_kinds() {
         let b = user(7, "Haruxee");
         let follow = parse(
             "channel.followed",

@@ -1,8 +1,6 @@
-// The dashboard and the website's pages (privacy, channel pages, tip and
-// store pages) follow the device's light or dark setting unless you choose
-// Light or Dark in Settings. A choice is kept in this browser only and applies
-// everywhere; index.html applies it, and the density and motion choices, before
-// the page paints. The landing page keeps its own look whatever is chosen.
+// The app starts dark. Public pages follow the device by default. Explicit
+// preferences are stored in this browser and applied before paint in index.html.
+// The landing page keeps its own appearance.
 
 export type Theme = 'dark' | 'light' | 'system';
 export type Density = 'comfortable' | 'compact';
@@ -20,7 +18,7 @@ function write(key: string, value: string) {
 }
 
 export function getTheme(): Theme {
-  return chosen() ?? 'system';
+  return chosen() ?? (area === 'app' ? 'dark' : 'system');
 }
 
 /** Which part of Moomu is on screen; it decides the theme when none was chosen.
@@ -38,12 +36,11 @@ function chosen(): Theme | null {
 
 function apply() {
   const t = chosen();
-  // Nothing chosen: the dashboard and the website follow the device, and the
-  // landing page stays dark as it always has.
-  const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'landing' && media().matches;
+  // The app starts dark. An explicit choice always wins.
+  const light = t ? t === 'light' || (t === 'system' && media().matches) : area !== 'app' && area !== 'landing' && media().matches;
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  const bar = area === 'landing' ? '#0a0a0a' : light ? '#ffffff' : '#141516';
+  const bar = area === 'landing' ? '#0a0a0a' : light ? '#ffffff' : area === 'app' ? '#0e0f11' : '#141516';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar);
 }
 

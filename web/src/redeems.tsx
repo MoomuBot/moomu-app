@@ -17,6 +17,7 @@
 // `&widget=redeems`), one at a time, apart from the alerts. Muting or
 // pausing alerts holds redemptions too, so the overlay section says so.
 
+import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PointRedeem, type RedeemIcon, type RedeemOverlay, type RedeemSettings, type RedeemsView, type RedeemView, type TtsRules } from './api';
 import { AmountField } from './alertEditor';
@@ -142,42 +143,50 @@ export function RedeemsPage() {
 
   return (
     <div className="page redeems-page">
-      <PageHead title="Point redeems" desc="Rewards viewers buy with channel points. Moomu makes them on Twitch and Kick for you and shows each one on your redeems overlay, with text to speech read aloud.">
+      <PageHead title="Point redeems" desc="Manage channel point rewards on Twitch and Kick.">
         <SaveState saving={store.saving} savedAt={store.savedAt} canUndo={store.canUndo} onUndo={store.undo} />
       </PageHead>
       {failed && !view && <div className="notice danger" role="alert">Could not load your redeems. Refresh to try again.</div>}
-      <div className="stack">
-        <Platforms view={view} own={ch.can.own} busy={busy} onAllowKick={() => void allowKick()} />
-        <Sect title="Redeems" id="redeems" desc="Click a redeem to change its name, cost, cooldown, platforms and icon."
-          action={<button className="btn sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button>}
-          foot={<>Redemptions also show in <Link href="/app/activity">Activity</Link>. Rewards you made on Twitch or Kick yourself show on the redeems overlay with the gem icon.</>}>
-          {!s && <SkelRows n={3} />}
-          {view && list.map((r) => {
-            const w = where(r, view);
-            const kind = r.kind === 'tts' ? 'Text to speech. ' : r.iconOnly ? 'Icon only. ' : r.input ? 'Viewer adds a message. ' : '';
-            return (
-              <div key={r.id} className={'gr rd-row' + (r.enabled ? '' : ' off')}>
-                <span className="rd-row-icon"><Glyph svg={view.icons.find((i) => i.id === iconOf(r))?.svg ?? ''} /></span>
-                <button className="rw-name" type="button" onClick={() => setEditing(r.id)}>
-                  <span className="t1">{r.title}</span>
-                  <span className={'t2' + (w.bad ? ' rd-bad' : '')}>{w.bad ? w.text : kind + w.text}</span>
-                </button>
-                <span className="mono rd-cost">{num(r.cost)}</span>
-                <Switch label={`${r.title} on`} on={r.enabled} disabled={!ch.can.edit} onChange={(v) => put({ ...r, enabled: v })} />
-              </div>
-            );
-          })}
-          {s && list.length === 0 && <div className="empty">No redeems yet.</div>}
-        </Sect>
-        {s && view ? (
-          <OnStream overlay={s.overlay} redeems={s.redeems} icons={view.icons} canEdit={ch.can.edit}
-            onChange={(o, now) => store.set((cur) => ({ ...cur, overlay: o }), now)} />
-        ) : !failed && <Sect title="Redeems overlay"><SkelRows n={4} /></Sect>}
-        {s && view ? (
-          <TtsSection rules={s.tts} overlay={s.overlay} canEdit={ch.can.edit}
-            onRules={(t, now) => store.set((cur) => ({ ...cur, tts: t }), now)} />
-        ) : !failed && <Sect title="Text to speech"><SkelRows n={4} /></Sect>}
-      </div>
+      <TaskViews label="Point redeems">
+        <TaskPanel id="rewards" label="Rewards">
+          <Sect title="Redeems" id="redeems" desc="Click a redeem to change its name, cost, cooldown, platforms and icon."
+            action={<button className="btn primary sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button>}
+            foot={<>Redemptions also show in <Link href="/app/activity">Activity</Link>. Rewards you made on Twitch or Kick yourself show on the redeems overlay with the gem icon.</>}>
+            {!s && <SkelRows n={3} />}
+            {view && list.map((r) => {
+              const w = where(r, view);
+              const kind = r.kind === 'tts' ? 'Text to speech. ' : r.iconOnly ? 'Icon only. ' : r.input ? 'Viewer adds a message. ' : '';
+              return (
+                <div key={r.id} className={'gr rd-row' + (r.enabled ? '' : ' off')}>
+                  <span className="rd-row-icon"><Glyph svg={view.icons.find((i) => i.id === iconOf(r))?.svg ?? ''} /></span>
+                  <button className="rw-name" type="button" onClick={() => setEditing(r.id)}>
+                    <span className="t1">{r.title}</span>
+                    <span className={'t2' + (w.bad ? ' rd-bad' : '')}>{w.bad ? w.text : kind + w.text}</span>
+                  </button>
+                  <span className="mono rd-cost">{num(r.cost)}</span>
+                  <Switch label={`${r.title} on`} on={r.enabled} disabled={!ch.can.edit} onChange={(v) => put({ ...r, enabled: v })} />
+                </div>
+              );
+            })}
+            {s && list.length === 0 && <div className="empty">Create a reward and set how many channel points it costs.</div>}
+          </Sect>
+        </TaskPanel>
+        <TaskPanel id="overlay" label="Overlay">
+          {s && view ? (
+            <OnStream overlay={s.overlay} redeems={s.redeems} icons={view.icons} canEdit={ch.can.edit}
+              onChange={(o, now) => store.set((cur) => ({ ...cur, overlay: o }), now)} />
+          ) : !failed && <Sect title="Redeems overlay"><SkelRows n={4} /></Sect>}
+        </TaskPanel>
+        <TaskPanel id="speech" label="Speech">
+          {s && view ? (
+            <TtsSection rules={s.tts} overlay={s.overlay} canEdit={ch.can.edit}
+              onRules={(t, now) => store.set((cur) => ({ ...cur, tts: t }), now)} />
+          ) : !failed && <Sect title="Text to speech"><SkelRows n={4} /></Sect>}
+        </TaskPanel>
+        <TaskPanel id="platforms" label="Platforms">
+          <Platforms view={view} own={ch.can.own} busy={busy} onAllowKick={() => void allowKick()} />
+        </TaskPanel>
+      </TaskViews>
       {current && (
         <RedeemDrawer key={editing} redeem={current} isNew={editing === 'new'} icons={view?.icons ?? []} canTry={ch.can.edit && (s?.overlay.enabled ?? false)}
           onClose={() => setEditing(null)}

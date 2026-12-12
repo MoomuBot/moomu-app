@@ -1205,10 +1205,7 @@ impl ChannelDo {
         if status != 200 {
             return Ok(None);
         }
-        let Some(id) = pi["metadata"]["moomu_tip"]
-            .as_str()
-            .or(pi["metadata"]["sylva_tip"].as_str())
-        else {
+        let Some(id) = pi["metadata"]["moomu_tip"].as_str() else {
             return Ok(None);
         };
         let t = self.tip(id)?;
@@ -1342,14 +1339,14 @@ impl ChannelDo {
         let event = Event {
             // Test tips use the test event id, so they stay out of stats.
             id: if t.is_test() {
-                format!("sylva:test:stripe:{}", t.id)
+                format!("moomu:test:stripe:{}", t.id)
             } else {
                 format!("stripe:{}", t.id)
             },
             channel: self.key().unwrap_or_default(),
             platform: Platform::Stripe,
             kind: EventKind::Tip,
-            raw_type: "sylva.tip".into(),
+            raw_type: "moomu.tip".into(),
             created_at: js_sys::Date::new(&(t.paid_at.unwrap_or(now as f64)).into())
                 .to_iso_string()
                 .into(),
@@ -1375,7 +1372,7 @@ impl ChannelDo {
             chat: None,
             raw: json!({
                 "tip": t.id,
-                "sylvaBase": t.base,
+                "baseAmount": t.base,
                 "baseCurrency": s.currency,
                 "method": t.method,
             }),
@@ -1502,7 +1499,7 @@ impl ChannelDo {
         }
         let id = event
             .id
-            .strip_prefix("sylva:test:stripe:")
+            .strip_prefix("moomu:test:stripe:")
             .or_else(|| event.id.strip_prefix("stripe:"))?;
         let rows = self
             .sql
@@ -1981,7 +1978,7 @@ impl ChannelDo {
             return Ok(false);
         };
         let real = format!("stripe:{id}");
-        let test = format!("sylva:test:stripe:{id}");
+        let test = format!("moomu:test:stripe:{id}");
         let n = self.tip_count(
             "SELECT COUNT(*) AS n FROM events WHERE seq = ? AND event_id = ?",
             vec![seq.into(), real.as_str().into()],

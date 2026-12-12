@@ -229,7 +229,7 @@ export function describe(e: MoomuEvent): { title: ReactNode; pills: string[]; me
       }
   }
   if (e.platform in PLATFORM_NAMES) pills.unshift(PLATFORM_NAMES[e.platform as LinkPlatform]);
-  if (e.platform === 'sylva' || e.id.startsWith('sylva:test:')) pills.push('Test');
+  if (e.platform === 'moomu' || e.id.startsWith('moomu:test:')) pills.push('Test');
   return { title, pills, message };
 }
 
@@ -289,7 +289,7 @@ export function lastDay(events: MoomuEvent[]): { counts: Record<string, number>;
   const now = Date.now();
   for (const e of events) {
     // Test alerts never count toward real numbers.
-    if (e.platform === 'sylva' || now - Date.parse(e.createdAt) >= DAY) continue;
+    if (e.platform === 'moomu' || now - Date.parse(e.createdAt) >= DAY) continue;
     counts[groupOf(e.kind).id]++;
     total++;
   }
