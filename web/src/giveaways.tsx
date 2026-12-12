@@ -2,6 +2,8 @@
 // see past giveaways with the seed that proves each draw. The rules match
 // crates/moomu-core/src/giveaway.rs.
 
+import { Mosaic } from './Mosaic';
+import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Giveaway, type GiveawaySettings, type GiveawaysView, type UserLevel } from './api';
 import { useChannel } from './channel';
@@ -40,15 +42,16 @@ export function GiveawaysPage() {
   }, [load]);
 
   return (
-    <div className="page">
-      <PageHead title="Giveaways" desc="Viewers enter with a word in chat. Each draw uses a seed Moomu fixes before anyone enters, so anyone can check it was fair." />
+    <div className="page giveaways">
+      <PageHead title="Giveaways" />
       {failed && !view && <Card><div className="card-body"><p className="card-text">Could not load giveaways. Refresh to try again.</p></div></Card>}
       {!view && !failed && <SkelCard rows={3} />}
       {view && (
-        <div className="stack">
+        <TaskViews label="Giveaways">
+          <TaskPanel id="draw" label={view.current ? 'Current draw' : 'New draw'}>
           {!view.botOn && (
             <div className="notice">
-              <span>Entries come from chat, which Moomu only reads for commands while the chat bot is on. Turn it on to run a giveaway.</span>
+              <span>Turn on the chat bot to collect entries.</span>
               <Link className="btn sm" href="/app/commands">Open Commands</Link>
             </div>
           )}
@@ -57,8 +60,11 @@ export function GiveawaysPage() {
               ? <Current view={view} g={view.current} onView={setView} />
               : <Start view={view} onView={setView} />}
           </Gate>
-          <Past list={view.past} />
-        </div>
+          </TaskPanel>
+          <TaskPanel id="history" label="Past draws">
+            <Past list={view.past} />
+          </TaskPanel>
+        </TaskViews>
       )}
     </div>
   );
@@ -85,7 +91,8 @@ function Start({ view, onView }: { view: GiveawaysView; onView(v: GiveawaysView)
   };
 
   return (
-    <Card id="give-start" title="Start a giveaway" desc="Moomu posts it in chat, takes one entry per viewer, and draws when you are ready.">
+    <div className="draw-layout">
+      <Card id="give-start" title="Entry rules" desc="One entry per viewer. Draw a winner when you’re ready.">
       <form className="card-body give-form" onSubmit={(e) => { e.preventDefault(); void start(); }}>
         <label className="field wide" htmlFor="give-prize">
           Prize
@@ -113,10 +120,21 @@ function Start({ view, onView }: { view: GiveawaysView; onView(v: GiveawaysView)
           </div>
         </div>
         <div className="type-actions">
-          <button className="btn primary" type="submit" disabled={busy || !draft.prize.trim()}>{busy ? 'Starting' : 'Start giveaway'}</button>
+          <button className="btn primary" type="submit" disabled={busy || !draft.prize.trim() || !view.botOn}>{busy ? 'Starting' : 'Start giveaway'}</button>
         </div>
       </form>
-    </Card>
+      </Card>
+      <aside className="ticket-preview" aria-label="Giveaway summary">
+        <Mosaic shape="ticket" />
+        <h2>{draft.prize.trim() || 'Your prize'}</h2>
+        <p>Enter with <strong>!{word}</strong> in chat</p>
+        <dl>
+          <div><dt>Entry</dt><dd>{draft.cost ? num(draft.cost) + ' ' + view.pointsName : 'Free'}</dd></div>
+          <div><dt>Audience</dt><dd>{LEVELS.find(l => l.id === draft.level)?.label}</dd></div>
+          <div><dt>Subscriber odds</dt><dd>{draft.subLuck}×</dd></div>
+        </dl>
+      </aside>
+    </div>
   );
 }
 

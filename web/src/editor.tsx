@@ -5,13 +5,13 @@
 // in place in the inspector, beside the canvas it changes. Saved as you go.
 //
 // The canvas runs the overlay's real code (studio.tsx, Stage). When it's the
-// alert on stream, a blue line runs along its top: the same mark the Alerts
-// page uses for what is live.
+// active alert, the header identifies it independently of the preview.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl, type AlertSettings, type CustomCode, type Kind, type KindSettings, type Overlay } from './api';
 import { EventItem, HOLD_MS, META, ORDER, PREVIEW_KEY, readPref, VARIANTS, writePref } from './alertEditor';
 import { useChannel } from './channel';
+import { Select } from './dropdown';
 import { CodePane } from './codePane';
 import { parseFields, sampleEvent, testEvent, VIEW, type Field, type Send } from './customWidget';
 import { playSound, SoundRules, useMedia } from './mediaPick';
@@ -205,7 +205,7 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
         <div className="ed-tools">
           <SaveState saving={anySaving} savedAt={lastAt} canUndo={kindsLast ? kinds.canUndo : canUndo} onUndo={kindsLast ? kinds.undo : onUndo} />
           {alert && (active
-            ? <span className="tally-tag"><span className="tally-dot" aria-hidden="true" />On stream</span>
+            ? <span className="tally-tag"><Icon id="check" />Active design</span>
             : <button className="btn" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>)}
           <button className="btn primary" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />{alert ? 'Copy alert link' : 'Copy OBS link'}</button>
         </div>
@@ -218,12 +218,19 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
           </div>
           <div className="ed-dock">
             <div className="ed-samples" role="group" aria-label="Play a sample in the preview">
-              {alert && ORDER.map((k) => (
-                <button key={k} type="button" className="chip" aria-pressed={preview === k && !variant} onClick={() => show(k)}>{META[k]!.short}</button>
-              ))}
-              {alert && moomu && VARIANTS.map((v) => (
-                <button key={v.id} type="button" className="chip" aria-pressed={variant === v.id} onClick={() => { setVariant(v.id); fire(v.kind, v); }}>{v.short}</button>
-              ))}
+              {alert && <>
+                <Select<string> label="Preview event" value={variant ? 'variant-' + variant : preview}
+                  options={[
+                    ...ORDER.map(k => ({ value: k, label: META[k]!.short })),
+                    ...(moomu ? VARIANTS.map(v => ({ value: 'variant-' + v.id, label: v.short })) : []),
+                  ]}
+                  onChange={value => {
+                    const v = VARIANTS.find(item => 'variant-' + item.id === value);
+                    if (v) { setVariant(v.id); fire(v.kind, v); }
+                    else show(value as Kind);
+                  }} />
+                <button className="btn sm" type="button" onClick={replay}><Icon id="replay" />Replay</button>
+              </>}
               {!alert && (isChat
                 ? <button className="chip" type="button" onClick={() => fire('chat')}>Chat message</button>
                 : EVENT_SAMPLES.map((t) => <button key={t.kind} className="chip" type="button" onClick={() => fire(t.kind)}>{t.label}</button>))}
@@ -232,7 +239,6 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
               ))}
             </div>
             <div className="ed-view">
-              {alert && <button className="btn sm" type="button" onClick={replay}><Icon id="replay" />Play again</button>}
               {alert && (
                 <label className="ed-toggle">
                   <Switch label="Keep on screen" on={hold} onChange={(v) => { setHold(v); writePref('moomu.alertHold', v); }} />
@@ -330,7 +336,7 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
                   <div className="grp">
                     <SRow title="On stream" desc={active ? 'The alert link shows this alert now.' : 'The alert link shows another alert now.'}>
                       {active
-                        ? <span className="tally-tag"><span className="tally-dot" aria-hidden="true" />On stream</span>
+                        ? <span className="tally-tag"><Icon id="check" />Active design</span>
                         : <button className="btn sm" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
                     </SRow>
                   </div>

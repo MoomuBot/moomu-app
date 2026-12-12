@@ -2,10 +2,12 @@
 // waiting, and the rules and chat commands for them. !sr adds songs straight to
 // the streamer's Spotify queue; the rules match crates/moomu-core/src/songs.rs.
 
+import { Mosaic } from './Mosaic';
 import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
 import { useChannel } from './channel';
+import { Link } from './router';
 import { Select } from './dropdown';
 import { NumberField } from './moderation';
 import { Card, PageHead } from './pages';
@@ -78,8 +80,8 @@ export function SongsPage() {
   const saveSettings = (s: SongSettings, done: string) => run(api.saveSongSettings(ch.key, s), done);
 
   return (
-    <div className="page">
-      <PageHead title="Song requests" desc="Viewers use !sr to add songs to your Spotify queue.">
+    <div className="page songs">
+      <PageHead title="Song requests" desc="Viewers request tracks with !sr in chat.">
         {view && (
           <label className="sr-master">
             <span>{view.settings.enabled ? 'Taking requests' : 'Requests off'}</span>
@@ -159,15 +161,21 @@ function SpotifyLinkRow({ view, onRun }: { view: SongsView; onRun(p: Promise<Son
     </button>
   ) : null;
 
-  if (!sp.ready) return <div className="notice"><span>Spotify is not set up on this Moomu server yet, so requests can't be taken.</span></div>;
+
   if (!sp.name) {
     return (
-      <div className="notice">
-        <span>Connect a Spotify Premium account to start taking requests.</span>
+      <section className="start-panel">
+        <Mosaic shape="track" />
+        <h2>Play requests through Spotify</h2>
+        <p>{!sp.ready ? 'Spotify connections are currently unavailable.' : ch.can.own
+          ? 'Connect Spotify Premium, then start playback on your streaming device. Accepted requests join your queue.'
+          : 'The channel owner needs to connect Spotify Premium.'}</p>
         {connectBtn('Connect Spotify', true)}
-      </div>
+        <Link href="/app/songs?tab=rules">Set request limits</Link>
+      </section>
     );
   }
+  if (!sp.ready) return <p className="notice">Spotify connections are currently unavailable.</p>;
   return (
     <>
       {sp.needsPremium && (

@@ -139,6 +139,8 @@ export function RedeemsPage() {
     setBusy(true);
     try { location.href = (await api.linkPlatform(ch.key, 'kick', false, true)).url; } catch (x) { toast(errorText(x), true); setBusy(false); }
   };
+  const [filter, setFilter] = useState('');
+  const matches = list.filter(r => r.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const current = editing === 'new' ? blank() : list.find((r) => r.id === editing);
 
   return (
@@ -149,21 +151,24 @@ export function RedeemsPage() {
       {failed && !view && <div className="notice danger" role="alert">Could not load your redeems. Refresh to try again.</div>}
       <TaskViews label="Point redeems">
         <TaskPanel id="rewards" label="Rewards">
-          <Sect title="Redeems" id="redeems" desc="Click a redeem to change its name, cost, cooldown, platforms and icon."
-            action={<button className="btn primary sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button>}
+          <Sect title="Reward catalog" id="redeems" boxClass="catalog"
+            action={<>
+              {(list.length > 4 || filter) && <input type="search" className="input sm" placeholder="Find a reward" aria-label="Find a reward" value={filter} onChange={e => setFilter(e.target.value)} />}
+              <button className="btn primary sm" type="button" disabled={!s || !ch.can.edit || (s?.redeems.length ?? 0) >= 50} onClick={() => setEditing('new')}><Icon id="plus" />New redeem</button></>}
             foot={<>Redemptions also show in <Link href="/app/activity">Activity</Link>. Rewards you made on Twitch or Kick yourself show on the redeems overlay with the gem icon.</>}>
             {!s && <SkelRows n={3} />}
-            {view && list.map((r) => {
+            {s && list.length > 0 && !matches.length && <p className="empty">No matching rewards.</p>}
+            {view && matches.map((r) => {
               const w = where(r, view);
               const kind = r.kind === 'tts' ? 'Text to speech. ' : r.iconOnly ? 'Icon only. ' : r.input ? 'Viewer adds a message. ' : '';
               return (
-                <div key={r.id} className={'gr rd-row' + (r.enabled ? '' : ' off')}>
+                <div key={r.id} className={'reward-tile' + (r.enabled ? '' : ' off')}>
                   <span className="rd-row-icon"><Glyph svg={view.icons.find((i) => i.id === iconOf(r))?.svg ?? ''} /></span>
                   <button className="rw-name" type="button" onClick={() => setEditing(r.id)}>
                     <span className="t1">{r.title}</span>
                     <span className={'t2' + (w.bad ? ' rd-bad' : '')}>{w.bad ? w.text : kind + w.text}</span>
                   </button>
-                  <span className="mono rd-cost">{num(r.cost)}</span>
+                  <span className="rd-cost">{num(r.cost)} points</span>
                   <Switch label={`${r.title} on`} on={r.enabled} disabled={!ch.can.edit} onChange={(v) => put({ ...r, enabled: v })} />
                 </div>
               );

@@ -15,6 +15,7 @@ import './home.css';
 import './system.css';
 import './library.css';
 import './forest.css';
+import './workspace.css';
 
 watchTheme();
 

@@ -1,12 +1,14 @@
 // Shared page pieces (the page head and sections), the Activity page and the
 // page for an address that does not exist.
 
+import { Tabs } from './TaskViews';
+import { Mosaic } from './Mosaic';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Kind, type Redemption, type MoomuEvent } from './api';
 import { PAGE, useChannel } from './channel';
 import { FeedRow, groupOf, GROUPS, matchesShown, useTick } from './feed';
 import { Select } from './dropdown';
-import { Link } from './router';
+import { Link, navigate, useSearch } from './router';
 import { errorText, Icon, num, Skel, SkelRows, timeOf, useToast } from './ui';
 
 /** The top of every page: its name, a line about it, and actions. */
@@ -104,6 +106,9 @@ export function ActivityPage() {
   const [results, setResults] = useState<MoomuEvent[] | null>(null);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const inbox = new URLSearchParams(useSearch()).get('tab') === 'pending' ? 'pending' : 'feed';
+  const setInbox = (t: 'pending' | 'feed') => navigate('/app/activity' + (t === 'pending' ? '?tab=pending' : ''));
+  const [rewardsStatus, setRewardsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reds, setReds] = useState<Redemption[]>([]);
   const [settling, setSettling] = useState<number | null>(null);
 
@@ -119,7 +124,7 @@ export function ActivityPage() {
   }, [query]);
 
   useEffect(() => {
-    if (!q) { setResults(null); return; }
+    if (!q) { setResults(null); setLoading(false); return; }
     let cancelled = false;
     setLoading(true);
     api.history(ch.key, 'alerts', PAGE, undefined, q)
@@ -137,8 +142,13 @@ export function ActivityPage() {
   useEffect(() => {
     let live = true;
     const load = () => Promise.all([api.redemptions(ch.key, 'pending'), api.redemptions(ch.key, 'done')])
-      .then(([p, d]) => live && setReds([...p.redemptions, ...d.redemptions]))
-      .catch(() => { /* no rewards, or no access: the list simply has none */ });
+      .then(([p, d]) => {
+        if (live) {
+          setReds([...p.redemptions, ...d.redemptions]);
+          setRewardsStatus('ready');
+        }
+      })
+      .catch(() => { if (live) setRewardsStatus('error'); });
     void load();
     const t = setInterval(load, 20_000);
     return () => { live = false; clearInterval(t); };
@@ -200,6 +210,7 @@ export function ActivityPage() {
     else days.push({ name, lines: [l] });
   }
 
+  const pending = reds.filter(r => r.status === 'pending').sort((a, b) => a.at - b.at);
   const exportCsv = () => {
     const rows = [['date', 'time', 'kind', 'name', 'amount', 'currency', 'message', 'test'].join(',')];
     for (const l of lines) {
@@ -230,9 +241,23 @@ export function ActivityPage() {
 
   return (
     <div className="page activity">
-      <PageHead title="Activity" desc="Everything that happened on your channel, newest first.">
-        <button className="btn" type="button" onClick={exportCsv} disabled={!lines.length}><Icon id="download" />Export CSV</button>
+      <PageHead title="Activity">
+        {inbox === 'feed' && <button className="btn" type="button" onClick={exportCsv} disabled={!lines.length}><Icon id="download" />Export CSV</button>}
       </PageHead>
+      <Tabs<'feed' | 'pending'> label="Activity views" tabs={[
+        { id: 'feed', label: 'Timeline' },
+        { id: 'pending', label: 'Reward queue', count: pending.length },
+      ]} value={inbox} onChange={setInbox} />
+      {inbox === 'pending' ? (
+        <section className="sect">
+          <div className="sect-head"><div><h2>Pending rewards</h2>
+            <p>Oldest first. Mark delivered rewards done or return the viewer’s points.</p></div></div>
+          {rewardsStatus === 'error' && <p role="alert" className="notice">Couldn’t refresh rewards. Retrying in 20 seconds.</p>}
+          {rewardsStatus === 'loading' ? <SkelRows n={3} /> : pending.length ? (
+            <ol className="grp feed">{pending.map(r => <RewardRow key={r.id} r={r} busy={settling !== null} can={ch.can.moderate} onSettle={settle} />)}</ol>
+          ) : rewardsStatus === 'ready' && <div className="empty">All caught up. New reward requests will appear here.</div>}
+        </section>
+      ) : <>
       <div className="act-tools">
         <label className="search act-search">
           <Icon id="search" />
@@ -253,26 +278,27 @@ export function ActivityPage() {
         <section className="sect act-day"><div className="grp"><div className="empty"><Icon id="activity" />{empty}</div></div></section>
       ) : days.map((d) => (
         <section key={d.name} className="sect act-day" aria-label={d.name}>
-          <div className="sect-head"><div><h2>{d.name}</h2></div></div>
+          <div className="sect-head"><div><h2>{d.name}</h2></div><span className="muted">{num(d.lines.length)}</span></div>
           <div className="grp">
             <ol className="feed">
               {d.lines.map((l) => l.ev ? (
                 <FeedRow key={l.key} e={l.ev} fresh={l.ev.seq > ch.freshFrom} onReplay={ch.can.moderate ? ch.replay : undefined} clock />
               ) : (
-                <RewardRow key={l.key} r={l.red!} busy={settling === l.red!.id} can={ch.can.moderate} onSettle={settle} />
+                <RewardRow key={l.key} r={l.red!} busy={settling !== null} can={ch.can.moderate} onSettle={settle} />
               ))}
             </ol>
           </div>
         </section>
       ))}
 
-      {hasMore && lines.length > 0 && (
+      {hasMore && !firstLoad && (
         <div className="act-more">
           <button className="btn" type="button" disabled={busy} onClick={results ? searchMore : ch.loadMore}>
             {busy ? 'Loading' : 'Show older'}
           </button>
         </div>
       )}
+      </>}
     </div>
   );
 }
@@ -307,12 +333,13 @@ export function NotFoundPage() {
   return (
     <div className="page missing-page">
       <div>
-        <span className="missing-code">404</span>
+        <Mosaic shape="lost" /><span className="missing-code">404</span>
         <h1>Page not found</h1>
-        <p>This link may be out of date. Search for a tool above or pick up where you left off.</p>
+        <p>This address doesn’t lead to a tool. Choose a destination or search the workspace.</p>
         <div className="page-actions">
           <Link className="btn primary" href="/app"><Icon id="home" />Overview</Link>
-          <Link className="btn" href="/app/activity"><Icon id="activity" />Recent activity</Link>
+          <Link className="btn" href="/app/activity"><Icon id="activity" />Activity</Link>
+          <Link className="btn" href="/app/overlays"><Icon id="layers" />Overlays</Link>
         </div>
       </div>
     </div>

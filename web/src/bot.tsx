@@ -3,6 +3,7 @@
 // how it looks in Twitch chat. The rules match crates/moomu-core/src/bot.rs,
 // which checks every save again.
 
+import { Tabs } from './TaskViews';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type AskProvider, type AskView, type BotCommand, type ChatbotSettings, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type TranslateView, type UserLevel } from './api';
 import { useChannel } from './channel';
@@ -10,7 +11,7 @@ import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
 import { PageHead } from './pages';
 import { Link, navigate, useSearch } from './router';
-import { ArmedButton, Drawer, errorText, Gate, Icon, MOD_BADGE, num, Seg, Skel, Switch, Tabs, Tile, useToast } from './ui';
+import { ArmedButton, Drawer, errorText, Gate, Icon, MOD_BADGE, num, Seg, Skel, Switch, Tile, useToast } from './ui';
 
 export const LEVELS: { id: UserLevel; label: string; short: string }[] = [
   { id: 'everyone', label: 'Everyone', short: 'Everyone' },
@@ -52,9 +53,9 @@ const VARIABLES: { v: string; what: string }[] = [
 ];
 const blank = (): BotCommand => ({ name: '', aliases: [], reply: '', level: 'everyone', cooldown: 0, userCooldown: 0, enabled: true, count: 0 });
 
-type Tab = 'commands' | 'timers' | 'counters' | 'quotes';
+type Tab = 'assistant' | 'commands' | 'timers' | 'counters' | 'quotes';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'commands', label: 'Commands' }, { id: 'timers', label: 'Timers' }, { id: 'counters', label: 'Counters' }, { id: 'quotes', label: 'Quotes' },
+  { id: 'commands', label: 'Library' }, { id: 'timers', label: 'Timers' }, { id: 'counters', label: 'Counters' }, { id: 'quotes', label: 'Quotes' }, { id: 'assistant', label: 'Chatbot' },
 ];
 const ALLOW_COMMANDS_URL = '/auth/twitch/start?scopes=commands&next=/app/commands';
 type Save = (next: BotSettings, done?: string, undo?: BotSettings) => Promise<boolean>;
@@ -93,28 +94,17 @@ export function CommandsPage() {
 
   return (
     <div className="page commands-page">
-      <PageHead title="Commands" desc="Words viewers type in chat, and what Moomu replies with." />
-
-      <div className="grp link-card">
-        <Tile icon="bot" />
-        <div className="gr-main">
-          <div className="t1">Chat bot</div>
-          <div className="t2">
-            {!settings ? ' ' : settings.enabled
-              ? `On. Replies come from ${sender}${view?.sender.kind === 'streamer' ? ' with Twitch’s Chat Bot badge' : ''}`
-              : 'Off. Nothing on this page answers in chat until it is on'}
-          </div>
-        </div>
-        <div className="link-ctl">
+      <PageHead title="Commands" desc={settings?.enabled ? 'Replies from ' + sender : settings ? 'Chat replies are paused.' : undefined}>
+        <label className="master-control">
+          Chat bot
           {settings ? <Switch label="Chat bot" on={settings.enabled} disabled={!ch.can.edit}
-            onChange={(v) => void save({ ...settings, enabled: v }, v ? 'The bot is on' : 'The bot is off')} /> : <Skel w={40} h={22} round />}
-        </div>
-      </div>
-
+            onChange={v => void save({ ...settings, enabled: v }, v ? 'The bot is on' : 'The bot is off')} /> : <Skel w={40} h={22} round />}
+        </label>
+      </PageHead>
       <Tabs<Tab> label="Commands sections" tabs={TABS} value={tab} onChange={go} />
 
       {failed && !view && <div className="notice danger" role="alert">Could not load your commands. Refresh to try again.</div>}
-      {tab === 'commands' && <CommandsTab view={view} save={save} sender={sender} onView={setView} />}
+      {(tab === 'commands' || tab === 'assistant') && <CommandsTab assistant={tab === 'assistant'} view={view} save={save} sender={sender} onView={setView} />}
       {tab === 'timers' && (view ? <Gate on={ch.can.edit}><Timers view={view} onSave={save} onView={setView} /></Gate> : <TableSkel cols="tm-cols" />)}
       {tab === 'counters' && (view ? <Counters view={view} onSave={save} onView={setView} /> : <TableSkel cols="tm-cols" />)}
       {tab === 'quotes' && (view ? <Quotes view={view} onSave={save} /> : <TableSkel cols="tm-cols" />)}
@@ -137,11 +127,12 @@ function TableSkel({ cols, n = 4 }: { cols: string; n?: number }) {
 
 /* ---------------------------------------------------------------- Commands */
 
-function CommandsTab({ view, save, sender, onView }: { view: BotView | null; save: Save; sender: string; onView(v: BotView): void }) {
+function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boolean; view: BotView | null; save: Save; sender: string; onView(v: BotView): void }) {
   const ch = useChannel();
   const search = useSearch();
   const [open, setOpen] = useState<number | 'new' | null>(null);
   const [builtin, setBuiltin] = useState<string | null>(null);
+  const [scope, setScope] = useState('all');
   const [query, setQuery] = useState('');
 
   // The search's New command action opens the editor.
@@ -167,7 +158,7 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
     && view.builtins.some((b) => b.needs === needs && mine(b).enabled && !replaced(b));
   const commands = settings.commands.map((c, i) => ({ c, i })).filter(({ c }) => match(c.name, c.aliases, c.reply));
   // Song request commands live on the Song requests page, and !ask in the
-  // AI chatbot section above the lists.
+  // Chatbot tab.
   const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && match(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? settings.commands[open] : undefined;
   const editingBuiltin = builtin && builtin !== 'ask' ? view.builtins.find((b) => b.name === builtin) : undefined;
@@ -176,21 +167,24 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
 
   return (
     <>
-
-
-      <section className="sect" aria-labelledby="cmds-title">
-        <div className="sect-head">
-          <div><h2 id="cmds-title">Your commands</h2></div>
-          <div className="page-actions">
-            {(settings.commands.length + view.builtins.length) > 10 && (
-              <label className="search cmd-search">
-                <Icon id="search" /><span className="sr-only">Find a command</span>
-                <input className="input sm" type="search" placeholder="Find a command" value={query} onChange={(e) => setQuery(e.target.value)} />
-              </label>
-            )}
-            <button className="btn sm primary" type="button" disabled={!ch.can.edit || settings.commands.length >= 100} onClick={() => setOpen('new')}><Icon id="plus" />New command</button>
-          </div>
-        </div>
+      {assistant ? (
+        <section className="sect">
+          <div className="sect-head"><div><h2>Chatbot replies</h2><p>Choose when the bot answers questions in chat.</p></div></div>
+          {askBuiltin && <ChatbotCard ask={view.ask} chatbot={view.chatbot} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
+          {!askBuiltin && <p className="empty">Chatbot replies aren’t available on this channel.</p>}
+        </section>
+      ) : <>
+      <div className="tool-row">
+        <label className="search">
+          <Icon id="search" /><span className="sr-only">Find a command</span>
+          <input className="input" type="search" placeholder="Search commands, aliases or replies" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+        <Select label="Command source" value={scope} onChange={setScope}
+          options={[{ value: 'all', label: 'All commands' }, { value: 'mine', label: 'Custom' }, { value: 'default', label: 'Built in' }]} />
+        <button className="btn primary" type="button" disabled={!ch.can.edit || settings.commands.length >= 100} onClick={() => setOpen('new')}><Icon id="plus" />New command</button>
+      </div>
+      {scope !== 'default' && <section className="sect" aria-labelledby="cmds-title">
+        <div className="sect-head"><h2 id="cmds-title">Custom commands <small>{commands.length}</small></h2></div>
         <div className="tbl-head cm-cols" aria-hidden="true"><span>Command</span><span>Reply</span><span>Who can use</span><span>Cooldown</span><span /></div>
         <div className="grp">
           {settings.commands.length === 0 && <div className="empty">No commands yet. Add one, such as !discord with a link to your server.</div>}
@@ -208,12 +202,10 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
             </div>
           ))}
         </div>
-      </section>
+      </section>}
 
-      {askBuiltin && <ChatbotCard ask={view.ask} chatbot={view.chatbot} on={mine(askBuiltin).enabled} replaced={replaced(askBuiltin)} onOpen={() => setBuiltin('ask')} />}
-
-      <section className="sect" aria-labelledby="builtin-title">
-        <div className="sect-head"><div><h2 id="builtin-title">Built in</h2><p>Ready in every channel. A command of yours with the same name takes its place. Song request commands are on the <Link href="/app/songs">Song requests</Link> page.</p></div></div>
+      {scope !== 'mine' && <section className="sect" aria-labelledby="builtin-title">
+        <div className="sect-head"><div><h2 id="builtin-title">Built in <small>{builtins.length}</small></h2><p>Custom commands override matching names. Manage music commands in <Link href="/app/songs?tab=commands">Song requests</Link>.</p></div></div>
         {waiting('commands') && (
           <div className="notice">
             <span>Some built-in commands need {ch.can.own ? 'your' : `${ch.name}'s`} permission to make clips, change the title and category, and see followers.</span>
@@ -254,7 +246,8 @@ function CommandsTab({ view, save, sender, onView }: { view: BotView | null; sav
           })}
         </div>
         <p className="sect-foot">Moderators skip cooldowns. Viewers see every command at the link the bot gives for !commands.</p>
-      </section>
+      </section>}
+      </>}
 
       {editing && (
         <CommandDrawer key={String(open)} command={editing} isNew={open === 'new'} index={open === 'new' ? undefined : (open as number)}

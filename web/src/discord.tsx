@@ -5,6 +5,8 @@
 // recap. The server side is workers/edge/src/discord.rs and the post itself
 // is built by crates/moomu-core/src/discord.rs, which this preview follows.
 
+import { Tabs } from './TaskViews';
+import { Mosaic } from './Mosaic';
 import { useEffect, useState } from 'react';
 import { api, type DiscordPlatform, type DiscordSettings, type DiscordView } from './api';
 import { useChannel } from './channel';
@@ -45,6 +47,7 @@ const VIDEO_EXAMPLE = 'Your new video';
 type Stage = 'live' | 'ended' | 'recap' | 'video';
 
 export function DiscordPage() {
+  const [stage, setStage] = useState<Stage>('live');
   const ch = useChannel();
   const toast = useToast();
   const [view, setView] = useState<DiscordView | null>(null);
@@ -72,25 +75,29 @@ export function DiscordPage() {
   const settings = s.value;
   return (
     <div className="page discord-page">
-      <PageHead title="Discord" desc="A post in your server when you go live on Twitch, Kick or YouTube, a recap when you finish, and a post for each new YouTube video.">
+      <PageHead title="Discord">
         {view?.connected && <SaveState saving={s.saving} savedAt={s.savedAt} canUndo={s.canUndo} onUndo={s.undo} />}
       </PageHead>
       {failed && !view && <div className="notice danger" role="alert">Could not load your Discord settings. Refresh to try again.</div>}
       {!view || !settings ? (
         <div className="dc-layout"><div className="stack"><Skel w="100%" h={120} /><Skel w="100%" h={240} /></div><Skel w="100%" h={320} /></div>
       ) : (
-        <div className="dc-layout">
-          <div className="stack">
-            <Connection view={view} onView={setView} />
-            <Gate on={ch.can.edit && view.connected} className="stack">
-              <LivePost view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
-              <Ended view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
-              <Recap view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
-              <Videos view={view} settings={settings} onView={setView} onChange={(v, now) => s.set(v, now)} />
-            </Gate>
-          </div>
-          <Preview view={view} settings={settings} />
-        </div>
+        <>
+          <Connection view={view} onView={setView} />
+          {view.connected && <>
+            <Tabs<Stage> label="Discord posts" value={stage} onChange={setStage}
+              tabs={[{id:'live',label:'Going live'}, {id:'ended',label:'Stream end'}, {id:'recap',label:'Recap'}, {id:'video',label:'YouTube'}]} />
+            <div className="dc-layout">
+              <Gate on={ch.can.edit} className="stack">
+                {stage === 'live' && <LivePost view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />}
+                {stage === 'ended' && <Ended view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />}
+                {stage === 'recap' && <Recap view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />}
+                {stage === 'video' && <Videos view={view} settings={settings} onView={setView} onChange={(v, now) => s.set(v, now)} />}
+              </Gate>
+              <Preview stage={stage} view={view} settings={settings} />
+            </div>
+          </>}
+        </>
       )}
     </div>
   );
@@ -135,10 +142,10 @@ function Connection({ view, onView }: { view: DiscordView; onView(v: DiscordView
     return <div className="notice"><span>{ch.name} can connect Discord on this page.</span></div>;
   }
   return (
-    <section className="dc-connect" aria-labelledby="dc-connect-title">
-      <span className="dc-mark lg" aria-hidden="true"><Icon id="discord" /></span>
-      <h2 id="dc-connect-title">Connect your Discord</h2>
-      <p>Pick a server and channel on Discord's own page. Moomu only gets to post in that one channel.</p>
+    <section className="start-panel discord-start" aria-labelledby="dc-connect-title">
+      <Mosaic shape="chat" />
+      <h2 id="dc-connect-title">Publish to a Discord channel</h2>
+      <p>Send live notices, stream recaps and new video posts to the channel you choose.</p>
       {view.ready && (
         <button className="btn primary" type="button" disabled={busy} onClick={() => void connect()}>
           <Icon id="discord" />{busy && !pasting ? 'Opening Discord' : 'Connect Discord'}
@@ -405,9 +412,9 @@ function headlineOf(s: DiscordSettings, name: string, platforms: string[]) {
   return EXAMPLE.title;
 }
 
-function Preview({ view, settings }: { view: DiscordView; settings: DiscordSettings }) {
+function Preview({ view, settings, stage }: { stage: Stage; view: DiscordView; settings: DiscordSettings }) {
   const ch = useChannel();
-  const [stage, setStage] = useState<Stage>('live');
+
   const names = PLATFORMS.filter((p) => settings.platforms.includes(p.id));
   const labels = names.map((p) => p.label);
   const mention = pingOf(view.roles, settings.mention, settings.mentionRole, settings.mentionCustom);
@@ -423,8 +430,6 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
     <aside className="dc-preview" aria-label="Preview of the Discord post">
       <div className="dc-preview-head">
         <span className="dc-label">Preview</span>
-        <Seg<Stage> small label="Show the post" value={stage}
-          options={[{ id: 'live', label: 'Live' }, { id: 'ended', label: 'Ended' }, { id: 'recap', label: 'Recap' }, { id: 'video', label: 'Video' }]} onChange={setStage} />
       </div>
       {(stage === 'recap' ? !settings.recap : stage === 'video' ? !settings.videos : !settings.live) ? (
         <p className="dc-none">{stage === 'recap' ? 'Recaps are off, so nothing is posted after the stream.' : stage === 'video' ? 'Video posts are off, so new YouTube videos are not posted.' : 'Go-live posts are off, so nothing is posted when you go live.'}</p>

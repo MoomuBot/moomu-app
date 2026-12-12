@@ -2,13 +2,15 @@
 // the tip page itself (a live preview you click to change pictures),
 // protection rules, text to speech and payouts. Saves as you go.
 
+import { Tabs } from './TaskViews';
+import { Mosaic } from './Mosaic';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, mediaUrl, type MediaFile, type Tip, type TipSettings, type TipsView } from './api';
 import { useChannel } from './channel';
 import { ImageEditor, type ImageKind } from './imageEditor';
 import { countryName, methodName, money } from './tips';
 import { PageHead } from './pages';
-import { ArmedButton, errorText, Gate, Icon, SaveState, Seg as UiSeg, Sect, SkelCard, Switch as UiSwitch, Tabs, Tile, useAutosave, useToast } from './ui';
+import { ArmedButton, errorText, Gate, Icon, SaveState, Seg as UiSeg, Sect, SkelCard, Switch as UiSwitch, Tile, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 import { createPortal } from 'react-dom';
 
@@ -48,6 +50,8 @@ export function TipsPage() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   // Stripe test payments stay out of the list unless asked for.
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
   const [showTest, setShowTest] = useState(false);
   const [country, setCountry] = useState('');
   const [files, setFiles] = useState<MediaFile[]>([]);
@@ -140,15 +144,17 @@ export function TipsPage() {
   const acct = view?.account;
   const held = view?.tips.filter((t) => t.status === 'held') ?? [];
   const recent = view?.tips.filter((t) => t.status !== 'held') ?? [];
+  const matches = recent.filter(t => (filter === 'all' || t.status === filter)
+    && (t.name + ' ' + t.message).toLowerCase().includes(search.trim().toLowerCase()));
   const status = !acct ? ['Not connected', 'var(--faint)'] : acct.chargesEnabled ? ['Taking tips', 'var(--ok)'] : ['Setup not finished', 'var(--warn)'];
   if (acct?.chargesEnabled && draft && !draft.enabled) status.splice(0, 2, 'Paused', 'var(--faint)');
 
   return (
     <div className="page ta">
-      <PageHead title="Tips" desc="Your own tip page. Viewers pay by card, and the money goes straight to your Stripe account.">
+      <PageHead title="Tips">
         <SaveState saving={tips.saving} savedAt={tips.savedAt} canUndo={tips.canUndo} onUndo={tips.undo} />
       </PageHead>
-      <div className="grp link-card ta-page-link">
+      {acct?.chargesEnabled && <div className="grp link-card ta-page-link">
         <Tile icon="link" />
         <div className="gr-main">
           {view?.pageUrl && acct?.chargesEnabled
@@ -165,29 +171,33 @@ export function TipsPage() {
             <button className="btn primary" type="button" onClick={() => { void navigator.clipboard.writeText(view.pageUrl!).then(() => toast('Link copied'), () => toast('Could not copy the link.', true)); }}><Icon id="copy" />Copy link</button>
           </div>
         )}
-      </div>
+      </div>}
 
       {failed && !view && <div className="notice danger" role="alert">Could not load tips. Refresh to try again.</div>}
       {!view && !failed && <SkelCard rows={4} />}
 
       {view && draft && <>
-        {!view.platformReady && <p className="notice">Tips are almost ready. Moomu is finishing its own Stripe setup.</p>}
+        <Tabs<Tab> label="Tips sections" value={tab} onChange={pick}
+          tabs={([['tips', 'Transactions'], ['page', 'Page design'], ['safety', 'Protection'], ['voice', 'Voice'], ['stripe', 'Payouts']] as [Tab, string][]).map(([id, label]) => ({
+            id, label, count: id === 'tips' ? held.length : 0,
+          }))} />
 
-        {!acct && (
-          <section className="grp ta-hero">
-            <div>
-              <h2>Take tips with your own Stripe account</h2>
-              <p>Viewers pay with cards, Apple Pay, Google Pay and local methods from around the world. Money goes straight to you. Moomu never holds it and takes no cut.</p>
-            </div>
+        {!view.platformReady && <p className="notice">Stripe connections are unavailable. You can still edit your tip page.</p>}
+
+        {!acct && (tab === 'tips' || tab === 'stripe') && (
+          <section className="start-panel tip-start">
+            <Mosaic shape="coin" />
+            <h2>Accept tips with Stripe</h2>
+            <p>Payments go directly to your Stripe account. Moomu takes no cut.</p>
             <Gate on={ch.can.own} className="ta-connect">
               <Select className="ta-select" label="Where you live" value={country} onChange={setCountry}
                 options={[...view.countries].sort((a, b) => countryName(a).localeCompare(countryName(b))).map((c) => ({ value: c, label: countryName(c) }))} />
-              <button className="btn primary" type="button" disabled={busy || !view.platformReady} onClick={() => void connect()}>Connect Stripe</button>
+              <button className="btn primary" type="button" disabled={busy || !view.platformReady || !country} onClick={() => void connect()}>Connect Stripe</button>
             </Gate>
           </section>
         )}
 
-        {acct && !acct.chargesEnabled && (
+        {acct && !acct.chargesEnabled && (tab === 'tips' || tab === 'stripe') && (
           <section className="grp ta-hero">
             <div>
               <h2>{acct.detailsSubmitted ? 'Stripe is checking your details' : 'Finish your Stripe setup'}</h2>
@@ -201,12 +211,7 @@ export function TipsPage() {
           </section>
         )}
 
-        <Tabs<Tab> label="Tips sections" value={tab} onChange={pick}
-          tabs={([['tips', 'Tips'], ['page', 'Tip page'], ['safety', 'Protection'], ['voice', 'Voice'], ['stripe', 'Payouts']] as [Tab, string][]).map(([id, label]) => ({
-            id, label, count: id === 'tips' ? held.length : 0,
-          }))} />
-
-        {tab === 'tips' && (
+        {tab === 'tips' && (acct?.chargesEnabled || view.tips.length > 0 || view.testTips) ? (
           <div className="ta-stack">
             {held.length > 0 && (
               <Sect title="Waiting for you" desc="Paid, not shown yet. Send them to the stream or refund them in full.">
@@ -218,12 +223,25 @@ export function TipsPage() {
                 {showTest ? 'Hide test tips' : `Show test tips (${view.testTips})`}
               </button>
             )}>
+              {(recent.length > 0 || search || filter !== 'all') && (
+                <div className="tool-row">
+                  <label className="search">
+                    <Icon id="search" />
+                    <input className="input" type="search" value={search} aria-label="Find a tip"
+                      placeholder="Search names and messages" onChange={e => setSearch(e.target.value)} />
+                  </label>
+                  <Select label="Payment status" value={filter} onChange={setFilter}
+                    options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS)
+                      .filter(([value]) => value !== 'held').map(([value, [label]]) => ({ value, label }))]} />
+                </div>
+              )}
               {recent.length === 0
                 ? <div className="grp"><p className="ta-empty">{!showTest && (view.testTips ?? 0) > 0 ? 'No real tips yet. Test tips are hidden.' : 'No tips yet. Share your tip page link to get the first one.'}</p></div>
-                : <ul className="grp ta-tips">{recent.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>}
+                : !matches.length ? <p className="ta-empty">No matching tips. <button className="btn link" onClick={() => { setFilter('all'); setSearch(''); }}>Reset filters</button></p>
+                : <ul className="grp ta-tips">{matches.map((t) => <TipItem key={t.id} t={t} canMod={ch.can.moderate} canEdit={ch.can.edit} act={act} />)}</ul>}
             </Sect>
           </div>
-        )}
+        ) : null}
 
         {tab === 'page' && (
           <Gate on={ch.can.own}>
@@ -275,10 +293,9 @@ export function TipsPage() {
           </Gate>
         )}
 
-        {tab === 'stripe' && (
+        {tab === 'stripe' && acct && (
           <Sect title="Stripe account" desc="Payouts, receipts and taxes live in your Stripe dashboard.">
-            {acct ? <>
-              <Row label="Status"><span className="muted">{acct.chargesEnabled ? 'Card payments on' : 'Not ready yet'}</span></Row>
+            <Row label="Status"><span className="muted">{acct.chargesEnabled ? 'Card payments on' : 'Not ready yet'}</span></Row>
               <Row label="Country"><span className="ta-value">{countryName(acct.country)}</span></Row>
               <Row label="Account"><span className="ta-value mono">{acct.id}</span></Row>
               {acct.chargesEnabled && acct.due > 0 && (
@@ -292,7 +309,6 @@ export function TipsPage() {
                   <ArmedButton className="sm danger" armedText="Click again to disconnect" disabled={busy} onConfirm={() => void disconnect()}>Disconnect</ArmedButton>
                 </Row>
               )}
-            </> : <p className="ta-empty">Not connected yet.</p>}
           </Sect>
         )}
 

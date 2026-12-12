@@ -72,6 +72,17 @@ export function PermissionNotice({ path }: { path: string }) {
 
   if (lost.length) {
     const what = list(lost.map((g) => WHAT[g]));
+    if (path !== '/app' && path !== '/app/') {
+      return (
+        <div className="notice warn perm-note access-warning">
+          <details>
+            <summary>Twitch access expired</summary>
+            <p>{ch.can.own ? 'Renew access' : ch.name + ' needs to renew access'} for {what}.</p>
+          </details>
+          {ch.can.own && <a className="btn sm" href={allowUrl(lost)}><Icon id="twitch" />Reconnect</a>}
+        </div>
+      );
+    }
     return (
       <div className="notice warn perm-note" role="status">
         {ch.can.own

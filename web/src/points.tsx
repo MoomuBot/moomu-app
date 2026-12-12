@@ -3,6 +3,7 @@
 // rules match crates/moomu-core/src/loyalty.rs and store.rs, which check
 // every save again. What viewers buy waits in Activity to be marked done.
 
+import { Tabs } from './TaskViews';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, PLATFORM_NAMES, type LinkPlatform, type LoyaltySettings, type LoyaltyView, type PointsEntry, type PointsViewer, type StoreItem, type StoreSettings, type StoreView } from './api';
 import { AmountField } from './alertEditor';
@@ -10,7 +11,7 @@ import { useChannel } from './channel';
 import { GamesTab } from './games';
 import { PageHead } from './pages';
 import { Link, navigate, useSearch } from './router';
-import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, Tabs, useAutosave, useToast } from './ui';
+import { ArmedButton, Drawer, errorText, Gate, Icon, num, SaveState, Seg, Skel, Switch, useAutosave, useToast } from './ui';
 import { Select } from './dropdown';
 
 type Tab = 'rewards' | 'earning' | 'viewers' | 'games';
@@ -72,6 +73,7 @@ function Rewards() {
   const [failed, setFailed] = useState(false);
   const store = useAutosave<StoreSettings>((s) => api.saveStore(ch.key, s).then((v) => { setView(v); return v.settings; }));
   const [editing, setEditing] = useState<string | 'new' | null>(new URLSearchParams(location.search).get('new') ? 'new' : null);
+  const [starter, setStarter] = useState<StoreItem | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
 
   useEffect(() => {
@@ -106,7 +108,7 @@ function Rewards() {
   };
 
   const shown = s?.items.filter((i) => i.enabled) ?? [];
-  const current = editing === 'new' ? blank() : s?.items.find((i) => i.id === editing);
+  const current = editing === 'new' ? starter ?? blank() : s?.items.find((i) => i.id === editing);
 
   return (
     <section className="sect" aria-labelledby="rewards-title">
@@ -114,21 +116,46 @@ function Rewards() {
         <div><h2 id="rewards-title">Rewards</h2></div>
         <div className="page-actions">
           <SaveState saving={store.saving} savedAt={store.savedAt} canUndo={store.canUndo} onUndo={store.undo} />
-          <button className="btn sm primary" type="button" disabled={!s || !ch.can.edit} onClick={() => setEditing('new')}><Icon id="plus" />New reward</button>
+          <button className="btn sm primary" type="button" disabled={!s || !ch.can.edit} onClick={() => { setStarter(null); setEditing('new'); }}><Icon id="plus" />New reward</button>
         </div>
       </div>
       {failed && !s && <div className="notice danger" role="alert">Could not load your rewards. Refresh to try again.</div>}
+      {s && (
+        <div className="grp store-open">
+          <div className="gr">
+            <div className="gr-main">
+              <div className="t1">Store open</div>
+              <div className="t2">{link ? <>Viewers see your rewards at <a href={link} target="_blank" rel="noreferrer">{link.replace(/^https?:\/\//, '')}</a> and with !store in chat</> : 'Viewers see your rewards with !store in chat'}</div>
+            </div>
+            <div className="gr-ctl">
+              {link && <button className="btn sm" type="button" onClick={() => void copy()}><Icon id="copy" />Copy link</button>}
+              <Switch label="Store open" on={s.enabled} disabled={!ch.can.edit} onChange={(v) => store.set({ ...s, enabled: v }, true)} />
+            </div>
+          </div>
+        </div>
+      )}
       {view && !view.pointsOn && <div className="notice"><span>Points are off. <Link href="/app/points?tab=earning">Set up earning</Link> so viewers can buy rewards.</span></div>}
       {view && view.pointsOn && s?.enabled && !view.botOn && (
         <div className="notice"><span>Viewers buy with <code>!redeem</code> in chat, which only answers while the chat bot is on.</span><Link className="btn sm" href="/app/commands">Open Commands</Link></div>
       )}
-      <div className="tbl-head rw-cols" aria-hidden="true"><span /><span>Reward</span><span>Cost</span><span>Cooldown</span><span>Left</span><span /></div>
+      {!!s?.items.length && <div className="tbl-head rw-cols" aria-hidden="true"><span /><span>Reward</span><span>Cost</span><span>Cooldown</span><span>Left</span><span /></div>}
       <div className="grp rw-list">
         {!s && Array.from({ length: 4 }, (_, i) => (
           <div className="gr rw-cols" key={i}><span /><Skel w={140} h={14} /><Skel w={48} h={14} /><Skel w={56} h={14} /><Skel w={40} h={14} /><Skel w={40} h={22} round /></div>
         ))}
         {s && s.items.length === 0 && (
-          <div className="empty">No rewards yet. Add one, such as Hydrate for 100 {name} or a song pick for 500.</div>
+          <div className="reward-start">
+            <h3>Choose a starting reward</h3>
+            <p>Review the name, price and availability before adding it to your store.</p>
+            <div className="starters">
+              {[['Hydrate', 100], ['Pick a song', 500], ['Choose the next game', 2000]].map(([title, cost]) =>
+                <button key={title} type="button" disabled={!ch.can.edit} onClick={() => {
+                  setStarter({ ...blank(), name: String(title), cost: Number(cost) });
+                  setEditing('new');
+                }}><Icon id="plus" /><strong>{title}</strong><span>{num(Number(cost))} {name}</span></button>
+              )}
+            </div>
+          </div>
         )}
         {s?.items.map((item, i) => (
           <div key={item.id} className={'gr rw-cols rw-row' + (drag === i ? ' dragging' : '') + (item.enabled ? '' : ' off')}
@@ -157,21 +184,7 @@ function Rewards() {
           </div>
         ))}
       </div>
-      {s && (
-        <div className="grp store-open">
-          <div className="gr">
-            <div className="gr-main">
-              <div className="t1">Store open</div>
-              <div className="t2">{link ? <>Viewers see your rewards at <a href={link} target="_blank" rel="noreferrer">{link.replace(/^https?:\/\//, '')}</a> and with !store in chat</> : 'Viewers see your rewards with !store in chat'}</div>
-            </div>
-            <div className="gr-ctl">
-              {link && <button className="btn sm" type="button" onClick={() => void copy()}><Icon id="copy" />Copy link</button>}
-              <Switch label="Store open" on={s.enabled} disabled={!ch.can.edit} onChange={(v) => store.set({ ...s, enabled: v }, true)} />
-            </div>
-          </div>
-        </div>
-      )}
-      <p className="sect-foot">Drag to change the order, which sets each reward&apos;s number. What viewers buy shows in <Link href="/app/activity">Activity</Link> for you to mark done or refund.</p>
+      {!!s?.items.length && <p className="sect-foot">Drag to change the order, which sets each reward&apos;s number. Manage purchases in the <Link href="/app/activity?tab=pending">reward queue</Link>.</p>}
       {current && (
         <RewardDrawer key={editing} item={current} isNew={editing === 'new'} name={name}
           onClose={() => { setEditing(null); if (location.search.includes('new=')) navigate('/app/points'); }}

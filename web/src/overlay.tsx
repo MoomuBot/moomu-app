@@ -14,6 +14,7 @@
 // way to add an alert is New alert: a small alert of your own, from scratch,
 // open in the editor's code. StreamElements widgets come in from there.
 
+import { Mosaic } from './Mosaic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CustomCode, type Overlay } from './api';
 import { HOLD_MS, QueueBar } from './alertEditor';
@@ -25,7 +26,7 @@ import {
   activeAlert, ALERT_STARTER, builtinAlert, codeOf, fromPill, isAlertOverlay, kindText, withActive,
 } from './overlayParts';
 import { Card, PageHead, remember, sendTest, TESTS } from './pages';
-import { Link, navigate } from './router';
+import { navigate } from './router';
 import { ImportDialog } from './seImport';
 import { BgPick, sizeText, Stage, useStageBg } from './studio';
 import { errorText, Icon, num, Skel, useAutosave, useToast } from './ui';
@@ -183,10 +184,15 @@ function Library({ section }: { section: Section }) {
     if (full) { toast(`Up to ${MAX} alerts and overlays. Delete one to make room.`, true); return; }
     list.set((l) => [...l, { ...o, active: isAlertOverlay(o) && !l.some(isAlertOverlay) }], true);
     setImporting(false);
+    setFilter('');
     edit(o.id, tab);
   };
   const addCode = (c: CustomCode, name: string, alert: boolean) =>
     add({ id: newId(), name: nameFor(name), code: { ...c, alerts: alert, values: { ...c.values } }, sounds: [] }, 'code');
+  const addChat = () => add({
+    id: items?.some(o => o.id === 'chat') ? newId() : 'chat',
+    builtin: 'chat', name: nameFor('Chat'), sounds: [],
+  });
   const newAlert = () => addCode(ALERT_STARTER, 'New alert', true);
   const duplicate = (o: Overlay) => {
     const name = nameFor(`${o.name} copy`);
@@ -249,9 +255,7 @@ function Library({ section }: { section: Section }) {
     <div className="page page-wide lib-page">
       <PageHead
         title={alertsPage ? 'Alerts' : 'Overlays'}
-        desc={alertsPage
-          ? <>One link shows the alert on stream. Add it to OBS once, then switch here.{connected > 0 && <> Open in {num(connected)} {connected === 1 ? 'place' : 'places'} now.</>}</>
-          : <>Each overlay has its own link for OBS. Alerts are on <Link href="/app/alerts">Alerts</Link>.</>}
+        desc={alertsPage ? (connected ? 'Alert source open in ' + num(connected) + (connected === 1 ? ' place' : ' places') : 'Alert source offline') : 'Each design has its own OBS link.'}
       >
         <LinksMenu alerts={alertsPage} url={url} canRotate={ch.can.own} onRotate={newLinks} />
         {alertsPage ? (
@@ -261,7 +265,7 @@ function Library({ section }: { section: Section }) {
           </>
         ) : (
           <NewOverlay disabled={full}
-            onChat={() => add({ id: (items ?? []).some((o) => o.id === 'chat') ? newId() : 'chat', builtin: 'chat', name: nameFor('Chat'), sounds: [] })}
+            onChat={addChat}
             onCode={() => addCode(STARTER, 'New overlay', false)}
             onImport={() => setImporting(true)} />
         )}
@@ -269,6 +273,7 @@ function Library({ section }: { section: Section }) {
 
       <div className="lib">
         <div className="lib-list" role="group" aria-label={alertsPage ? 'Your alerts' : 'Your overlays'}>
+          <div className="shelf-title"><h2>{alertsPage ? 'Alert designs' : 'Library'}</h2><span>{items && shown.length}</span></div>
           {!items && [0, 1, 2].map((i) => <div key={i} className="lib-row skel-row"><Skel w={140} h={14} /><Skel w={90} h={12} /></div>)}
           {(shown.length > 5 || filter) && (
             <input type="search" className="input sm" value={filter} onChange={e => setFilter(e.target.value)}
@@ -276,23 +281,31 @@ function Library({ section }: { section: Section }) {
           )}
           {items && pinned && results.includes(pinned) && (
             <>
-              <p className="lib-label">Built in</p>
+
               <Row o={pinned} pinned on={pinned.id === active?.id} picked={selected?.id === pinned.id} onPick={() => setSel(pinned.id)} onEdit={() => edit(pinned.id)} />
-              <p className="lib-label">Yours</p>
+              {mine.length > 0 && <p className="lib-label">Custom</p>}
             </>
           )}
           {items && mine.map((o) => (
             <Row key={o.id} o={o} pinned={false} on={alertsPage && o.id === active?.id} picked={selected?.id === o.id} onPick={() => setSel(o.id)} onEdit={() => edit(o.id)} />
           ))}
           {items && query && !results.length && <p className="lib-empty">No matching names. <button className="btn link" onClick={() => setFilter('')}>Clear search</button></p>}
-          {items && !query && mine.length === 0 && (
-            <p className="lib-empty">{alertsPage
-              ? 'Nothing of your own yet. New alert starts one from scratch and opens it in the editor.'
-              : 'No overlays yet. New overlay adds Moomu’s chat or one of your own.'}</p>
-          )}
         </div>
 
-        <Monitor
+        {items && !selected ? (
+          <section className="start-panel blank-stage">
+            <Mosaic shape="screen" />
+            <h2>{query ? 'No preview' : 'Build your first overlay'}</h2>
+            {query ? <p>Clear your search to see the library.</p> : <>
+              <p>Start with live chat, write a widget or bring in an existing design.</p>
+              <div className="page-actions">
+                <button type="button" disabled={full} className="btn primary" onClick={addChat}><Icon id="message" />Add chat</button>
+                <button type="button" disabled={full} className="btn" onClick={() => addCode(STARTER, 'New overlay', false)}>Code editor</button>
+                <button type="button" disabled={full} className="btn" onClick={() => setImporting(true)}>Import</button>
+              </div>
+            </>}
+          </section>
+        ) : <Monitor
           o={selected}
           alerts={alertsPage}
           on={!!selected && alertsPage && selected.id === active?.id}
@@ -304,14 +317,14 @@ function Library({ section }: { section: Section }) {
           onCopy={() => selected && void copy(selected)}
           onDuplicate={() => selected && duplicate(selected)}
           onDelete={() => selected && remove(selected)}
-        />
+        />}
       </div>
 
-      <p className="lib-foot">
+      <details className="obs-guide"><summary>OBS setup <Icon id="chevron-down" /></summary><p className="lib-foot">
         {alertsPage
           ? <>In OBS, add a Browser Source with the alert link, {sizeText(active ? resOf(active) : 1080)}. Links work without signing in, so keep them private.</>
           : <>In OBS, add a Browser Source with an overlay’s link, at its size, then place it. Links work without signing in, so keep them private.</>}
-      </p>
+      </p></details>
 
       {importing && (
         <ImportDialog alerts={false} onClose={() => setImporting(false)} onUse={(c) => addCode(c, c.name || 'Imported widget', false)} />
@@ -382,13 +395,10 @@ function Monitor({ o, alerts, on, pinned, link, full, onEdit, onActivate, onCopy
   const alert = isAlertOverlay(o);
   return (
     <section className="lib-mon" aria-label={`Preview of ${o.name}`}>
-      <div className={'lib-screen' + (on ? ' live' : '')}>
-        <Stage code={quiet} bg={bg} label={`Preview of ${o.name}`} onActive={onActive} />
-      </div>
       <div className="lib-mon-bar">
         <div className="lib-mon-name">
           <h2>{o.name || 'Untitled'}</h2>
-          <p>{on ? 'On stream now' : kindText(o, pinned)}</p>
+          <p>{on ? 'Active design' : kindText(o, pinned)}</p>
         </div>
         <div className="lib-mon-actions">
           {alert && !on && <button className="btn" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
@@ -397,8 +407,12 @@ function Monitor({ o, alerts, on, pinned, link, full, onEdit, onActivate, onCopy
           <MoreMenu name={o.name} link={alert ? null : link} canCopy={!full} onDuplicate={onDuplicate} onDelete={pinned ? undefined : onDelete} />
         </div>
       </div>
+      <div className={'lib-screen' + (on ? ' live' : '')}>
+        <Stage code={quiet} bg={bg} label={`Preview of ${o.name}`} onActive={onActive} />
+      </div>
       <div className="lib-mon-foot">
         <div className="lib-samples" role="group" aria-label="Play a sample">
+          <span className="sample-label">Preview</span>
           {(alert ? SAMPLES : chat ? [{ kind: 'chat', label: 'Chat message' }] : [...SAMPLES, { kind: 'chat', label: 'Chat' }]).map((t) => (
             <button key={t.kind} className="chip" type="button" aria-pressed={alert ? kind === t.kind : undefined}
               onClick={() => { if (alert) setKind(t.kind); fire(t.kind); }}>{t.label}</button>

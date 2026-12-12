@@ -117,10 +117,10 @@ export function PlatformsPage() {
   };
 
   return (
-    <div className="page">
-      <PageHead title="Platforms" desc="Link everywhere you stream, so your chat, alerts and commands follow you there. Switch one off when you are not streaming there." />
+    <div className="page networks">
+      <PageHead title="Platforms" desc={view ? view.filter(v => v.account && !v.account.needsRelink && v.enabled !== false).length + ' active across ' + view.length + ' platforms' : undefined} />
       <div className="stack">
-        <Sect title="Accounts" desc={ch.can.own ? undefined : 'Only the channel owner can link or unlink accounts.'}>
+        <Sect boxClass="network-grid" title="Channel connections" desc={ch.can.own ? undefined : 'Only the channel owner can link or unlink accounts.'}>
           {failed && !view && <Row title="Could not load your platforms" desc="Refresh to try again." />}
           {!view && !failed && <SkelRows n={3} />}
           {view?.map((v) => (
@@ -133,7 +133,10 @@ export function PlatformsPage() {
               onUnlink={() => void run(v.platform, api.unlinkPlatform(ch.key, v.platform), `${v.label} unlinked`)} />
           ))}
         </Sect>
-        {view && <Matrix view={view} />}
+        {view && <details className="capabilities">
+          <summary>Compare platform support <Icon id="chevron-down" /></summary>
+          <Matrix view={view} />
+        </details>}
       </div>
     </div>
   );
@@ -157,16 +160,20 @@ function PlatformRow({ v, own, busy, focus, wantsEdits, onLink, onAllowEdits, on
     status = [a.login ? '@' + a.login : a.name, a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '',
       v.home ? 'Your channel was made with this account' : '']
       .filter(Boolean).join(' · ');
-  } else if (!v.ready) status = `Not set up on this Moomu server yet.`;
+  } else if (!v.ready) status = `This connection is not available yet.`;
   else status = ABOUT[v.platform];
 
   return (
     <div id={`pf-${v.platform}`} className={'gr tall pf-row' + (a?.needsRelink && !off ? ' pf-warn' : '') + (focus ? ' pf-focus' : '') + (off ? ' pf-off' : '')}>
-      {a && a.avatar ? <Avatar name={a.name} url={a.avatar} /> : <span className={`pf-mark pf-${v.platform}`}><Icon id={v.platform} /></span>}
+      <div className="network-state">
+        <span className={`pf-mark pf-${v.platform}`}><Icon id={v.platform} /></span>
+        <strong>{v.label}</strong>
+        <small>{off ? 'Paused' : a?.needsRelink ? 'Reconnect' : a ? 'Connected' : v.ready ? 'Not linked' : 'Unavailable'}</small>
+      </div>
+      {a && a.avatar ? <Avatar name={a.name} url={a.avatar} /> : null}
       <div className="gr-main">
         <div className="t1">
-          {a ? <a href={a.url} target="_blank" rel="noreferrer">{a.name || v.label}</a> : v.label}
-          {a && <span className={`pf-chip pf-${v.platform}`}><Icon id={v.platform} />{v.label}</span>}
+          {a ? <a href={a.url} target="_blank" rel="noreferrer">{a.name || v.label}</a> : null}
         </div>
         <div className="t2">{status}</div>
       </div>

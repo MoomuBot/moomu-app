@@ -1,23 +1,22 @@
 // Chat announcements: what MoomuBot says in chat when something happens.
-// One row per moment with its switch; open a row to edit its messages. The
+// Choose a moment to edit its messages and see the result. The
 // rules match crates/moomu-core/src/chat_alerts.rs, which checks them again.
 // What plays on stream is the Alerts page.
 
 import { useEffect, useRef, useState } from 'react';
 import { api, type ChatAlertGroup, type ChatAlertInfo, type ChatAlertSettings, type ChatAlertsView } from './api';
+import { Select } from './dropdown';
 import { AmountField } from './alertEditor';
 import { useChannel } from './channel';
 import { PageHead } from './pages';
-import { Link } from './router';
-import { EventBox, Gate, Icon, SaveState, Skel, Switch, useAutosave } from './ui';
+import { Link, navigate, useSearch } from './router';
+import { Gate, Icon, SaveState, Skel, Switch, useAutosave } from './ui';
 
-const ICONS: Record<string, [string, string]> = {
-  follows: ['ev-follow', 'pf-twitch'], subs: ['ev-sub', 'pf-twitch'], resubs: ['ev-sub', 'pf-twitch'], gifts: ['ev-gift', 'pf-twitch'],
-  mass: ['ev-gift', 'pf-twitch'], bits: ['ev-bits', 'pf-twitch'], raids: ['ev-raid', 'pf-twitch'],
-  hype: ['ev-hype', 'pf-twitch'], stream: ['ev-stream-live', 'pf-twitch'], predictions: ['ev-prediction', 'pf-twitch'], polls: ['ev-poll', 'pf-twitch'],
-  charity: ['ev-charity', 'pf-twitch'], ads: ['ev-ad', 'pf-twitch'], streaks: ['trophy', 'pf-twitch'],
+const ICONS: Record<string, string> = {
+  follows: 'ev-follow', subs: 'ev-sub', resubs: 'ev-sub', gifts: 'ev-gift', mass: 'ev-gift',
+  bits: 'ev-bits', raids: 'ev-raid', hype: 'ev-hype', stream: 'ev-stream-live',
+  predictions: 'ev-prediction', polls: 'ev-poll', charity: 'ev-charity', ads: 'ev-ad', streaks: 'trophy',
 };
-const iconOf = (id: string): [string, string] => ICONS[id] ?? ['message', 'neutral'];
 /** The moments that also have an alert on stream come first, in the Alerts page's order. */
 const FIRST = ['follows', 'subs', 'resubs', 'gifts', 'mass', 'bits', 'raids'];
 const ALLOW_URL = '/auth/twitch/start?scopes=alerts&next=/app/announcements';
@@ -33,7 +32,13 @@ export function AnnouncementsPage() {
     (v) => infos.current.every((i) => !v.alerts[i.id] || !problemOf(i, v.alerts[i.id].message)),
   );
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const search = useSearch();
+  const open = new URLSearchParams(search).get('open');
+  const setOpen = (id: string) => {
+    const query = new URLSearchParams(search);
+    query.set('open', id);
+    navigate(location.pathname + '?' + query);
+  };
 
   useEffect(() => {
     setFailed(false);
@@ -41,13 +46,8 @@ export function AnnouncementsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ch.key]);
 
-  // A link to one moment (?open=raids) opens it.
-  useEffect(() => {
-    const id = new URLSearchParams(location.search).get('open');
-    if (id && view?.groups.some((g) => g.id === id)) setOpen(id);
-  }, [view]);
-
   const groups = [...(view?.groups ?? [])].sort((a, b) => rank(a.id) - rank(b.id));
+  const selected = groups.find(g => g.id === open) ?? groups[0];
   const setGroup = (g: ChatAlertGroup, on: boolean) => chat.set((s) => {
     const alerts = { ...s.alerts };
     for (const a of g.alerts) if (alerts[a.id]) alerts[a.id] = { ...alerts[a.id], enabled: on };
@@ -58,7 +58,7 @@ export function AnnouncementsPage() {
 
   return (
     <div className="page announce-page">
-      <PageHead title="Chat announcements" desc="What MoomuBot says in chat when someone follows, subs, raids and more. Everything saves as you type.">
+      <PageHead title="Chat announcements">
         <SaveState saving={chat.saving} savedAt={chat.savedAt} canUndo={chat.canUndo} onUndo={chat.undo} />
       </PageHead>
 
@@ -74,40 +74,34 @@ export function AnnouncementsPage() {
         </div>
       )}
 
-      <div className="grp ev-acc">
-        {!view || !chat.value
-          ? Array.from({ length: 9 }, (_, i) => (
-            <div className="gr ev-item-head" key={i}><Skel w={40} h={40} /><span className="ev-name"><Skel w={140} h={14} /></span><Skel w={40} h={22} round /></div>
-          ))
-          : groups.map((g) => {
-            const on = g.alerts.filter((a) => chat.value!.alerts[a.id]?.enabled).length;
-            const isOpen = open === g.id;
-            const body = 'announce-' + g.id;
-            const [icon, hue] = iconOf(g.id);
-            return (
-              <div className={'ev-item' + (isOpen ? ' open' : '')} key={g.id}>
-                <div className="gr ev-item-head">
-                  <EventBox icon={icon} hue={hue} />
-                  <button className="ev-name ev-open" type="button" aria-expanded={isOpen} aria-controls={body} onClick={() => setOpen(isOpen ? null : g.id)}>
-                    <span className="ev-text">
-                      <span className="t1">{g.title}</span>
-                      <span className="t2">{on ? (g.alerts.length > 1 ? `${on} of ${g.alerts.length} on` : 'On') : 'Off'}{g.desc ? `, ${lower(g.desc)}` : ''}</span>
-                    </span>
-                    <Icon id="chevron-down" />
-                  </button>
-                  <Switch label={`${g.title} in chat`} on={on > 0} disabled={!ch.can.edit} onChange={(v) => setGroup(g, v)} />
-                </div>
-                {isOpen && (
-                  <div className="ev-body" id={body}>
-                    <Gate on={ch.can.edit} className="stack">
-                      <ChatGroupEditor group={g} chat={chat.value!} onChat={(s) => chat.set(s)} />
-                    </Gate>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-      </div>
+      {!view || !chat.value ? (!failed && <Skel w="100%" h={260} />) : selected && (
+        <div className="composer">
+          <Select className="event-picker" label="Announcement event" value={selected.id} onChange={setOpen}
+            options={groups.map(g => ({ value: g.id, label: g.title }))} />
+          <nav className="event-index" aria-label="Announcement events">
+            {groups.map(g => {
+              const count = g.alerts.filter(a => chat.value!.alerts[a.id]?.enabled).length;
+              return (
+                <button key={g.id} type="button" aria-current={selected.id === g.id ? 'true' : undefined}
+                  onClick={() => setOpen(g.id)}>
+                  <Icon id={ICONS[g.id] ?? 'message'} />{g.title}
+                  <small>{count ? count === g.alerts.length ? 'On' : count + '/' + g.alerts.length : 'Off'}</small>
+                </button>
+              );
+            })}
+          </nav>
+          <section className="message-editor sect" key={selected.id}>
+            <div className="sect-head">
+              <div><h2>{selected.title}</h2>{selected.desc && <p>{selected.desc}</p>}</div>
+              <Switch label={selected.title + ' in chat'} on={selected.alerts.some(a => chat.value!.alerts[a.id]?.enabled)}
+                disabled={!ch.can.edit} onChange={v => setGroup(selected, v)} />
+            </div>
+            <Gate on={ch.can.edit} className="stack">
+              <ChatGroupEditor group={selected} chat={chat.value} onChat={s => chat.set(s)} />
+            </Gate>
+          </section>
+        </div>
+      )}
       {view && (
         <p className="sect-foot">
           Sent by {view.sender.kind === 'moomu' ? 'MoomuBot' : 'your own account'}. What shows on stream is on <Link href="/app/alerts">Alerts</Link>.
@@ -121,10 +115,6 @@ function rank(id: string) {
   const i = FIRST.indexOf(id);
   return i === -1 ? FIRST.length : i;
 }
-function lower(s: string) {
-  return s.charAt(0).toLowerCase() + s.slice(1);
-}
-
 /** One group's messages, each with its switch and variables. */
 function ChatGroupEditor({ group, chat, onChat }: {
   group: ChatAlertGroup; chat: ChatAlertSettings; onChat(s: ChatAlertSettings | ((s: ChatAlertSettings) => ChatAlertSettings)): void;
@@ -177,6 +167,10 @@ function ChatMessage({ info, alert, many, onChange }: {
   const box = useRef<HTMLTextAreaElement>(null);
   if (!alert) return null;
   const id = 'chat-msg-' + info.id;
+  const example = alert.message.replace(/\$\{([^}]*)\}/g, (_, variable: string) => {
+    const samples: Record<string, string> = { user: 'Cedar', target: 'Rowan', count: '3', amount: '100', months: '6', viewers: '42', bits: '100', tier: '1' };
+    return samples[variable.trim()] ?? '[' + variable.trim() + ']';
+  });
   const used = [...alert.message].length;
   const problem = problemOf(info, alert.message);
   const insert = (v: string) => {
@@ -194,7 +188,7 @@ function ChatMessage({ info, alert, many, onChange }: {
         <div className="gr-main"><label className="t1" htmlFor={id}>{many ? info.label : 'Message'}</label></div>
         <div className="gr-ctl">
           {alert.message !== info.default && <button className="btn sm ghost" type="button" onClick={() => onChange({ message: info.default })}><Icon id="undo" />Default</button>}
-          <Switch label={`${info.label} in chat`} on={alert.enabled} onChange={(v) => onChange({ enabled: v })} />
+          {many && <Switch label={`${info.label} in chat`} on={alert.enabled} onChange={(v) => onChange({ enabled: v })} />}
         </div>
       </div>
       <div className="chat-msg-body">
@@ -207,6 +201,7 @@ function ChatMessage({ info, alert, many, onChange }: {
           </span>
           <span className={'faint mono count' + (used > MAX_CHAT ? ' over' : '')}>{used}/{MAX_CHAT}</span>
         </div>
+        {!problem && <div className="chat-example"><small>Example in chat</small><p>{example}</p></div>}
         {problem && <span className="form-error" id={id + '-error'} role="alert">{problem} Changes save once it’s fixed.</span>}
       </div>
     </div>

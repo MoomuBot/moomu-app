@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError, PLATFORM_NAMES, type AppToken, type SignInPlatform, type FeatureStatus } from './api';
 import { useChannel } from './channel';
+import { Select } from './dropdown';
 import { MigrateCard } from './migrate';
 import { Link } from './router';
 import { SignInSection } from './signinSettings';
@@ -42,11 +43,12 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
   // Escape closes; focus stays inside the window and goes back where it was.
   useEffect(() => {
     back.current = document.activeElement as HTMLElement | null;
-    box.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+    const start = box.current?.querySelector<HTMLElement>(matchMedia('(max-width: 640px)').matches ? '.section-picker' : 'input[type="search"]');
+    start?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current(); }
       if (e.key !== 'Tab' || !box.current) return;
-      const f = [...box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+      const f = [...box.current.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length);
       if (!f.length) return;
       if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
@@ -73,8 +75,12 @@ export function SettingsWindow({ section, onSection, onClose }: { section: Setti
           <label className="search settings-search">
             <Icon id="search" />
             <span className="sr-only">Search settings</span>
-            <input className="input" type="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search settings" />
+            <input className="input" type="search" placeholder="Find a setting" onKeyDown={e => {
+              if (e.key === 'Enter' && shown.length) { onSection(shown[0].id); setQ(''); }
+            }} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search settings" />
           </label>
+          <Select<SettingsSection> className="section-picker" label="Settings section" value={current.id}
+            options={list.map(item => ({ value: item.id, label: item.label }))} onChange={onSection} />
           <nav aria-label="Settings sections">
             {GROUPS.map((g) => {
               const items = shown.filter((s) => s.group === g.id);
@@ -319,9 +325,14 @@ function Appearance() {
   return (
     <div className="stack">
       <Part title="Look">
-        <Row title="Theme" desc="Saved in this browser">
-          <Seg label="Theme" options={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }, { id: 'system', label: 'System' }] as const} value={theme} onChange={(t) => { setTheme(t); set(t); }} />
-        </Row>
+        <div className="theme-grid" role="group" aria-label="Theme">
+          {(['dark', 'light', 'system'] as const).map(t => (
+            <button key={t} type="button" aria-pressed={theme === t} onClick={() => { setTheme(t); set(t); }}>
+              <span className={'theme-sample ' + t} aria-hidden="true"><i /><i /><i /><i /></span>
+              <span>{t[0].toUpperCase() + t.slice(1)}{theme === t && <Icon id="check" />}</span>
+            </button>
+          ))}
+        </div>
         <Row title="Density" desc="Compact fits more rows on smaller screens">
           <Seg label="Density" options={[{ id: 'comfortable', label: 'Comfortable' }, { id: 'compact', label: 'Compact' }] as const} value={density} onChange={(d) => { setDensity(d); setD(d); }} />
         </Row>

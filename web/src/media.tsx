@@ -65,18 +65,21 @@ export function MediaPage() {
 
   return (
     <div className="page vm-page">
-      <PageHead title="Viewer media" desc="Play YouTube requests (!vr) and clips (!sound) on your media overlay." />
+      <PageHead title="Viewer media" />
       {failed && !view && <div className="notice danger" role="alert">Could not load viewer media. Refresh to try again.</div>}
       {!view && !failed && <SkelCard rows={4} />}
       {view && (
         <div className="stack">
-          <OnStream view={view} onRun={run} />
           <TaskViews label="Viewer media">
-            <TaskPanel id="videos" label="Videos">
+            <TaskPanel id="videos" label="Queue">
+              <OnStream view={view} onRun={run} />
               <Videos view={view} onRun={run} onSave={save} />
             </TaskPanel>
             <TaskPanel id="clips" label="Clips">
               <Clips view={view} onRun={run} onSave={save} />
+            </TaskPanel>
+            <TaskPanel id="rules" label="Playback rules">
+              <VideoRules view={view} onSave={save} />
             </TaskPanel>
             <TaskPanel id="commands" label="Commands">
               <MediaCommands />
@@ -118,12 +121,15 @@ function OnStream({ view, onRun }: { view: MediaView; onRun: Run }) {
           : <button className="btn sm" type="button" onClick={() => void onRun(api.viewerMediaAction(ch.key, 'pause'), 'Paused. Requests wait until you resume')}><Icon id="pause" />Pause</button>
       ) : undefined}
       foot="Keep the link private: anyone with it can see and hear what viewers play. A Stream Deck key can skip the video too.">
-      <Row title="Media overlay" desc={status}>
+      <details className="source-setup" open={view.overlays === 0}>
+        <summary>{view.overlays ? 'Overlay connected' : 'Set up in OBS'} <Icon id="chevron-down" /></summary>
+        <Row title="Media overlay" desc={status}>
         <span className="rd-link-btns">
           <button className="btn sm" type="button" disabled={!url} onClick={() => void copy()}><Icon id="copy" />Copy link</button>
           {url && <a className="btn sm" href={url + '&debug'} target="_blank" rel="noopener noreferrer"><Icon id="external" />Open</a>}
         </span>
-      </Row>
+        </Row>
+      </details>
       {view.paused && <Row title={<span className="rd-bad">Paused</span>} desc="Nothing new starts until you resume. What was playing stops where it is." />}
       <NowRow label="Video" icon="video" playing={video} pointsName={view.pointsName}
         empty={view.queue.some((i) => i.lane === 'video') && !view.overlays ? 'Videos wait for the overlay to open.' : 'No video playing.'}
@@ -167,7 +173,7 @@ function Videos({ view, onRun, onSave }: { view: MediaView; onRun: Run; onSave(s
   const can = ch.can.moderate;
   const q = view.queue.filter((i) => i.lane === 'video');
   const set = (p: Partial<typeof v>, done?: string) => void onSave({ ...s, videos: { ...v, ...p } }, done);
-  const lengths = LENGTHS.includes(v.maxSeconds) ? LENGTHS : [...LENGTHS, v.maxSeconds].sort((a, b) => a - b);
+
 
   const add = async () => {
     setBusy(true);
@@ -215,6 +221,18 @@ function Videos({ view, onRun, onSave }: { view: MediaView; onRun: Run; onSave(s
         ))}
       </Sect>
 
+    </>
+  );
+}
+
+function VideoRules({ view, onSave }: { view: MediaView; onSave(s: MediaSettings, done?: string): Promise<boolean> }) {
+  const ro = !useChannel().can.edit;
+  const s = view.settings;
+  const v = s.videos;
+  const set = (p: Partial<typeof v>, done?: string) => void onSave({ ...s, videos: { ...v, ...p } }, done);
+  const lengths = LENGTHS.includes(v.maxSeconds) ? LENGTHS : [...LENGTHS, v.maxSeconds].sort((a, b) => a - b);
+  return (
+    <>
       <Sect title="Video rules" id="vm-video-rules" foot="Moderators and you skip the cost and the per viewer limit. Tips always count, whoever sends them.">
         <Row title="Who can ask" desc="Followers needs the commands permission on the Commands page.">
           <Select<SongWho> id="vm-who" value={v.who} disabled={ro} onChange={(w) => set({ who: w })} options={SONG_WHO.map((w) => ({ value: w.id, label: w.label }))} />
