@@ -3,6 +3,7 @@
 // and what it pays. Points themselves stay on the Loyalty page. The rules
 // match crates/moomu-core/src/games.rs, which checks every save again.
 
+import { ActionLink } from './actions';
 import { useEffect, useRef, useState } from 'react';
 import { api, type GameOdds, type GameRule, type GameSettings, type LoyaltyView, type RaffleSettings, type UserLevel } from './api';
 import { LEVELS, seconds } from './bot';
@@ -119,7 +120,7 @@ export function GamesTab() {
         <div className="card-body">
           <div className="notice">
             <span>{!s.enabled ? `Games use loyalty ${name}, which are off. Turn them on to play.` : 'Games answer only while the chat bot is on.'}</span>
-            {!s.enabled && <Link className="btn sm" href="/app/points?tab=earning">Set up earning</Link>}
+            {!s.enabled && <ActionLink href="/app/points?tab=earning">Set up earning</ActionLink>}
           </div>
         </div>
       )}

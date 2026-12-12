@@ -14,6 +14,7 @@
 // way to add an alert is New alert: a small alert of your own, from scratch,
 // open in the editor's code. StreamElements widgets come in from there.
 
+import { CopyLink } from './actions';
 import { Mosaic } from './Mosaic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CustomCode, type Overlay } from './api';
@@ -25,7 +26,7 @@ import { Editor } from './editor';
 import {
   activeAlert, ALERT_STARTER, builtinAlert, codeOf, fromPill, isAlertOverlay, kindText, withActive,
 } from './overlayParts';
-import { Card, PageHead, remember, sendTest, TESTS } from './pages';
+import { Card, PageHead, sendTest, TESTS } from './pages';
 import { navigate } from './router';
 import { ImportDialog } from './seImport';
 import { BgPick, sizeText, Stage, useStageBg } from './studio';
@@ -149,18 +150,6 @@ function Library({ section }: { section: Section }) {
 
   /** Every alert shares the one alert link; other overlays have their own. */
   const linkOf = (o: Overlay) => (url ? (isAlertOverlay(o) ? url : o.id === 'chat' ? url + '&widget=chat' : `${url}&overlay=${o.id}`) : null);
-  const copy = async (o: Overlay) => {
-    const alert = isAlertOverlay(o);
-    const link = linkOf(o);
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      if (alert) remember('moomu.overlayCopied');
-      toast(alert ? 'Alert link copied. Paste it into a Browser Source in OBS.' : `${o.name} link copied. Paste it into a Browser Source in OBS.`);
-    } catch {
-      toast('Your browser blocked copying. Use Open and copy its address instead.', true);
-    }
-  };
   /** A name no other overlay has: "New alert", then "New alert 2". */
   const nameFor = (base: string) => {
     const taken = new Set((items ?? []).map((o) => o.name.toLowerCase()));
@@ -239,7 +228,6 @@ function Library({ section }: { section: Section }) {
         canUndo={list.canUndo}
         onUndo={list.undo}
         onBack={() => setOpen(null)}
-        onCopy={() => void copy(current)}
         onChange={(next, now) => list.set((l) => l.map((x) => (x.id === next.id ? next : x)), now)}
         onDelete={() => remove(current)}
         onActivate={() => makeActive(current)}
@@ -260,7 +248,7 @@ function Library({ section }: { section: Section }) {
         <LinksMenu alerts={alertsPage} url={url} canRotate={ch.can.own} onRotate={newLinks} />
         {alertsPage ? (
           <>
-            <button className="btn" type="button" disabled={!url} onClick={() => active && void copy(active)}><Icon id="copy" />Copy alert link</button>
+            <CopyLink link={url} kind="alert" label="Copy alert link" />
             <button className="btn primary" type="button" disabled={full} onClick={newAlert}><Icon id="plus" />New alert</button>
           </>
         ) : (
@@ -314,7 +302,6 @@ function Library({ section }: { section: Section }) {
           full={full}
           onEdit={() => selected && edit(selected.id)}
           onActivate={() => selected && makeActive(selected)}
-          onCopy={() => selected && void copy(selected)}
           onDuplicate={() => selected && duplicate(selected)}
           onDelete={() => selected && remove(selected)}
         />}
@@ -352,9 +339,9 @@ function Row({ o, pinned, on, picked, onPick, onEdit }: { o: Overlay; pinned: bo
 }
 
 /** The picked item, playing large, with what you can do with it. */
-function Monitor({ o, alerts, on, pinned, link, full, onEdit, onActivate, onCopy, onDuplicate, onDelete }: {
+function Monitor({ o, alerts, on, pinned, link, full, onEdit, onActivate, onDuplicate, onDelete }: {
   o: Overlay | undefined; alerts: boolean; on: boolean; pinned: boolean; link: string | null; full: boolean;
-  onEdit(): void; onActivate(): void; onCopy(): void; onDuplicate(): void; onDelete(): void;
+  onEdit(): void; onActivate(): void; onDuplicate(): void; onDelete(): void;
 }) {
   const chat = o?.builtin === 'chat';
   const [bg, setBg] = useStageBg(chat ? 'chat' : '', chat ? 'dark' : 'checker');
@@ -402,7 +389,7 @@ function Monitor({ o, alerts, on, pinned, link, full, onEdit, onActivate, onCopy
         </div>
         <div className="lib-mon-actions">
           {alert && !on && <button className="btn" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>}
-          {!alert && <button className="btn" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />Copy OBS link</button>}
+          {!alert && <CopyLink link={link} kind="obs" label="Copy OBS link" />}
           <button className="btn" type="button" onClick={onEdit}><Icon id="edit" />Edit</button>
           <MoreMenu name={o.name} link={alert ? null : link} canCopy={!full} onDuplicate={onDuplicate} onDelete={pinned ? undefined : onDelete} />
         </div>

@@ -3,6 +3,7 @@
 // rules match crates/moomu-core/src/loyalty.rs and store.rs, which check
 // every save again. What viewers buy waits in Activity to be marked done.
 
+import { ActionLink, CopyLink } from './actions';
 import { Tabs } from './TaskViews';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, PLATFORM_NAMES, type LinkPlatform, type LoyaltySettings, type LoyaltyView, type PointsEntry, type PointsViewer, type StoreItem, type StoreSettings, type StoreView } from './api';
@@ -72,7 +73,8 @@ function Rewards() {
   const [view, setView] = useState<StoreView | null>(null);
   const [failed, setFailed] = useState(false);
   const store = useAutosave<StoreSettings>((s) => api.saveStore(ch.key, s).then((v) => { setView(v); return v.settings; }));
-  const [editing, setEditing] = useState<string | 'new' | null>(new URLSearchParams(location.search).get('new') ? 'new' : null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const search = useSearch();
   const [starter, setStarter] = useState<StoreItem | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
 
@@ -82,6 +84,12 @@ function Rewards() {
   }, [ch.key]);
 
   const s = store.value;
+  useEffect(() => {
+    if (!s || !ch.can.edit || !new URLSearchParams(search).get('new')) return;
+    setStarter(null);
+    setEditing('new');
+    navigate('/app/points', true);
+  }, [search, ch.can.edit, s]);
   const name = view?.pointsName || 'points';
   const login = view?.login || ch.login;
   const link = login ? `${location.origin}/s/${login}` : null;
@@ -102,11 +110,6 @@ function Rewards() {
     setEditing(null);
     toast(`${item.name} removed`);
   };
-  const copy = async () => {
-    if (!link) return;
-    try { await navigator.clipboard.writeText(link); toast('Store link copied'); } catch { toast('Could not copy the link.', true); }
-  };
-
   const shown = s?.items.filter((i) => i.enabled) ?? [];
   const current = editing === 'new' ? starter ?? blank() : s?.items.find((i) => i.id === editing);
 
@@ -128,15 +131,15 @@ function Rewards() {
               <div className="t2">{link ? <>Viewers see your rewards at <a href={link} target="_blank" rel="noreferrer">{link.replace(/^https?:\/\//, '')}</a> and with !store in chat</> : 'Viewers see your rewards with !store in chat'}</div>
             </div>
             <div className="gr-ctl">
-              {link && <button className="btn sm" type="button" onClick={() => void copy()}><Icon id="copy" />Copy link</button>}
+              {link && <CopyLink link={link} className="sm" />}
               <Switch label="Store open" on={s.enabled} disabled={!ch.can.edit} onChange={(v) => store.set({ ...s, enabled: v }, true)} />
             </div>
           </div>
         </div>
       )}
-      {view && !view.pointsOn && <div className="notice"><span>Points are off. <Link href="/app/points?tab=earning">Set up earning</Link> so viewers can buy rewards.</span></div>}
+      {view && !view.pointsOn && <div className="notice"><span>Turn on points so viewers can earn rewards.</span><ActionLink href="/app/points?tab=earning">Set up earning</ActionLink></div>}
       {view && view.pointsOn && s?.enabled && !view.botOn && (
-        <div className="notice"><span>Viewers buy with <code>!redeem</code> in chat, which only answers while the chat bot is on.</span><Link className="btn sm" href="/app/commands">Open Commands</Link></div>
+        <div className="notice"><span>Viewers buy with <code>!redeem</code> in chat, which only answers while the chat bot is on.</span><ActionLink href="/app/commands">Open Commands</ActionLink></div>
       )}
       {!!s?.items.length && <div className="tbl-head rw-cols" aria-hidden="true"><span /><span>Reward</span><span>Cost</span><span>Cooldown</span><span>Left</span><span /></div>}
       <div className="grp rw-list">
@@ -187,7 +190,7 @@ function Rewards() {
       {!!s?.items.length && <p className="sect-foot">Drag to change the order, which sets each reward&apos;s number. Manage purchases in the <Link href="/app/activity?tab=pending">reward queue</Link>.</p>}
       {current && (
         <RewardDrawer key={editing} item={current} isNew={editing === 'new'} name={name}
-          onClose={() => { setEditing(null); if (location.search.includes('new=')) navigate('/app/points'); }}
+          onClose={() => setEditing(null)}
           onSave={(it) => { put(it); setEditing(null); toast(editing === 'new' ? `${it.name} added` : `${it.name} saved`); }}
           onDelete={editing !== 'new' ? () => remove(current) : undefined} />
       )}

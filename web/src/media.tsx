@@ -4,6 +4,7 @@
 // over it. The rules match crates/moomu-core/src/viewer_media.rs, and the
 // server side is workers/edge/src/viewer_media.rs.
 
+import { CopyLink } from './actions';
 import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Builtin, type BotView, type BuiltinSetting, type MediaClip, type MediaItem, type MediaSettings, type MediaView, type SongWho, type UserLevel } from './api';
@@ -97,15 +98,10 @@ export function MediaPage() {
 /** The overlay link, what plays on it now, and the controls for both lanes. */
 function OnStream({ view, onRun }: { view: MediaView; onRun: Run }) {
   const ch = useChannel();
-  const toast = useToast();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     api.overlay(ch.key).then((r) => setUrl(r.url + '&widget=media')).catch(() => setUrl(null));
   }, [ch.key]);
-  const copy = async () => {
-    if (!url) return;
-    try { await navigator.clipboard.writeText(url); toast('Media link copied. Paste it into a Browser Source in OBS.'); } catch { toast('Your browser blocked copying. Use Open and copy its address instead.', true); }
-  };
   const can = ch.can.moderate;
   const video = view.playing.find((p) => p.item.lane === 'video');
   const clip = view.playing.find((p) => p.item.lane === 'clip');
@@ -125,7 +121,7 @@ function OnStream({ view, onRun }: { view: MediaView; onRun: Run }) {
         <summary>{view.overlays ? 'Overlay connected' : 'Set up in OBS'} <Icon id="chevron-down" /></summary>
         <Row title="Media overlay" desc={status}>
         <span className="rd-link-btns">
-          <button className="btn sm" type="button" disabled={!url} onClick={() => void copy()}><Icon id="copy" />Copy link</button>
+          <CopyLink link={url} kind="obs" className="sm" />
           {url && <a className="btn sm" href={url + '&debug'} target="_blank" rel="noopener noreferrer"><Icon id="external" />Open</a>}
         </span>
         </Row>

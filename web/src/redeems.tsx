@@ -17,6 +17,7 @@
 // `&widget=redeems`), one at a time, apart from the alerts. Muting or
 // pausing alerts holds redemptions too, so the overlay section says so.
 
+import { ActionLink, CopyLink } from './actions';
 import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PointRedeem, type RedeemIcon, type RedeemOverlay, type RedeemSettings, type RedeemsView, type RedeemView, type TtsRules } from './api';
@@ -208,7 +209,7 @@ function Platforms({ view, own, busy, onAllowKick }: { view: RedeemsView | null;
   const t = view.twitch;
   const k = view.kick;
   const twitch = !t.linked
-    ? { desc: 'Not linked.', act: <Link className="btn sm" href="/app/platforms">Link Twitch</Link> }
+    ? { desc: 'Not linked.', act: <ActionLink href="/app/platforms">Link Twitch</ActionLink> }
     : t.permission === 'ok'
       ? { desc: 'Ready. Twitch channel points need an affiliate or partner channel.', act: null }
       : {
@@ -216,7 +217,7 @@ function Platforms({ view, own, busy, onAllowKick }: { view: RedeemsView | null;
           act: own ? <a className="btn sm primary" href={allowUrl(['redeems'])}><Icon id="twitch" />Allow on Twitch</a> : null,
         };
   const kick = !k.linked
-    ? { desc: 'Not linked.', act: <Link className="btn sm" href="/app/platforms">Link Kick</Link> }
+    ? { desc: 'Not linked.', act: <ActionLink href="/app/platforms">Link Kick</ActionLink> }
     : k.allowed
       ? { desc: 'Ready.', act: null }
       : { desc: 'Allow Moomu to make your Kick channel rewards.', act: own ? <button className="btn sm primary" type="button" disabled={busy} onClick={onAllowKick}><Icon id="kick" />Allow on Kick</button> : null };
@@ -454,10 +455,6 @@ function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
   }, []);
   const onActive = useCallback((s: Send) => { send.current = s; play(true); }, [play]);
   const set = (p: Partial<RedeemOverlay>, now = true) => onChange({ ...o, ...p }, now);
-  const copy = async () => {
-    if (!url) return;
-    try { await navigator.clipboard.writeText(url); toast('Redeems link copied. Paste it into a Browser Source in OBS.'); } catch { toast('Your browser blocked copying. Use Open and copy its address instead.', true); }
-  };
   const alerts = ch.alerts;
   const unhold = async (a: 'unmute' | 'resume') => {
     try { ch.setAlerts(await api.alert(ch.key, a)); toast(a === 'unmute' ? 'Alerts unmuted' : 'Alerts resumed'); } catch (x) { toast(errorText(x), true); }
@@ -483,7 +480,7 @@ function OnStream({ overlay: o, redeems, icons, canEdit, onChange }: {
       )}
       <Row title="Overlay link" desc={status}>
         <span className="rd-link-btns">
-          <button className="btn sm primary" type="button" disabled={!url} onClick={() => void copy()}><Icon id="copy" />Copy link</button>
+          <CopyLink link={url} kind="obs" className="sm primary" />
           {url && <a className="btn sm" href={url + '&debug'} target="_blank" rel="noopener noreferrer"><Icon id="external" />Open</a>}
         </span>
       </Row>

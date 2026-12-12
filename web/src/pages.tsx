@@ -231,11 +231,8 @@ export function ActivityPage() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  let empty: string;
-  if (q && loading) empty = 'Searching';
-  else if (q) empty = `Nothing matches "${q}"${show !== 'all' ? ' with this filter' : ''}.`;
-  else if (ch.events.length) empty = 'Nothing here for this filter yet.';
-  else empty = 'No activity yet. Follows, subs, bits, raids and tips appear here the moment they happen.';
+  const filtered = !!q || show !== 'all';
+  const clear = () => { setQuery(''); setShow('all'); };
   const firstLoad = !ch.loaded || (!!q && loading && !results);
 
   return (
@@ -265,7 +262,7 @@ export function ActivityPage() {
         </label>
         <Select label="Activity type" value={show} onChange={setShow}
           options={CHIPS.map(c => ({ value: c.id, label: c.id === 'all' ? 'All activity' : c.label }))} />
-        {(query || show !== 'all') && <button className="btn ghost" onClick={() => { setQuery(''); setShow('all'); }}>Clear filters</button>}
+        {filtered && lines.length > 0 && <button className="btn ghost" type="button" onClick={clear}>Clear filters</button>}
       </div>
 
       {firstLoad ? (
@@ -274,7 +271,13 @@ export function ActivityPage() {
           <div className="grp"><SkelRows n={6} /></div>
         </section>
       ) : days.length === 0 ? (
-        <section className="sect act-day"><div className="grp"><div className="empty"><Icon id="activity" />{empty}</div></div></section>
+        <section className="start-panel timeline-empty" aria-labelledby="timeline-title">
+          <Icon id={filtered ? 'search' : 'activity'} />
+          <h2 id="timeline-title">{filtered ? 'No matching activity' : 'No activity yet'}</h2>
+          <p>{filtered ? 'Try another name, message or event type.' : 'Follows, subscriptions, raids and tips will appear here as they happen.'}</p>
+          {filtered ? <button type="button" className="btn" onClick={clear}>Clear filters</button>
+            : <Link href="/app/platforms" className="btn"><Icon id="link" />Check connections</Link>}
+        </section>
       ) : days.map((d) => (
         <section key={d.name} className="sect act-day" aria-label={d.name}>
           <div className="sect-head"><div><h2>{d.name}</h2></div><span className="muted">{num(d.lines.length)}</span></div>

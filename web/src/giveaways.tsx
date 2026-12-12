@@ -2,6 +2,7 @@
 // see past giveaways with the seed that proves each draw. The rules match
 // crates/moomu-core/src/giveaway.rs.
 
+import { ActionLink } from './actions';
 import { Mosaic } from './Mosaic';
 import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
@@ -9,7 +10,6 @@ import { api, type Giveaway, type GiveawaySettings, type GiveawaysView, type Use
 import { useChannel } from './channel';
 import { NumberField } from './moderation';
 import { Card, PageHead } from './pages';
-import { Link } from './router';
 import { errorText, Gate, Icon, num, SkelCard, useToast } from './ui';
 import { Select } from './dropdown';
 
@@ -52,7 +52,7 @@ export function GiveawaysPage() {
           {!view.botOn && (
             <div className="notice">
               <span>Turn on the chat bot to collect entries.</span>
-              <Link className="btn sm" href="/app/commands">Open Commands</Link>
+              <ActionLink href="/app/commands">Open Commands</ActionLink>
             </div>
           )}
           <Gate on={ch.can.moderate}>
@@ -108,9 +108,9 @@ function Start({ view, onView }: { view: GiveawaysView; onView(v: GiveawaysView)
             options={LEVELS.map((l) => ({ value: l.id, label: l.label }))} />
         </label>
         <label className="field" htmlFor="give-luck">
-          Subscriber luck
+          Subscriber odds
           <Select<number> id="give-luck" value={draft.subLuck} onChange={(v) => set({ subLuck: v })}
-            options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: n === 1 ? 'Same chance as everyone' : `${n} times the chance` }))} />
+            options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: n === 1 ? 'Equal odds' : `${n}× the odds` }))} />
         </label>
         <div className="field">
           <span id="give-cost-label">Entry cost</span>

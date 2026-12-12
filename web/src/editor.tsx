@@ -7,6 +7,7 @@
 // The canvas runs the overlay's real code (studio.tsx, Stage). When it's the
 // active alert, the header identifies it independently of the preview.
 
+import { CopyLink } from './actions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, mediaUrl, type AlertSettings, type CustomCode, type Kind, type KindSettings, type Overlay } from './api';
 import { EventItem, HOLD_MS, META, ORDER, PREVIEW_KEY, readPref, VARIANTS, writePref } from './alertEditor';
@@ -41,7 +42,6 @@ export interface EditorProps {
   canUndo: boolean;
   onUndo(): void;
   onBack(): void;
-  onCopy(): void;
   onChange(o: Overlay, now?: boolean): void;
   onDelete(): void;
   onActivate(): void;
@@ -49,7 +49,7 @@ export interface EditorProps {
   onFork(c: CustomCode, name: string): void;
 }
 
-export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUndo, onBack, onCopy, onChange, onDelete, onActivate, onFork }: EditorProps) {
+export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUndo, onBack, onChange, onDelete, onActivate, onFork }: EditorProps) {
   const ch = useChannel();
   const toast = useToast();
   const alert = isAlertOverlay(o);
@@ -207,7 +207,7 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
           {alert && (active
             ? <span className="tally-tag"><Icon id="check" />Active design</span>
             : <button className="btn" type="button" onClick={onActivate}><Icon id="play" />Show on stream</button>)}
-          <button className="btn primary" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />{alert ? 'Copy alert link' : 'Copy OBS link'}</button>
+          <CopyLink className="primary" link={link} kind={alert ? 'alert' : 'obs'} label={alert ? 'Copy alert link' : 'Copy OBS link'} />
         </div>
       </header>
 
@@ -347,7 +347,7 @@ export function Editor({ o, link, pinned, active, saving, savedAt, canUndo, onUn
                   link={link}
                   linkTitle={alert ? 'Alert link' : 'OBS link'}
                   linkDesc={alert ? 'The same link for every alert. It shows the one on stream, so switching needs no change in OBS. Keep it private.' : undefined}
-                  onCopy={onCopy}
+                  alert={alert}
                 >
                   {moomu && (
                     <ResetRow title="Start the design over" desc={alert ? 'Everything under Design goes back to Moomu’s. Events, words and sounds stay.' : 'Every setting goes back to Moomu’s. Sounds and the link stay.'}

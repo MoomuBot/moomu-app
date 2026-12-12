@@ -3,14 +3,15 @@
 // how it looks in Twitch chat. The rules match crates/moomu-core/src/bot.rs,
 // which checks every save again.
 
-import { Tabs } from './TaskViews';
+import { ActionLink } from './actions';
+import { Tabs, useCompactControls } from './TaskViews';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type AskProvider, type AskView, type BotCommand, type ChatbotSettings, type BotSettings, type BotTimer, type BotView, type Builtin, type BuiltinSetting, type ShoutoutView, type TimerStatus, type TranslateView, type UserLevel } from './api';
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { Counters, Quotes } from './community';
 import { PageHead } from './pages';
-import { Link, navigate, useSearch } from './router';
+import { navigate, useSearch } from './router';
 import { ArmedButton, Drawer, errorText, Gate, Icon, MOD_BADGE, num, Seg, Skel, Switch, Tile, useToast } from './ui';
 
 export const LEVELS: { id: UserLevel; label: string; short: string }[] = [
@@ -133,15 +134,18 @@ function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boo
   const [open, setOpen] = useState<number | 'new' | null>(null);
   const [builtin, setBuiltin] = useState<string | null>(null);
   const [scope, setScope] = useState('all');
+  const compact = useCompactControls();
   const [query, setQuery] = useState('');
 
-  // The search's New command action opens the editor.
+  const toast = useToast();
+  // Consume the shortcut only after the channel's limits are known.
   useEffect(() => {
     if (new URLSearchParams(search).get('new') && view && ch.can.edit) {
-      setOpen('new');
+      if (view.settings.commands.length < 100) setOpen('new');
+      else toast('You’ve reached the limit of 100 commands.', true);
       navigate('/app/commands', true);
     }
-  }, [search, view, ch.can.edit]);
+  }, [search, view, ch.can.edit, toast]);
 
   if (!view) return <><TableSkel cols="cm-cols" /><TableSkel cols="cm-cols" /></>;
   const settings = view.settings;
@@ -177,15 +181,15 @@ function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boo
       <div className="tool-row">
         <label className="search">
           <Icon id="search" /><span className="sr-only">Find a command</span>
-          <input className="input" type="search" placeholder="Search commands, aliases or replies" value={query} onChange={e => setQuery(e.target.value)} />
+          <input className="input" type="search" placeholder="Find commands or replies" value={query} onChange={e => setQuery(e.target.value)} />
         </label>
         <Select label="Command source" value={scope} onChange={setScope}
-          options={[{ value: 'all', label: 'All commands' }, { value: 'mine', label: 'Custom' }, { value: 'default', label: 'Built in' }]} />
+          options={[{ value: 'all', label: compact ? 'All' : 'All commands' }, { value: 'mine', label: 'Custom' }, { value: 'default', label: 'Built in' }]} />
         <button className="btn primary" type="button" disabled={!ch.can.edit || settings.commands.length >= 100} onClick={() => setOpen('new')}><Icon id="plus" />New command</button>
       </div>
       {scope !== 'default' && <section className="sect" aria-labelledby="cmds-title">
         <div className="sect-head"><h2 id="cmds-title">Custom commands <small>{commands.length}</small></h2></div>
-        <div className="tbl-head cm-cols" aria-hidden="true"><span>Command</span><span>Reply</span><span>Who can use</span><span>Cooldown</span><span /></div>
+        {!!commands.length && <div className="tbl-head cm-cols" aria-hidden="true"><span>Command</span><span>Reply</span><span>Who can use</span><span>Cooldown</span><span /></div>}
         <div className="grp">
           {settings.commands.length === 0 && <div className="empty">No commands yet. Add one, such as !discord with a link to your server.</div>}
           {settings.commands.length > 0 && commands.length === 0 && <div className="empty">No command of yours matches that.</div>}
@@ -205,7 +209,10 @@ function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boo
       </section>}
 
       {scope !== 'mine' && <section className="sect" aria-labelledby="builtin-title">
-        <div className="sect-head"><div><h2 id="builtin-title">Built in <small>{builtins.length}</small></h2><p>Custom commands override matching names. Manage music commands in <Link href="/app/songs?tab=commands">Song requests</Link>.</p></div></div>
+        <div className="sect-head">
+          <div><h2 id="builtin-title">Built in <small>{builtins.length}</small></h2><p>Custom commands take priority when names match.</p></div>
+          <ActionLink href="/app/songs?tab=commands">Music commands</ActionLink>
+        </div>
         {waiting('commands') && (
           <div className="notice">
             <span>Some built-in commands need {ch.can.own ? 'your' : `${ch.name}'s`} permission to make clips, change the title and category, and see followers.</span>
@@ -220,7 +227,7 @@ function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boo
                 : view.permissions.moderation === 'botMissing' ? ' MoomuBot, which is not set up to moderate yet.'
                   : ' Moomu to be allowed to moderate, on the Moderation page.'}
             </span>
-            <Link className="btn sm" href="/app/moderation">Open Moderation</Link>
+            <ActionLink href="/app/moderation">Open Moderation</ActionLink>
           </div>
         )}
         <div className="grp">
@@ -280,10 +287,19 @@ function CommandsTab({ view, save, sender, onView, assistant }: { assistant: boo
 /** Who can use it, as a segmented choice. */
 function WhoSeg({ value, min = 'everyone', onChange, disabled }: { value: UserLevel; min?: UserLevel; onChange(v: UserLevel): void; disabled?: boolean }) {
   const levels = LEVELS.filter((l) => LEVEL_ORDER.indexOf(l.id) >= LEVEL_ORDER.indexOf(min));
+  if (useCompactControls() && levels.length > 3) {
+    return <Select<UserLevel> label="Who can use it" options={levels.map(l => ({ value: l.id, label: l.label }))}
+      value={value} onChange={onChange} disabled={disabled} />;
+  }
   return <Seg label="Who can use it" small options={levels.map((l) => ({ id: l.id, label: l.short }))} value={value} onChange={onChange} disabled={disabled} />;
 }
 function CooldownSeg({ label, value, onChange, disabled }: { label: string; value: number; onChange(v: number): void; disabled?: boolean }) {
-  return <Seg label={label} small options={withValue(COOLDOWNS, value).map((n) => ({ id: n, label: short(n) }))} value={value} onChange={onChange} disabled={disabled} />;
+  const choices = withValue(COOLDOWNS, value);
+  if (useCompactControls()) {
+    return <Select<number> label={label} options={choices.map(n => ({ value: n, label: n ? seconds(n) : 'None' }))}
+      value={value} onChange={onChange} disabled={disabled} />;
+  }
+  return <Seg label={label} small options={choices.map((n) => ({ id: n, label: short(n) }))} value={value} onChange={onChange} disabled={disabled} />;
 }
 
 function BuiltinDrawer({ b, s, readOnly, onClose, onSet, children }: { b: Builtin; s: BuiltinSetting; readOnly: boolean; onClose(): void; onSet(p: Partial<BuiltinSetting>): void; children?: ReactNode }) {
@@ -846,6 +862,13 @@ function Timers({ view, onSave, onView }: { view: BotView; onSave: Save; onView(
   const [open, setOpen] = useState<number | 'new' | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const settings = view.settings;
+  const search = useSearch();
+  useEffect(() => {
+    if (!new URLSearchParams(search).get('new') || !ch.can.edit) return;
+    if (settings.timers.length < 20) setOpen('new');
+    else toast('You’ve reached the limit of 20 timers.', true);
+    navigate('/app/commands?tab=timers', true);
+  }, [search, ch.can.edit, settings.timers.length, toast]);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -863,7 +886,7 @@ function Timers({ view, onSave, onView }: { view: BotView; onSave: Save; onView(
         <div><h2 id="timers-title">Timers</h2><p>Messages Moomu posts on a schedule. A timer can wait for chat to be active, so it never talks to an empty room.</p></div>
         <div className="page-actions"><button className="btn sm primary" type="button" onClick={() => setOpen('new')} disabled={settings.timers.length >= 20}><Icon id="plus" />New timer</button></div>
       </div>
-      <div className="tbl-head tm-cols" aria-hidden="true"><span>Timer</span><span>Message</span><span>Every</span><span>Next</span><span /></div>
+      {!!settings.timers.length && <div className="tbl-head tm-cols" aria-hidden="true"><span>Timer</span><span>Message</span><span>Every</span><span>Next</span><span /></div>}
       <div className="grp">
         {settings.timers.length === 0 && <div className="empty">No timers yet. Add one to remind viewers to follow, or to share your Discord every half hour.</div>}
         {settings.timers.map((t, i) => (

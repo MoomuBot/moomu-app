@@ -1,0 +1,120 @@
+/* App controls. Keep channel pages, broadcast outputs and Overview independent. */
+html[data-area="app"] :is(.main > .page:not(.home),.drawer,.modal.settings) {
+  --control-radius:8px;
+  --action-shadow:inset 0 1px 0 #ffffff12,0 1px 2px #0001;
+  & .btn:not(.icon,.link,.bare) {
+    border-radius:var(--control-radius);gap:7px;padding-inline:14px;
+    font:500 14px/20px var(--sans);letter-spacing:-.01em;
+  }
+  & .btn.sm:not(.icon,.link) {padding-inline:12px;min-height:34px}
+  & .btn:not(.icon,.link,.bare,.ghost,.action-link,:disabled,[aria-disabled=true]) {box-shadow:var(--action-shadow)}
+  & .btn.primary:not(:disabled,[aria-disabled=true]) {
+    background:var(--accent);color:var(--on-accent);
+    box-shadow:inset 0 1px 0 #ffffff26,0 1px 3px #0002;
+  }
+  & .btn.primary:hover:not(:disabled,[aria-disabled=true]) {background:var(--accent-hover)}
+  & .btn.primary:active:not(:disabled,[aria-disabled=true]) {background:var(--accent-pressed)}
+  & .btn.primary:disabled {color:var(--muted);background:var(--bar);box-shadow:none}
+  & .btn:is(.danger,.solid-danger):not(.armed,.primary,:disabled) {
+    color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);box-shadow:none;
+  }
+  & .btn:is(.danger,.solid-danger):not(.armed,.primary,:disabled):hover {background:color-mix(in srgb,var(--danger) 16%,transparent)}
+  & :is(.btn,.icon-btn,.input,.select.dd,.var,.chip,.prefixed) {border-radius:var(--control-radius)}
+  & .btn:not(.link,.icon) {white-space:normal;text-align:center;height:auto;min-height:38px;padding-block:8px}
+  & .btn.sm:not(.link,.icon) {min-height:34px;padding-block:6px}
+  & :is(.tool-row,.act-tools) .btn:not(.icon,.link) {min-height:42px}
+  & :is(.btn,.icon-btn,.var,.seg button):focus-visible {outline:2px solid var(--accent-text);outline-offset:3px}
+  & :is(.seg,.segmented) {
+    background:var(--sunk);padding:3px;gap:3px;border-radius:9px;
+  }
+  & :is(.seg,.segmented) button {border-radius:6px;font-size:14px;padding-inline:12px}
+  & :is(.seg,.segmented) button:focus-visible {outline-offset:-2px}
+  & :is(.seg,.segmented) button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true]):not(:disabled) {
+    background:color-mix(in srgb,var(--accent) 20%,var(--bar));color:var(--accent-text);box-shadow:var(--action-shadow);
+  }
+  & .field > :is(.input,.prefixed,.select.dd) {font:400 15px/22px var(--sans)}
+  & .input:focus {box-shadow:inset 0 -2px var(--accent-text)}
+  & .input[aria-invalid=true] {box-shadow:inset 0 -2px var(--danger)}
+  & .var {border-radius:6px;min-height:30px;font:500 13px/18px var(--sans);padding:5px 9px}
+  & .var:hover {background:var(--accent-soft);color:var(--accent-text)}
+  & :is(.notice,.sect-foot,.field-hint,.gr-main,.sect-head) a:not(.btn) {
+    color:var(--accent-text);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 52%,transparent);
+    text-underline-offset:3px;
+  }
+  & a:not(.btn):hover {text-decoration-color:currentColor}
+  & a.btn.action-link {
+    background:var(--accent-soft);color:var(--accent-text);text-decoration:none;
+    gap:6px;padding-inline:12px 9px;min-width:fit-content;
+  }
+  & a.btn.action-link:hover {background:color-mix(in srgb,var(--accent-soft) 94%,var(--ink))}
+  & a.action-link svg {fill:none;width:15px;height:15px;transform:translateX(-2px)}
+  & a.action-link .shaft {transform:scaleX(0);transform-origin:13px 8px}
+  & a.action-link:is(:hover,:focus-visible) svg {transform:none}
+  & a.action-link:is(:hover,:focus-visible) .shaft {transform:scaleX(1)}
+}
+
+/* Keep button measurements constant through icon and text changes. */
+html[data-area="app"] {
+  & .copy-swap {display:grid;min-width:0;align-items:center}
+  & .copy-swap > span {grid-area:1/1;display:flex;align-items:center;justify-content:center;gap:7px}
+  & .copy-link[data-copied=false] .copy-swap > :last-child,
+  & .copy-link[data-copied=true] .copy-swap > :first-child {opacity:0}
+  & .copy-link[data-copied=true]:not(.primary) {background:var(--accent-soft);color:var(--accent-text)}
+  & .drawer .alias-box {border:0;background:var(--raised);border-radius:8px}
+  & .drawer .alias-box:focus-within {box-shadow:inset 0 -2px var(--accent-text)}
+  & .main .timeline-empty > svg {width:34px;height:34px;color:var(--accent-text)}
+  & .main .timeline-empty {padding-block:clamp(44px,8vh,96px);gap:14px}
+  & .main .timeline-empty h2 {font-size:21px;line-height:28px}
+  & .main .timeline-empty p {font-size:15px;max-width:44ch;text-wrap:balance}
+  & .main .composer .event-index {max-height:calc(100dvh - 104px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+  & .main .composer .event-index .search {margin-bottom:6px;display:block}
+  & .main .composer .event-index .search .input {font-size:14px;background:var(--bar);height:38px;width:100%}
+  & .main .message-editor .chat-msg-body {padding-inline:16px}
+  & .main .message-editor .chat-example {margin-top:20px;background:var(--sunk);border-radius:8px}
+  & .main .message-editor .chat-example small {color:var(--accent-text);font-weight:500}
+  & .main .message-editor .chat-msg-foot {gap:8px}
+  & .shell .top-actions .btn.top-new[aria-expanded=true] {background:var(--accent-soft);color:var(--accent-text)}
+  & .btn.top-new svg:last-child {width:14px;height:14px;color:var(--muted)}
+  & .btn.top-new[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+  & .floating .quick-menu {width:min(288px,calc(100vw - 16px));min-width:0;padding:6px;border-radius:12px}
+  & .quick-menu [role=group] + [role=group] {margin-top:6px;border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+  & .quick-menu .action-heading {padding:11px 12px 6px;color:var(--muted);font:500 13px/18px var(--sans)}
+  & .quick-menu .menu-item {gap:12px;min-height:40px;padding:9px 12px;border-radius:7px;font:400 15px/22px var(--sans)}
+  & .quick-menu .menu-item svg {width:17px;height:17px;color:var(--ink-2)}
+  & .quick-menu .menu-item svg + svg {margin-left:auto;width:14px;color:var(--muted)}
+  & .quick-menu .menu-item:is(:hover,:focus-visible) {background:var(--accent-soft);color:var(--accent-text)}
+  & .quick-menu .menu-item:is(:hover,:focus-visible) svg {color:inherit}
+}
+@media (max-width:720px) {
+  html[data-area="app"] .main > .page:not(.home) .act-tools .search {flex-basis:100%}
+  html[data-area="app"] .main > .page:not(.home) .act-tools .select.dd {flex:1 1 140px;min-width:140px}
+  html[data-area="app"] .main > .page.activity .page-head {flex-direction:row;flex-wrap:wrap;align-items:center}
+  html[data-area="app"] .main > .page.activity .page-head .page-actions {width:auto}
+  html[data-area="app"] .drawer .gr-ctl .select.dd {max-width:100%}
+  html[data-area="app"] .shell .btn.top-new svg:last-child {display:none}
+  html[data-area="app"] .main > .page:not(.home) .sect-head:has(.action-link) {flex-wrap:wrap;gap:12px}
+}
+@media (pointer:coarse), (max-width:720px) {
+  html[data-area="app"] :is(.main > .page:not(.home),.drawer,.modal.settings) {
+    & .btn:not(.link,.icon,.bare), & .btn.sm:not(.link,.icon) {min-height:44px}
+    & :is(.seg,.segmented) button {min-height:38px;padding-inline:9px}
+    & .field > :is(.input,.prefixed,.select.dd) {font-size:16px}
+  }
+  html[data-area="app"] .quick-menu .menu-item {min-height:44px}
+}
+
+/* Short, local feedback based on transitions.dev's text, icon and arrow patterns. */
+@media (prefers-reduced-motion:no-preference) {
+  html[data-area="app"]:not([data-motion="reduce"]) {
+    & .copy-swap > span {transition:opacity 125ms ease,transform 170ms var(--motion-settle)}
+    & .copy-link[data-copied=false] .copy-swap > :last-child {transform:translateY(3px)}
+    & .copy-link[data-copied=true] .copy-swap > :first-child {transform:translateY(-3px)}
+    & :is(.action-link svg,.action-link .shaft,.top-new svg:last-child) {transition:transform 180ms var(--motion-settle)}
+    & :is(.main > .page:not(.home),.drawer,.modal.settings,.topbar) :is(.btn,.icon-btn,.var,.seg button) {
+      transition:background-color 130ms ease,color 130ms ease,translate 130ms var(--motion-settle);
+    }
+    & :is(.main > .page:not(.home),.drawer,.modal.settings,.topbar) :is(.btn,.icon-btn,.var):active:not(:disabled,[aria-disabled=true]) {
+      translate:0 1px;
+    }
+  }
+}

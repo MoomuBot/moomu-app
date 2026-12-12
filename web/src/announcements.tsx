@@ -46,7 +46,9 @@ export function AnnouncementsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ch.key]);
 
+  const [filter, setFilter] = useState('');
   const groups = [...(view?.groups ?? [])].sort((a, b) => rank(a.id) - rank(b.id));
+  const matching = groups.filter(g => g.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const selected = groups.find(g => g.id === open) ?? groups[0];
   const setGroup = (g: ChatAlertGroup, on: boolean) => chat.set((s) => {
     const alerts = { ...s.alerts };
@@ -79,12 +81,17 @@ export function AnnouncementsPage() {
           <Select className="event-picker" label="Announcement event" value={selected.id} onChange={setOpen}
             options={groups.map(g => ({ value: g.id, label: g.title }))} />
           <nav className="event-index" aria-label="Announcement events">
-            {groups.map(g => {
+            <label className="search">
+              <Icon id="search" /><span className="sr-only">Find an event</span>
+              <input type="search" className="input" placeholder="Find an event" value={filter} onChange={e => setFilter(e.target.value)} />
+            </label>
+            {!matching.length && <button type="button" onClick={() => setFilter('')}><Icon id="x" />Clear search</button>}
+            {matching.map(g => {
               const count = g.alerts.filter(a => chat.value!.alerts[a.id]?.enabled).length;
               return (
                 <button key={g.id} type="button" aria-current={selected.id === g.id ? 'true' : undefined}
                   onClick={() => setOpen(g.id)}>
-                  <Icon id={ICONS[g.id] ?? 'message'} />{g.title}
+                  <Icon id={ICONS[g.id] ?? 'message'} />{g.title.replace(/ alerts$/i, '')}
                   <small>{count ? count === g.alerts.length ? 'On' : count + '/' + g.alerts.length : 'Off'}</small>
                 </button>
               );
@@ -201,7 +208,7 @@ function ChatMessage({ info, alert, many, onChange }: {
           </span>
           <span className={'faint mono count' + (used > MAX_CHAT ? ' over' : '')}>{used}/{MAX_CHAT}</span>
         </div>
-        {!problem && <div className="chat-example"><small>Example in chat</small><p>{example}</p></div>}
+        {!problem && <div className="chat-example"><small>Chat preview</small><p>{example}</p></div>}
         {problem && <span className="form-error" id={id + '-error'} role="alert">{problem} Changes save once it’s fixed.</span>}
       </div>
     </div>

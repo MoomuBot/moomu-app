@@ -6,12 +6,12 @@
 // shares them. What MoomuBot says in chat is its own page, Chat
 // announcements.
 
+import { ActionLink } from './actions';
 import { useEffect, useState } from 'react';
 import { api, type AlertState, type Kind, type KindSettings, type MediaFile, type TipSettings } from './api';
 import { useChannel } from './channel';
 import { MediaPick, Range } from './mediaPick';
 import { sendTest, TESTS } from './pages';
-import { Link } from './router';
 import { SRow, Slider } from './studio';
 import { errorText, EventBox, Gate, Icon, num, Skel, Switch, useAutosave, useToast } from './ui';
 
@@ -221,7 +221,7 @@ function TipSpeech({ money }: { money(n: number): string }) {
         {t ? <Range label="Voice volume" value={t.ttsVolume} disabled={!t.tts} onChange={(v) => tips.set({ ...t, ttsVolume: v })} /> : <Skel w={150} h={16} />}
       </SRow>
       <SRow title="What's read, filters and timing">
-        <Link className="btn sm" href="/app/tips">Open Tips</Link>
+        <ActionLink href="/app/tips">Open Tips</ActionLink>
       </SRow>
     </div>
   );

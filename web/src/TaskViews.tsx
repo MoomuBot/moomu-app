@@ -3,6 +3,10 @@ import { navigate, useSearch } from './router';
 import { Select } from './dropdown';
 
 const phone = matchMedia('(max-width: 520px)');
+export function useCompactControls() {
+  return useSyncExternalStore(watchPhone, () => phone.matches);
+}
+
 function watchPhone(update: () => void) {
   phone.addEventListener('change', update);
   return () => phone.removeEventListener('change', update);
@@ -13,7 +17,7 @@ export function Tabs<T extends string>({ label, tabs, value, onChange }: {
   label: string; tabs: readonly { id: T; label: ReactNode; count?: number }[]; value: T; onChange(v: T): void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const compact = useSyncExternalStore(watchPhone, () => phone.matches);
+  const compact = useCompactControls();
   const picker = compact && tabs.length >= 4;
   const previous = useRef<HTMLButtonElement | null>(null);
   // Adapt the sliding tabs pattern from transitions.dev. The rule lives on the

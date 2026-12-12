@@ -30,6 +30,12 @@ import { Floating, Select } from './dropdown';
 
 interface Page { path: string; label: string; icon: string; view: ComponentType; group: string; nav?: string }
 
+// The action menu and keyboard search share the same editor destinations.
+const CREATE = [
+  { label: 'New command', icon: 'terminal', href: '/app/commands?new=1' },
+  { label: 'New timer', icon: 'clock', href: '/app/commands?tab=timers&new=1' },
+  { label: 'New reward', icon: 'gem', href: '/app/points?new=1' },
+];
 const PAGES: Page[] = [
   { path: '/app', label: 'Overview', icon: 'home', view: HomePage, group: 'Workspace' },
   { path: '/app/activity', label: 'Activity', icon: 'activity', view: ActivityPage, group: 'Workspace' },
@@ -259,16 +265,32 @@ export function Shell({ path }: { path: string }) {
             {ch.can.moderate && (
               <>
                 <button ref={quickButton} type="button" aria-label="Quick actions" aria-expanded={quick} aria-haspopup="menu"
-                  className="btn top-new" onClick={() => setQuick(!quick)}><Icon id="plus" /><span>Quick actions</span></button>
+                  className="btn top-new" onClick={() => setQuick(!quick)}
+                  onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setQuick(true); } }}>
+                  <Icon id="plus" /><span>Quick actions</span><Icon id="chevron-down" />
+                </button>
                 {quick && (
                   <Floating anchor={quickButton} onClose={() => setQuick(false)}>
-                    <div className="menu quick-menu" role="menu" aria-label="Quick actions" onClick={() => setQuick(false)}>
-                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/commands?new=1"><Icon id="terminal" />New command</Link>}
-                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/commands?tab=timers"><Icon id="clock" />Manage timers</Link>}
-                      {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/alerts"><Icon id="bell" />Preview alerts</Link>}
-                      <Link role="menuitem" className="menu-item" href="/app/giveaways"><Icon id="ticket" />Manage giveaway</Link>
-                      <Link role="menuitem" className="menu-item" href="/app/songs"><Icon id="music" />Song queue</Link>
-                      <Link role="menuitem" className="menu-item" href="/app/redeems"><Icon id="ev-redeem" />Review redeems</Link>
+                    <div className="menu quick-menu" role="menu" aria-label="Quick actions"
+                      onClick={() => { setQuick(false); quickButton.current?.focus({ preventScroll: true }); }}
+                      onKeyDown={e => {
+                        if (e.key === ' ' && e.target instanceof HTMLAnchorElement) { e.preventDefault(); e.target.click(); }
+                      }}>
+                      {ch.can.edit && <div role="group" aria-label="Create">
+                        <div className="action-heading" aria-hidden="true">Create</div>
+                        {CREATE.map(({ label, href, icon }) => (
+                          <Link key={href} role="menuitem" className="menu-item" href={href}><Icon id={icon} />{label}<Icon id="plus" /></Link>
+                        ))}
+                      </div>}
+                      <div role="group" aria-label="Stream tools">
+                        <div className="action-heading" aria-hidden="true">Stream tools</div>
+                        {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/alerts"><Icon id="bell" />Preview alerts</Link>}
+                        <Link role="menuitem" className="menu-item" href="/app/giveaways"><Icon id="ticket" />Manage giveaway</Link>
+                        <Link role="menuitem" className="menu-item" href="/app/activity?tab=pending"><Icon id="gem" />Reward queue</Link>
+                        <Link role="menuitem" className="menu-item" href="/app/songs"><Icon id="music" />Song queue</Link>
+                        <Link role="menuitem" className="menu-item" href="/app/redeems"><Icon id="ev-redeem" />Review redeems</Link>
+                        {ch.can.edit && <Link role="menuitem" className="menu-item" href="/app/commands?tab=timers"><Icon id="clock" />Manage timers</Link>}
+                      </div>
                     </div>
                   </Floating>
                 )}
@@ -361,7 +383,7 @@ function Palette({ pages, recent, onClose, openSettings }: { pages: Page[]; rece
     { label: 'Import channel data', icon: 'import', when: ch.can.own, run: () => { onClose(); openSettings('import'); } },
     { label: 'Edit alert design', icon: 'palette', when: ch.can.edit, run: () => go('/app/alerts?o=alerts&tab=design') },
     { label: 'Edit chat announcements', icon: 'message', when: true, run: () => go('/app/announcements') },
-    { label: 'New command', icon: 'plus', when: ch.can.edit, run: () => go('/app/commands?new=1') },
+    ...CREATE.map(({ label, icon, href }) => ({ label, icon, when: ch.can.edit, run: () => go(href) })),
     { label: 'Start a giveaway', icon: 'ticket', when: ch.can.moderate, run: () => go('/app/giveaways') },
     { label: 'Open Settings', icon: 'settings', when: true, run: () => { onClose(); openSettings('account'); } },
     { label: 'Change theme', keywords: ['appearance', 'dark', 'light'], icon: 'palette', when: true, run: () => { onClose(); openSettings('appearance'); } },

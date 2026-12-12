@@ -8,6 +8,7 @@
 // cannot take them in place gets a fresh frame, loaded behind the old one and
 // swapped in once it is ready, so the preview never blinks empty.
 
+import { CopyLink } from './actions';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { CustomCode } from './api';
 import { useWidth } from './charts';
@@ -295,9 +296,9 @@ export const RESOLUTIONS = [{ id: 720, label: '720p' }, { id: 1080, label: '1080
 export const sizeText = (h: number) => `${Math.round((h * 16) / 9)} by ${h}`;
 
 /** The source itself: its size and its link. */
-export function CanvasPanel({ resolution, onResolution, link, linkTitle = 'OBS link', linkDesc, onCopy, disabled, children }: {
+export function CanvasPanel({ resolution, onResolution, link, linkTitle = 'OBS link', linkDesc, alert, disabled, children }: {
   resolution: number; onResolution(h: number): void;
-  link: string | null; linkTitle?: string; linkDesc?: string; onCopy(): void; disabled?: boolean; children?: ReactNode;
+  link: string | null; linkTitle?: string; linkDesc?: string; alert: boolean; disabled?: boolean; children?: ReactNode;
 }) {
   return (
     <div className="grp">
@@ -306,7 +307,7 @@ export function CanvasPanel({ resolution, onResolution, link, linkTitle = 'OBS l
       </SRow>
       <SRow title={linkTitle} desc={linkDesc ?? 'Add it to OBS as a Browser Source. Anyone with it sees your overlay, so keep it private.'}>
         <a className="btn sm" href={link ? link + '&debug' : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!link}><Icon id="external" />Open</a>
-        <button className="btn sm" type="button" disabled={!link} onClick={onCopy}><Icon id="copy" />Copy</button>
+        <CopyLink link={link} className="sm" label="Copy" kind={alert ? 'alert' : 'obs'} />
       </SRow>
       {children}
     </div>

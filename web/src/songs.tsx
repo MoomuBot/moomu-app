@@ -2,12 +2,12 @@
 // waiting, and the rules and chat commands for them. !sr adds songs straight to
 // the streamer's Spotify queue; the rules match crates/moomu-core/src/songs.rs.
 
+import { ActionLink } from './actions';
 import { Mosaic } from './Mosaic';
 import { TaskPanel, TaskViews } from './TaskViews';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Builtin, type BotView, type BuiltinSetting, type BannedSong, type Song, type SongSettings, type SongsView, type SongWho, type UserLevel } from './api';
 import { useChannel } from './channel';
-import { Link } from './router';
 import { Select } from './dropdown';
 import { NumberField } from './moderation';
 import { Card, PageHead } from './pages';
@@ -171,7 +171,7 @@ function SpotifyLinkRow({ view, onRun }: { view: SongsView; onRun(p: Promise<Son
           ? 'Connect Spotify Premium, then start playback on your streaming device. Accepted requests join your queue.'
           : 'The channel owner needs to connect Spotify Premium.'}</p>
         {connectBtn('Connect Spotify', true)}
-        <Link href="/app/songs?tab=rules">Set request limits</Link>
+        <ActionLink href="/app/songs?tab=rules">Set request limits</ActionLink>
       </section>
     );
   }

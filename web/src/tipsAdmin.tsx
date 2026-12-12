@@ -2,6 +2,7 @@
 // the tip page itself (a live preview you click to change pictures),
 // protection rules, text to speech and payouts. Saves as you go.
 
+import { CopyLink } from './actions';
 import { Tabs } from './TaskViews';
 import { Mosaic } from './Mosaic';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -168,7 +169,7 @@ export function TipsPage() {
         {acct?.chargesEnabled && view?.pageUrl && (
           <div className="link-ctl">
             <a className="btn" href={view.pageUrl} target="_blank" rel="noreferrer"><Icon id="external" />Open</a>
-            <button className="btn primary" type="button" onClick={() => { void navigator.clipboard.writeText(view.pageUrl!).then(() => toast('Link copied'), () => toast('Could not copy the link.', true)); }}><Icon id="copy" />Copy link</button>
+            <CopyLink link={view.pageUrl} className="primary" />
           </div>
         )}
       </div>}

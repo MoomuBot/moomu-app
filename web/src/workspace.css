@@ -163,7 +163,7 @@ html[data-area="app"] .main > .page:not(.home) {
 
 html[data-area="app"] {
   & .main > .commands-page:not(.home) > .sect + .sect { margin-top:32px }
-  & .event-picker, & .settings .section-picker { display:none }
+  & .composer .select.dd.event-picker, & .settings .section-picker { display:none }
   & .chat-example {background:var(--paper);border-radius:8px;padding:16px;margin-top:8px}
   & .chat-example small {font-size:13px;color:var(--muted)}
   & .chat-example p {font-size:15px;line-height:22px;overflow-wrap:anywhere;margin:8px 0 0}
@@ -230,7 +230,7 @@ html[data-area="app"] {
     & .tabs-line [role=tab] {font-size:14px;min-height:42px;padding-bottom:6px}
     & .composer {grid-template-columns:minmax(0,1fr);gap:18px}
     & .event-index {display:none}
-    & .event-picker {display:flex;width:100%}
+    & .composer .event-picker {display:flex;width:100%}
     & .message-editor {position:static}
     & .act-day {display:block}
     & .act-day .sect-head {display:flex;justify-content:space-between;padding:0}
@@ -345,7 +345,7 @@ html[data-area="app"] {
   & .dd-label {min-width:0;overflow-wrap:anywhere}
   & .dd-opt > svg {flex:none}
   & .dd-empty {padding:12px;text-align:center;font:400 14px/20px var(--sans);color:var(--muted)}
-  & input.select.dd {display:block;cursor:text;text-overflow:ellipsis;caret-color:var(--accent-text)}
+  & input.select.dd {cursor:text;text-overflow:ellipsis;caret-color:var(--accent-text)}
   & input.select.dd::placeholder {color:var(--muted);opacity:1}
   & input.select.dd.open {background-image:none;padding-right:12px}
   & .switch::after {left:4px;transform:translateX(0);transition:none}
