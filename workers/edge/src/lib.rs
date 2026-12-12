@@ -494,7 +494,10 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Post, ["alerts", ..])
                 | (Method::Post, ["deck", _])
                 | (Method::Get, ["discord"])
-                | (Method::Post, ["discord", _]) => forward(req, &env, key, rest, None).await,
+                | (Method::Post, ["discord", _])
+                | (Method::Post, ["discord", "videos", _]) => {
+                    forward(req, &env, key, rest, None).await
+                }
                 _ => Response::error("Not found", 404),
             }
         }

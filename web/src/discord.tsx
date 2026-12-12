@@ -10,6 +10,7 @@ import { api, type DiscordPlatform, type DiscordSettings, type DiscordView } fro
 import { useChannel } from './channel';
 import { Select } from './dropdown';
 import { PageHead } from './pages';
+import { Link } from './router';
 import { ArmedButton, Avatar, errorText, Gate, Icon, SaveState, Sect, Seg, Skel, Switch, timeOf, useAutosave, useToast } from './ui';
 import './discord.css';
 
@@ -18,26 +19,30 @@ const PLATFORMS: { id: DiscordPlatform; label: string }[] = [
 ];
 const PLACEHOLDERS = ['{name}', '{title}', '{category}', '{platforms}', '{link}'];
 const ENDED_PLACEHOLDERS = [...PLACEHOLDERS, '{duration}'];
+const VIDEO_PLACEHOLDERS = ['{name}', '{title}', '{link}'];
+type Mention = DiscordSettings['mention'];
+type Roles = DiscordView['roles'];
 
 function Placeholders({ list }: { list: string[] }) {
   return <p className="field-hint">You can use {list.map((p, i) => <span key={p}><code>{p}</code>{i < list.length - 2 ? ', ' : i === list.length - 2 ? (list.length > 2 ? ', and ' : ' and ') : ''}</span>)}.</p>;
 }
 
-/** What the go-live post opens with, as Discord shows it. */
-function pingOf(view: DiscordView, s: DiscordSettings) {
-  if (s.mention === 'here' || s.mention === 'everyone') return `@${s.mention}`;
-  if (s.mention === 'role' && s.mentionRole) return '@' + (view.roles.find((r) => r.id === s.mentionRole)?.name ?? 'role');
-  if (s.mention === 'custom') {
-    return s.mentionCustom.trim()
-      .replace(/<@&(\d+)>/g, (_, id: string) => '@' + (view.roles.find((r) => r.id === id)?.name ?? 'role'))
+/** What a post opens with, as Discord shows it. */
+function pingOf(roles: Roles, mention: Mention, role: string, custom: string) {
+  if (mention === 'here' || mention === 'everyone') return `@${mention}`;
+  if (mention === 'role' && role) return '@' + (roles.find((r) => r.id === role)?.name ?? 'role');
+  if (mention === 'custom') {
+    return custom.trim()
+      .replace(/<@&(\d+)>/g, (_, id: string) => '@' + (roles.find((r) => r.id === id)?.name ?? 'role'))
       .replace(/<@!?(\d+)>/g, '@someone');
   }
   return '';
 }
 /** What the preview shows for the parts only a real stream knows. */
 const EXAMPLE = { title: 'Your stream title', category: 'Just Chatting', minutes: 134 };
+const VIDEO_EXAMPLE = 'Your new video';
 
-type Stage = 'live' | 'ended' | 'recap';
+type Stage = 'live' | 'ended' | 'recap' | 'video';
 
 export function DiscordPage() {
   const ch = useChannel();
@@ -67,7 +72,7 @@ export function DiscordPage() {
   const settings = s.value;
   return (
     <div className="page discord-page">
-      <PageHead title="Discord" desc="A post in your server when you go live on Twitch, Kick or YouTube, and a recap when you finish.">
+      <PageHead title="Discord" desc="A post in your server when you go live on Twitch, Kick or YouTube, a recap when you finish, and a post for each new YouTube video.">
         {view?.connected && <SaveState saving={s.saving} savedAt={s.savedAt} canUndo={s.canUndo} onUndo={s.undo} />}
       </PageHead>
       {failed && !view && <div className="notice danger" role="alert">Could not load your Discord settings. Refresh to try again.</div>}
@@ -81,6 +86,7 @@ export function DiscordPage() {
               <LivePost view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
               <Ended view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
               <Recap view={view} settings={settings} onChange={(v, now) => s.set(v, now)} />
+              <Videos view={view} settings={settings} onView={setView} onChange={(v, now) => s.set(v, now)} />
             </Gate>
           </div>
           <Preview view={view} settings={settings} />
@@ -95,7 +101,6 @@ function Connection({ view, onView }: { view: DiscordView; onView(v: DiscordView
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [pasting, setPasting] = useState(!view.ready);
-  const [link, setLink] = useState('');
 
   const run = async (p: Promise<DiscordView>, done?: string) => {
     setBusy(true);
@@ -109,7 +114,7 @@ function Connection({ view, onView }: { view: DiscordView; onView(v: DiscordView
   if (view.connected) {
     const last = view.last;
     return (
-      <Sect title="Where Moomu posts" foot={last ? `Last ${last.kind === 'recap' ? 'recap' : last.kind === 'test' ? 'test post' : 'go-live post'} at ${timeOf(last.at)}.` : undefined}>
+      <Sect title="Where Moomu posts" foot={last ? `Last ${{ recap: 'recap', test: 'test post', video: 'video post', live: 'go-live post' }[last.kind]} at ${timeOf(last.at)}.` : undefined}>
         <div className="gr dc-where">
           <span className="dc-mark" aria-hidden="true"><Icon id="discord" /></span>
           <div className="gr-main">
@@ -142,18 +147,23 @@ function Connection({ view, onView }: { view: DiscordView; onView(v: DiscordView
       {view.ready && !pasting && (
         <button className="btn ghost sm" type="button" onClick={() => setPasting(true)}>Use a webhook link instead</button>
       )}
-      {pasting && (
-        <form className="dc-paste" onSubmit={(e) => { e.preventDefault(); void run(api.discordWebhook(ch.key, link.trim()), 'Discord connected'); }}>
-          <label className="t1" htmlFor="dc-link">Webhook link</label>
-          <div className="dc-paste-row">
-            <input id="dc-link" className="input mono" type="url" inputMode="url" autoComplete="off" spellCheck={false} required
-              placeholder="https://discord.com/api/webhooks/..." value={link} onChange={(e) => setLink(e.target.value)} />
-            <button className="btn" type="submit" disabled={busy || !link.trim()}>Use this link</button>
-          </div>
-          <p className="field-hint">In Discord, open the channel's settings, then Integrations, Webhooks, New Webhook, and Copy Webhook URL.</p>
-        </form>
-      )}
+      {pasting && <PasteForm id="dc-link" busy={busy} onUse={(link) => void run(api.discordWebhook(ch.key, link), 'Discord connected')} />}
     </section>
+  );
+}
+
+function PasteForm({ id, busy, onUse }: { id: string; busy: boolean; onUse(link: string): void }) {
+  const [link, setLink] = useState('');
+  return (
+    <form className="dc-paste" onSubmit={(e) => { e.preventDefault(); onUse(link.trim()); }}>
+      <label className="t1" htmlFor={id}>Webhook link</label>
+      <div className="dc-paste-row">
+        <input id={id} className="input mono" type="url" inputMode="url" autoComplete="off" spellCheck={false} required
+          placeholder="https://discord.com/api/webhooks/..." value={link} onChange={(e) => setLink(e.target.value)} />
+        <button className="btn" type="submit" disabled={busy || !link.trim()}>Use this link</button>
+      </div>
+      <p className="field-hint">In Discord, open the channel's settings, then Integrations, Webhooks, New Webhook, and Copy Webhook URL.</p>
+    </form>
   );
 }
 
@@ -186,20 +196,9 @@ function LivePost({ view, settings, onChange }: { view: DiscordView; settings: D
           value={settings.message} onChange={(e) => onChange({ ...settings, message: e.target.value })} />
         <Placeholders list={PLACEHOLDERS} />
       </div>
-      <div className={field}>
-        <div className="t1">Ping</div>
-        <Seg<DiscordSettings['mention']> small label="Who the post pings" disabled={!on} value={settings.mention}
-          options={[{ id: 'none', label: 'Nobody' }, { id: 'here', label: '@here' }, { id: 'everyone', label: '@everyone' }, { id: 'role', label: 'A role' }, { id: 'custom', label: 'Custom' }]}
-          onChange={(v) => onChange({ ...settings, mention: v, mentionRole: v === 'role' ? settings.mentionRole || view.roles[0]?.id || '' : settings.mentionRole }, v !== 'custom')} />
-        {settings.mention === 'role' && <RolePicker view={view} settings={settings} onChange={onChange} />}
-        {settings.mention === 'custom' && (
-          <>
-            <input className="input" aria-label="Custom ping" maxLength={200} disabled={!on} placeholder="@Stream pings"
-              value={settings.mentionCustom} onChange={(e) => onChange({ ...settings, mentionCustom: e.target.value })} />
-            <p className="field-hint">Type one or more: @here, @everyone, or a role by its name, like @Stream pings. For a person, use &lt;@their user ID&gt;.</p>
-          </>
-        )}
-      </div>
+      <PingField className={field} id="dc" on={on} roles={view.roles} addBotUrl={view.addBotUrl}
+        mention={settings.mention} role={settings.mentionRole} custom={settings.mentionCustom}
+        onChange={(p, now) => onChange({ ...settings, ...(p.mention !== undefined && { mention: p.mention }), ...(p.role !== undefined && { mentionRole: p.role }), ...(p.custom !== undefined && { mentionCustom: p.custom }) }, now)} />
       <div className={field}>
         <div className="t1">Headline</div>
         <Seg<DiscordSettings['headline']> small label="The post's headline" disabled={!on} value={settings.headline}
@@ -230,26 +229,44 @@ function LivePost({ view, settings, onChange }: { view: DiscordView; settings: D
   );
 }
 
-function RolePicker({ view, settings, onChange }: { view: DiscordView; settings: DiscordSettings; onChange: Change }) {
-  if (view.roles.length > 0) {
-    return (
-      <Select<string> label="Role to ping" value={settings.mentionRole} disabled={!settings.live} placeholder="Pick a role"
-        options={view.roles.map((r) => ({ value: r.id, label: r.name }))}
-        onChange={(v) => onChange({ ...settings, mentionRole: v }, true)} />
-    );
-  }
+type PingPatch = { mention?: Mention; role?: string; custom?: string };
+
+/** Who a post pings: nobody, @here, @everyone, a role, or the streamer's own words. */
+function PingField({ className, id, on, roles, addBotUrl, mention, role, custom, onChange }: {
+  className: string; id: string; on: boolean; roles: Roles; addBotUrl: string | null;
+  mention: Mention; role: string; custom: string; onChange(p: PingPatch, now?: boolean): void;
+}) {
   return (
-    <>
-      <label className="t1" htmlFor="dc-role">Role ID</label>
-      <input id="dc-role" className="input" inputMode="numeric" disabled={!settings.live} value={settings.mentionRole}
-        onChange={(e) => onChange({ ...settings, mentionRole: e.target.value.replace(/\D/g, '') })} />
-      <p className="field-hint">
-        {view.addBotUrl
-          ? <><a href={view.addBotUrl} target="_blank" rel="noreferrer">Add Moomu to your server</a> to pick from your roles, or paste a role ID. </>
-          : null}
-        In Discord, turn on Developer Mode in Advanced settings, then right-click the role and choose Copy Role ID.
-      </p>
-    </>
+    <div className={className}>
+      <div className="t1">Ping</div>
+      <Seg<Mention> small label="Who the post pings" disabled={!on} value={mention}
+        options={[{ id: 'none', label: 'Nobody' }, { id: 'here', label: '@here' }, { id: 'everyone', label: '@everyone' }, { id: 'role', label: 'A role' }, { id: 'custom', label: 'Custom' }]}
+        onChange={(v) => onChange({ mention: v, role: v === 'role' ? role || roles[0]?.id || '' : role }, v !== 'custom')} />
+      {mention === 'role' && (roles.length > 0 ? (
+        <Select<string> label="Role to ping" value={role} disabled={!on} placeholder="Pick a role"
+          options={roles.map((r) => ({ value: r.id, label: r.name }))}
+          onChange={(v) => onChange({ role: v }, true)} />
+      ) : (
+        <>
+          <label className="t1" htmlFor={`${id}-role`}>Role ID</label>
+          <input id={`${id}-role`} className="input" inputMode="numeric" disabled={!on} value={role}
+            onChange={(e) => onChange({ role: e.target.value.replace(/\D/g, '') })} />
+          <p className="field-hint">
+            {addBotUrl
+              ? <><a href={addBotUrl} target="_blank" rel="noreferrer">Add Moomu to your server</a> to pick from your roles, or paste a role ID. </>
+              : null}
+            In Discord, turn on Developer Mode in Advanced settings, then right-click the role and choose Copy Role ID.
+          </p>
+        </>
+      ))}
+      {mention === 'custom' && (
+        <>
+          <input className="input" aria-label="Custom ping" maxLength={200} disabled={!on} placeholder="@Stream pings"
+            value={custom} onChange={(e) => onChange({ custom: e.target.value })} />
+          <p className="field-hint">Type one or more: @here, @everyone, or a role by its name, like @Stream pings. For a person, use &lt;@their user ID&gt;.</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -299,6 +316,74 @@ function Recap({ view, settings, onChange }: { view: DiscordView; settings: Disc
   );
 }
 
+function Videos({ view, settings, onView, onChange }: { view: DiscordView; settings: DiscordSettings; onView(v: DiscordView): void; onChange: Change }) {
+  const ch = useChannel();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [pasting, setPasting] = useState(!view.ready);
+  const on = settings.videos;
+  const field = 'gr dc-field' + (on ? '' : ' dc-off');
+  const own = settings.videoOwnChannel;
+  const hook = view.videoHook;
+  const run = async (p: Promise<DiscordView>, done?: string) => {
+    setBusy(true);
+    try { onView(await p); if (done) toast(done); } catch (x) { toast(errorText(x), true); } finally { setBusy(false); }
+  };
+  const connect = async () => {
+    setBusy(true);
+    try { location.href = (await api.discordVideoConnect(ch.key)).url; } catch (x) { toast(errorText(x), true); setBusy(false); }
+  };
+  const canPost = !!view.youtube && (!own || !!hook);
+  return (
+    <Sect title="New YouTube videos" action={<Switch label="Post each new YouTube video" on={on} onChange={(v) => onChange({ ...settings, videos: v }, true)} />}
+      foot="Moomu looks for new uploads every 15 minutes. Videos from before you turned this on are never posted, and your live streams stay with the go-live post.">
+      {!view.youtube && (
+        <div className="gr"><div className="notice"><span>Link your YouTube channel on the <Link href="/app/platforms">Platforms</Link> page, then new videos can be posted here.</span></div></div>
+      )}
+      <div className={field}>
+        <div className="t1">Post in</div>
+        <Seg<'same' | 'own'> small label="Which Discord channel gets video posts" disabled={!on} value={own ? 'own' : 'same'}
+          options={[{ id: 'same', label: 'The go-live channel' }, { id: 'own', label: 'Another channel' }]}
+          onChange={(v) => onChange({ ...settings, videoOwnChannel: v === 'own' }, true)} />
+        {own && (hook ? (
+          <div className="dc-where-row">
+            <span className="t2">{hook.name ? `Posting as ${hook.name}. ` : ''}{hook.channelUrl ? <a href={hook.channelUrl} target="_blank" rel="noreferrer">Open the channel in Discord</a> : 'Posts go to the channel you picked.'}</span>
+            {ch.can.own && <ArmedButton className="sm ghost" armedText="Press again to remove" disabled={busy} onConfirm={() => void run(api.discordVideoDisconnect(ch.key), 'Video channel removed')}>Remove</ArmedButton>}
+          </div>
+        ) : ch.can.own ? (
+          <div className="dc-video-connect">
+            {view.ready && (
+              <button className="btn" type="button" disabled={busy || !on} onClick={() => void connect()}>
+                <Icon id="discord" />{busy && !pasting ? 'Opening Discord' : 'Pick a channel on Discord'}
+              </button>
+            )}
+            {view.ready && !pasting && <button className="btn ghost sm" type="button" disabled={!on} onClick={() => setPasting(true)}>Use a webhook link instead</button>}
+            {pasting && <PasteForm id="dc-video-link" busy={busy || !on} onUse={(link) => void run(api.discordVideoWebhook(ch.key, link), 'Video channel connected')} />}
+          </div>
+        ) : (
+          <p className="field-hint">{ch.name} can pick the channel for videos.</p>
+        ))}
+      </div>
+      <div className={field}>
+        <label className="t1" htmlFor="dc-video">Message</label>
+        <textarea id="dc-video" className="input" rows={2} maxLength={view.messageMax} disabled={!on}
+          value={settings.videoMessage} onChange={(e) => onChange({ ...settings, videoMessage: e.target.value })} />
+        <Placeholders list={VIDEO_PLACEHOLDERS} />
+      </div>
+      <PingField className={field} id="dc-video" on={on} roles={view.videoRoles} addBotUrl={own ? null : view.addBotUrl}
+        mention={settings.videoMention} role={settings.videoMentionRole} custom={settings.videoMentionCustom}
+        onChange={(p, now) => onChange({ ...settings, ...(p.mention !== undefined && { videoMention: p.mention }), ...(p.role !== undefined && { videoMentionRole: p.role }), ...(p.custom !== undefined && { videoMentionCustom: p.custom }) }, now)} />
+      <div className={field + ' dc-texts'}>
+        <TextField id="dc-video-foot" label="Footer" value={settings.videoFooter} on={on} onChange={(v) => onChange({ ...settings, videoFooter: v })} />
+        <div className="dc-text dc-test">
+          <button className="btn sm" type="button" disabled={busy || !on || !canPost} onClick={() => void run(api.discordVideoTest(ch.key), 'Test post sent')}>Send a test post</button>
+        </div>
+      </div>
+      {view.videoError && on && <div className="gr"><div className="notice danger" role="alert"><span>{view.videoError}</span></div></div>}
+    </Sect>
+  );
+}
+
 /** "Twitch", "Twitch and Kick", "Twitch, Kick, and YouTube", as moomu_core::discord::platform_list. */
 function listOf(names: string[]) {
   if (names.length < 3) return names.join(' and ');
@@ -325,7 +410,8 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
   const [stage, setStage] = useState<Stage>('live');
   const names = PLATFORMS.filter((p) => settings.platforms.includes(p.id));
   const labels = names.map((p) => p.label);
-  const mention = pingOf(view, settings);
+  const mention = pingOf(view.roles, settings.mention, settings.mentionRole, settings.mentionCustom);
+  const videoPing = pingOf(view.videoRoles, settings.videoMention, settings.videoMentionRole, settings.videoMentionCustom);
   const poster = view.name || 'Moomu';
   const time = timeOf(Date.now());
   // With the ended update off, the go-live post stays as it was.
@@ -338,16 +424,26 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
       <div className="dc-preview-head">
         <span className="dc-label">Preview</span>
         <Seg<Stage> small label="Show the post" value={stage}
-          options={[{ id: 'live', label: 'Live' }, { id: 'ended', label: 'Ended' }, { id: 'recap', label: 'Recap' }]} onChange={setStage} />
+          options={[{ id: 'live', label: 'Live' }, { id: 'ended', label: 'Ended' }, { id: 'recap', label: 'Recap' }, { id: 'video', label: 'Video' }]} onChange={setStage} />
       </div>
-      {(stage === 'recap' ? !settings.recap : !settings.live) ? (
-        <p className="dc-none">{stage === 'recap' ? 'Recaps are off, so nothing is posted after the stream.' : 'Go-live posts are off, so nothing is posted when you go live.'}</p>
+      {(stage === 'recap' ? !settings.recap : stage === 'video' ? !settings.videos : !settings.live) ? (
+        <p className="dc-none">{stage === 'recap' ? 'Recaps are off, so nothing is posted after the stream.' : stage === 'video' ? 'Video posts are off, so new YouTube videos are not posted.' : 'Go-live posts are off, so nothing is posted when you go live.'}</p>
       ) : (
       <div className="dc-msg">
         <img className="dc-bot" src="/moomubot.png" alt="" width={40} height={40} />
         <div className="dc-body">
           <div className="dc-who"><b>{poster}</b><span className="dc-app">App</span><span className="dc-time">Today at {time}</span></div>
-          {stage === 'recap' ? (
+          {stage === 'video' ? (
+            <>
+              <p className="dc-content">{videoPing && <span className="dc-ping">{videoPing}</span>}{settings.videoMessage.replaceAll('{name}', view.youtube || ch.name).replaceAll('{title}', VIDEO_EXAMPLE).replaceAll('{link}', 'youtube.com/watch?v=…').split(/\s+/).filter(Boolean).join(' ')}</p>
+              <div className="dc-embed video">
+                <div className="dc-author"><Avatar name={ch.name} url={ch.avatar} /><span>{view.youtube || ch.name}</span></div>
+                <div className="dc-title link">{VIDEO_EXAMPLE}</div>
+                <div className="dc-thumb" aria-hidden="true"><Icon id="youtube" /></div>
+                <p className="dc-foot">{settings.videoFooter || 'New on YouTube'} · Today at {time}</p>
+              </div>
+            </>
+          ) : stage === 'recap' ? (
             <>
             {settings.recapMessage && <p className="dc-content">{fill(settings.recapMessage, ch.name, labels, took)}</p>}
             <div className="dc-embed">
@@ -386,7 +482,7 @@ function Preview({ view, settings }: { view: DiscordView; settings: DiscordSetti
         </div>
       </div>
       )}
-      <p className="field-hint">{stage === 'ended' && !settings.ended && settings.live ? 'The ended update is off, so the go-live post stays like this. ' : ''}Your title and numbers fill in from the real stream.</p>
+      <p className="field-hint">{stage === 'ended' && !settings.ended && settings.live ? 'The ended update is off, so the go-live post stays like this. ' : ''}{stage === 'video' ? 'The title and picture come from the real video.' : 'Your title and numbers fill in from the real stream.'}</p>
     </aside>
   );
 }

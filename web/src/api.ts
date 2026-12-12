@@ -468,13 +468,18 @@ export interface DiscordSettings {
   ended: boolean; endedMessage: string; recapMessage: string;
   liveFooter: string; watchLabel: string; endedDescription: string; endedFooter: string; recapTitle: string; thanksLabel: string;
   platforms: DiscordPlatform[]; recap: boolean; recapMinMinutes: number;
+  videos: boolean; videoOwnChannel: boolean; videoMessage: string; videoFooter: string;
+  videoMention: DiscordSettings['mention']; videoMentionRole: string; videoMentionCustom: string;
 }
+export interface DiscordChannel { name: string | null; channelUrl: string | null }
 export interface DiscordView {
   ready: boolean; connected: boolean; name: string | null; channelUrl: string | null;
   settings: DiscordSettings; error: string | null;
-  last: { kind: 'live' | 'recap' | 'test'; at: number } | null;
+  last: { kind: 'live' | 'recap' | 'test' | 'video'; at: number } | null;
   live: DiscordPlatform[]; messageMax: number;
   roles: { id: string; name: string; color: number }[]; addBotUrl: string | null;
+  videoHook: DiscordChannel | null; videoRoles: { id: string; name: string; color: number }[];
+  youtube: string | null; videoError: string | null;
 }
 export interface SpotifyLink { ready: boolean; name: string | null; needsPremium: boolean; needsReconnect: boolean }
 export interface BannedSong { track: string; title: string; author: string }
@@ -743,6 +748,10 @@ export const api = {
   discordWebhook: (key: string, url: string) => request<DiscordView>('POST', `${ch(key)}/discord/webhook`, { url }),
   discordTest: (key: string) => request<DiscordView>('POST', `${ch(key)}/discord/test`),
   discordDisconnect: (key: string) => request<DiscordView>('POST', `${ch(key)}/discord/disconnect`),
+  discordVideoConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/discord/videos/connect`),
+  discordVideoWebhook: (key: string, url: string) => request<DiscordView>('POST', `${ch(key)}/discord/videos/webhook`, { url }),
+  discordVideoTest: (key: string) => request<DiscordView>('POST', `${ch(key)}/discord/videos/test`),
+  discordVideoDisconnect: (key: string) => request<DiscordView>('POST', `${ch(key)}/discord/videos/disconnect`),
   spotifyConnect: (key: string) => request<{ url: string }>('POST', `${ch(key)}/songs/spotify/connect`),
   spotifyDisconnect: (key: string) => request<SongsView>('POST', `${ch(key)}/songs/spotify/disconnect`),
   platforms: (key: string) => request<PlatformView[]>('GET', `${ch(key)}/platforms`),
