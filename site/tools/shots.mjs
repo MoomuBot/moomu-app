@@ -41,7 +41,14 @@ for (const scheme of ['light', 'dark']) {
       const wide = await page.evaluate(() =>
         document.documentElement.scrollWidth > innerWidth
           ? [...document.querySelectorAll('body *')]
-              .filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
+              .filter((el) => {
+                if (el.getBoundingClientRect().right <= innerWidth + 1) return false;
+                for (let p = el.parentElement; p; p = p.parentElement) {
+                  const o = getComputedStyle(p).overflowX;
+                  if (o !== 'visible') return false;
+                }
+                return true;
+              })
               .slice(0, 6)
               .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 80)} right=${Math.round(el.getBoundingClientRect().right)}`)
           : [],

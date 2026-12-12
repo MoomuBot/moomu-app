@@ -89,7 +89,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           </A>
         </div>
 
-        <div className="relative mx-auto grid max-w-6xl gap-8 px-4 pb-0 pt-16 sm:px-8 lg:grid-cols-[1.15fr_1fr] lg:pt-24">
+        <div className="relative mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-0 pt-16 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:pt-24">
           <div className="pb-16 lg:pb-32">
             <TextReveal
               as="h1"
@@ -127,7 +127,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       </section>
 
       <main>
-        <section className="mx-auto grid max-w-6xl gap-8 px-4 py-16 sm:px-8 lg:grid-cols-[1fr_1.4fr] lg:gap-16 lg:py-24">
+        <section className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-16 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16 lg:py-24">
           <div className="lg:sticky lg:top-8 lg:self-start">
             <h2 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">one dashboard for the whole show.</h2>
             <p className="mt-4 max-w-[40ch] text-base leading-7 text-muted-foreground">
