@@ -1,7 +1,7 @@
 // Page addresses without a framework: the History API plus one subscription.
 // The Worker answers every page path with index.html, so a reload or a deep
 // link lands on the same page.
-import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from 'react';
+import { type AnchorHTMLAttributes, useSyncExternalStore } from 'react';
 
 const subscribers = new Set<() => void>();
 
@@ -33,15 +33,26 @@ export function useQuery() {
 
 type Props = AnchorHTMLAttributes<HTMLAnchorElement> & { href: string };
 
-/** A link inside moomu: a plain click swaps the page in place. */
-export function A({ href, onClick, ...rest }: Props) {
-  const click = (e: MouseEvent<HTMLAnchorElement>) => {
-    onClick?.(e);
+/** A link inside moomu. interceptLinks() makes a plain click swap the page in place. */
+export function A(props: Props) {
+  return <a {...props} />;
+}
+
+/** Paths the Worker answers itself: links to them always load in full. */
+const SERVER_PATHS = /^\/(auth|v1|overlay|overlay-frame|media|tts|kokoro|health)(\/|$)/;
+
+/**
+ * Makes every same-site link swap pages in place, including the links inside
+ * beUI pieces (ButtonLink, sidebar items). Call once at start-up.
+ */
+export function interceptLinks() {
+  addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (!href.startsWith('/') || href.startsWith('//')) return;
+    const a = (e.target as Element | null)?.closest?.('a');
+    if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
+    if (SERVER_PATHS.test(a.pathname)) return;
     e.preventDefault();
-    go(href);
-    scrollTo(0, 0);
-  };
-  return <a href={href} onClick={click} {...rest} />;
+    go(a.pathname + a.search + a.hash);
+    if (!a.hash) scrollTo(0, 0);
+  });
 }

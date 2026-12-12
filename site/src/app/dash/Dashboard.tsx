@@ -1,0 +1,57 @@
+// /app and everything under it.
+import { type ComponentType, useEffect } from 'react';
+import { Loader } from '@/components/motion/loader';
+import type { Me } from '@/app/api';
+import { go } from '@/app/router';
+import { ChannelProvider } from './channel';
+import { Frame, NAV } from './Frame';
+import { Page } from './page';
+import { Overview } from './pages/Overview';
+
+const PAGES: Record<string, ComponentType> = {
+  '/app': Overview,
+};
+
+/** Old addresses that still arrive from bookmarks and the desktop apps. */
+const MOVED: Record<string, string> = {
+  '/app/stats': '/app',
+  '/app/home': '/app',
+  '/app/alerts/style': '/app/alerts',
+};
+
+export function Dashboard({ me, path }: { me: Me | null | undefined; path: string }) {
+  useEffect(() => {
+    if (me === null) go(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+    else if (MOVED[path]) go(MOVED[path], { replace: true });
+  }, [me, path]);
+
+  if (!me) {
+    return (
+      <div className="grid min-h-dvh place-items-center">
+        <Loader variant="dots" label="Loading your dashboard" />
+      </div>
+    );
+  }
+
+  if (me.channels.length === 0) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">
+        <h1 className="text-4xl font-extrabold tracking-[-0.03em]">no channel yet.</h1>
+        <p className="text-base leading-7 text-muted-foreground">
+          This account isn't linked to a streaming channel. Link Twitch, Kick or YouTube from the sign-in page, or ask the
+          channel owner to add you to their team.
+        </p>
+      </main>
+    );
+  }
+
+  const nav = NAV.find((p) => p.path === path);
+  const View = PAGES[path];
+  return (
+    <ChannelProvider me={me}>
+      <Frame path={path} title={nav?.label ?? 'Dashboard'}>
+        {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
+      </Frame>
+    </ChannelProvider>
+  );
+}

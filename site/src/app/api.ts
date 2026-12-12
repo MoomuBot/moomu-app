@@ -38,10 +38,15 @@ export type Platform = 'twitch' | 'kick' | 'youtube';
 
 export const PLATFORM: Record<Platform, string> = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube' };
 
-/** The fields of /v1/me the site reads. */
-export interface Me {
-  channels: { key: string; login: string; displayName: string; platform?: string; avatar?: string }[];
-}
+export type Role = 'owner' | 'editor' | 'moderator' | 'viewer';
+
+/** A platform account linked to the signed-in moomu account. */
+export interface Identity { platform: string; id: string; login: string; displayName: string; avatar: string; scopes: string[] }
+
+/** A channel this account can open: its own, or one it helps run. */
+export interface ChannelRef { key: string; role: Role; name: string; login: string; avatar: string }
+
+export interface Me { accountId: string; identities: Identity[]; channels: ChannelRef[] }
 
 export interface SignInStep {
   next?: string;
@@ -54,3 +59,16 @@ export const me = () => call<Me>('GET', '/v1/me');
 /** Sign-in steps that don't go through a streaming platform (workers/edge/src/login.rs). */
 export const login = <T = SignInStep>(step: string, body?: unknown) =>
   body === undefined ? call<T>('GET', `/v1/login/${step}`) : call<T>('POST', `/v1/login/${step}`, body);
+
+/** Calls under /v1/channels/{key}/. */
+export const channel = (key: string) => {
+  const base = `/v1/channels/${encodeURIComponent(key)}`;
+  return {
+    get: <T>(path: string) => call<T>('GET', `${base}/${path}`),
+    post: <T>(path: string, body?: unknown) => call<T>('POST', `${base}/${path}`, body),
+    upload: <T>(path: string, file: Blob) => call<T>('POST', `${base}/${path}`, file),
+    socket: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}/ws`,
+  };
+};
+
+export const signOut = () => call<unknown>('POST', '/auth/sign-out');

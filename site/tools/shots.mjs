@@ -2,8 +2,9 @@
 // Run after `vite preview site --port 4173`: node site/tools/shots.mjs <outdir>
 import { mkdirSync, readFileSync } from 'node:fs';
 
-const keep = (name, size, scheme) => ['landing', 'signin'].includes(name) || (size === 'desktop' && scheme === 'light') || (name === 'signin-2fa' && size === 'phone');
+const keep = (name, size, scheme) => name.startsWith('app-') || ['landing', 'signin'].includes(name) || (size === 'desktop' && scheme === 'light') || (name === 'signin-2fa' && size === 'phone');
 import { chromium } from 'playwright';
+import { answer } from './fixtures.mjs';
 
 const out = process.argv[2] ?? 'shots';
 mkdirSync(out, { recursive: true });
@@ -15,7 +16,9 @@ const pages = [
   ['signin-error', '/signin?signin=denied&from=kick'],
   ['signin-2fa', '/signin?step=2fa'],
   ['notfound', '/nothing-here/at-all'],
+  ['app-overview', '/app'],
 ];
+const signedIn = (name) => name.startsWith('app-');
 const sizes = [
   ['desktop', { width: 1440, height: 900 }],
   ['phone', { width: 390, height: 844 }],
@@ -27,6 +30,10 @@ for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: size === 'phone' ? 2 : 1 });
     await ctx.route('**/v1/**', (route) => {
       const url = route.request().url();
+      if (ctx.signedIn) {
+        const a = answer(new URL(url).pathname + new URL(url).search);
+        return a === undefined ? route.fulfill({ status: 404, json: { error: 'Not in the screenshot fixtures.' } }) : route.fulfill({ json: a });
+      }
       if (url.endsWith('/v1/login/passkey/options')) return route.fulfill({ json: { challenge: 'AAAAAAAAAAAAAAAAAAAAAA', rpId: '127.0.0.1', allowCredentials: [] } });
       if (url.endsWith('/v1/login/options')) return route.fulfill({ json: { email: true, platforms: ['twitch', 'kick', 'youtube'] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in first.' } });
@@ -36,6 +43,7 @@ for (const scheme of ['light', 'dark']) {
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && errors.push(m.text()));
     for (const [name, path] of pages) {
+      ctx.signedIn = signedIn(name);
       await page.goto(base + path, { waitUntil: 'networkidle' });
       await page.waitForTimeout(2500);
       const wide = await page.evaluate(() =>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { me as fetchMe, type Me } from '@/app/api';
 import { go, usePath } from '@/app/router';
+import { Dashboard } from '@/app/dash/Dashboard';
 import { Landing } from '@/app/pages/Landing';
 import { NotFound } from '@/app/pages/NotFound';
 import { SignIn } from '@/app/pages/SignIn';
@@ -24,5 +25,6 @@ export function App() {
 
   if (path === '/') return <Landing signedIn={!!me} />;
   if (path === '/signin') return <SignIn me={me} />;
+  if (path === '/app' || path.startsWith('/app/')) return <Dashboard me={me} path={path} />;
   return <NotFound />;
 }
