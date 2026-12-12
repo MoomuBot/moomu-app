@@ -97,6 +97,11 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "image/png",
             "public, max-age=86400",
         ),
+        "/apps/forest.webp" => (
+            web_file!("apps/forest.webp"),
+            "image/webp",
+            "public, max-age=86400",
+        ),
         "/apps/moomu-chat.webp" => (
             web_file!("apps/moomu-chat.webp"),
             "image/webp",
