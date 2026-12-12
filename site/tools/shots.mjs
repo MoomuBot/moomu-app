@@ -2,7 +2,7 @@
 // Run after `vite preview site --port 4173`: node site/tools/shots.mjs <outdir>
 import { mkdirSync, readFileSync } from 'node:fs';
 
-const keep = (name, size, scheme) => name.startsWith('app-') || ['landing', 'signin'].includes(name) || (size === 'desktop' && scheme === 'light') || (name === 'signin-2fa' && size === 'phone');
+const keep = (name, size, scheme) => name.startsWith('app-') && (size === 'desktop') === (scheme === 'light');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
 
@@ -17,6 +17,8 @@ const pages = [
   ['signin-2fa', '/signin?step=2fa'],
   ['notfound', '/nothing-here/at-all'],
   ['app-overview', '/app'],
+  ['app-activity', '/app/activity'],
+  ['app-rewards', '/app/activity?tab=rewards'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [
@@ -41,11 +43,20 @@ for (const scheme of ['light', 'dark']) {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && errors.push(m.text()));
+    page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('WebSocket') && errors.push(m.text()));
     for (const [name, path] of pages) {
       ctx.signedIn = signedIn(name);
       await page.goto(base + path, { waitUntil: 'networkidle' });
       await page.waitForTimeout(2500);
+      // Scroll down the page once so anything that animates in when seen has drawn.
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+          scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        scrollTo(0, 0);
+      });
+      await page.waitForTimeout(1200);
       const wide = await page.evaluate(() =>
         document.documentElement.scrollWidth > innerWidth
           ? [...document.querySelectorAll('body *')]

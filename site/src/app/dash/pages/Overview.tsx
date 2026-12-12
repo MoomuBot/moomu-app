@@ -101,7 +101,7 @@ function Body({ s, currency, compare }: { s: Stats; currency: string; compare: b
 
   const categories = s.series.map((d) => shortDate(d.start));
   const series = [
-    { id: 'now', name: 'Chat messages', color: 'var(--color-blue)', values: s.series.map((d) => d.chat) },
+    { id: 'now', name: 'Chat messages', color: 'var(--color-brand-ink)', values: s.series.map((d) => d.chat) },
     ...(compare ? [{ id: 'before', name: 'The period before', color: 'var(--color-muted-foreground)', values: s.previousSeries.map((d) => d.chat) }] : []),
   ];
 

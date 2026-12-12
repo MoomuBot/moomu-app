@@ -51,5 +51,36 @@ export function answer(path) {
   if (rest === 'stats') return stats(Number(u.searchParams.get('days') ?? 30));
   if (rest === 'streams') return { live: { startedAt: now - 2 * 3600000, endedAt: null, follows: 12, subs: 2, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 4, chatLines: 900, chatters: 132, peakViewers: 188 }, past: [] };
   if (rest === 'tips') return { settings: { currency: 'USD' } };
+  if (rest === 'history') return u.searchParams.get('q') ? { headSeq: 500, events: events().slice(0, 3) } : { headSeq: 500, events: events() };
+  if (rest === 'loyalty/redemptions') return { redemptions: u.searchParams.get('status') === 'pending' ? redemptions.slice(0, 3) : redemptions.slice(3) };
   return undefined;
 }
+
+const actor = (n) => ({ id: n, login: n, displayName: n });
+const ev = (seq, minsAgo, kind, extra = {}) => ({
+  seq, id: `e${seq}`, channel: 'demo', platform: 'twitch', kind, rawType: kind, gifted: false, raw: null,
+  createdAt: new Date(now - minsAgo * 60000).toISOString(), receivedAt: now - minsAgo * 60000, ...extra,
+});
+function events() {
+  return [
+    ev(500, 2, 'tip', { platform: 'stripe', actor: actor('quietfox'), amount: 5, currency: 'USD', message: 'for the cat fund. she earned it' }),
+    ev(499, 6, 'follow', { platform: 'kick', actor: actor('nightowl_88') }),
+    ev(498, 11, 'subscriber', { actor: actor('pixelpanda'), amount: 14, tier: '1000', message: 'fourteen months of this chaos' }),
+    ev(497, 20, 'cheer', { actor: actor('brisk'), amount: 500 }),
+    ev(496, 31, 'redemption', { actor: actor('lemonade'), redemption: 'Hydrate', platform: 'youtube' }),
+    ev(495, 44, 'raid', { actor: actor('tomatojam'), amount: 37 }),
+    ev(494, 70, 'communityGift', { actor: actor('mothman'), amount: 5, tier: '2000' }),
+    ev(493, 95, 'other', { rawType: 'channel.update', raw: { moomuInfo: { changed: ['title'], title: 'cozy farming, then chaos', platforms: ['twitch', 'kick'] } } }),
+    ev(492, 100, 'other', { rawType: 'stream.online' }),
+    ev(491, 60 * 26, 'follow', { actor: actor('sunny_d') }),
+    ev(490, 60 * 27, 'cheer', { platform: 'kick', actor: actor('kettle'), amount: 100, currency: 'kicks' }),
+    ev(489, 60 * 28, 'tip', { platform: 'stripe', actor: actor('pixelpanda'), amount: 10, currency: 'USD' }),
+  ];
+}
+const redemptions = [
+  { id: 1, itemId: 'a', itemName: 'Pick the next game', cost: 5000, userId: '1', login: 'quietfox', name: 'quietfox', input: 'Stardew again please', at: now - 40 * 60000, status: 'pending' },
+  { id: 2, itemId: 'b', itemName: 'Shout me out', cost: 1500, userId: '2', login: 'brisk', name: 'brisk', input: '', at: now - 25 * 60000, status: 'pending' },
+  { id: 3, itemId: 'c', itemName: 'Wear the hat', cost: 3000, userId: '3', login: 'lemonade', name: 'lemonade', input: '', at: now - 10 * 60000, status: 'pending' },
+  { id: 4, itemId: 'b', itemName: 'Shout me out', cost: 1500, userId: '4', login: 'kettle', name: 'kettle', input: '', at: now - 90 * 60000, status: 'done' },
+  { id: 5, itemId: 'c', itemName: 'Wear the hat', cost: 3000, userId: '5', login: 'mothman', name: 'mothman', input: '', at: now - 120 * 60000, status: 'refunded' },
+];

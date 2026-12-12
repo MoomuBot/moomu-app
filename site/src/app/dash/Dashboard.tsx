@@ -6,10 +6,13 @@ import { go } from '@/app/router';
 import { ChannelProvider } from './channel';
 import { Frame, NAV } from './Frame';
 import { Page } from './page';
+import { LiveProvider } from './live';
+import { Activity } from './pages/Activity';
 import { Overview } from './pages/Overview';
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Overview,
+  '/app/activity': Activity,
 };
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */
@@ -49,9 +52,11 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
   const View = PAGES[path];
   return (
     <ChannelProvider me={me}>
-      <Frame path={path} title={nav?.label ?? 'Dashboard'}>
-        {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
-      </Frame>
+      <LiveProvider>
+        <Frame path={path} title={nav?.label ?? 'Dashboard'}>
+          {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
+        </Frame>
+      </LiveProvider>
     </ChannelProvider>
   );
 }
