@@ -22,6 +22,7 @@ const FILES: &[&str] = &[
     "favicon.ico",
     "apple-touch-icon.png",
     "mod-badge.png",
+    "moomubot.png",
     "apps/moomu-chat.webp",
     "apps/moomu-control.webp",
     "apps/moomu-dashboard-1280.webp",
@@ -46,7 +47,28 @@ const FILES: &[&str] = &[
 /// for a year and still fetch a new build at once.
 const VERSIONED: &[&str] = &["/assets/app.js", "/assets/index.css"];
 
+/// Every file in `web/public` must be served, or its address would fall
+/// through to the channel pages (as `/moomubot.png` once did).
+fn check_public(dir: &Path, prefix: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = format!("{prefix}{}", e.file_name().to_string_lossy());
+        if e.path().is_dir() {
+            check_public(&e.path(), &format!("{name}/"));
+        } else if !FILES.contains(&name.as_str()) {
+            panic!(
+                "web/public/{name} is not served: add it to FILES in build.rs and to src/web.rs"
+            );
+        }
+    }
+}
+
 fn main() {
+    let public = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../web/public");
+    println!("cargo:rerun-if-changed={}", public.display());
+    check_public(&public, "");
     let dist = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../web/dist");
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("web");
     println!("cargo:rerun-if-changed={}", dist.display());

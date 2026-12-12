@@ -1025,6 +1025,14 @@ if (!fake || !usesFake) {
     assert.ok(done.past[0].endedAt >= done.past[0].startedAt);
   });
 
+  await check('Root-level site pictures are files, not channel pages', async () => {
+    for (const f of ['/moomubot.png', '/mod-badge.png', '/apple-touch-icon.png']) {
+      const r = await fetch(`${BASE}${f}`);
+      assert.equal(r.status, 200, f);
+      assert.equal(r.headers.get('content-type'), 'image/png', f);
+    }
+  });
+
   await check('Discord gets one go-live post, a test post, and never the webhook token', async () => {
     const did = randomChannelId();
     const dpath = `/v1/channels/twitch:${did}/discord`;
