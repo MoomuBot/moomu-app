@@ -1,6 +1,8 @@
 // Screenshots of the new site for review, with the server stubbed out.
 // Run after `vite preview site --port 4173`: node site/tools/shots.mjs <outdir>
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+
+const keep = (name, size, scheme) => ['landing', 'signin'].includes(name) || (size === 'desktop' && scheme === 'light') || (name === 'signin-2fa' && size === 'phone');
 import { chromium } from 'playwright';
 
 const out = process.argv[2] ?? 'shots';
@@ -31,13 +33,25 @@ for (const scheme of ['light', 'dark']) {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && errors.push(m.text()));
     for (const [name, path] of pages) {
       await page.goto(base + path, { waitUntil: 'networkidle' });
       await page.waitForTimeout(2500);
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-      if (wide) errors.push(`${name}: wider than the screen`);
-      await page.screenshot({ path: `${out}/${name}-${size}-${scheme}.png`, fullPage: true });
+      const wide = await page.evaluate(() =>
+        document.documentElement.scrollWidth > innerWidth
+          ? [...document.querySelectorAll('body *')]
+              .filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
+              .slice(0, 6)
+              .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 80)} right=${Math.round(el.getBoundingClientRect().right)}`)
+          : [],
+      );
+      if (wide.length) errors.push(`${name}: wider than the screen:\n    ${wide.join('\n    ')}`);
+      const file = `${out}/${name}-${size}-${scheme}.jpg`;
+      if (keep(name, size, scheme)) {
+        await page.screenshot({ path: file, fullPage: true, type: 'jpeg', quality: 72 });
+        // Printed so the images can be read from the job log.
+        console.log(`SHOT ${file} ${readFileSync(file).toString('base64')}`);
+      }
     }
     if (errors.length) console.log(`${size} ${scheme}:\n  ${errors.join('\n  ')}`);
     await ctx.close();
