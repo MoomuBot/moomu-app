@@ -8,11 +8,16 @@ import { Frame, NAV } from './Frame';
 import { Page } from './page';
 import { LiveProvider } from './live';
 import { Activity } from './pages/Activity';
+import { Alerts, Overlays } from './pages/Alerts';
+import { OverlaysProvider } from './overlays/data';
+import { Editor } from './overlays/Editor';
 import { Overview } from './pages/Overview';
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Overview,
   '/app/activity': Activity,
+  '/app/alerts': Alerts,
+  '/app/overlays': Overlays,
 };
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */
@@ -50,12 +55,20 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
 
   const nav = NAV.find((p) => p.path === path);
   const View = PAGES[path];
+  // One alert or overlay opens full window, outside the frame.
+  const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (
     <ChannelProvider me={me}>
       <LiveProvider>
-        <Frame path={path} title={nav?.label ?? 'Dashboard'}>
-          {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
-        </Frame>
+        <OverlaysProvider active={/^\/app\/(alerts|overlays)(\/|$)/.test(path)}>
+          {editing ? (
+            <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
+          ) : (
+            <Frame path={path} title={nav?.label ?? 'Dashboard'}>
+              {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
+            </Frame>
+          )}
+        </OverlaysProvider>
       </LiveProvider>
     </ChannelProvider>
   );

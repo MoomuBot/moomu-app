@@ -9,7 +9,14 @@ const worker = 'http://localhost:8787';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Moomu's built-in overlay designs. Overlays are not part of this site;
+      // the Worker embeds the same files (workers/edge/src/lib.rs).
+      '@widgets': fileURLToPath(new URL('../web/src/widgets', import.meta.url)),
+    },
+  },
   // Fixed file names: the Worker embeds these exact files (workers/edge/build.rs).
   build: {
     outDir: 'dist',

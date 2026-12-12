@@ -177,6 +177,12 @@
   .glass-thin { background: var(--glass-thin-bg); backdrop-filter: blur(12px); border: 1px solid var(--glass-border); }
   .press { transition: transform 120ms var(--ease-out); }
   .press:active { transform: scale(0.97); }
+  /* Behind a preview: the see-through squares OBS users know as "nothing here". */
+  .stage-checks {
+    background-color: #d9ddd9;
+    background-image: conic-gradient(#c3c8c3 25%, transparent 0 50%, #c3c8c3 0 75%, transparent 0);
+    background-size: 32px 32px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

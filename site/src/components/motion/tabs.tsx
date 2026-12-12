@@ -589,7 +589,7 @@ export function TabsTrigger({
           layoutId={layoutId}
           layout
           className={cn(
-            "absolute bottom-0 left-0 right-0 h-px bg-primary",
+            "absolute bottom-0 left-0 right-0 h-px bg-foreground",
             indicatorClassName,
           )}
         />
@@ -613,7 +613,7 @@ export function TabsTrigger({
           key="tracked"
           data-tabs-indicator=""
           style={{ ...track, borderRadius: 9999 }}
-          className={cn("absolute top-0 left-0 rounded-full bg-primary", indicatorClassName)}
+          className={cn("absolute top-0 left-0 rounded-full bg-foreground", indicatorClassName)}
         />
       ) : active ? (
         <motion.span
@@ -622,7 +622,7 @@ export function TabsTrigger({
           layoutId={layoutId}
           layout
           style={{ borderRadius: 9999 }}
-          className={cn("absolute inset-0 rounded-full bg-primary", indicatorClassName)}
+          className={cn("absolute inset-0 rounded-full bg-foreground", indicatorClassName)}
         />
       ) : null}
       <button
@@ -653,7 +653,7 @@ export function TabsTrigger({
           data-tabs-label=""
           aria-hidden="true"
           inert
-          className="pointer-events-none absolute inset-0 inline-flex items-center justify-center text-primary-foreground [gap:inherit] [padding:inherit]"
+          className="pointer-events-none absolute inset-0 inline-flex items-center justify-center text-background [gap:inherit] [padding:inherit]"
           style={{ clipPath: initialClip }}
         >
           {content}

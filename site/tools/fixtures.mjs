@@ -52,6 +52,13 @@ export function answer(path) {
   if (rest === 'streams') return { live: { startedAt: now - 2 * 3600000, endedAt: null, follows: 12, subs: 2, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 4, chatLines: 900, chatters: 132, peakViewers: 188 }, past: [] };
   if (rest === 'tips') return { settings: { currency: 'USD' } };
   if (rest === 'history') return u.searchParams.get('q') ? { headSeq: 500, events: events().slice(0, 3) } : { headSeq: 500, events: events() };
+  if (rest === 'overlays') return overlays;
+  if (rest === 'overlay') return { url: 'https://moomu.live/overlay/demo?token=preview-only' };
+  if (rest === 'alert-settings') return { kinds: alertKinds };
+  if (rest === 'media') return [
+    { id: 'chime.mp3', name: 'chime.mp3', size: 48000, at: now - 86400000 },
+    { id: 'confetti.webp', name: 'confetti.webp', size: 220000, at: now - 3 * 86400000 },
+  ];
   if (rest === 'loyalty/redemptions') return { redemptions: u.searchParams.get('status') === 'pending' ? redemptions.slice(0, 3) : redemptions.slice(3) };
   return undefined;
 }
@@ -83,4 +90,36 @@ const redemptions = [
   { id: 3, itemId: 'c', itemName: 'Wear the hat', cost: 3000, userId: '3', login: 'lemonade', name: 'lemonade', input: '', at: now - 10 * 60000, status: 'pending' },
   { id: 4, itemId: 'b', itemName: 'Shout me out', cost: 1500, userId: '4', login: 'kettle', name: 'kettle', input: '', at: now - 90 * 60000, status: 'done' },
   { id: 5, itemId: 'c', itemName: 'Wear the hat', cost: 3000, userId: '5', login: 'mothman', name: 'mothman', input: '', at: now - 120 * 60000, status: 'refunded' },
+];
+
+const blockAlert = {
+  name: 'Lime block', alerts: true, values: {},
+  html: '<section id="a" class="a" hidden><p id="l"></p><h1 id="n"></h1><p id="d"></p></section>',
+  css: '.a{position:fixed;inset:0;display:grid;align-content:end;gap:8px;padding:96px 128px;background:#bbf714;color:#000;font-family:"Plus Jakarta Sans",sans-serif}#l{margin:0;font-size:40px;font-weight:700}#n{margin:0;font-size:200px;line-height:.9;font-weight:800;letter-spacing:-.04em}#d{margin:0;font-size:56px}',
+  js: "const a=document.getElementById('a');Moomu.on('alert',({view})=>{for(const k of ['l','n','d'])document.getElementById(k).textContent=view[{l:'label',n:'name',d:'detail'}[k]]||'';a.hidden=false;setTimeout(()=>{a.hidden=true;Moomu.done()},view.durationMs||5000)});",
+  fields: '{}',
+};
+const followerCard = {
+  name: 'Latest follower', alerts: false, values: {},
+  html: '<div class="c"><span>Latest follower</span><strong id="w">pixelpanda</strong></div>',
+  css: '.c{position:fixed;left:64px;bottom:64px;padding:24px 32px;border-radius:24px;background:#000;color:#fff;font:700 48px "Plus Jakarta Sans",sans-serif;display:flex;flex-direction:column}.c span{font-size:20px;color:#bbf714}',
+  js: "Moomu.on('follow',(e)=>{document.getElementById('w').textContent=e.actor.displayName})",
+  fields: '{}',
+};
+const overlays = [
+  { id: 'spotlight', name: 'Spotlight', builtin: 'spotlight', values: {}, active: true, sounds: [] },
+  { id: 'o1lime', name: 'Lime block', code: blockAlert, active: false, sounds: [] },
+  { id: 'chat', name: 'Chat', builtin: 'chat', values: {}, sounds: [] },
+  { id: 'o2card', name: 'Latest follower', code: followerCard, sounds: [{ on: 'follow', media: 'chime.mp3', volume: 0.8 }] },
+];
+const kind = (kind, label, extra = {}) => ({ kind, enabled: true, minAmount: 0, durationMs: 5000, label, template: '', showMessage: true, volume: 80, ...extra });
+const alertKinds = [
+  kind('follow', 'New follower', { sound: 'chime.mp3' }),
+  kind('subscriber', 'New subscriber'),
+  kind('communityGift', 'Gifted subs', { minAmount: 5 }),
+  kind('cheer', 'Cheer', { minAmount: 100 }),
+  kind('raid', 'Raid', { minAmount: 10, durationMs: 8000 }),
+  kind('tip', 'Tip'),
+  kind('charity', 'Charity'),
+  kind('hypeTrain', 'Hype train', { enabled: false }),
 ];

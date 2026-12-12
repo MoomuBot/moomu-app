@@ -2,7 +2,9 @@
 // Run after `vite preview site --port 4173`: node site/tools/shots.mjs <outdir>
 import { mkdirSync, readFileSync } from 'node:fs';
 
-const keep = (name, size, scheme) => name.startsWith('app-') && (size === 'desktop') === (scheme === 'light');
+// Only the pages under review this round, desktop light and phone dark.
+const keep = (name, size, scheme) => /^app-(alert|overlay)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
 
@@ -19,6 +21,10 @@ const pages = [
   ['app-overview', '/app'],
   ['app-activity', '/app/activity'],
   ['app-rewards', '/app/activity?tab=rewards'],
+  ['app-alerts', '/app/alerts'],
+  ['app-overlays', '/app/overlays?id=chat'],
+  ['app-alert-editor', '/app/alerts/spotlight'],
+  ['app-overlay-editor', '/app/overlays/o2card'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [
@@ -40,6 +46,8 @@ for (const scheme of ['light', 'dark']) {
       if (url.endsWith('/v1/login/options')) return route.fulfill({ json: { email: true, platforms: ['twitch', 'kick', 'youtube'] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in first.' } });
     });
+    // The real overlay runtime, so previews run the real designs.
+    await ctx.route('**/overlay-frame', (route) => route.fulfill({ contentType: 'text/html', body: frameHtml }));
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
