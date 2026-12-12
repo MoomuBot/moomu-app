@@ -71,6 +71,7 @@ binding = "AI"
 #   GOOGLE_CLIENT_SECRET    Moomu's Google OAuth client secret (YouTube)
 #   TIKTOK_CLIENT_SECRET    Moomu's TikTok app secret (TikTok profile link)
 #   DISCORD_CLIENT_SECRET   Moomu's Discord app secret (the Connect Discord button)
+#   DISCORD_BOT_TOKEN       Optional. The Discord app's bot token, to list a server's roles to ping
 
 [vars]
 # Moomu's public address, for links in chat and for moving page visits off the
@@ -115,7 +116,7 @@ TIKTOK_CLIENT_KEY = ""
 # Discord connect on the Discord page (go-live posts and recaps). Its redirect
 # is {site}/auth/discord/callback; its secret is DISCORD_CLIENT_SECRET. Empty
 # hides the button, and streamers can still paste a webhook link.
-DISCORD_CLIENT_ID = ""
+DISCORD_CLIENT_ID = "1581100253149663304"
 # Leave empty. The end to end tests point these at a local fake Kick.
 KICK_AUTH_URL = ""
 KICK_API_URL = ""

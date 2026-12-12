@@ -66,6 +66,20 @@ pub(crate) struct DiscordView {
     /// Live right now, as Moomu follows it.
     live: Vec<Platform>,
     message_max: usize,
+    /// The server's roles, to pick one to ping. Empty when Moomu's bot is not
+    /// in the server, or the bot is not set up.
+    roles: Vec<Role>,
+    /// Adds Moomu's bot to the server, so its roles can be listed. Set when
+    /// the bot is set up but not in the server yet.
+    add_bot_url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Role {
+    id: String,
+    name: String,
+    /// Discord's role color, 0 for none.
+    color: u32,
 }
 
 fn now() -> i64 {
@@ -123,6 +137,53 @@ impl ChannelDo {
         self.var("DISCORD_CLIENT_ID")
     }
 
+    fn discord_bot_token(&self) -> Option<String> {
+        self.env
+            .secret("DISCORD_BOT_TOKEN")
+            .ok()
+            .map(|s| s.to_string())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// The server's roles, highest first, or None when the bot cannot see
+    /// the server.
+    async fn discord_roles(&self, guild: &str) -> Result<Option<Vec<Role>>> {
+        let Some(token) = self.discord_bot_token() else {
+            return Ok(None);
+        };
+        if guild.is_empty() || !guild.bytes().all(|b| b.is_ascii_digit()) {
+            return Ok(None);
+        }
+        let url = format!("{}/guilds/{guild}/roles", self.discord_api());
+        let headers = Headers::new();
+        headers.set("Authorization", &format!("Bot {token}"))?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Get).with_headers(headers);
+        let req = Request::new_with_init(&url, &init)?;
+        let Some((200, Value::Array(list))) = send(req).await else {
+            return Ok(None);
+        };
+        let mut roles: Vec<(i64, Role)> = list
+            .iter()
+            .filter(|r| {
+                // @everyone has the server's id; bots' own roles are not for people.
+                r["id"].as_str() != Some(guild) && !r["managed"].as_bool().unwrap_or(false)
+            })
+            .filter_map(|r| {
+                Some((
+                    r["position"].as_i64().unwrap_or(0),
+                    Role {
+                        id: r["id"].as_str()?.into(),
+                        name: r["name"].as_str()?.chars().take(100).collect(),
+                        color: r["color"].as_u64().unwrap_or(0) as u32,
+                    },
+                ))
+            })
+            .collect();
+        roles.sort_by_key(|r| std::cmp::Reverse(r.0));
+        Ok(Some(roles.into_iter().map(|(_, r)| r).collect()))
+    }
+
     fn discord_ready(&self) -> bool {
         self.discord_client_id().is_some()
             && self
@@ -175,9 +236,35 @@ impl ChannelDo {
         }
     }
 
-    pub(crate) fn discord_view(&self) -> Result<DiscordView> {
+    pub(crate) async fn discord_view(&self) -> Result<DiscordView> {
         let hook = self.discord_hook()?;
+        let guild = hook
+            .as_ref()
+            .map(|h| h.guild_id.clone())
+            .unwrap_or_default();
+        let roles = if hook.is_some() {
+            self.discord_roles(&guild).await?
+        } else {
+            None
+        };
+        let add_bot_url = match (&roles, self.discord_client_id()) {
+            (None, Some(id)) if hook.is_some() && self.discord_bot_token().is_some() => {
+                let mut pairs = vec![
+                    ("client_id", id.as_str()),
+                    ("scope", "bot"),
+                    ("permissions", "0"),
+                ];
+                if !guild.is_empty() {
+                    pairs.push(("guild_id", &guild));
+                    pairs.push(("disable_guild_select", "true"));
+                }
+                Some(format!("{AUTHORIZE}?{}", form(&pairs)))
+            }
+            _ => None,
+        };
         Ok(DiscordView {
+            roles: roles.unwrap_or_default(),
+            add_bot_url,
             ready: self.discord_ready(),
             connected: hook.is_some(),
             name: hook
@@ -323,20 +410,14 @@ impl ChannelDo {
         if shown.spots.is_empty() {
             return Ok(());
         }
-        let body = dc::live_post(&settings, &shown);
         match session.message_id.clone() {
             Some(id) => {
-                let mut edit = body;
-                // An edit pings nobody, and should not show @here as text again.
-                if let Some(c) = edit["content"].as_str() {
-                    edit["content"] = json!(c
-                        .trim_start_matches("@here ")
-                        .trim_start_matches("@everyone "));
-                }
+                let edit = dc::live_edit(&settings, &shown);
                 let r = self.discord_send(&edit, Some(&id)).await?.map(|_| ());
                 self.note_post("live", &r)?;
             }
             None => {
+                let body = dc::live_post(&settings, &shown);
                 let r = self.discord_send(&body, None).await?;
                 if let Ok(id) = &r {
                     let mut s = self.discord_session()?;
@@ -379,9 +460,9 @@ impl ChannelDo {
         if live.spots.is_empty() {
             live.spots = session.live.spots.clone();
         }
-        if let Some(id) = &session.message_id {
+        if let Some(id) = session.message_id.as_ref().filter(|_| settings.ended) {
             let r = self
-                .discord_send(&dc::ended_post(&live, ended_at), Some(id))
+                .discord_send(&dc::ended_post(&settings, &live, ended_at), Some(id))
                 .await?
                 .map(|_| ());
             if r.is_err() {
@@ -392,7 +473,7 @@ impl ChannelDo {
         if settings.recap && long_enough {
             let numbers = self.discord_numbers(live.started_at, ended_at)?;
             let r = self
-                .discord_send(&dc::recap_post(&live, ended_at, &numbers), None)
+                .discord_send(&dc::recap_post(&settings, &live, ended_at, &numbers), None)
                 .await?
                 .map(|_| ());
             self.note_post("recap", &r)?;
@@ -441,13 +522,7 @@ impl ChannelDo {
         let (spot, mut live) = self.discord_live_of(platform, &Value::Null)?;
         live.spots = vec![spot];
         live.started_at = now();
-        let mut body = dc::live_post(
-            &DiscordSettings {
-                mention: dc::Mention::None,
-                ..settings
-            },
-            &live,
-        );
+        let mut body = dc::live_edit(&settings, &live);
         body["embeds"][0]["footer"] = json!({ "text": "A test post from Moomu" });
         let r = self.discord_send(&body, None).await?.map(|_| ());
         self.note_post("test", &r)?;
@@ -469,13 +544,21 @@ impl ChannelDo {
             redirect: format!("{origin}/auth/discord/callback"),
             at: now(),
         };
+        // With the bot set up, it joins the server too (with no permissions)
+        // so the dashboard can list roles to ping.
+        let scope = if self.discord_bot_token().is_some() {
+            "webhook.incoming bot"
+        } else {
+            "webhook.incoming"
+        };
         let url = format!(
             "{AUTHORIZE}?{}",
             form(&[
                 ("client_id", &client_id),
+                ("permissions", "0"),
                 ("response_type", "code"),
                 ("redirect_uri", &p.redirect),
-                ("scope", "webhook.incoming"),
+                ("scope", scope),
                 ("state", &p.state),
                 ("prompt", "consent"),
             ])
@@ -575,7 +658,26 @@ impl ChannelDo {
         match (post, rest) {
             (false, []) => {}
             (true, ["settings"]) => {
-                let s: DiscordSettings = req.json().await?;
+                let mut s = req.json::<DiscordSettings>().await?.clean();
+                // "@Stream pings" typed in a custom ping becomes the role's
+                // mention, which is what Discord needs to ping it.
+                if s.mention == dc::Mention::Custom && s.mention_custom.contains('@') {
+                    let guild = self.discord_hook()?.map(|h| h.guild_id).unwrap_or_default();
+                    if let Some(mut roles) = self.discord_roles(&guild).await? {
+                        roles.sort_by_key(|r| std::cmp::Reverse(r.name.len()));
+                        for role in roles {
+                            if role.name.is_empty()
+                                || role.name == "everyone"
+                                || role.name == "here"
+                            {
+                                continue;
+                            }
+                            s.mention_custom = s
+                                .mention_custom
+                                .replace(&format!("@{}", role.name), &format!("<@&{}>", role.id));
+                        }
+                    }
+                }
                 self.set_config(K_SETTINGS, &serde_json::to_string(&s.clean())?)?;
             }
             (true, ["connect"]) => {
@@ -603,6 +705,6 @@ impl ChannelDo {
             (true, ["disconnect"]) => self.discord_disconnect()?,
             _ => return Response::error("Not found", 404),
         }
-        Response::from_json(&self.discord_view()?)
+        Response::from_json(&self.discord_view().await?)
     }
 }

@@ -493,6 +493,16 @@ export function startFakeTwitch(port = FAKE_PORT) {
       }
     }
     if (req.method === 'GET' && url.pathname === '/_test/discord') return json(res, 200, state.discord ?? []);
+    // The bot's view of server 600's roles: @everyone, a bot's own role and two for people.
+    if (req.method === 'GET' && url.pathname === '/discord/api/guilds/600/roles') {
+      if (req.headers.authorization !== 'Bot local-dev-discord-bot') return json(res, 401, { message: '401: Unauthorized' });
+      return json(res, 200, [
+        { id: '600', name: '@everyone', position: 0, color: 0, managed: false },
+        { id: '611', name: 'Stream pings', position: 2, color: 3101398, managed: false },
+        { id: '612', name: 'Moomu', position: 3, color: 0, managed: true },
+        { id: '613', name: 'Mods', position: 5, color: 0, managed: false },
+      ]);
+    }
 
     // Email sign-in: the Worker posts mail here instead of sending it, and
     // the tests read it back with GET /_test/outbox?to=.

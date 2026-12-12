@@ -41,8 +41,7 @@
 .dc-none { margin: 0; padding: 32px 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 20px; }
 
 .dc-msg { display: flex; gap: 16px; min-width: 0; }
-.dc-bot { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: #fff; flex: none; }
-.dc-bot svg { width: 24px; height: 24px; }
+.dc-bot { display: block; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
 .dc-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .dc-who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .dc-who b { font: 500 15px/20px var(--sans); color: var(--ink); }
@@ -70,3 +69,8 @@
 .dc-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
 @media (max-width: 480px) { .dc-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dc-foot { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* Short card labels sit two to a row; one column on phones. */
+.dc-texts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dc-text { display: grid; gap: 4px; align-content: start; }
+@media (max-width: 560px) { .dc-texts { grid-template-columns: 1fr; } }
