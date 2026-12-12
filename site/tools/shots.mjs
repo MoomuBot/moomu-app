@@ -27,6 +27,7 @@ for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: size === 'phone' ? 2 : 1 });
     await ctx.route('**/v1/**', (route) => {
       const url = route.request().url();
+      if (url.endsWith('/v1/login/passkey/options')) return route.fulfill({ json: { challenge: 'AAAAAAAAAAAAAAAAAAAAAA', rpId: '127.0.0.1', allowCredentials: [] } });
       if (url.endsWith('/v1/login/options')) return route.fulfill({ json: { email: true, platforms: ['twitch', 'kick', 'youtube'] } });
       return route.fulfill({ status: 401, json: { error: 'Sign in first.' } });
     });

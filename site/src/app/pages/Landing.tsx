@@ -116,7 +116,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         </div>
       </header>
 
-      <section aria-label="What moomu covers" className="border-b border-border py-6">
+      <section aria-label="What moomu covers" className="overflow-hidden border-b border-border py-6">
         <Marquee speed={60} gap="2rem" className="text-xl font-semibold tracking-tight text-foreground/80">
           {PARTS.map((p) => (
             <span key={p} className="whitespace-nowrap">
@@ -127,7 +127,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
       </section>
 
       <main>
-        <section className="mx-auto grid max-w-6xl gap-8 px-4 py-16 sm:px-8 lg:grid-cols-[1fr_1.4fr] lg:gap-16 lg:py-32">
+        <section className="mx-auto grid max-w-6xl gap-8 px-4 py-16 sm:px-8 lg:grid-cols-[1fr_1.4fr] lg:gap-16 lg:py-24">
           <div className="lg:sticky lg:top-8 lg:self-start">
             <h2 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">one dashboard for the whole show.</h2>
             <p className="mt-4 max-w-[40ch] text-base leading-7 text-muted-foreground">
@@ -145,7 +145,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         </section>
 
         <section className="bg-card">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-32">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-24">
             <h2 className="max-w-[18ch] text-4xl font-extrabold leading-tight tracking-[-0.03em]">
               Twitch, Kick and YouTube, side by side.
             </h2>
@@ -153,17 +153,15 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
               Sign in with any of them and link the others when you want. Chat, points, alerts and moderation treat every
               platform the same, so no viewer is a second-class one.
             </p>
-            <ul className="mt-8 grid gap-4 sm:grid-cols-3" aria-label="Platforms">
-              {['Twitch', 'Kick', 'YouTube'].map((name) => (
-                <li key={name} className="rounded-3xl bg-muted px-6 py-8 text-3xl font-extrabold tracking-[-0.03em]">
-                  {name}
-                </li>
-              ))}
-            </ul>
+            <p className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-2 text-5xl font-extrabold tracking-[-0.04em] sm:text-7xl" aria-label="Twitch, Kick and YouTube">
+              <span>Twitch</span>
+              <span className="text-blue dark:text-brand-ink">Kick</span>
+              <span>YouTube</span>
+            </p>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-32">
+        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-24">
           <h2 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">two apps for when you're live.</h2>
           <p className="mt-4 max-w-[56ch] text-base leading-7 text-muted-foreground">
             They sign in with your moomu account, so there's nothing to paste. Windows and macOS.
@@ -194,7 +192,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           </Tabs>
         </section>
 
-        <section className="bg-foreground text-background">
+        <section className="bg-black text-white">
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-8 px-4 py-16 sm:px-8 lg:flex-row lg:items-end lg:justify-between lg:py-24">
             <h2 className="max-w-[16ch] text-4xl font-extrabold leading-tight tracking-[-0.03em] sm:text-5xl">
               your next stream can run on moomu.

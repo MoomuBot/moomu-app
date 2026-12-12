@@ -105,9 +105,9 @@ export function SignIn({ me }: { me: Session }) {
       if (!ok || !live) return;
       const ctl = new AbortController();
       suggesting.current = ctl;
-      passkey(ctl.signal, true).catch((e) => {
-        if (live && !ctl.signal.aborted) setTrouble(passkeyTrouble(e));
-      });
+      // Quiet: this only offers passkeys in the field's suggestions, so a
+      // failure here is not something the person asked for.
+      passkey(ctl.signal, true).catch(() => undefined);
     });
     return () => {
       live = false;
@@ -118,13 +118,19 @@ export function SignIn({ me }: { me: Session }) {
 
   const withPassword = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !password) return;
+    if (!name.trim() || !password) {
+      setTrouble('Enter your username or email and your password.');
+      return;
+    }
     void attempt(async () => finish(await login('password', { login: name.trim(), password, next })));
   };
 
   const sendLink = (e?: FormEvent) => {
     e?.preventDefault();
-    if (!email.trim()) return;
+    if (!email.trim()) {
+      setTrouble('Enter the email address on your account.');
+      return;
+    }
     void attempt(async () => {
       await login('email', { email: email.trim(), next });
       setCode('');
@@ -227,7 +233,7 @@ export function SignIn({ me }: { me: Session }) {
         {trouble && <Notice tone="error">{trouble}</Notice>}
         <form className="flex flex-col gap-4" onSubmit={sendLink}>
           <Input label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus required />
-          <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy || !email.trim()}>
+          <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
             {busy ? 'Sending' : 'Email me a link'}
           </Button>
         </form>
@@ -291,10 +297,10 @@ export function SignIn({ me }: { me: Session }) {
           spellCheck={false}
         />
         <div className="flex flex-col gap-2">
-          <label htmlFor={passwordId} className="text-sm font-medium">Password</label>
-          <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" />
+          <label htmlFor={passwordId} className="px-1 text-sm font-medium">Password</label>
+          <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" inputClassName="h-11" />
         </div>
-        <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy || !name.trim() || !password}>
+        <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
           {busy ? 'Signing in' : 'Sign in'}
         </Button>
       </form>
