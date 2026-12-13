@@ -111,7 +111,7 @@ function TimerPanel({ open, timer, isNew, ro, canSend, onSend, onSave, onDelete,
   return (
     <Panel open={open} onClose={onClose} title={isNew ? 'New timer' : timer.name}
       footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
-        {!isNew && <DeleteButton className="min-h-11" labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={onDelete} />}
+        {!isNew && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={onDelete} />}
         {!isNew && <Button variant="ghost" className="min-h-11" disabled={!canSend} onClick={onSend} title={canSend ? undefined : 'Turn the bot and this timer on first'}><Send className="size-4" aria-hidden />Post now</Button>}
         <Button variant="primary" className="ml-auto min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{busy ? 'Saving' : isNew ? 'Add timer' : 'Save'}</Button>
       </>}>

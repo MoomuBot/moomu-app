@@ -133,7 +133,7 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
           ? `Viewers add them with !vr and a YouTube link. Each plays up to ${seconds(s.videos.maxSeconds)}.`
           : 'Video requests are off. Turn them on under Rules.'}
         actions={can.moderate && videos.length > 0
-          ? <DeleteButton onDelete={() => v.run(v.api.post<MediaView>('viewer-media/clear'), 'Queue cleared. Points went back')} labels={{ delete: 'Clear all', confirm: 'Clear every video?' }} className="min-h-11" />
+          ? <DeleteButton onDelete={() => v.run(v.api.post<MediaView>('viewer-media/clear'), 'Queue cleared. Points went back')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every video?', deleted: 'Cleared' }} className="min-h-11" />
           : undefined}
       >
         {can.moderate && (

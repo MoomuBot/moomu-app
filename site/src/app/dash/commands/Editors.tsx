@@ -59,7 +59,7 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   return (
     <Panel open={open} onClose={onClose} title={isNew ? 'New command' : `!${command.name}`}
       footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
-        {!isNew && <DeleteButton className="min-h-11" labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
+        {!isNew && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
           onDelete={async () => { if (await save({ ...s, commands: s.commands.filter((_, j) => j !== index) }, `Deleted !${command.name}`, s)) onClose(); }} />}
         <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
         <Button variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{busy ? 'Saving' : isNew ? 'Add command' : 'Save'}</Button>

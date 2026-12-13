@@ -187,7 +187,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
           view.skipping ? `${view.skipping === 1 ? 'One removed song is' : `${view.skipping} removed songs are`} still in Spotify’s queue and will be skipped when it gets there.` : '',
         ].filter(Boolean).join(' ')}
         actions={can.moderate && q.length > 0
-          ? <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/clear'), 'Requests cleared')} labels={{ delete: 'Clear all', confirm: 'Clear every request?' }} className="min-h-11" />
+          ? <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/clear'), 'Requests cleared')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every request?', deleted: 'Cleared' }} className="min-h-11" />
           : undefined}
       >
         {can.moderate && (
@@ -223,7 +223,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">Requests go to the Spotify queue of <span className="font-semibold text-foreground">{sp.name}</span>. Keep Spotify playing on your streaming computer.</p>
         {can.own && (
-          <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/spotify/disconnect'), 'Spotify disconnected')} labels={{ delete: 'Disconnect', confirm: 'Disconnect Spotify?' }} className="min-h-11" />
+          <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/spotify/disconnect'), 'Spotify disconnected')} showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Spotify?', deleted: 'Disconnected' }} className="min-h-11" />
         )}
       </div>
     </div>
@@ -245,9 +245,9 @@ function NowPlayingCard({ view, v }: { view: SongsView; v: V }) {
         <p className="flex items-center gap-2 text-base text-muted-foreground"><Mark brand="spotify" />Nothing is playing on Spotify.</p>
       ) : (
         <>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <Mark brand="spotify" chip className="size-12" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-48">
               {n.track
                 ? <a href={`https://open.spotify.com/track/${n.track}`} target="_blank" rel="noreferrer" className="block truncate text-xl font-extrabold tracking-[-0.02em] hover:underline">{n.title}</a>
                 : <p className="truncate text-xl font-extrabold tracking-[-0.02em]">{n.title}</p>}

@@ -37,6 +37,8 @@ export interface DeleteButtonProps {
   sound?: boolean;
   /** Classes merged onto the root element. */
   className?: string;
+  /** Show the delete label beside the bin, for actions a bin alone doesn't name (moomu). */
+  showLabel?: boolean;
 }
 
 // Without a promise, the spinner still shows long enough to read.
@@ -64,6 +66,7 @@ export function DeleteButton({
   labels,
   sound = false,
   className,
+  showLabel = false,
 }: DeleteButtonProps) {
   const t = useMessages("DeleteButton", deleteButtonMessages, labels);
   const playArm = useSound(tapSound, { enabled: sound });
@@ -139,7 +142,7 @@ export function DeleteButton({
     transition: { ...SPRING_SWAP, opacity: FADE_IN },
   });
   const round = cn(
-    "inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors",
+    "inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-colors",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
   );
   const setFace = (node: HTMLElement | null) => {
@@ -167,7 +170,7 @@ export function DeleteButton({
         }
       }}
       className={cn(
-        "relative inline-flex h-9 items-center justify-center overflow-hidden rounded-full border border-border bg-background text-sm font-medium outline-none",
+        "relative inline-flex h-11 items-center justify-center overflow-hidden rounded-full border border-border bg-background text-sm font-medium outline-none",
         disabled && "pointer-events-none opacity-50",
         className,
       )}
@@ -189,12 +192,14 @@ export function DeleteButton({
             }}
             whileTap={reduce ? undefined : { scale: 0.9 }}
             className={cn(
-              "inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors",
+              "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full text-muted-foreground transition-colors",
+              showLabel ? "px-4 text-foreground" : "w-11",
               "hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
             )}
             {...face}
           >
             <Trash2 aria-hidden="true" className="size-4" />
+            {showLabel && <span className="whitespace-nowrap">{t("delete")}</span>}
           </motion.button>
         ) : phase === "confirm" ? (
           <motion.div
@@ -203,7 +208,7 @@ export function DeleteButton({
             // Pressing either button keeps focus where it is, so the blur
             // that cancels never fires between the press and the click.
             onPointerDown={(event) => event.preventDefault()}
-            className="flex shrink-0 items-center gap-1 px-1"
+            className="flex shrink-0 items-center gap-0"
           >
             <motion.button
               ref={cancelRef}
@@ -234,7 +239,7 @@ export function DeleteButton({
             ref={setFace}
             role="status"
             aria-label={t("deleting")}
-            className="inline-flex size-9 shrink-0 items-center justify-center text-destructive"
+            className="inline-flex size-11 shrink-0 items-center justify-center text-destructive"
             {...face}
           >
             <motion.svg
@@ -257,7 +262,7 @@ export function DeleteButton({
             key="deleted"
             ref={setFace}
             role="status"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 pr-3.5 pl-3 whitespace-nowrap text-muted-foreground"
+            className="inline-flex h-11 shrink-0 items-center gap-2 pr-4 pl-4 whitespace-nowrap text-muted-foreground"
             {...face}
           >
             <svg
