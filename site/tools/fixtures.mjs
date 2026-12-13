@@ -63,6 +63,14 @@ export function answer(path) {
   if (rest === 'bot') return bot();
   if (rest === 'chat-alerts') return chatAlerts();
   if (rest === 'moderation') return moderation();
+  if (rest === 'loyalty') return loyalty();
+  if (rest === 'loyalty/store') return store();
+  if (rest === 'loyalty/viewers') return pointsViewers();
+  if (/^loyalty\/viewers\/[^/]+\/ledger$/.test(rest)) return { entries: [
+    { id: 3, delta: 120, reason: 'Watching', at: now - 3600000 },
+    { id: 2, delta: -500, reason: 'Bought Pick a song', at: now - 86400000 },
+    { id: 1, delta: 1000, reason: 'Won the raffle', at: now - 3 * 86400000 },
+  ] };
   if (rest === 'moderation/try') return { rule: 'links', skipped: false, steps: [0, 300, 3600] };
   if (rest === 'moderation/log') return { entries: modLog() };
   if (rest === 'bot/quotes') return { quotes: [
@@ -272,4 +280,39 @@ function modLog() {
     e(7, 40, 'spamtastic', 'words', 'free followers here', 'ban', 0),
     e(6, 70, 'Birch', 'emotes', 'catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM', 'delete', 0, { result: 'failed', detail: 'MoomuBot isn’t a moderator yet' }),
   ];
+}
+
+function loyalty() {
+  const rule = (level = 'everyone') => ({ level, cooldown: null, globalCooldown: 0, minBet: null, maxBet: null });
+  return {
+    settings: {
+      enabled: true, name: 'acorns', watch: 10, active: 5, follow: 100, sub: 500, gift: 250, cheer: 50, give: true,
+      games: {
+        gamble: true, roulette: true, slots: true, blackjack: false, duel: true, minBet: 10, maxBet: 5000, cooldown: 30,
+        rules: { gamble: rule(), roulette: rule(), slots: rule(), blackjack: rule('subscriber'), duel: rule() },
+        odds: { gambleWinAt: 61, gambleWin: 200, gambleJackpot: 1000, rouletteColor: 200, rouletteNumber: 3600, slotsPair: 150, slotsTriple: 1000, slotsJackpot: 5000, blackjackNatural: 250, duelWait: 60 },
+        page: true, pageCooldown: 2,
+      },
+      raffle: { enabled: true, duration: 60, maxAmount: 10000, start: 'A raffle for {points} {pointsname} started. Type !join', running: '{time} left to !join', end: '{winner} won {points} {pointsname}' },
+    },
+    permission: 'missing', live: true, botOn: true, viewers: 184, everyMinutes: 5,
+  };
+}
+function store() {
+  return {
+    settings: { enabled: true, items: [
+      { id: 'r1', name: 'Hydrate', description: 'I take a drink of water on stream', cost: 100, enabled: true, stock: null, cooldown: 10, input: false },
+      { id: 'r2', name: 'Pick a song', description: '', cost: 500, enabled: true, stock: null, cooldown: 0, input: true },
+      { id: 'r3', name: 'Choose the next game', description: '', cost: 5000, enabled: true, stock: 1, cooldown: 1440, input: true },
+      { id: 'r4', name: 'Name a pet in game', description: '', cost: 2000, enabled: false, stock: 0, cooldown: 0, input: true },
+    ] },
+    pointsOn: true, pointsName: 'acorns', botOn: true, login: 'maplefox', pending: 3,
+  };
+}
+function pointsViewers() {
+  const v = (id, platform, name, balance, earned) => ({ id, platform, login: name.toLowerCase(), name, balance, earned });
+  return { total: 1284, viewers: [
+    v('t1', 'twitch', 'hazelnut', 48210, 61200), v('k1', 'kick', 'Rowan', 30115, 31800), v('y1', 'youtube', 'Cedar Lane', 22900, 25000),
+    v('t2', 'twitch', 'Birch', 18400, 40210), v('t3', 'twitch', 'quietmoss', 9050, 9050), v('k2', 'kick', 'alder_k', 4400, 7900),
+  ] };
 }

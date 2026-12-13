@@ -2,7 +2,7 @@
 // fields that save when left, a labelled select, the page's data with
 // save-and-toast, and an OBS link block.
 import { marked } from '@/app/brand/platforms';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
 import { Input } from '@/components/motion/input';
@@ -167,3 +167,46 @@ export function money(n: number, currency: string) {
     return `${n.toFixed(2)} ${currency}`;
   }
 }
+
+/**
+ * A draft of the settings in a page's view that saves itself a moment after
+ * each change. `pick` and `onSaved` need to be stable.
+ */
+export function useAutosave<V, S>(path: string, view: V | undefined, pick: (v: V) => S, onSaved: (v: V) => void, delay = 600) {
+  const { api, can } = useChannel();
+  const showToast = useToast();
+  const [draft, setDraft] = useState<S | undefined>();
+  const [state, setState] = useState<'saving' | 'saved' | null>(null);
+  const sent = useRef('');
+  useEffect(() => {
+    if (view && draft === undefined) { const s = pick(view); setDraft(s); sent.current = JSON.stringify(s); }
+  }, [view, draft, pick]);
+  useEffect(() => {
+    if (draft === undefined || !can.edit) return;
+    const body = JSON.stringify(draft);
+    if (body === sent.current) return;
+    setState('saving');
+    const t = window.setTimeout(async () => {
+      try {
+        const r = await api.post<V>(path, draft);
+        sent.current = body;
+        onSaved(r);
+        setState('saved');
+      } catch (x) {
+        setState(null);
+        showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
+      }
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [draft, can.edit, api, path, onSaved, delay, showToast]);
+  return { draft, setDraft, state };
+}
+
+/** "Saving" or "Saved" beside a page's title. */
+export function SaveState({ state }: { state: 'saving' | 'saved' | null }) {
+  if (!state) return null;
+  return <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{state === 'saving' ? 'Saving' : 'Saved'}</span>;
+}
+
+/** 1,234 */
+export const num = (n: number) => n.toLocaleString();
