@@ -61,6 +61,8 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
   useEffect(() => {
     if (me === null) go(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
     else if (MOVED[path]) go(MOVED[path], { replace: true });
+    // The one-tap link from chat replies is the server's own page.
+    else if (path === '/app/reconnect') location.replace(location.pathname + location.search);
   }, [me, path]);
 
   if (!me) {
@@ -94,7 +96,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
           ) : (
             <Frame path={path} title={nav?.label ?? 'Dashboard'}>
-              {View ? <View /> : <Page title={nav?.label ?? 'Not found'} lead="This page is still being rebuilt.">{null}</Page>}
+              {View ? <View /> : <Page title="not found" lead="There’s no dashboard page at this address. Pick one from the menu.">{null}</Page>}
             </Frame>
           )}
         </OverlaysProvider>
