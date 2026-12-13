@@ -1,0 +1,183 @@
+// The live preview: the real overlay runtime (/overlay-frame), laid out at
+// 1920 by 1080 and scaled to fit, fed made-up events. Nothing here reaches
+// OBS or the channel's queue.
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
+import { type Code, sample, SAMPLE_DATA, SAMPLE_VIEW } from './model';
+
+export type Backdrop = 'dark' | 'light' | 'checks';
+
+export interface StageHandle {
+  /** Play one made-up event. Alert designs get it as an alert, others as a live event. */
+  play(kind: string, view?: Partial<AlertView> & Record<string, unknown>): number | undefined;
+  /** Send the design a message of its own, such as a redemption starting to be read. */
+  post(m: Record<string, unknown>): void;
+  /** Clear whatever alert is on screen. */
+  stop(): void;
+  /** Press one of the design's buttons (a field of type button). */
+  press(field: string): void;
+}
+
+export interface AlertView {
+  label: string;
+  name: string;
+  detail: string;
+  message?: string;
+  durationMs: number;
+  imageUrl?: string;
+  soundUrl?: string;
+  volume?: number;
+}
+
+interface Props {
+  code: Code;
+  values: Record<string, unknown>;
+  backdrop?: Backdrop;
+  /** Play sounds the alert brings. Off unless the person turned it on. */
+  sound?: boolean;
+  /** Called when the design has finished with an alert, to play the next. */
+  onDone?: () => void;
+  /** The frame has the code and is ready for events. */
+  onLoaded?: () => void;
+  className?: string;
+  title: string;
+}
+
+const W = 1920;
+const H = 1080;
+
+/** What makes the frame start over: anything but the values. */
+const shape = (c: Code) => [c.html, c.css, c.js, c.fields, c.alerts].join('\u0000');
+
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, values, backdrop = 'dark', sound = false, onDone, onLoaded, className, title }, ref) {
+  const box = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [scale, setScale] = useState(0);
+  const [generation, setGeneration] = useState(0);
+  const loaded = useRef(false);
+  const current = useRef<{ id: number; view?: AlertView } | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const latest = useRef({ code, values, sound, onDone, onLoaded });
+  latest.current = { code, values, sound, onDone, onLoaded };
+
+  const send = useCallback((m: Record<string, unknown>) => {
+    frame.current?.contentWindow?.postMessage({ moomu: true, ...m }, '*');
+  }, []);
+
+  // Fit 1920 by 1080 into whatever width the stage has.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setScale(el.clientWidth / W);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // New code means a fresh frame: the old code's timers and listeners go with it.
+  const codeShape = shape(code);
+  useEffect(() => {
+    loaded.current = false;
+    current.current = null;
+    setGeneration((g) => g + 1);
+  }, [codeShape]);
+
+  useEffect(() => {
+    const onMessage = (m: MessageEvent) => {
+      if (m.source !== frame.current?.contentWindow) return;
+      const f = m.data as { moomuFrame?: boolean; type?: string; id?: number; ok?: boolean };
+      if (!f || !f.moomuFrame) return;
+      const { code: c, values: v } = latest.current;
+      if (f.type === 'ready') {
+        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true });
+      } else if (f.type === 'loaded') {
+        loaded.current = true;
+        latest.current.onLoaded?.();
+      } else if (f.type === 'fields' && f.ok === false) {
+        // The design can't take new settings in place: start it again.
+        loaded.current = false;
+        setGeneration((g) => g + 1);
+      } else if (f.type === 'shown' && current.current?.id === f.id) {
+        const view = current.current?.view;
+        if (latest.current.sound && view?.soundUrl) {
+          audio.current?.pause();
+          const a = new Audio(view.soundUrl);
+          a.volume = Math.min(1, Math.max(0, (view.volume ?? 100) / 100));
+          audio.current = a;
+          void a.play().catch(() => {});
+        }
+      } else if (f.type === 'done' && current.current?.id === f.id) {
+        current.current = null;
+        latest.current.onDone?.();
+      }
+    };
+    addEventListener('message', onMessage);
+    return () => removeEventListener('message', onMessage);
+  }, [send]);
+
+  // Settings change in place when the design allows it.
+  useEffect(() => {
+    if (loaded.current) send({ type: 'fields', values });
+  }, [values, send]);
+
+  useEffect(() => {
+    if (!sound) audio.current?.pause();
+  }, [sound]);
+  useEffect(() => () => audio.current?.pause(), []);
+
+  useImperativeHandle(ref, () => ({
+    play(kind, view) {
+      if (!loaded.current) return undefined;
+      const event = sample(kind);
+      const id = event.seq as number;
+      if (latest.current.code.alerts) {
+        const base = SAMPLE_VIEW[kind] ?? { label: kind, name: 'Pebble', detail: '' };
+        const full: AlertView = { ...base, message: (event.message as string | undefined) ?? undefined, durationMs: 5000, ...view };
+        current.current = { id, view: full };
+        send({ type: 'alert', id, event, view: full });
+      } else {
+        send({ type: 'event', event });
+      }
+      return id;
+    },
+    post(m) {
+      send(m);
+    },
+    stop() {
+      if (current.current) send({ type: 'stop', id: current.current.id });
+      current.current = null;
+      audio.current?.pause();
+    },
+    press(field) {
+      send({ type: 'button', field, value: '' });
+    },
+  }), [send]);
+
+  return (
+    <div
+      ref={box}
+      className={cn(
+        'relative aspect-video w-full overflow-hidden rounded-2xl',
+        backdrop === 'dark' && 'bg-[#0b0c10]',
+        backdrop === 'light' && 'bg-[#eef2ee]',
+        backdrop === 'checks' && 'stage-checks',
+        className,
+      )}
+    >
+      {scale > 0 && (
+        <iframe
+          key={generation}
+          ref={frame}
+          title={title}
+          src="/overlay-frame"
+          sandbox="allow-scripts"
+          tabIndex={-1}
+          className="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
+          // A frame whose color scheme differs from the page's gets painted white.
+          style={{ width: W, height: H, transform: `scale(${scale})`, colorScheme: 'light' }}
+        />
+      )}
+    </div>
+  );
+});

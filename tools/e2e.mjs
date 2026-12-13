@@ -1025,12 +1025,13 @@ if (!fake || !usesFake) {
     assert.ok(done.past[0].endedAt >= done.past[0].startedAt);
   });
 
-  await check('Missing-page illustration and its license are served', async () => {
-    const image = await fetch(BASE + '/lost-bot.webp');
-    assert.equal(image.headers.get('content-type'), 'image/webp');
-    assert.equal(Buffer.from(await image.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
-    const license = await fetch(BASE + '/LICENSE-Bot-Avatars.txt');
-    assert.match(await license.text(), /Jakub Antalik/);
+  await check('Overlay fonts stay served to sandboxed frames', async () => {
+    for (const f of ['/fonts/inter-latin-wght.woff2', '/fonts/stack-sans-headline-600.woff2', '/fonts/geist-mono-wght.woff2']) {
+      const r = await fetch(`${BASE}${f}`);
+      assert.equal(r.status, 200, f);
+      assert.equal(r.headers.get('content-type'), 'font/woff2', f);
+      assert.equal(r.headers.get('access-control-allow-origin'), '*', f);
+    }
   });
 
   await check('Root-level site pictures are files, not channel pages', async () => {

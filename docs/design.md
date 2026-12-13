@@ -1,5 +1,7 @@
 # Moomu
 
+> **Retired.** Josh retired this design on Dec 12, 2026. The website and dashboard were rebuilt from scratch in `site/` on beUI with the new brand (Plus Jakarta Sans, blue #1129D3, lime #BBF714). Don't use this guide as a style reference for new work.
+
 Quiet greys, one royal blue, and selection you can see from across the room.
 
 This is the written guide for moomu.live (the landing page, public pages and the /app dashboard) and the two desktop apps, Moomu Chat and Moomu Control. The design system page with live light and dark examples is at https://claude.ai/artifact/BtuczGWMMLkVMHjH3neuH4.

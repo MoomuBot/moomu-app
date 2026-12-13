@@ -1,0 +1,236 @@
+// Small pieces the settings pages share: a setting row, number and money
+// fields that save when left, a labelled select, the page's data with
+// save-and-toast, and an OBS link block.
+import { marked } from '@/app/brand/platforms';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
+import { CopyButton } from '@/components/motion/copy-button';
+import { Input } from '@/components/motion/input';
+import { RangeSlider } from '@/components/motion/range-slider';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
+import { Switch } from '@/components/motion/switch';
+import { useToast } from '@/app/toasts';
+import { cn } from '@/lib/utils';
+import { useChannel } from './channel';
+
+/** One setting: what it is on the left, the control on the right (stacked on phones). */
+export function Setting({ title, desc, children, className }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8', className)}>
+      <div className="min-w-0">
+        <div className="font-semibold">{marked(title)}</div>
+        {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{marked(desc)}</p>}
+      </div>
+      {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+/** A list of settings with hairlines between them. */
+export function Settings({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('flex flex-col divide-y divide-border', className)}>{children}</div>;
+}
+
+/** A switch that reads as its own setting. */
+export function ToggleSetting({ title, desc, on, onChange, disabled }: { title: string; desc?: ReactNode; on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <Setting title={title} desc={desc}>
+      <Switch checked={on} onCheckedChange={onChange} disabled={disabled} ariaLabel={title} />
+    </Setting>
+  );
+}
+
+/** A whole number that saves when the field is left or Enter is pressed. */
+export function NumberBox({ label, value, min = 0, max = 1_000_000, onCommit, disabled, suffix, decimals = 0, className }: {
+  label: string; value: number; min?: number; max?: number; onCommit: (n: number) => void; disabled?: boolean; suffix?: string; decimals?: number; className?: string;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = Number(text.replace(',', '.'));
+    const f = 10 ** decimals;
+    const v = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n * f) / f)) : value;
+    setText(String(v));
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <div className={cn('flex items-center gap-2', className)}>
+      <Input
+        aria-label={label}
+        inputMode={decimals ? 'decimal' : 'numeric'}
+        value={text}
+        disabled={disabled}
+        onChange={setText}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+        className="w-28"
+        classNames={{ input: 'min-h-11 tabular-nums' }}
+      />
+      {suffix && <span className="text-sm text-muted-foreground">{suffix}</span>}
+    </div>
+  );
+}
+
+/** A labelled pick-one, for settings rows. */
+export function Choice<T extends string | number>({ label, value, options, onChange, disabled, className }: {
+  label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean; className?: string;
+}) {
+  return (
+    <Select value={String(value)} disabled={disabled} onValueChange={(v) => {
+      const o = options.find((x) => String(x.value) === v);
+      if (o) onChange(o.value);
+    }} className={cn('w-56', className)}>
+      <SelectTrigger className="min-h-11" aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {options.map((o) => <SelectItem key={String(o.value)} value={String(o.value)}>{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/**
+ * A page's data from one GET, kept fresh while the tab is open when `every`
+ * is set. `run` sends a change, shows the server's answer and says what
+ * happened in a toast.
+ */
+export function useView<T>(path: string, every?: number) {
+  const { api } = useChannel();
+  const showToast = useToast();
+  const [view, setView] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => api.get<T>(path).then((v) => { setView(v); setError(null); }, (x: Error) => setError(x.message)), [api, path]);
+  useEffect(() => {
+    setView(undefined);
+    void load();
+    if (!every) return;
+    const t = window.setInterval(() => { if (!document.hidden) void load(); }, every);
+    return () => window.clearInterval(t);
+  }, [load, every]);
+
+  const run = useCallback(async (p: Promise<T>, done?: string) => {
+    try {
+      setView(await p);
+      if (done) showToast({ title: done });
+      return true;
+    } catch (x) {
+      showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
+      return false;
+    }
+  }, [showToast]);
+
+  return { view, error, reload: load, run, set: setView, api };
+}
+
+export type Who = 'everyone' | 'followers' | 'subscriber' | 'vip' | 'moderator';
+export const WHO: { value: Who; label: string }[] = [
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'followers', label: 'Followers and up' },
+  { value: 'subscriber', label: 'Subscribers and up' },
+  { value: 'vip', label: 'VIPs and up' },
+  { value: 'moderator', label: 'Moderators' },
+];
+
+export const seconds = (n: number) => (n < 60 ? `${n} seconds` : n % 60 === 0 ? `${n / 60} minute${n === 60 ? '' : 's'}` : `${Math.floor(n / 60)}m ${n % 60}s`);
+
+/** The OBS link for one of moomu's own sources, with how to add it. */
+export function ObsLink({ widget, title, steps, open }: { widget: string; title: string; steps?: ReactNode; open?: boolean }) {
+  const { api, can } = useChannel();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!can.edit) return;
+    api.get<{ url: string }>('overlay').then((r) => setUrl(`${r.url}&widget=${widget}`), () => setUrl(null));
+  }, [api, can.edit, widget]);
+  if (!url) return null;
+  const body = (
+    <div className="flex flex-col gap-4 pb-2">
+      <ol className="flex list-decimal flex-col gap-2 pl-6 text-sm leading-6">
+        <li>Copy the link. It works without signing in, so keep it to yourself.</li>
+        <li>In OBS, add a Browser source, paste the link, and make it 1920 by 1080.</li>
+        {steps}
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
+          {url.replace(/token=[^&]+/, 'token=…')}
+        </code>
+        <CopyButton value={url} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} className="min-h-11" />
+      </div>
+    </div>
+  );
+  return <BouncyAccordion items={[{ id: 'obs', title: marked(title), description: body }]} collapsible defaultValue={open ? 'obs' : null} />;
+}
+
+/** Money in the channel's currency. */
+export function money(n: number, currency: string) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n);
+  } catch {
+    return `${n.toFixed(2)} ${currency}`;
+  }
+}
+
+/**
+ * A draft of the settings in a page's view that saves itself a moment after
+ * each change. `pick` and `onSaved` need to be stable.
+ */
+export function useAutosave<V, S>(path: string, view: V | undefined, pick: (v: V) => S, onSaved: (v: V) => void, delay = 600) {
+  const { api, can } = useChannel();
+  const showToast = useToast();
+  const [draft, setDraft] = useState<S | undefined>();
+  const [state, setState] = useState<'saving' | 'saved' | null>(null);
+  const sent = useRef('');
+  useEffect(() => {
+    if (view && draft === undefined) { const s = pick(view); setDraft(s); sent.current = JSON.stringify(s); }
+  }, [view, draft, pick]);
+  useEffect(() => {
+    if (draft === undefined || !can.edit) return;
+    const body = JSON.stringify(draft);
+    if (body === sent.current) return;
+    setState('saving');
+    const t = window.setTimeout(async () => {
+      try {
+        const r = await api.post<V>(path, draft);
+        sent.current = body;
+        onSaved(r);
+        setState('saved');
+      } catch (x) {
+        setState(null);
+        showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
+      }
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [draft, can.edit, api, path, onSaved, delay, showToast]);
+  return { draft, setDraft, state };
+}
+
+/** "Saving" or "Saved" beside a page's title. */
+export function SaveState({ state }: { state: 'saving' | 'saved' | null }) {
+  if (!state) return null;
+  return <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{state === 'saving' ? 'Saving' : 'Saved'}</span>;
+}
+
+/** 1,234 */
+export const num = (n: number) => n.toLocaleString();
+
+/** A slider that saves once it stops moving. */
+export function Slide({ label, value, min, max, step = 1, unit = '', disabled, onCommit, className }: {
+  label: string; value: number; min: number; max: number; step?: number; unit?: string; disabled?: boolean; onCommit: (n: number) => void; className?: string;
+}) {
+  const [n, setN] = useState(value);
+  const latest = useRef(onCommit);
+  latest.current = onCommit;
+  useEffect(() => setN(value), [value]);
+  useEffect(() => {
+    if (n === value) return;
+    const t = window.setTimeout(() => latest.current(n), 400);
+    return () => window.clearTimeout(t);
+  }, [n, value]);
+  return (
+    <div className={cn('flex w-full items-center gap-4 sm:w-64', className)}>
+      <div className="min-w-0 flex-1">
+        <RangeSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN} aria-label={label} formatValueText={(x) => `${x}${unit}`} />
+      </div>
+      <span className="w-16 shrink-0 text-right text-sm tabular-nums">{n.toLocaleString()}{unit}</span>
+    </div>
+  );
+}

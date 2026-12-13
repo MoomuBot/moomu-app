@@ -10,8 +10,8 @@ workers_dev = true
 routes = [{ pattern = "moomu.live", custom_domain = true }]
 
 [build]
-# The dashboard is embedded in the Worker (see build.rs), so build it first.
-command = "cd ../.. && npm run build:web && cd workers/edge && worker-build --release"
+# The site is embedded in the Worker (see build.rs), so build it first.
+command = "cd ../.. && npm run build:site && cd workers/edge && worker-build --release"
 
 
 [[durable_objects.bindings]]
