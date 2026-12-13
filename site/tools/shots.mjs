@@ -91,7 +91,7 @@ for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: size === 'phone' ? 2 : 1 });
     await ctx.route('**/v1/**', (route) => {
       const url = route.request().url();
-      if (ctx.signedIn || //v1/(public|chatstats)//.test(url)) {
+      if (ctx.signedIn || /\/v1\/(public|chatstats)(\/|$)/.test(new URL(url).pathname)) {
         const a = answer(new URL(url).pathname + new URL(url).search);
         return a === undefined ? route.fulfill({ status: 404, json: { error: 'Not in the screenshot fixtures.' } }) : route.fulfill({ json: a });
       }
