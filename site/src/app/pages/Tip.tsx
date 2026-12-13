@@ -271,7 +271,7 @@ export function Tip({ login }: { login: string }) {
           {done === 'paid' ? (
             <div role="status" className="flex flex-col gap-2 rounded-2xl bg-mist p-6 dark:bg-muted">
               <h2 className="text-2xl font-bold">Thank you</h2>
-              <p className="leading-6">Your tip to {p.name} went through and shows on stream soon.</p>
+              <p className="leading-6">Your tip to {p.name} was received.</p>
             </div>
           ) : done === 'pending' ? (
             <div role="status" className="flex items-center gap-4 rounded-2xl bg-mist p-6 dark:bg-muted">

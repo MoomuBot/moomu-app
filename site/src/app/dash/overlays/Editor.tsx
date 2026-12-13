@@ -30,7 +30,7 @@ import { type Backdrop, Stage, type StageHandle } from './Stage';
 const OVERLAY_EVENTS = [
   { kind: 'follow', name: 'Follow' },
   { kind: 'subscriber', name: 'Sub' },
-  { kind: 'cheer', name: 'Bits' },
+  { kind: 'cheer', name: 'Cheer' },
   { kind: 'raid', name: 'Raid' },
   { kind: 'chat', name: 'Chat message' },
 ];
@@ -125,11 +125,11 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
     { id: 'design', label: 'Design' },
     ...(alerts ? [] : [{ id: 'sounds' as const, label: 'Sounds' }]),
     { id: 'code', label: 'Code' },
-    { id: 'source', label: 'Source' },
+    { id: 'source', label: 'OBS setup' },
   ];
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background lg:h-dvh">
+    <div className="studio flex min-h-dvh flex-col bg-background lg:h-dvh">
       <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 bg-background/90 px-4 py-2 backdrop-blur sm:px-6">
         <A href={`${back}?id=${encodeURIComponent(o.id)}`} aria-label={`All ${alerts ? 'alerts' : 'overlays'}`} className="grid size-11 place-items-center rounded-xl hover:bg-muted">
           <ArrowLeft className="size-5" aria-hidden />
@@ -141,7 +141,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           aria-label="Name"
           onChange={(e) => update((x) => ({ ...x, name: e.target.value }))}
           onBlur={(e) => { if (!e.target.value.trim()) update((x) => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true); }}
-          className="min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-xl font-extrabold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"
+          className="min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-base font-semibold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"
         />
         <SaveState />
         <div className="ml-auto flex flex-wrap gap-2">
@@ -155,7 +155,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           ) : (
             <Button variant="primary" size="sm" className="min-h-11" onClick={() => {
               store.showOnStream(o.id);
-              showToast({ title: `${o.name} plays on stream now` });
+              showToast({ title: `${o.name} is active` });
             }}>
               Show on stream
             </Button>
@@ -163,7 +163,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 content-start gap-6 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:pb-0">
+      <div className="grid min-h-0 flex-1 content-start gap-6 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:pb-0">
         <div className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pb-8">
           <Stage ref={stage} title={`Preview of ${o.name}`} code={code} values={code.values} backdrop={backdrop} sound={sound}
             onLoaded={() => {
@@ -173,7 +173,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             }} />
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-2 text-sm text-muted-foreground">{alerts ? 'Play a made-up' : 'Send a made-up'}</span>
+              <span className="mr-2 text-sm text-muted-foreground">Preview only</span>
               {(alerts ? EVENTS : OVERLAY_EVENTS).map((e) => (
                 <Button key={e.kind} variant="ghost" size="sm" className="min-h-11" onClick={() => play(e.kind)}>{e.name}</Button>
               ))}
@@ -196,7 +196,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           </div>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pb-8" aria-label="Settings">
+        <aside className="flex min-w-0 flex-col gap-4 bg-card p-4 lg:overflow-y-auto lg:pb-8" aria-label="Settings">
           <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} variant="segment" className="self-start">
             <TabsList aria-label="What to change">
               {tabs.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-4">{t.label}</TabsTrigger>)}
@@ -268,7 +268,7 @@ function Events({ media }: { media: Media }) {
     try {
       const r = await api.post<{ alert: boolean }>('test-event', { kind: t.kind, name: t.name, amount: t.amount, message: t.message });
       showToast(r.alert
-        ? { title: `Sent a test ${t.label.toLowerCase()} to OBS`, description: 'It plays on stream like a real one, and shows in Activity marked Test.' }
+        ? { title: `Test ${t.label.toLowerCase()} requested`, description: 'Check the active scene in OBS. The event is marked Test in Activity.' }
         : { title: 'The test went in, but no alert plays', description: 'This event is off, or under its minimum.' });
     } catch (x) {
       showToast({ title: 'The test didn’t send', description: (x as Error).message, status: 'error' });
@@ -355,7 +355,7 @@ function Kind({ k, unit, message, media, disabled, set, test }: {
             </div>
           )}
           <MediaPick media={media} kind="image" label="Picture or video" value={k.image} onChange={(v) => set({ image: v }, true)} />
-          {test && <Button variant="secondary" className="min-h-11 self-start" onClick={test}>Send a test to OBS</Button>}
+          {test && <Button variant="secondary" className="min-h-11 self-start" onClick={test}>Send test to OBS · visible on stream</Button>}
         </>
       )}
     </div>
@@ -366,7 +366,7 @@ const SOUND_WHEN: { id: SoundOn; label: string }[] = [
   { id: 'follow', label: 'Someone follows' },
   { id: 'subscriber', label: 'Someone subs' },
   { id: 'communityGift', label: 'Subs are gifted' },
-  { id: 'cheer', label: 'Bits or Kicks come in' },
+  { id: 'cheer', label: 'Bits, Kicks or Jewels' },
   { id: 'raid', label: 'A raid arrives' },
   { id: 'redemption', label: 'A reward is redeemed' },
   { id: 'chat', label: 'A chat message comes in' },

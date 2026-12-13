@@ -23,7 +23,7 @@ export const FILTERS = [
   { id: 'follow', label: 'Follows', kinds: ['follow'] as Kind[] },
   { id: 'sub', label: 'Subs', kinds: ['subscriber'] as Kind[] },
   { id: 'gift', label: 'Gifted subs', kinds: ['giftedSub', 'communityGift'] as Kind[] },
-  { id: 'cheer', label: 'Bits and Kicks', kinds: ['cheer'] as Kind[] },
+  { id: 'cheer', label: 'Bits, Kicks and Jewels', kinds: ['cheer'] as Kind[] },
   { id: 'raid', label: 'Raids', kinds: ['raid'] as Kind[] },
   { id: 'tip', label: 'Tips', kinds: ['tip'] as Kind[] },
   { id: 'redemption', label: 'Redeems', kinds: ['redemption'] as Kind[] },
@@ -67,16 +67,16 @@ export function say(e: StreamEvent): Said {
       line = [who, 'followed you'];
       break;
     case 'subscriber':
-      line = [who, n && n > 1 ? `subscribed, month ${n.toLocaleString()}` : 'subscribed'];
+      line = [who, e.platform === 'youtube' ? (n && n > 1 ? `renewed a membership, month ${n.toLocaleString()}` : 'became a member') : n && n > 1 ? `subscribed, month ${n.toLocaleString()}` : 'subscribed'];
       break;
     case 'giftedSub':
-      line = e.sender ? [e.sender, `gave ${who} a sub`] : [who, 'was gifted a sub'];
+      line = e.platform === 'youtube' ? [who, 'received a gift membership'] : e.sender ? [e.sender, `gave ${who} a sub`] : [who, 'was gifted a sub'];
       break;
     case 'communityGift':
-      line = [who, n && n > 1 ? `gave away ${count(n, 'sub')}` : 'gave away a sub'];
+      line = [who, `gifted ${count(n || 1, e.platform === 'youtube' ? 'membership' : 'sub')}`];
       break;
     case 'cheer': {
-      const unit = e.currency === 'kicks' ? 'Kick' : e.currency === 'jewels' ? 'Jewel' : 'bit';
+      const unit = e.currency === 'kicks' ? 'Kick' : e.currency === 'jewels' ? 'Jewel' : 'Bit';
       line = [who, n ? `sent ${count(n, unit)}` : `sent ${unit}s`];
       break;
     }
@@ -94,7 +94,7 @@ export function say(e: StreamEvent): Said {
   }
 
   if (e.platform in PLATFORMS && !facts.some((f) => f.includes(PLATFORMS[e.platform]))) facts.unshift(PLATFORMS[e.platform]);
-  if (e.platform === 'moomu' || e.id.startsWith('moomu:test:')) facts.push('Test');
+  if (e.id.startsWith('moomu:test:')) facts.push('Test');
   return { who: line[0], did: line[1], message, facts };
 }
 

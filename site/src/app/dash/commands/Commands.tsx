@@ -1,3 +1,4 @@
+import { useEnabledPlatform } from '../kit';
 // /app/commands: what the chat bot answers. Your own commands and the
 // built-in ones, timers, counters, quotes and the AI chatbot, each in a tab.
 // A side panel edits one thing at a time.
@@ -23,7 +24,7 @@ import { Timers } from './Timers';
 import type { BotCommand, BotSettings, BotView, Builtin, BuiltinSetting } from './types';
 
 const TABS = [
-  { id: 'library', label: 'Library' },
+  { id: 'library', label: 'Commands' },
   { id: 'timers', label: 'Timers' },
   { id: 'counters', label: 'Counters' },
   { id: 'quotes', label: 'Quotes' },
@@ -70,10 +71,9 @@ export function Commands() {
 
   return (
     <Page
-      title="commands"
-      lead={s ? (s.enabled ? `Replies in your Twitch chat come from ${sender}.` : 'The bot is off, so nothing answers in chat.') : 'What the bot answers in your Twitch chat.'}
+      title="Chat bot"
       actions={s && (
-        <Switch checked={s.enabled} disabled={!can.edit} label={s.enabled ? 'Bot is on' : 'Bot is off'}
+        <Switch checked={s.enabled} disabled={!can.edit} label="Enable bot"
           onCheckedChange={(on) => void b.save({ ...s, enabled: on }, on ? 'The bot is on' : 'The bot is off')} />
       )}
     >
@@ -118,6 +118,7 @@ export function setBuiltin(bot: Bot, b: Builtin, patch: Partial<BuiltinSetting>,
 type Show = 'all' | 'mine' | 'builtin';
 
 function Library({ bot }: { bot: Bot }) {
+  const usesTwitch = useEnabledPlatform('twitch');
   const { view, save } = bot;
   const s = view.settings;
   const { can, channel } = useChannel();
@@ -141,7 +142,7 @@ function Library({ bot }: { bot: Bot }) {
   const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && hit(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? s.commands[open] : undefined;
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
-  const waiting = (needs: 'commands' | 'moderation') => view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
+  const waiting = (needs: 'commands' | 'moderation') => usesTwitch && s.enabled && view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
     && view.builtins.some((b) => b.needs === needs && mine(view, b).enabled && !replaced(s, b.name));
   const full = s.commands.length >= 100;
 
@@ -176,11 +177,11 @@ function Library({ bot }: { bot: Bot }) {
       )}
 
       {show !== 'mine' && (
-        <Section title={`Built in · ${builtins.length}`} lead="Yours answer first when a name is the same." actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
+        <Section title={`Built in · ${builtins.length}`} lead="Custom commands take precedence over built-ins." actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
           {waiting('commands') && (
             <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-[56ch] text-sm leading-6">
-                Some built-in commands make clips, change your title and category, and read followers. Twitch asks {can.own ? 'you' : channel.name} to allow that first.
+                {can.own ? 'Allow access to create clips, edit stream details and look up followers on Twitch.' : 'Ask the owner to allow clips, stream edits and follower lookups on Twitch.'}
               </p>
               {can.own && <ButtonLink href={ALLOW_COMMANDS} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
             </div>

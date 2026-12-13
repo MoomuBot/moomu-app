@@ -6,17 +6,17 @@ import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { OTPInput } from '@/components/motion/otp-input';
 import { PasswordReveal } from '@/components/motion/password-reveal';
-import { Symbol, Wordmark } from '@/app/brand/logo';
+import { Wordmark } from '@/app/brand/logo';
 import { login, PLATFORM, type Platform, type SignInStep } from '@/app/api';
 import { answerWithPasskey, canSuggestPasskeys, canUsePasskeys, passkeyTrouble } from '@/app/passkeys';
 import { A } from '@/app/router';
 import type { Session } from '@/app/App';
-import { Field } from '@/app/ui/field';
+
 import { Notice } from '@/app/ui/notice';
 
 type Step = 'ways' | 'email' | 'code' | 'twofactor' | 'link';
 
-const PLATFORMS: Platform[] = ['twitch', 'kick', 'youtube'];
+const PLATFORMS: Platform[] = ['kick', 'twitch', 'youtube'];
 
 /** The platform's words for what went wrong on its own sign-in page. */
 function platformTrouble(reason: string, from: string | null) {
@@ -245,7 +245,7 @@ export function SignIn({ me }: { me: Session }) {
     );
   }
 
-  const platforms = ways.platforms.filter((p): p is Platform => p in PLATFORM);
+  const platforms = ways.platforms.filter((p): p is Platform => p in PLATFORM).sort();
 
   return (
     <Frame title={again ? 'sign in once more' : 'sign in to moomu'}>
@@ -339,31 +339,17 @@ function Divider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The sign-in layout: the brand field on one side, the form on the other. */
-function Frame({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="grid min-h-dvh lg:grid-cols-[1fr_minmax(28rem,36rem)]">
-      <aside className="relative isolate hidden overflow-hidden text-white lg:block">
-        <Field />
-        <div className="relative flex h-full flex-col justify-between p-8">
-          <A href="/" className="inline-flex min-h-11 items-center self-start rounded-full" aria-label="moomu home">
-            <Wordmark className="h-7 w-auto" />
-          </A>
-          <Symbol className="-mb-32 w-[28rem] max-w-full self-start" />
-        </div>
-      </aside>
 
-      <main className="flex flex-col">
-        <div className="relative isolate h-24 overflow-hidden lg:hidden">
-          <Field still />
-          <A href="/" className="relative inline-flex min-h-11 items-center px-4 pt-4 text-white" aria-label="moomu home">
-            <Wordmark className="h-6 w-auto" />
-          </A>
-        </div>
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-8 sm:px-8">
-          <h1 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">{title}</h1>
-          {children}
-        </div>
+function Frame({title,children}: {title:string;children:ReactNode}) {
+  return (
+    <div className="identity">
+      <aside>
+        <A href="/" aria-label="Moomu home"><Wordmark/></A>
+        <img src="/assets/moomu-glass.webp" alt=""/>
+      </aside>
+      <main>
+        <h1>{title.charAt(0).toUpperCase() + title.slice(1).replace('moomu','Moomu')}</h1>
+        {children}
       </main>
     </div>
   );

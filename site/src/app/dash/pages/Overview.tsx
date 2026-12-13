@@ -1,7 +1,7 @@
-// /app: how the channel is doing over a chosen range.
-import { useMemo, useState } from 'react';
+// /app/analytics: how the channel is doing over a chosen range.
+import { useState } from 'react';
 import { LineChart } from '@/components/charts/line-chart';
-import { NumberTicker } from '@/components/motion/number-ticker';
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
@@ -40,24 +40,22 @@ const RANGES = [
 const SAVED = 'moomu.overview.range';
 
 export function Overview() {
-  const { channel, me, api } = useChannel();
+  const { channel, api } = useChannel();
   const [range, setRange] = useState<string>(() => localStorage.getItem(SAVED) ?? '30');
   const days = RANGES.find((r) => r.id === range)?.days ?? 30;
   const tz = new Date().getTimezoneOffset();
 
   const stats = useLoad(() => api.get<Stats>(`stats?days=${days}&end=0&tz=${tz}`), [channel.key, days]);
   const live = useLoad(() => api.get<{ live: Recap | null }>('streams'), [channel.key]);
-  const currency = useLoad(() => api.get<{ settings: { currency?: string } }>('tips').then((t) => t.settings.currency || 'USD').catch(() => 'USD'), [channel.key]);
 
   const pick = (id: string) => {
     setRange(id);
     localStorage.setItem(SAVED, id);
   };
 
-  const first = (me.identities[0]?.displayName || channel.name || channel.login).split(' ')[0];
 
   return (
-    <Page title={`hi, ${first}.`} lead="How your channel has been doing. Numbers cover every platform you've linked.">
+    <Page title="Analytics" lead="Activity across linked platforms.">
       <Tabs value={range} onValueChange={pick} variant="segment" className="self-start">
         <TabsList aria-label="Time range">
           {RANGES.map((r) => (
@@ -71,7 +69,7 @@ export function Overview() {
       {live.data?.live && <OnAir recap={live.data.live} />}
 
       <Loading data={stats.data} error={stats.error} retry={stats.reload}>
-        {(s) => <Body s={s} currency={currency.data ?? 'USD'} compare={days !== 0} />}
+        {(s) => <Body s={s} compare={days !== 0} />}
       </Loading>
     </Page>
   );
@@ -79,69 +77,73 @@ export function Overview() {
 
 function OnAir({ recap }: { recap: Recap }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-3xl bg-blue px-6 py-4 text-white">
-      <span className="text-sm font-bold uppercase tracking-[0.12em]">Live now</span>
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-background px-5 py-4">
+      <span className="text-sm font-semibold">Live now</span>
       <span className="text-sm">since {time(recap.startedAt)}</span>
-      <span className="text-sm">{recap.chatters.toLocaleString()} chatting</span>
+      <span className="text-sm">{recap.chatters.toLocaleString()} chatters this stream</span>
       {recap.peakViewers != null && <span className="text-sm">peak {recap.peakViewers.toLocaleString()} watching</span>}
     </div>
   );
 }
 
-function Body({ s, currency, compare }: { s: Stats; currency: string; compare: boolean }) {
-  const money = useMemo(() => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }), [currency]);
+function Body({ s, compare }: { s: Stats; compare: boolean }) {
   const numbers = [
     { label: 'New followers', now: s.totals.follows, was: s.previous.follows },
-    { label: 'Subs and gifts', now: s.totals.subs + s.totals.gifted, was: s.previous.subs + s.previous.gifted },
-    { label: 'Bits', now: s.totals.bits, was: s.previous.bits },
-    { label: 'Tips', now: s.totals.tips, was: s.previous.tips, money: true },
+    { label: 'Subs, memberships & gifts', now: s.totals.subs + s.totals.gifted, was: s.previous.subs + s.previous.gifted },
+    { label: 'Redemptions', now: s.totals.redemptions, was: s.previous.redemptions },
+    { label: 'Chat messages', now: s.totals.chat, was: s.previous.chat },
     { label: 'Chatters', now: s.totals.chatters, was: s.previous.chatters },
     { label: 'Raids', now: s.totals.raids, was: s.previous.raids },
-  ];
+  ].filter(n => n.now > 0 || (compare && n.was > 0));
+  const ranks = [
+    { label: 'Chatters', list: s.topChatters, unit: 'messages' },
+    { label: 'Gifts', list: s.topGifters, unit: 'gifts' },
+    { label: 'Raids', list: s.topRaiders, unit: 'viewers brought' },
+  ].filter(r => r.list.length);
+
+  if (!numbers.length && !s.streams.length && !ranks.length) {
+    return <p className="text-muted-foreground">No recorded chat, subscriptions, follows, redemptions, raids or streams in this range.</p>;
+  }
 
   const categories = s.series.map((d) => shortDate(d.start));
   const series = [
     { id: 'now', name: 'Chat messages', color: 'var(--color-brand-ink)', values: s.series.map((d) => d.chat) },
-    ...(compare ? [{ id: 'before', name: 'The period before', color: 'var(--color-muted-foreground)', values: s.previousSeries.map((d) => d.chat) }] : []),
+    ...(compare && s.previous.chat > 0 ? [{ id: 'before', name: 'The period before', color: 'var(--color-muted-foreground)', values: s.previousSeries.map((d) => d.chat) }] : []),
   ];
 
   return (
     <>
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-8 rounded-3xl bg-muted p-6 sm:grid-cols-3 lg:grid-cols-6">
+      {!!numbers.length && <dl className="grid grid-cols-2 gap-6 py-4 sm:grid-cols-[repeat(auto-fit,minmax(135px,1fr))]">
         {numbers.map((n) => (
           <div key={n.label} className="flex flex-col gap-1">
             <dt className="text-sm text-muted-foreground">{n.label}</dt>
-            <dd className="text-3xl font-extrabold tracking-[-0.03em]">
-              {n.money ? money.format(n.now) : <NumberTicker value={n.now} />}
+            <dd className="text-2xl tabular-nums font-semibold tracking-[-0.03em]">
+              {n.now.toLocaleString()}
             </dd>
             {compare && <Change now={n.now} was={n.was} />}
           </div>
         ))}
-      </dl>
+      </dl>}
 
-      {s.series.length > 1 && (
-        <Section title="Chat" lead={`${s.totals.chat.toLocaleString()} messages from ${s.totals.chatters.toLocaleString()} people, ${s.newChatters.toLocaleString()} of them new.`}>
+      {s.series.length > 1 && (s.totals.chat > 0 || (compare && s.previous.chat > 0)) && (
+        <Section title="Daily chat messages" lead={s.newChatters > 0 ? `${s.newChatters.toLocaleString()} first-time chatters in this range.` : undefined}>
           <LineChart series={series} categories={categories} variant="area" label="Chat messages per day" formatValue={(v) => Math.round(v).toLocaleString()} />
         </Section>
       )}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2">
-        <Section title="Top of chat">
-          <Tabs defaultValue="chatters" variant="underline">
-            <TabsList aria-label="Ranking">
-              <TabsTrigger value="chatters" className="min-h-11">Chatters</TabsTrigger>
-              <TabsTrigger value="cheerers" className="min-h-11">Cheers</TabsTrigger>
-              <TabsTrigger value="gifters" className="min-h-11">Gifts</TabsTrigger>
-              <TabsTrigger value="raiders" className="min-h-11">Raids</TabsTrigger>
-            </TabsList>
-            <TabsContent value="chatters"><Ranks list={s.topChatters} unit="messages" /></TabsContent>
-            <TabsContent value="cheerers"><Ranks list={s.topCheerers} unit="bits" /></TabsContent>
-            <TabsContent value="gifters"><Ranks list={s.topGifters} unit="gifted subs" /></TabsContent>
-            <TabsContent value="raiders"><Ranks list={s.topRaiders} unit="viewers brought" /></TabsContent>
-          </Tabs>
-        </Section>
+        {ranks.length > 0 && <Section title="Community leaders">
+          {ranks.length === 1 ? <Ranks list={ranks[0].list} unit={ranks[0].unit} /> : (
+            <Tabs key={ranks.map(r => r.label).join()} defaultValue={ranks[0].label} variant="underline">
+              <TabsList aria-label="Ranking">
+                {ranks.map(r => <TabsTrigger key={r.label} value={r.label} className="min-h-11">{r.label}</TabsTrigger>)}
+              </TabsList>
+              {ranks.map(r => <TabsContent key={r.label} value={r.label}><Ranks list={r.list} unit={r.unit} /></TabsContent>)}
+            </Tabs>
+          )}
+        </Section>}
 
-        <Section title="Streams">
+        <Section title="Stream history">
           {s.streams.length === 0 ? (
             <p className="text-sm leading-6 text-muted-foreground">No streams in this range yet. They show here once you go live.</p>
           ) : (
@@ -156,7 +158,7 @@ function Body({ s, currency, compare }: { s: Stats; currency: string; compare: b
                     </span>
                   </span>
                   <span className="shrink-0 text-sm text-muted-foreground">
-                    {r.follows.toLocaleString()} follows · {r.chatters.toLocaleString()} chatters
+                    {r.follows > 0 ? `${r.follows.toLocaleString()} follows · ` : ''}{r.chatters.toLocaleString()} chatters
                   </span>
                 </li>
               ))}
@@ -169,12 +171,12 @@ function Body({ s, currency, compare }: { s: Stats; currency: string; compare: b
 }
 
 function Change({ now, was }: { now: number; was: number }) {
-  if (now === was) return <span className="text-sm text-muted-foreground">same as before</span>;
-  if (was === 0) return <span className="text-sm text-success">new this time</span>;
+  if (!was || now === was) return null;
   const pct = Math.round(((now - was) / was) * 100);
+  if (!pct) return null;
   return (
     <span className={cn('text-sm', pct >= 0 ? 'text-success' : 'text-muted-foreground')}>
-      {pct >= 0 ? 'up' : 'down'} {Math.abs(pct)}% on before
+      {pct >= 0 ? 'up' : 'down'} {Math.abs(pct)}% vs. prior period
     </span>
   );
 }

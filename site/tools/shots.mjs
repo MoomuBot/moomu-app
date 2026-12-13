@@ -19,6 +19,7 @@ const pages = [
   ['signin-2fa', '/signin?step=2fa'],
   ['notfound', '/nothing-here/at-all'],
   ['app-overview', '/app'],
+  ['app-analytics', '/app/analytics'],
   ['app-activity', '/app/activity'],
   ['app-rewards', '/app/activity?tab=rewards'],
   ['app-alerts', '/app/alerts'],
@@ -76,6 +77,7 @@ const pages = [
   ['app-settings-security', '/app/settings?section=security'],
   ['app-settings-apps', '/app/settings?section=apps'],
   ['app-settings-appearance', '/app/settings?section=appearance'],
+  ['app-settings-cover', '/app/settings?section=cover'],
   ['app-settings-team', '/app/settings?section=team'],
   ['app-settings-import', '/app/settings?section=import'],
 ];

@@ -7,8 +7,8 @@ import { Avatar } from '@/app/ui/avatar';
 import { SiteFrame } from '@/app/ui/site';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { NumberTicker } from '@/components/motion/number-ticker';
-import { Card, Empty, Hero, Missing, Ranked, Waiting, num, ready, useLoad } from './shared';
+import { ChannelSection } from './Channel';
+import { Card, Empty, Missing, Ranked, Waiting, num, ready, useLoad } from './shared';
 
 interface Emote { id: string; name: string; uses: number; url: string }
 interface Stats {
@@ -87,28 +87,27 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
       </SiteFrame>
     );
   }
-  const c = data.channel;
+
   const since = data.since ? new Date(data.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null;
   const emotes = EMOTES.filter((e) => data.emotes[e.id].length > 0);
 
   return (
-    <SiteFrame signedIn={signedIn} wide>
-      <div className="flex flex-col gap-6">
-        <Hero name={c.name} avatar={c.avatar} banner={c.banner} live={data.live} sub={<A href={`/${encodeURIComponent(c.login)}`} className="hover:underline">@{c.login}</A>} />
-        <section className="grid gap-6 rounded-[2rem] bg-blue p-6 text-white sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:p-8">
+    <ChannelSection login={login} signedIn={signedIn} tab="stats">
+      <div className="flex flex-col gap-10">
+        <section className="flex flex-wrap gap-6 justify-between items-end">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wider text-white/80">Messages</p>
-            <p className="text-5xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl"><NumberTicker value={data.total} locale /></p>
-            <p className="mt-2 max-w-[56ch] text-sm leading-6 text-white/85">
+            <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Messages</p>
+            <p className="text-5xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl">{num(data.total)}</p>
+            <p className="mt-2 max-w-[56ch] text-sm leading-6 text-muted-foreground">
               {data.imported
                 ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted before moomu${since ? `, then moomu’s count since ${since}` : ''}.`
                 : since ? `Counted since ${since}.` : 'moomu starts counting with the next message.'}
             </p>
           </div>
-          <div className="sm:text-right">
-            <p className="text-sm font-semibold uppercase tracking-wider text-white/80">{data.live ? 'Per second now' : 'Per second'}</p>
+          {data.live && data.perSecond != null && <div className="sm:text-right">
+            <p className="text-sm text-muted-foreground">Messages per second</p>
             <p className="text-3xl font-extrabold tabular-nums">{rate(data.perSecond)}</p>
-          </div>
+          </div>}
         </section>
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Top chatters">
@@ -134,6 +133,6 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
           </div>
         </div>
       </div>
-    </SiteFrame>
+    </ChannelSection>
   );
 }

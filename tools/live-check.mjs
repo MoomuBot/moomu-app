@@ -49,7 +49,7 @@ let last;
 for (let i = 0; i < 12; i++) {
   last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: ${captures.length} screenshots matched, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: site script ${version} matched, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);

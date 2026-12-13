@@ -16,6 +16,7 @@ import { Media } from './pages/Media';
 import { Songs } from './pages/Songs';
 import { Commands } from './commands/Commands';
 import { Announcements } from './pages/Announcements';
+import { Home } from './pages/Home';
 import { Overview } from './pages/Overview';
 import { Moderation } from './pages/Moderation';
 import { Points } from './points/Points';
@@ -27,7 +28,8 @@ import { Discord } from './pages/Discord';
 import { Settings } from './settings/Settings';
 
 const PAGES: Record<string, ComponentType> = {
-  '/app': Overview,
+  '/app': Home,
+  '/app/analytics': Overview,
   '/app/activity': Activity,
   '/app/alerts': Alerts,
   '/app/overlays': Overlays,
@@ -47,7 +49,7 @@ const PAGES: Record<string, ComponentType> = {
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */
 const MOVED: Record<string, string> = {
-  '/app/stats': '/app',
+  '/app/stats': '/app/analytics',
   '/app/home': '/app',
   '/app/alerts/style': '/app/alerts',
   '/app/overlay': '/app/overlays',
@@ -78,7 +80,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">
         <h1 className="text-4xl font-extrabold tracking-[-0.03em]">no channel yet.</h1>
         <p className="text-base leading-7 text-muted-foreground">
-          <WithMarks text="This account isn't linked to a streaming channel. Link Twitch, Kick or YouTube from the sign-in page, or ask the channel owner to add you to their team." />
+          <WithMarks text="This account isn't linked to a streaming channel. Link Kick, Twitch or YouTube from the sign-in page, or ask the channel owner to add you to their team." />
         </p>
       </main>
     );
@@ -95,7 +97,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
           {editing ? (
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
           ) : (
-            <Frame path={path} title={nav?.label ?? 'Dashboard'}>
+            <Frame path={path} title={nav?.label ?? (path === '/app/settings' ? 'Settings' : 'Dashboard')}>
               {View ? <View /> : <Page title="not found" lead="There’s no dashboard page at this address. Pick one from the menu.">{null}</Page>}
             </Frame>
           )}

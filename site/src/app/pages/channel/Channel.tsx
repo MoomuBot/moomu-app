@@ -1,22 +1,23 @@
 // A streamer's public page at /{login}, with tabs for the leaderboard, the
 // chat commands, the song queue and the points games. Each tab has its own
 // address, so a link can open straight to it.
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { call } from '@/app/api';
 import { A } from '@/app/router';
 import { SiteFrame } from '@/app/ui/site';
-import { ButtonLink } from '@/components/motion/button/base';
-import { cn } from '@/lib/utils';
+import { ChannelCover, Community } from './Cover';
+import { Footer } from '@/app/ui/footer';
+import './channel.css';
 import { Commands } from './Commands';
 import { Games } from './Games';
 import { Leaderboard } from './Leaderboard';
-import { Hero, Missing, Waiting, Watch, ready, useLoad, type Load } from './shared';
+import { Missing, Waiting, ready, useLoad, type Load } from './shared';
 import { Songs } from './Songs';
 
 export type ChannelTab = 'profile' | 'leaderboard' | 'commands' | 'songs' | 'games';
 
 export interface Profile {
-  login: string; name: string; avatar: string; banner: string; description: string;
+  login: string; name: string; avatar: string; banner: string; cover?: string; description: string;
   bot: boolean; points: boolean; tips: boolean; live: boolean; games?: boolean;
   platforms?: { platform: string; label: string; login: string; name: string; url: string; live: boolean }[];
 }
@@ -40,60 +41,58 @@ export function Channel({ login, tab, signedIn }: { login: string; tab: ChannelT
     );
   }
 
-  const tabs: { id: ChannelTab; label: string; on: boolean }[] = [
-    { id: 'profile', label: 'About', on: true },
-    { id: 'leaderboard', label: 'Leaderboard', on: p.points },
-    { id: 'commands', label: 'Commands', on: p.bot },
-    { id: 'songs', label: 'Songs', on: p.bot },
-    { id: 'games', label: 'Games', on: !!p.games },
-  ];
-  const shown = tabs.filter((t) => t.on);
-  const current = shown.some((t) => t.id === tab) ? tab : 'profile';
-  const live = p.live || !!p.platforms?.some((x) => x.live);
-
-  return (
-    <SiteFrame signedIn={signedIn} wide>
-      <div className="flex flex-col gap-6">
-        <Hero name={p.name} avatar={p.avatar} banner={p.banner} live={live} sub={<span>@{p.login}</span>}>
-          {p.tips && <ButtonLink href={`/tip/${enc(p.login)}`} size="lg" className="min-h-11">Tip {p.name}</ButtonLink>}
-          <ButtonLink href={`/c/${enc(p.login)}`} variant="secondary" size="lg" className="min-h-11">Chat stats</ButtonLink>
-        </Hero>
-
-        {shown.length > 1 && (
-          <nav aria-label={`${p.name}’s pages`} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <ul className="flex w-max gap-2">
-              {shown.map((t) => (
-                <li key={t.id}>
-                  <A href={t.id === 'profile' ? `/${enc(p.login)}` : `/${enc(p.login)}/${t.id}`}
-                    aria-current={t.id === current ? 'page' : undefined}
-                    className={cn('inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold',
-                      t.id === current ? 'bg-foreground text-background' : 'bg-card text-muted-foreground hover:text-foreground')}>
-                    {t.label}
-                  </A>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
-
-        {current === 'profile' && <About p={p} />}
-        {current === 'leaderboard' && <Leaderboard login={p.login} />}
-        {current === 'commands' && <Commands login={p.login} />}
-        {current === 'songs' && <Songs login={p.login} name={p.name} />}
-        {current === 'games' && <Games p={p} signedIn={signedIn} />}
-      </div>
-    </SiteFrame>
-  );
+  return <ChannelLayout p={p} tab={tab} signedIn={signedIn}/>;
 }
 
-function About({ p }: { p: Profile }) {
-  const bio = p.description.trim();
+type SectionName = ChannelTab | 'store' | 'stats';
+
+// Direct store and chat links can still work when the profile is unavailable.
+export function ChannelSection({ login, tab, signedIn, children }: {
+  login: string; tab: 'store' | 'stats'; signedIn: boolean; children: ReactNode;
+}) {
+  const p = useLoad(() => call<Profile>('GET', '/v1/public/' + enc(login) + '/profile'), [login]);
+  if (!ready(p)) return <SiteFrame signedIn={signedIn} wide>
+    {p === null ? <Waiting label="Loading the channel"/> : <><A href={'/' + enc(login)}>← Back to {login}</A>{children}</>}
+  </SiteFrame>;
+  return <ChannelLayout p={p} tab={tab} signedIn={signedIn}>{children}</ChannelLayout>;
+}
+
+function ChannelLayout({ p, tab, signedIn, children }: {
+  p: Profile; tab: SectionName; signedIn: boolean; children?: ReactNode;
+}) {
+  const base = '/' + enc(p.login);
+  const sections = [
+    { id: 'profile', label: 'Channel', show: true },
+    { id: 'commands', label: 'Chat commands', show: p.bot },
+    { id: 'songs', label: 'Song requests', show: p.bot },
+    { id: 'games', label: 'Games', show: p.games },
+    { id: 'leaderboard', label: 'Leaderboard', show: p.points },
+  ].filter(t => t.show);
+  const current = children || sections.some(t => t.id === tab) ? tab : 'profile';
+  const home = current === 'profile';
   return (
-    <section className="flex flex-col gap-6 rounded-[2rem] bg-card p-4 sm:p-8">
-      <p className={cn('max-w-[60ch] whitespace-pre-line text-lg leading-8', !bio && 'text-muted-foreground')}>
-        {bio || `${p.name} hasn’t written anything here yet.`}
-      </p>
-      <Watch platforms={p.platforms ?? []} />
-    </section>
+    <div className="channel-page dark" key={p.login}>
+      <ChannelCover profile={p} signedIn={signedIn} compact={!home}/>
+      <main className="channel-wrap" id="channel-content">
+        {home ? <Community profile={p}/> : (
+          <>
+            <nav className="channel-sections" aria-label={p.name + '’s pages'}>
+              {sections.map(t => <A key={t.id} href={t.id === 'profile' ? base : base + '/' + t.id}
+                aria-current={t.id === current ? 'page' : undefined}>{t.label}</A>)}
+              {p.points && <A href={'/s' + base} aria-current={tab === 'store' ? 'page' : undefined}>Rewards</A>}
+              <A href={'/c' + base} aria-current={tab === 'stats' ? 'page' : undefined}>Chat stats</A>
+            </nav>
+            <div className="channel-inner">
+              {children}
+              {current === 'leaderboard' && <Leaderboard login={p.login} />}
+              {current === 'commands' && <Commands login={p.login} />}
+              {current === 'songs' && <Songs login={p.login} name={p.name} />}
+              {current === 'games' && <Games p={p} signedIn={signedIn} />}
+            </div>
+          </>
+        )}
+      </main>
+      <Footer/>
+    </div>
   );
 }

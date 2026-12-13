@@ -32,11 +32,10 @@ export function TipCard({ name, avatar, banner, note, children, className }: {
 }) {
   return (
     <div className={cn('w-full max-w-[28rem] overflow-hidden rounded-3xl bg-card text-card-foreground', className)}>
-      <div className={cn('aspect-[3/1] w-full bg-blue bg-cover bg-center', !banner && 'bg-[linear-gradient(135deg,#1129d3,#5d74ff)]')}
-        style={banner ? { backgroundImage: `url("${banner}")` } : undefined} />
+      {banner && <img className="aspect-[3/1] w-full object-cover" src={banner} alt=""/>}
       <div className="flex flex-col gap-6 px-6 pb-6">
         <div className="flex flex-col gap-2">
-          <span className="-mt-8 grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-mist text-2xl font-bold text-brand-ink ring-4 ring-card">
+          <span className={cn("grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted text-2xl font-semibold text-brand-ink ring-4 ring-card", banner ? "-mt-8" : "mt-6")}>
             {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : (name || '?').charAt(0).toUpperCase()}
           </span>
           <h1 className="truncate text-2xl font-bold leading-tight">Tip {name}</h1>

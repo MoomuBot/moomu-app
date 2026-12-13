@@ -1,3 +1,4 @@
+import type { PlatformView } from './Platforms';
 // /app/announcements: what the bot says in chat when something happens, like
 // a follow or a raid. Pick a moment on the left, change its words on the
 // right; changes save a moment after typing stops. The rules match
@@ -41,6 +42,9 @@ function problem(info: Info, message: string) {
 }
 
 export function Announcements() {
+  const platforms = useView<PlatformView[]>('platforms');
+  const active = platforms.view?.filter(p => p.enabled && p.account && p.capabilities.chatSend) ?? [];
+  const usesTwitch = active.some(p => p.platform === 'twitch');
   const v = useView<View>('chat-alerts');
   const { can, channel } = useChannel();
   const showToast = useToast();
@@ -81,17 +85,29 @@ export function Announcements() {
   const status = state === 'saving' ? 'Saving' : state === 'waiting' ? 'Fix the message to save' : state === 'saved' ? 'Saved' : null;
 
   return (
-    <Page title="announcements" lead="What the bot says in your Twitch chat when something happens. What plays on stream is on the Alerts page."
+    <Page title="announcements" lead={<>Send a message in the chat where the event happened. For on-screen alerts, open <A className="text-brand-ink" href="/app/alerts">Alerts</A>.</>}
       actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
-      <Loading data={v.view && draft ? { view: v.view, s: draft } : undefined} error={v.error} retry={v.reload}>
+      <Loading data={platforms.view && v.view && draft ? { view: v.view, s: draft } : undefined} error={platforms.error || v.error} retry={platforms.error ? platforms.reload : v.reload}>
         {({ view, s }) => {
-          const groups = [...view.groups].sort((a, b) => rank(a.id) - rank(b.id));
+          // Keep all saved rules in the draft. Filter only the editor, matching
+          // other_platform_lines in moomu-core/src/chat_alerts.rs.
+          const groups = view.groups.map(g => {
+            const alerts = g.alerts.filter(a => usesTwitch || active.some(p =>
+              a.id === 'follow' ? p.capabilities.follows :
+              p.capabilities.subs && ['sub_1', 'resub_1', 'mass_1'].includes(a.id)
+            ));
+            if (!usesTwitch) {
+              const titles: Record<string,string> = { subs: 'New subscriptions and memberships', resubs: 'Renewals', mass: 'Gift subscriptions and memberships' };
+              return { ...g, alerts, title: titles[g.id] ?? g.title, desc: '' };
+            }
+            return { ...g, alerts };
+          }).filter(g => g.alerts.length).sort((a, b) => rank(a.id) - rank(b.id));
           const group = groups.find((g) => g.id === open) ?? groups[0];
           const pick = (id: string) => go(`${path}?open=${id}`, { replace: true });
           const onCount = (g: Group) => g.alerts.filter((a) => s.alerts[a.id]?.enabled).length;
           const setGroup = (g: Group, on: boolean) => setDraft({ ...s, alerts: Object.fromEntries(Object.entries(s.alerts).map(([k, a]) => [k, g.alerts.some((x) => x.id === k) ? { ...a, enabled: on } : a])) });
-          const wantsGrant = view.permission === 'missing' && groups.some((g) => view.needsGrant.includes(g.id) && g.alerts.some((a) => s.alerts[a.id]?.enabled));
-          if (!group) return <p className="text-sm text-muted-foreground">Nothing to set up here yet.</p>;
+          const wantsGrant = usesTwitch && view.permission === 'missing' && groups.some((g) => view.needsGrant.includes(g.id) && g.alerts.some((a) => s.alerts[a.id]?.enabled));
+          if (!group) return <p className="text-sm text-muted-foreground">Connect a channel with chat in <A href="/app/platforms" className="text-brand-ink">Connections</A> to set up announcements.</p>;
           return (
             <div className="flex flex-col gap-8">
               {wantsGrant && (
@@ -106,13 +122,11 @@ export function Announcements() {
                 <Choice label="Moment" value={group.id} onChange={pick} className="w-full lg:hidden" options={groups.map((g) => ({ value: g.id, label: name(g) }))} />
                 <nav aria-label="Moments" className="hidden flex-col gap-1 lg:flex">
                   {groups.map((g) => {
-                    const n = onCount(g);
                     return (
                       <button key={g.id} type="button" aria-current={g.id === group.id ? 'true' : undefined} onClick={() => pick(g.id)}
                         className={cn('flex min-h-11 items-center justify-between gap-4 rounded-2xl px-4 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
                           g.id === group.id && 'bg-foreground font-semibold text-background hover:bg-foreground')}>
                         <span className="truncate">{name(g)}</span>
-                        <span className={cn('shrink-0 text-xs', g.id === group.id ? 'text-background/70' : 'text-muted-foreground')}>{n === 0 ? 'Off' : n === g.alerts.length ? 'On' : `${n} of ${g.alerts.length}`}</span>
                       </button>
                     );
                   })}
@@ -127,15 +141,12 @@ export function Announcements() {
                   </div>
                   {group.alerts.map((a) => s.alerts[a.id] && (
                     <Message key={a.id} info={a} alert={s.alerts[a.id]} many={group.alerts.length > 1} ro={!can.edit}
-                      sender={view.sender.kind === 'moomu' ? 'MoomuBot' : channel.name}
+                      sender={usesTwitch && view.sender.kind === 'moomu' ? 'MoomuBot' : channel.name}
                       onChange={(p) => setDraft({ ...s, alerts: { ...s.alerts, [a.id]: { ...s.alerts[a.id], ...p } } })} />
                   ))}
                   <Extras group={group.id} s={s} ro={!can.edit} set={(p) => setDraft({ ...s, ...p })} />
                 </section>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Sent by {view.sender.kind === 'moomu' ? 'MoomuBot' : 'your own account'}. What plays on stream is on <A href="/app/alerts" className="font-semibold underline underline-offset-4">Alerts</A>.
-              </p>
             </div>
           );
         }}

@@ -5,7 +5,6 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { Drawer } from '@/components/motion/drawer';
-import { Mark } from '@/app/brand/platforms';
 import { cn } from '@/lib/utils';
 import { Choice } from '../kit';
 import type { UserLevel } from './types';
@@ -168,7 +167,7 @@ export function ChatPreview({ lines }: { lines: ChatLine[] }) {
         ? <p key={i} className="text-white/70">{l.note}</p>
         : (
           <p key={i} className="break-words">
-            {l.bot && <Mark brand="twitch" chip className="mr-2 inline-block size-4 align-[-2px]" title="Twitch" />}
+
             <span className={cn('font-semibold', l.bot ? 'text-mist-deep' : 'text-white/80')}>{l.name}</span>: {l.text}
           </p>
         ))}

@@ -10,7 +10,7 @@ import { Switch } from '@/components/motion/switch';
 import { Notice } from '@/app/ui/notice';
 import { useToast } from '@/app/toasts';
 import { useChannel } from '../channel';
-import { Choice, Setting, Settings } from '../kit';
+import { useEnabledPlatform, Choice, Setting, Settings } from '../kit';
 import { Section } from '../page';
 import { type Bot, mine, replaced, setBuiltin } from './Commands';
 import { Aliases, MessageBox, WaitChoice, WhoChoice } from './parts';
@@ -31,6 +31,7 @@ export function Chatbot({ bot }: { bot: Bot }) {
   const { view } = bot;
   const { can, channel, api } = useChannel();
   const showToast = useToast();
+  const usesTwitch = useEnabledPlatform('twitch');
   const ro = !can.edit;
   const b = view.builtins.find((x) => x.name === 'ask');
   const [busy, setBusy] = useState(false);
@@ -64,7 +65,7 @@ export function Chatbot({ bot }: { bot: Bot }) {
       <section className="flex flex-col gap-2 rounded-3xl bg-card p-6" aria-label="Where the chatbot stands">
         <p className="text-xl font-bold tracking-[-0.02em]">{state}</p>
         <p className="max-w-[60ch] text-sm leading-6 text-muted-foreground">
-          The bot answers questions in your Twitch chat with an AI. Answers stay short, know your channel's emotes, and go through your banned words.
+          Viewers can ask a question with !ask. Replies use your banned-word filters.
         </p>
       </section>
 
@@ -73,14 +74,14 @@ export function Chatbot({ bot }: { bot: Bot }) {
           <Setting title="The !ask command" desc={over ? 'Your own !ask command answers instead.' : `Viewers type ${b.usage}.`}>
             <Switch checked={m.enabled} disabled={ro} ariaLabel="!ask on or off" onCheckedChange={(on) => void setBuiltin(bot, b, { enabled: on }, `!ask ${on ? 'on' : 'off'}`)} />
           </Setting>
-          <Setting title="Replies and @-mentions"
+          {usesTwitch && <Setting title="Twitch replies and @-mentions"
             desc={view.sender.kind === 'streamer' ? `Only works while MoomuBot sends the replies. Right now they come from ${channel.name}.` : `When chat replies to ${login} or @-mentions it.`}>
             <Switch checked={chatbot.mentions} disabled={ro || busy} ariaLabel="Answer replies and @-mentions" onCheckedChange={(on) => void saveChatbot({ ...chatbot, mentions: on }, `Replies and @-mentions ${on ? 'on' : 'off'}`)} />
-          </Setting>
-          <Setting title="Who can use it" desc="For !ask, replies and mentions.">
+          </Setting>}
+          <Setting title="Who can use it" desc={usesTwitch ? "For !ask, replies and mentions." : "For !ask."}>
             <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => void setBuiltin(bot, b, { level }, 'Saved')} />
           </Setting>
-          <Setting title="Cooldown" desc="Shared by !ask, replies and mentions, for all of chat.">
+          <Setting title="Cooldown" desc={usesTwitch ? "Shared by !ask, replies and mentions." : "Time between questions in chat."}>
             <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => void setBuiltin(bot, b, { cooldown }, 'Saved')} />
           </Setting>
         </Settings>

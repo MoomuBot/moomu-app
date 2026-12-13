@@ -1,4 +1,6 @@
-# Every moomu.live element, mapped to beUI
+# Historical beUI component map
+
+This inventory predates the current rebuild. See [the design guide](DESIGN.md) for current direction.
 
 beUI piece names are files in github.com/starc007/ui-components
 (components/motion, components/charts, components/agents). "Custom" means beUI

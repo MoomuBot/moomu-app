@@ -1,10 +1,8 @@
 // The Alerts and Overlays pages: the list on one side, the picked one playing
 // big on the other, and what to do with it under the preview.
-import { marked } from '@/app/brand/platforms';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Pause, Play, Plus, SkipForward, Upload, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
-import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { go, useQuery } from '@/app/router';
@@ -44,12 +42,12 @@ export function Library({ alerts }: { alerts: boolean }) {
     <Page
       title={alerts ? 'alerts' : 'overlays'}
       lead={alerts
-        ? 'What plays on stream when someone follows, subs, cheers or raids. One alert shows at a time, from one OBS source.'
-        : 'Anything else on stream: chat, goals, your own HTML. Each overlay is its own OBS source.'}
+        ? 'Choose an active design. All alerts share one OBS browser source.'
+        : 'Add a separate OBS browser source for each chat, goal or custom widget.'}
       actions={can.edit && (
         <>
           <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
-            <Upload className="size-4" aria-hidden /> Bring in from StreamElements
+            <Upload className="size-4" aria-hidden /> Import from StreamElements
           </Button>
           <Button variant="primary" className="min-h-11" onClick={() => add(alerts ? NEW_ALERT : NEW_OVERLAY)}>
             <Plus className="size-4" aria-hidden /> {alerts ? 'New alert' : 'New overlay'}
@@ -139,7 +137,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
                   <span className="flex w-full items-center justify-between gap-2">
                     <span className="truncate font-semibold">{o.name}</span>
                     {alerts && o.id === live?.id && (
-                      <span className="shrink-0 text-xs font-semibold text-brand-ink">On stream</span>
+                      <span className="shrink-0 text-xs font-semibold text-brand-ink">Active</span>
                     )}
                   </span>
                   <span className="text-sm text-muted-foreground">{describe(o, o.id === pinned?.id)}</span>
@@ -148,25 +146,23 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
             );
           })}
         </ul>
-        <p className="mt-4 px-4 text-sm text-muted-foreground">{list.length} of {MAX_ITEMS} used, alerts and overlays together.</p>
+        {list.length >= MAX_ITEMS - 3 && <p className="mt-4 px-4 text-sm text-muted-foreground">{MAX_ITEMS - list.length} slots left for alerts and overlays.</p>}
       </nav>
 
       <div className="flex min-w-0 flex-col gap-6">
-        <Preview o={current} alerts={alerts} media={media} />
+        {link && <Setup link={link} alerts={alerts} />}
 
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 className="truncate text-2xl font-extrabold tracking-[-0.02em]">{current.name}</h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              {isLive ? 'This is the alert your OBS source plays.' : alerts ? 'Saved, but not the one on stream.' : 'Shows wherever its OBS source is.'}
-            </p>
+            {alerts && !isLive && <p className="mt-1 text-sm text-muted-foreground">Previewing an inactive design.</p>}
           </div>
           {can.edit && (
             <div className="flex flex-wrap gap-2">
               {alerts && !isLive && (
                 <Button variant="secondary" className="min-h-11" onClick={() => {
                   store.showOnStream(current.id);
-                  showToast({ title: `${current.name} plays on stream now`, description: 'Your OBS source switches over by itself.' });
+                  showToast({ title: `${current.name} is active`, description: 'Your alert source uses the new design automatically.' });
                 }}>
                   Show on stream
                 </Button>
@@ -182,7 +178,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
           )}
         </div>
 
-        {link && <Setup link={link} alerts={alerts} />}
+        <Preview o={current} alerts={alerts} media={media} />
       </div>
     </div>
   );
@@ -243,6 +239,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         onLoaded={() => {
           if (alerts) {
             if (playing && !reduce) playNext();
+            else if (reduce && order[0]) playKind(order[0].kind);
           } else if (o.builtin === 'chat') {
             // moomu chat has its own sample conversation.
             stage.current?.press('testChat');
@@ -258,7 +255,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
       <div className="flex flex-wrap items-center gap-2">
         {alerts ? (
           <>
-            <span className="mr-2 text-sm text-muted-foreground">Play</span>
+            <span className="mr-2 text-sm text-muted-foreground">Preview only</span>
             {order.map((e) => (
               <Button key={e.kind} variant="ghost" size="sm" className="min-h-11" onClick={() => { setPlaying(false); window.clearTimeout(timer.current); playKind(e.kind); }}>
                 {e.name}
@@ -323,7 +320,7 @@ function Setup({ link, alerts }: { link: string; alerts: boolean }) {
     </div>
   );
   return (
-    <BouncyAccordion items={[{ id: 'obs', title: marked('Add it to OBS'), description: steps }]} collapsible defaultValue={null} />
+    <details className="source-setup"><summary>Add to OBS</summary>{steps}</details>
   );
 }
 
@@ -349,24 +346,21 @@ function QueueBar() {
 
   const waiting = queue.queued;
   const where = queue.overlaysConnected;
-  const line = where === 0
-    ? 'Your alert source isn’t open in OBS, so alerts wait until it is.'
-    : queue.paused
-      ? `Alerts are paused${waiting ? `, ${waiting} waiting` : ''}.`
-      : queue.playing !== null
-        ? `One alert on screen${waiting ? `, ${waiting} waiting` : ''}.`
-        : 'Nothing playing. New alerts show as they come in.';
+  const line = queue.paused
+    ? 'Alerts paused'
+    : !where ? 'Open your alert source in OBS to play alerts'
+    : queue.playing !== null ? 'Playing an alert' : 'Alert source connected';
 
   return (
     <div className="flex flex-col gap-4 rounded-2xl bg-muted px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
       <p className="text-sm leading-6" role="status">
-        {line}
+        {line}{waiting > 0 && ` · ${waiting} waiting`}
         {queue.muted && ' Sounds are off.'}
       </p>
       {can.moderate && (
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" className="min-h-11" disabled={!!busy}
-            onClick={() => act(queue.paused ? 'resume' : 'pause', queue.paused ? 'Alerts are playing again' : 'Alerts paused. New ones wait.')}>
+            onClick={() => act(queue.paused ? 'resume' : 'pause', queue.paused ? 'Alert queue resumed' : 'Alerts paused. New ones wait.')}>
             {queue.paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
             {queue.paused ? 'Resume' : 'Pause'}
           </Button>

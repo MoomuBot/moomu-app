@@ -3,20 +3,21 @@
 // one; the one the channel was made with stays linked while the account does.
 import { useEffect, useState } from 'react';
 import { Check, ExternalLink, Minus } from 'lucide-react';
-import { Button } from '@/components/motion/button/base';
+import { Problem } from '@/app/api';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
 import { BRANDS, Mark } from '@/app/brand/platforms';
 import { useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { num, useView } from '../kit';
+import { useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 
 type P = 'kick' | 'twitch' | 'youtube';
 interface Caps { chatRead: boolean; chatSend: boolean; follows: boolean; subs: boolean; tips: boolean; raids: boolean; redemptions: boolean; moderation: boolean; liveStatus: boolean }
 interface Account { id: string; login: string; name: string; avatar: string; url: string; linkedAt: number; live: boolean; followers?: number; needsRelink: boolean }
-interface PlatformView { platform: P; label: string; ready: boolean; capabilities: Caps; canEditTitle?: boolean; home?: boolean; account?: Account; enabled: boolean }
+export interface PlatformView { platform: P; label: string; ready: boolean; capabilities: Caps; canEditTitle?: boolean; home?: boolean; account?: Account; enabled: boolean }
 
 const ROWS: { key: keyof Caps; label: string }[] = [
   { key: 'chatRead', label: 'Chat in Activity and overlays' },
@@ -44,7 +45,7 @@ const FAIL: Record<string, string> = {
   grant: 'sign-in expired or was already used. Link again.',
   profile: 'signed in, but moomu couldn’t read the account. Try again.',
   channel: 'didn’t link because the channel wasn’t found. Try again.',
-  events: 'is linked, but its events didn’t start. Press Check again.',
+  events: 'is linked, but its events didn’t start. Review the connection below.',
   signin: 'didn’t finish signing in. Try again.',
   scopes: 'didn’t give every permission moomu needs. Link again and allow all of them.',
   taken: 'account already has its own moomu account, so it can’t be linked here.',
@@ -78,18 +79,20 @@ export function Platforms() {
     if (v.view && focus) document.getElementById(`pf-${focus}`)?.scrollIntoView({ block: 'center' });
   }, [v.view, focus]);
 
-  const active = v.view?.filter((p) => p.account && !p.account.needsRelink && p.enabled).length;
   return (
-    <Page title="platforms" lead={active === undefined ? 'Where moomu works for you.' : active === 0 ? 'Link a platform to bring its chat and alerts into moomu.' : `moomu is working on ${active} of ${v.view?.length} platforms.`}>
+    <Page title="Connections">
       <Loading data={v.view} error={v.error} retry={v.reload}>
-        {(view) => (
+        {(items) => {
+          const view = [...items].sort((a,b) => a.label.localeCompare(b.label));
+          return (
           <div className="flex flex-col gap-8">
             <ul className="flex flex-col gap-2">
               {view.map((p) => <Row key={p.platform} p={p} focus={focus === p.platform} wantsEdits={focus === p.platform && wantsEdits} setView={(n) => v.set(() => n)} />)}
             </ul>
-            <Matrix view={view} />
+            {view.some(p=>p.platform === 'twitch' && p.account && !p.account.needsRelink && p.enabled) && <EventRepair />}
+            <details className="feature-guide"><summary>Compare platform features</summary><Matrix view={view}/></details>
           </div>
-        )}
+        ); }}
       </Loading>
     </Page>
   );
@@ -128,9 +131,9 @@ function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolea
   const status = off ? `Switched off. moomu ignores ${p.label} and posts nothing there until you switch it back on.`
     : relink ? `${p.label} signed moomu out. Link it again to keep it working.`
     : wantsEdits && canAllowEdits ? 'Allow title edits so moomu Control can change your Kick title and category.'
-    : focus && !a && p.ready ? `Link ${p.label} here once, and moomu Chat and moomu Control stay signed in through moomu.`
-    : a ? [a.live ? 'Live now' : '', a.followers != null ? `${num(a.followers)} followers` : '', p.home ? `${channel.name} started with this account` : ''].filter(Boolean).join(' · ')
-    : !p.ready ? 'Can’t be linked right now.'
+    : focus && !a && p.ready ? `Link ${p.label} for Chat and Control.`
+    : a ? (p.home && can.own ? 'You can disable this connection, but it cannot be unlinked.' : '')
+    : !p.ready ? 'Connection unavailable.'
     : ABOUT[p.platform];
 
   return (
@@ -147,7 +150,7 @@ function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolea
               </a>
             )}
           </p>
-          <p className={cn('text-sm leading-5', relink ? 'text-danger' : 'opacity-75')}>{status || 'Linked'}</p>
+          {status && <p className={cn('text-sm leading-5', relink ? 'text-danger' : 'opacity-75')}>{status}</p>}
         </div>
       </div>
       {can.own && (
@@ -167,7 +170,7 @@ function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolea
 /** What works where, as each platform's API allows it. */
 function Matrix({ view }: { view: PlatformView[] }) {
   return (
-    <Section title="What works where" lead="Each platform decides what apps may do. A dash means it doesn’t offer that yet.">
+    <Section title="What works where" lead="A check marks features available in moomu.">
       <div className="overflow-x-auto rounded-3xl bg-card">
         <table className="w-full min-w-[28rem] border-collapse text-sm">
           <thead>
@@ -198,4 +201,48 @@ function Matrix({ view }: { view: PlatformView[] }) {
       </div>
     </Section>
   );
+}
+
+
+// Only surface a fault with a recovery action. An unavailable check says nothing
+// about event delivery, so keep it distinct from a confirmed subscription gap.
+interface EventStatus { linked?: boolean; features: { feature: string; on: boolean; problems: string[] }[] }
+function EventRepair() {
+  const { api, can } = useChannel();
+  const [issue, setIssue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [unknown, setUnknown] = useState(false);
+  const [renew, setRenew] = useState(false);
+  const toast = useToast();
+  function inspect(state: EventStatus) {
+    const missing = state.features.filter(f=>!f.on);
+    const problem = state.linked !== false && missing.length ? 'Some Twitch events may be missing from Activity. Restore delivery to receive new events.' : '';
+    setIssue(problem);
+    return problem;
+  }
+  useEffect(() => {
+    let current=true;
+    if (can.edit) api.get<EventStatus>('twitch').then(state=>{ if(current) inspect(state); },()=>{ if (current) { setUnknown(true); setIssue('Could not check Twitch event delivery.'); } });
+    return ()=>{current=false;};
+  }, [api,can.edit]);
+  if (!can.edit || !issue) return null;
+  async function repair() {
+    setBusy(true);
+    try {
+      if (unknown) {
+        inspect(await api.get<EventStatus>('twitch'));
+        setUnknown(false);
+        return;
+      }
+      if (!inspect(await api.post<EventStatus>('twitch/subscribe'))) toast({title:'Event subscriptions updated'});
+    } catch (e) {
+      if (e instanceof Problem && e.status===409 && (e.body as {needsSignIn?:boolean})?.needsSignIn) setRenew(true);
+      else toast({title: unknown ? 'Could not check event delivery' : 'Could not restore event delivery',status:'error',description:(e as Error).message});
+    } finally { setBusy(false); }
+  }
+  return <div className="flex flex-wrap items-center gap-3 text-sm" role="status">
+    <p>{issue}</p>
+    {renew ? can.own ? <ButtonLink href="/auth/twitch/start?next=/app/platforms">Reconnect Twitch</ButtonLink> : 'The owner needs to reconnect Twitch.' :
+      <Button variant="secondary" disabled={busy} onClick={repair}>{busy ? 'Please wait…' : unknown ? 'Check again' : 'Restore event subscriptions'}</Button>}
+  </div>;
 }

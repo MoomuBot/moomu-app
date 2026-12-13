@@ -51,8 +51,10 @@ export function interceptLinks() {
     const a = (e.target as Element | null)?.closest?.('a');
     if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
     if (SERVER_PATHS.test(a.pathname)) return;
+    if (a.hash && a.pathname === location.pathname && a.search === location.search) return;
     e.preventDefault();
     go(a.pathname + a.search + a.hash);
-    if (!a.hash) scrollTo(0, 0);
+    if (a.hash) requestAnimationFrame(() => document.getElementById(a.hash.slice(1))?.scrollIntoView());
+    else scrollTo(0, 0);
   });
 }

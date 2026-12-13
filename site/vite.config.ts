@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -8,7 +9,19 @@ import { defineConfig } from 'vite';
 const worker = 'http://localhost:8787';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), {
+    name: 'shared-interface-fonts',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url === '/fonts/inter-latin-wght.woff2' || req.url === '/fonts/geist-mono-wght.woff2') {
+          res.setHeader('Content-Type', 'font/woff2');
+          res.end(readFileSync(new URL('../workers/edge/static' + req.url, import.meta.url)));
+          return;
+        }
+        next();
+      });
+    },
+  }],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -31,6 +44,7 @@ export default defineConfig({
       },
     },
   },
+  // In production the Worker already serves these fonts to the overlay.
   server: {
     proxy: {
       '/v1': { target: worker, ws: true },

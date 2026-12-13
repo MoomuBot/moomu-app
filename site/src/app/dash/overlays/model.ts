@@ -103,9 +103,9 @@ export function pinnedAlert(list: Overlay[]) {
 }
 
 export function describe(o: Overlay, pinned: boolean) {
-  if (pinned) return 'moomu’s alert, always here';
+  if (pinned) return 'Built-in alert';
   if (isMoomus(o)) return o.builtin === 'chat' ? 'moomu chat' : 'moomu design';
-  return 'Your code';
+  return 'Custom design';
 }
 
 export const newId = () => 'o' + Math.random().toString(36).slice(2, 9);
@@ -146,7 +146,7 @@ export const EVENTS: { kind: Kind; name: string; unit?: string; words?: string; 
   { kind: 'follow', name: 'Follows', words: 'textFollow', said: 'just followed' },
   { kind: 'subscriber', name: 'Subs', words: 'textSub', said: 'subscribed', message: true },
   { kind: 'communityGift', name: 'Gifted subs', unit: 'subs', words: 'textGift', said: 'gifted' },
-  { kind: 'cheer', name: 'Bits and Kicks', unit: 'bits', words: 'textCheer', said: 'cheered', message: true },
+  { kind: 'cheer', name: 'Bits, Kicks and Jewels', unit: 'units', words: 'textCheer', said: 'cheered', message: true },
   { kind: 'raid', name: 'Raids', unit: 'viewers', words: 'textRaid', said: 'is raiding' },
   { kind: 'tip', name: 'Tips', unit: '', words: 'textTip', said: 'sent a tip', message: true },
   { kind: 'charity', name: 'Charity', unit: '', words: 'textCharity', said: 'donated to charity', message: true },
@@ -158,7 +158,7 @@ const person = (name: string, id: string) => ({ id, login: name.toLowerCase(), d
 let sampleSeq = 2_000_000;
 
 export function sample(kind: string): Record<string, unknown> {
-  const base = { seq: ++sampleSeq, receivedAt: Date.now(), kind, platform: 'twitch' };
+  const base = { seq: ++sampleSeq, receivedAt: Date.now(), kind, platform: 'moomu' };
   switch (kind) {
     case 'follow': return { ...base, actor: person('Pebble', '1') };
     case 'subscriber': return { ...base, actor: person('Saffron', '2'), amount: 4, message: 'four months, still here' };
@@ -203,7 +203,7 @@ export const TESTS: { kind: Kind; label: string; name: string; amount?: number; 
   { kind: 'follow', label: 'Follow', name: 'Pebble' },
   { kind: 'subscriber', label: 'Sub', name: 'Saffron', amount: 4, message: 'four months, still here' },
   { kind: 'communityGift', label: 'Gifted subs', name: 'Gusto', amount: 10 },
-  { kind: 'cheer', label: 'Bits', name: 'Fig', amount: 1000, message: 'that save was ridiculous' },
+  { kind: 'cheer', label: 'Cheer', name: 'Fig', amount: 1000, message: 'that save was ridiculous' },
   { kind: 'raid', label: 'Raid', name: 'Comet', amount: 64 },
   { kind: 'tip', label: 'Tip', name: 'Marlo', amount: 15, message: 'snacks are on me' },
 ];

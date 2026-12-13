@@ -1,55 +1,36 @@
-# moomu web design
+# Moomu web design
 
-The website and dashboard at moomu.live, rebuilt from scratch on beUI
-(github.com/starc007/ui-components). Nothing from the retired design is used.
-Stream overlays and alerts are out of scope.
+Moomu helps creators run a show while paying attention to their audience. A viewer following a link from chat should land in the creator’s world. A streamer during a live show should be able to act quickly. Those are different design jobs.
 
-## Signature
+## Public site
 
-The brand field: moomu's blue-to-mist backdrop, drawn live with beUI's
-`ShaderBackground` (mesh gradient, brand colours only), with the antenna
-creature large and cut off by the field's bottom edge. It appears once per
-page at most (landing hero, sign-in panel). Everything else stays quiet so the
-field carries the brand.
+The home page has one statement, the existing wordmark, a cobalt-glass interpretation of the antenna mascot and a lime primary action. Use black, large type, generous space and a clear reading order. The next section shows Chat and Control at actual desktop proportions. Use real release captures. Keep the app switch and enlargement functional. Put prerequisites, destinations and migration limits near their actions.
 
-Noted exception: a moving mesh gradient is normally off-limits. It is used here
-because it is the brand's own backdrop (see the official backgrounds) and Josh
-asked for beUI backgrounds. It freezes under prefers-reduced-motion.
+The references informed four decisions.
 
-## Type
+- [Linear](https://linear.app/) gives product imagery room to tell the story. Use short headings and real interface detail.
+- [Vercel](https://vercel.com/) gives type, alignment and negative space much of the work. Use one clear starting action.
+- [Framer](https://www.framer.com/) uses creative work as evidence. Show the output a creator can actually use.
+- [Raycast](https://www.raycast.com/) makes a desktop product tangible. Use real windows and show what a shortcut or action does.
 
-Plus Jakarta Sans (variable, 200 to 800), self-hosted from /fonts.
+## Channel pages
 
-| Role | Size / line | Weight | Notes |
-| --- | --- | --- | --- |
-| Display | 48 / 72px, 1.02 | 800 | lowercase, -0.035em, echoes the wordmark |
-| Heading | 36px, 1.25 | 800 | lowercase sentence, -0.03em |
-| Body large | 18px / 32px | 400 | |
-| Body | 16px / 28px | 400 | |
-| Small | 14px / 24px | 500 | labels, hints |
+The name, bio, destination and support action belong together. Keep the creator visible across rewards, songs, games, leaderboards, commands and chat stats. The channel uses a dark canvas with warm highlights. The illustrated mountain cover is shared fallback art. The existing API's banner can contain offline messaging. Show it only while offline and fall back when the image fails. Owners can override it in Settings → Channel cover. A custom upload stays in place while live and offline.
 
-## Colour tokens (light / dark)
+Show a direct watch link for one destination. If there are several, list live destinations first and alphabetize within each group. Only show a song during playback. A reward shortcut copies the actual command and explains any message it requires. The store handles detailed limits and balance lookup. Hide unavailable features and never fill an empty channel with sample data.
 
-| Token | Light | Dark | Use |
-| --- | --- | --- | --- |
-| background | #EEF2EE mist | #000000 | page |
-| foreground | #000000 | #F4F7F4 | text |
-| card | #FFFFFF | #101211 | raised surfaces |
-| muted | #E2EAE4 | #1B1E1C | quiet fills |
-| primary | #000000 on #BBF714 text | #BBF714 on #000000 text | the one primary action per view |
-| blue (brand) | #1129D3 | #9DB0FF as brand-ink | brand field, links, focus, selection |
-| danger / success / warning | #C4261D / #12804A / #9A5B00 | #FF6B5E / #4FD38C / #F5B740 | status only |
+## Dashboard
 
-Lime appears only on the primary action and text selection.
+Use Inter for the interface and Geist Mono for commands, values that benefit from alignment, and keyboard shortcuts. Keep light and dark backgrounds neutral. Blue marks selected navigation and primary actions. Group related controls with space, headings and subtle changes in tone. Keep visible focus styles. Reserve borders for meaningful boundaries such as text inputs and dense rows.
 
-## Spacing
+Home is for recent events, channels in use, setup shortcuts and faults a person can resolve. Activity owns history and replay. Analytics owns comparisons. The editor distinguishes local preview, testing in OBS and making a design active. The command palette follows the navigation vocabulary and includes deep links. On phones use a dismissible drawer and keep account and channel context visible.
 
-4 / 8 / 16 / 24 / 32px. Section padding uses 64 / 128px (multiples of 32) so
-long pages have room to breathe.
+## Before adding anything
 
-## Shape and motion
+1. Who needs it, when, and what will they do differently?
+2. What data proves the statement? Show a queued event as queued. A browser source connection cannot confirm the scene is visible.
+3. Can they act? Keep setup and recovery next to the feature, scoped to the selected channel and the person’s role. A healthy subscription needs no status grid.
+4. Is the unit valid? Never sum Bits, Kicks and Jewels into one currency or rank. Compare like periods only. Avoid empty charts and fabricated adoption claims.
+5. Test Kick, Twitch and YouTube independently, plus multiple linked channels and a mismatched sign-in identity. Preserve real platform constraints and avoid global defaults based on the account that signed in first.
 
-beUI defaults: pill buttons, 24px card radius, no outlines as decoration.
-Targets are at least 44px high. One motion moment per page (the field, plus
-the headline's word reveal on the landing page). All beUI motion honours
-reduced motion.
+Run `npm run build:site` and `node site/tools/platforms.mjs` with playwright-core and a local Chromium installation to exercise the main paths with fixtures.

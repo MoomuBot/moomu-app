@@ -42,7 +42,7 @@ interface DiscordView {
   youtube: string | null; videoError: string | null;
 }
 
-const ORDER: DP[] = ['twitch', 'kick', 'youtube'];
+const ORDER: DP[] = ['kick', 'twitch', 'youtube'];
 const vars = (list: string[]) => list.map((v) => ({ v, what: VAR_WHAT[v] ?? v }));
 const VAR_WHAT: Record<string, string> = {
   '{name}': 'Your name', '{title}': 'The stream or video title', '{category}': 'What you’re playing',
@@ -366,7 +366,7 @@ function Videos({ view, s, set, setView }: Part & { setView: (v: DiscordView) =>
   return (
     <>
       <OnSwitch title="Post each new YouTube video" desc="moomu looks for new uploads every 15 minutes. Older videos are never posted, and live streams stay with the go-live post." on={on} onChange={(videos) => set({ videos })} />
-      {!view.youtube && <Notice>Link YouTube on <A href="/app/platforms" className="font-semibold underline underline-offset-4">Platforms</A> first, then new videos can be posted here.</Notice>}
+      {!view.youtube && <Notice>Link YouTube on <A href="/app/platforms" className="font-semibold underline underline-offset-4">Connections</A> first, then new videos can be posted here.</Notice>}
       <fieldset disabled={!on} className={cn('flex flex-col gap-8', !on && 'opacity-60')}>
         <Section title="Where it goes">
           <Settings>
@@ -418,7 +418,7 @@ function listOf(names: string[]) {
 }
 function fill(t: string, name: string, platforms: string[], duration = '') {
   return t.replaceAll('{name}', name).replaceAll('{title}', EXAMPLE.title).replaceAll('{category}', EXAMPLE.category)
-    .replaceAll('{platforms}', listOf(platforms)).replaceAll('{link}', 'twitch.tv/…').replaceAll('{duration}', duration)
+    .replaceAll('{platforms}', listOf(platforms)).replaceAll('{link}', platforms.length === 1 ? ({ Kick: 'kick.com/…', Twitch: 'twitch.tv/…', YouTube: 'youtube.com/…' } as Record<string,string>)[platforms[0]] ?? 'Stream link' : 'Stream link').replaceAll('{duration}', duration)
     .split(/\s+/).filter(Boolean).join(' ');
 }
 function pingOf(roles: Role[], mention: Mention, role: string, custom: string) {
@@ -449,7 +449,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
   const showPing = (stage === 'live' || stage === 'video' || (stage === 'ended' && !s.ended)) && ping;
 
   return (
-    <figure className="flex flex-col gap-2 lg:sticky lg:top-4">
+    <figure className="flex flex-col gap-2 lg:sticky lg:top-20">
       <div className="rounded-3xl bg-[#313338] p-4 text-[15px] leading-[1.375] text-[#dbdee1]" aria-label="Preview of the Discord post">
         {off ? (
           <p className="p-4 text-center text-[#b5bac1]">
@@ -482,7 +482,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
                   <p className="mt-2 text-xs text-[#949ba4]">{s.videoFooter || 'New on YouTube'} · Today at {time}</p>
                 </> : stage === 'recap' ? <>
                   <p className="mt-2 font-semibold text-white">{s.recapTitle || 'Stream recap'}</p>
-                  <p className="text-sm">{EXAMPLE.took} on {listOf(labels) || 'Twitch'} · {EXAMPLE.category}</p>
+                  <p className="text-sm">{EXAMPLE.took} on {listOf(labels) || 'your channel'} · {EXAMPLE.category}</p>
                   <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
                     {[['Peak viewers', '128'], ['New followers', '24'], ['New subs', '6'], ['Chat messages', '1,912'], ['Chatters', '87'], ['Raids', '1']].map(([k, v]) => (
                       <div key={k}><dt className="font-semibold text-white">{k}</dt><dd>{v}</dd></div>
@@ -494,7 +494,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
                 </> : <>
                   {headline && <p className={cn('mt-2 font-semibold', ended ? 'text-white' : 'text-[#00a8fc]')}>{headline}</p>}
                   {ended
-                    ? <p className="text-sm">{fill(s.endedDescription || 'Streamed for {duration} on {platforms}', channel.name, labels.length ? labels : ['Twitch'], EXAMPLE.took)}</p>
+                    ? <p className="text-sm">{fill(s.endedDescription || 'Streamed for {duration} on {platforms}', channel.name, labels.length ? labels : ['your channel'], EXAMPLE.took)}</p>
                     : <>
                       <p className="text-sm">{EXAMPLE.category}</p>
                       <p className="mt-2 text-sm font-semibold text-white">{s.watchLabel || 'Watch on'}</p>

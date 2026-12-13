@@ -9,7 +9,7 @@ interface Songs { enabled: boolean; who: string; current: Song | null; queue: So
 
 const WHO: Record<string, string> = { everyone: 'Anyone', followers: 'Followers', subscriber: 'Subscribers', vip: 'VIPs', moderator: 'Moderators' };
 
-export function Songs({ login, name }: { login: string; name: string }) {
+export function useSongs(login: string) {
   const [data, setData] = useState<Load<Songs>>(null);
   useEffect(() => {
     let live = true;
@@ -20,6 +20,11 @@ export function Songs({ login, name }: { login: string; name: string }) {
     return () => { live = false; clearInterval(t); };
   }, [login]);
 
+  return data;
+}
+
+export function Songs({ login, name }: { login: string; name: string }) {
+  const data = useSongs(login);
   if (data === null) return <Waiting label="Loading the songs" />;
   if (!ready(data)) return <Missing title="No songs" lead="We couldn’t load the song queue. Refresh to try again." />;
   if (!data.enabled) return <Empty>{name} isn’t taking song requests right now.</Empty>;
@@ -54,16 +59,16 @@ function Playing({ s }: { s: Songs }) {
   const total = c.durationS * 1000;
   const shown = Math.min(pos, total || pos);
   return (
-    <section className="flex flex-col gap-4 rounded-[2rem] bg-blue p-6 text-white sm:p-8">
-      <p className="text-sm font-semibold uppercase tracking-wider text-white/80">{s.playing ? 'Playing now' : 'Paused'}</p>
+    <section className="flex flex-col gap-4 song-now rounded-xl bg-foreground p-6 text-background sm:p-8">
+      <p className="text-sm font-semibold uppercase tracking-wider text-background/80">{s.playing ? 'Playing now' : 'Paused'}</p>
       <div className="min-w-0">
         <a href={songLink(c)} target="_blank" rel="noreferrer" className="block text-2xl font-extrabold tracking-tight hover:underline sm:text-3xl">{c.title}</a>
-        <p className="mt-1 text-white/80">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
+        <p className="mt-1 text-background/80">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="flex items-center gap-4 font-mono text-sm tabular-nums">
         <span>{clock(shown / 1000)}</span>
-        <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/25" role="progressbar" aria-label="Song progress" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={shown}>
-          <div className="h-full rounded-full bg-white" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-background/25" role="progressbar" aria-label="Song progress" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={shown}>
+          <div className="h-full rounded-full bg-background" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
         </div>
         <span>{total ? clock(total / 1000) : '-'}</span>
       </div>

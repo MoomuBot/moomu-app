@@ -4,30 +4,31 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { Button, ButtonLink } from '@/components/motion/button/base';
+import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
-import { call, Problem } from '@/app/api';
+import { call } from '@/app/api';
 import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Avatar } from '@/app/ui/avatar';
-import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { Choice, Setting, Settings as Rows } from '../kit';
 import { Page, Section } from '../page';
 import { Security } from './Security';
+import { ChannelBackground } from './ChannelBackground';
 import { Team } from './Team';
 import { Import } from './Import';
 
 const SECTIONS = [
-  { id: 'account', label: 'Account', group: 'You', lead: 'Who you’re signed in as, and leaving moomu.' },
-  { id: 'security', label: 'Sign-in & security', group: 'You', lead: 'Every way into your moomu, and two-factor.' },
+  { id: 'account', label: 'Account', group: 'You', lead: '' },
+  { id: 'security', label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
   { id: 'apps', label: 'Connected apps', group: 'You', lead: 'moomu Chat, moomu Control, the Stream Deck plugin and anything else signed in as you.' },
   { id: 'appearance', label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
+  { id: 'cover', label: 'Channel cover', group: 'Channel', lead: 'Choose the background viewers see on your public channel and its community pages.', owner: true },
   { id: 'team', label: 'Team', group: 'Channel', lead: 'People who help run your channel, and what each may change.', owner: true },
-  { id: 'import', label: 'Import', group: 'Channel', lead: 'Bring commands, timers, points and more over from the bot you used before.', owner: true },
+  { id: 'import', label: 'Import data', group: 'Channel', lead: 'Bring commands, timers, points and more over from the bot you used before.', owner: true },
 ] as const;
 type Id = (typeof SECTIONS)[number]['id'];
 
@@ -40,9 +41,10 @@ export function Settings() {
   const pick = (id: Id) => go(id === 'account' ? path : `${path}?section=${id}`, { replace: true });
 
   return (
-    <Page title="settings">
+    <Page title="Settings">
+      {asked === 'import' && !can.own && <p role="status">Only the channel owner can import from another bot.</p>}
       <div className="grid items-start gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="hidden flex-col gap-4 lg:sticky lg:top-4 lg:flex">
+        <nav aria-label="Settings sections" className="hidden flex-col gap-4 lg:sticky lg:top-20 lg:flex">
           {['You', 'Channel'].map((g) => {
             const items = list.filter((s) => s.group === g);
             if (!items.length) return null;
@@ -52,7 +54,7 @@ export function Settings() {
                 {items.map((s) => (
                   <button key={s.id} type="button" aria-current={s.id === current.id ? 'page' : undefined} onClick={() => pick(s.id)}
                     className={cn('flex min-h-11 items-center rounded-full px-4 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-                      s.id === current.id ? 'bg-foreground text-background' : 'hover:bg-muted')}>
+                      s.id === current.id ? 'bg-muted text-brand-ink' : 'hover:bg-muted')}>
                     {s.label}
                   </button>
                 ))}
@@ -63,15 +65,16 @@ export function Settings() {
         <div className="flex min-w-0 flex-col gap-8">
           <Choice<Id> label="Settings section" value={current.id} className="w-full lg:hidden" onChange={pick}
             options={list.map((s) => ({ value: s.id, label: s.label }))} />
-          <header>
+          {current.id !== 'account' && <header>
             <h2 className="text-2xl font-bold">{current.label}</h2>
-            <p className="mt-1 max-w-[60ch] text-base leading-6 text-muted-foreground">{current.lead}</p>
-          </header>
+            {current.lead && <p className="mt-1 max-w-[60ch] text-base leading-6 text-muted-foreground">{current.lead}</p>}
+          </header>}
           <div key={current.id} className="flex flex-col gap-8">
             {current.id === 'account' && <Account />}
             {current.id === 'security' && <Security />}
             {current.id === 'apps' && <Apps />}
             {current.id === 'appearance' && <Appearance />}
+            {current.id === 'cover' && <ChannelBackground />}
             {current.id === 'team' && <Team />}
             {current.id === 'import' && <Import />}
           </div>
@@ -83,16 +86,13 @@ export function Settings() {
 
 /* ------------------------------------------------------------- Account */
 
-const FEATURES: Record<string, string> = { follows: 'Follows', subs: 'Subs', cheers: 'Bits', chat: 'Chat', raids: 'Raids', stream: 'Going live', chatAlerts: 'Chat alerts' };
-interface Feature { feature: string; on: boolean; problems: string[] }
-
 function Account() {
   const { me, can } = useChannel();
   return (
     <>
-      <Section title="Signed in as">
+      <Section title="Sign-in methods">
         <ul className="flex flex-col gap-2">
-          {me.identities.map((i) => (
+          {[...me.identities].sort((a,b) => a.platform.localeCompare(b.platform)).map((i) => (
             <li key={`${i.platform}:${i.id}`} className="flex items-center gap-4 rounded-3xl bg-mist p-4 dark:bg-muted">
               <Avatar src={i.avatar} name={i.displayName || i.login} size={44} />
               <div className="min-w-0 flex-1">
@@ -105,65 +105,10 @@ function Account() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">Add or remove ways in under <A href="/app/settings?section=security" className="font-semibold underline underline-offset-4">Sign-in &amp; security</A>.</p>
+        <p className="text-sm text-muted-foreground">Manage how you sign in under <A href="/app/settings?section=security" className="font-semibold underline underline-offset-4">Sign-in &amp; security</A>.</p>
       </Section>
-      <TwitchEvents />
       {can.own && <DeleteAccount />}
     </>
-  );
-}
-
-function TwitchEvents() {
-  const { api, can, channel } = useChannel();
-  const showToast = useToast();
-  const [features, setFeatures] = useState<Feature[] | null>(null);
-  const [linked, setLinked] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [needsSignIn, setNeedsSignIn] = useState(false);
-
-  useEffect(() => {
-    api.get<{ features: Feature[]; linked?: boolean }>('twitch').then((r) => { setFeatures(r.features); setLinked(r.linked !== false); }, () => setFailed(true));
-  }, [api]);
-
-  const turnOn = async () => {
-    setBusy(true);
-    try {
-      setFeatures((await api.post<{ features: Feature[] }>('twitch/subscribe')).features);
-      setFailed(false);
-      showToast({ title: 'Twitch events are on', status: 'success' });
-    } catch (x) {
-      if (x instanceof Problem && x.status === 409 && (x.body as { needsSignIn?: boolean } | undefined)?.needsSignIn) setNeedsSignIn(true);
-      else showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!linked) return null;
-  const off = features?.filter((f) => !f.on) ?? [];
-  const fix = (off.length > 0 || failed) && can.edit;
-  return (
-    <Section title="Twitch events"
-      lead={features ? (off.length ? `${off.length} not reaching moomu.` : 'Everything reaches moomu.') : failed ? 'moomu couldn’t check with Twitch just now. Events still arrive.' : 'Checking with Twitch.'}
-      actions={fix && !(needsSignIn && !can.own) ? (needsSignIn
-        ? <ButtonLink href="/auth/twitch/start" variant="primary" className="min-h-11">Sign in to Twitch again</ButtonLink>
-        : <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void turnOn()}>{busy ? 'Turning on' : 'Turn on again'}</Button>) : undefined}>
-      {needsSignIn && <Notice>{can.own ? 'Twitch says moomu no longer has permission. Sign in again to turn these back on.' : `Twitch says moomu no longer has permission. ${channel.name} can sign in again to turn these back on.`}</Notice>}
-      {features && (
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {features.map((f) => (
-            <li key={f.feature} className="flex items-start justify-between gap-4 rounded-2xl bg-mist p-4 dark:bg-muted">
-              <div>
-                <p className="font-medium">{FEATURES[f.feature] ?? f.feature}</p>
-                {f.problems.length > 0 && <p className="text-sm text-muted-foreground">{f.problems.join(' ')}</p>}
-              </div>
-              <span className={cn('rounded-full px-2 text-xs font-semibold leading-5', f.on ? 'bg-foreground text-background' : 'bg-danger/10 text-danger')}>{f.on ? 'On' : 'Off'}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
   );
 }
 
@@ -231,7 +176,7 @@ function Apps() {
     }
   };
   return (
-    <Section title="Signed in as you" lead={<>To add one, sign in from the app and enter its code at <A href="/device" className="font-semibold underline underline-offset-4">{location.host}/device</A>.</>}>
+    <Section title="Devices and apps" lead={<>To add one, sign in from the app and enter its code at <A href="/device" className="font-semibold underline underline-offset-4">{location.host}/device</A>.</>}>
       {apps === null ? <p className="text-sm text-muted-foreground">Loading</p> : apps.length === 0 ? (
         <p className="text-sm text-muted-foreground">No apps yet. Apps you connect show up here, and you can sign them out any time.</p>
       ) : (

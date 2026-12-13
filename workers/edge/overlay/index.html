@@ -173,9 +173,10 @@
     follow: 'New follower', subscriber: 'New subscriber', giftedSub: 'Gifted sub',
     communityGift: 'Gifted subs', cheer: 'Cheer', tip: 'Tip', redemption: 'Redemption', raid: 'Raid',
   };
+  const cheerUnit = (e) => e.currency === 'kicks' ? 'Kicks' : e.currency === 'jewels' ? 'Jewels' : 'Bits';
   const oldDetail = (e) => {
     switch (e.kind) {
-      case 'cheer': return `${e.amount} bits`;
+      case 'cheer': return `${e.amount} ${cheerUnit(e)}`;
       case 'raid': return `with ${e.amount} viewers`;
       case 'communityGift': return `gave ${e.amount} subs`;
       case 'subscriber': return e.amount ? `${e.amount} months` : '';
@@ -321,7 +322,7 @@
       case 'subscriber': return [who, e.amount > 1 ? `resubscribed, ${n(e.amount)} months` : 'subscribed'];
       case 'giftedSub': return [who, 'got a gifted sub'];
       case 'communityGift': return [who, e.amount === 1 ? 'gifted a sub' : `gifted ${n(e.amount)} subs`];
-      case 'cheer': return [who, `cheered ${n(e.amount)} bits`];
+      case 'cheer': return [who, `sent ${n(e.amount)} ${cheerUnit(e)}`];
       case 'raid': return [who, `raided with ${n(e.amount)} viewers`];
       case 'tip': return [who, 'tipped'];
       case 'redemption': return [who, `redeemed ${e.redemption || 'a reward'}`];

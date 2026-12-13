@@ -28,6 +28,12 @@ struct Piece {
 }
 
 impl ChannelDo {
+    pub(crate) fn channel_cover(&self) -> Result<String> {
+        Ok(self
+            .config("channel_cover")?
+            .unwrap_or_else(|| "auto".into()))
+    }
+
     pub(crate) fn media_list(&self) -> Result<Vec<MediaFile>> {
         self.sql
             .exec(
@@ -122,6 +128,9 @@ impl ChannelDo {
             .exec("DELETE FROM media WHERE id = ?", vec![id.into()])?;
         self.sql
             .exec("DELETE FROM media_pieces WHERE id = ?", vec![id.into()])?;
+        if self.channel_cover()? == id {
+            self.set_config("channel_cover", "auto")?;
+        }
         self.forget_media_in_alerts(id)?;
         self.forget_media_in_clips(id)
     }

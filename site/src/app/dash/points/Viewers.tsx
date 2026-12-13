@@ -14,7 +14,7 @@ import { Panel } from '../commands/parts';
 import type { PointsEntry, PointsViewer, ViewerPlatform } from './types';
 
 const PAGE = 50;
-const PLATFORMS: ViewerPlatform[] = ['twitch', 'kick', 'youtube'];
+const PLATFORMS: ViewerPlatform[] = ['kick', 'twitch', 'youtube'];
 
 export function Viewers({ name }: { name: string }) {
   const { api } = useChannel();

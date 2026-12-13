@@ -1,11 +1,7 @@
-// Pieces the public channel pages share: loading, the channel's header, and
-// ranked lists. Ranks are set large in blue in their own column, so the order
-// reads before the names do; that column is these pages' one loud mark.
+// Loading states, ranked lists and section headings shared by viewer pages.
 import { type ReactNode, useEffect, useState } from 'react';
 import { Problem } from '@/app/api';
 import { Loader } from '@/components/motion/loader';
-import { Mark, isBrand } from '@/app/brand/platforms';
-import { Avatar } from '@/app/ui/avatar';
 import { cn } from '@/lib/utils';
 
 export type Load<T> = T | null | 'missing' | 'failed';
@@ -31,7 +27,7 @@ export function Waiting({ label }: { label: string }) {
 export function Missing({ title, lead }: { title: string; lead: string }) {
   return (
     <div className="flex max-w-xl flex-col gap-2 py-16">
-      <h1 className="text-4xl font-extrabold tracking-[-0.03em]">{title}</h1>
+      <h1 className="text-4xl font-semibold tracking-[-0.03em]">{title}</h1>
       <p className="text-base leading-7 text-muted-foreground">{lead}</p>
     </div>
   );
@@ -39,50 +35,6 @@ export function Missing({ title, lead }: { title: string; lead: string }) {
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-3xl bg-card p-6 text-base leading-7 text-muted-foreground">{children}</p>;
-}
-
-/** The streamer's banner, picture and name, with the page's actions beside them. */
-export function Hero({ name, avatar, banner, live, sub, children }: {
-  name: string; avatar: string; banner: string; live?: boolean; sub?: ReactNode; children?: ReactNode;
-}) {
-  const art = banner.startsWith('https://') ? banner : '';
-  return (
-    <header className="overflow-hidden rounded-[2rem] bg-card">
-      <div className={cn('h-32 sm:h-48', !art && 'bg-[linear-gradient(135deg,#1129d3,#6f86ff)]')}
-        style={art ? { backgroundImage: `url("${art}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined} />
-      <div className="flex flex-col gap-4 px-4 pb-6 sm:flex-row sm:items-end sm:justify-between sm:px-8">
-        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end">
-          <Avatar src={avatar} name={name} size={96} className="-mt-12 shrink-0 ring-8 ring-card" />
-          <div className="min-w-0">
-            <h1 className="truncate text-3xl font-extrabold tracking-[-0.03em] sm:text-4xl">{name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              {live && <span className="inline-flex items-center gap-2 rounded-full bg-danger px-2 text-xs font-bold uppercase leading-6 tracking-wider text-background">Live</span>}
-              {sub}
-            </div>
-          </div>
-        </div>
-        {children && <div className="flex flex-wrap gap-2">{children}</div>}
-      </div>
-    </header>
-  );
-}
-
-/** Where to watch: one link per linked platform, with its logo. */
-export function Watch({ platforms }: { platforms: { platform: string; label: string; url: string; live: boolean }[] }) {
-  const list = platforms.filter((p) => p.url.startsWith('https://'));
-  if (!list.length) return null;
-  return (
-    <ul className="flex flex-wrap gap-2">
-      {list.map((p) => (
-        <li key={p.platform}>
-          <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-mist px-4 text-sm font-semibold hover:bg-muted dark:bg-muted dark:hover:bg-border">
-            {isBrand(p.platform) && <Mark brand={p.platform} className="size-4" />}
-            {p.live ? `Live on ${p.label}` : `Watch on ${p.label}`}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 export interface RankRow { key: string; label: ReactNode; value: number; img?: string; mine?: boolean; rank?: number }

@@ -1,224 +1,115 @@
-// moomu.live's front page. Written from scratch for the beUI rebuild.
-import { useEffect } from 'react';
-import { ButtonLink } from '@/components/motion/button/base';
-import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
-import { Marquee } from '@/components/motion/marquee';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { TextReveal } from '@/components/motion/text-reveal';
-import { Symbol, Wordmark } from '@/app/brand/logo';
-import { Mark, WithMarks } from '@/app/brand/platforms';
-import { A } from '@/app/router';
-import { Field } from '@/app/ui/field';
-import { Footer } from '@/app/ui/footer';
+import { useEffect, useState, useRef } from 'react';
+import { ArrowRight, ArrowDown, ArrowUpRight, ChevronDown, Menu, X, ZoomIn } from 'lucide-react';
+import { Wordmark } from '../brand/logo';
+import { Mark } from '../brand/platforms';
+import { A } from '../router';
+import './landing.css';
 
-const PARTS = [
-  'alerts', 'overlays', 'chat commands', 'timers', 'quotes', 'counters', 'tips', 'points', 'redeems',
-  'text to speech', 'song requests', 'viewer media', 'giveaways', 'moderation', 'Discord go-live posts',
-  'Stream Deck keys', 'slots', 'blackjack',
+const tools = [
+  { title: 'Alerts', href: '/app/alerts', text: 'Choose what plays when someone follows, subscribes or raids. Preview the design before you send it to OBS.' },
+  { title: 'Overlays', href: '/app/overlays', text: 'Add chat or custom widgets to your scene with a browser source. Keep your current layout.' },
+  { title: 'Chat bot', href: '/app/commands', text: 'Answer common questions with commands. Schedule reminders and choose who can use each command.' },
+  { title: 'Viewer rewards', href: '/app/points', text: 'Give viewers points for joining in. Choose how they earn them and what they can spend them on.' },
 ];
-
-const WHAT = [
-  {
-    id: 'alerts',
-    title: 'Alerts and overlays',
-    description:
-      'Follows, subs, raids and tips show up in OBS as alerts you design in the browser. Start from the built-in one or a blank canvas, or bring your own HTML, CSS and JavaScript.',
-  },
-  {
-    id: 'chat',
-    title: 'A chat bot that already knows your channel',
-    description:
-      'Commands, timers, quotes and counters, plus shoutouts, clips and the weather on request. It answers in chat on every platform you stream to.',
-  },
-  {
-    id: 'tips',
-    title: 'Tips paid straight to you',
-    description:
-      'Your tip page takes cards through Stripe and pays into your own Stripe account. Each tip can fire an alert and read its message aloud.',
-  },
-  {
-    id: 'points',
-    title: 'Points, redeems and games',
-    description:
-      'Viewers earn points for watching and chatting, then spend them on your redeems, text to speech, slots or blackjack. The same points work on Twitch, Kick and YouTube.',
-  },
-  {
-    id: 'music',
-    title: 'Song requests and viewer media',
-    description:
-      'Chat queues songs into your Spotify. Viewers can also put YouTube videos or your own clips on stream by asking, spending points or tipping, within your rules.',
-  },
-  {
-    id: 'mod',
-    title: 'Moderation and giveaways',
-    description:
-      'Word and link filters, timeouts with an undo, a log of every action, and giveaways that draw a winner from chat.',
-  },
-  {
-    id: 'discord',
-    title: 'Discord and Stream Deck',
-    description:
-      'Post to your Discord when you go live and a recap when you end. A Stream Deck plugin puts clips, ads, shoutouts and skips on keys.',
-  },
+const apps = [
+  { name: 'Chat', id: 'chat', text: 'Read your chats together or keep channels in separate tabs. Reply, look up a command and moderate from the same window.' },
+  { name: 'Control', id: 'control', text: 'Manage your alert queue, replay an event and update your title and category across connected platforms.' },
 ];
-
-const RELEASES = 'https://github.com/MoomuBot';
-
-export function Landing({ signedIn }: { signedIn: boolean }) {
-  useEffect(() => {
-    document.title = 'moomu · alerts, chat and tips for your stream';
-  }, []);
-
-  const start = signedIn
-    ? { href: '/app', label: 'Open your dashboard' }
-    : { href: '/signin', label: 'Start with your stream account' };
-
+function Desktop() {
+  const [id,setId] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = apps[id];
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      {/* The brand field: the page's one loud moment. */}
-      <header className="relative isolate overflow-hidden text-white">
-        <Field />
-        <div className="relative mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-8 sm:py-6">
-          <A href="/" className="inline-flex min-h-11 items-center rounded-full" aria-label="moomu home">
-            <Wordmark className="h-7 w-auto" title="moomu" />
-          </A>
-          <A
-            href={signedIn ? '/app' : '/signin'}
-            className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold text-white hover:bg-white/10"
-          >
-            {signedIn ? 'Dashboard' : 'Sign in'}
-          </A>
+    <section id="desktop" className="desktop-story">
+      <div className="wrap">
+        <div className="desktop-copy">
+          <div className="folio">01 / Desktop apps</div>
+          <h2>Stay with<br/>your audience.</h2>
+          <div className="app-options">
+            {apps.map((app,i)=><button key={app.id} aria-pressed={id===i} onClick={()=>setId(i)}>Moomu {app.name}</button>)}
+          </div>
+          <p>{current.text}</p>
+          <a className="text-link" href={`https://github.com/MoomuBot/moomu-${current.id}/releases/latest`}>Get Moomu {current.name} <ArrowUpRight/></a>
+          <small>Windows, macOS and Linux · Releases on GitHub</small>
         </div>
-
-        <div className="relative mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 pb-0 pt-16 sm:px-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:pt-24">
-          <div className="pb-16 lg:pb-32">
-            <TextReveal
-              as="h1"
-              text="everything around your stream, in one place."
-              split="word"
-              stagger={0.05}
-              className="max-w-[14ch] text-5xl font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl"
-            />
-            <p className="mt-6 max-w-[46ch] text-lg leading-8 text-white/90">
-              <WithMarks chip text="Alerts, chat, tips, points and song requests for Twitch, Kick and YouTube. Set it up here in the browser, run it live from two small desktop apps. Free." />
-            </p>
-            <div className="mt-8">
-              <ButtonLink href={start.href} size="lg" className="h-12 px-8 font-semibold">
-                {start.label}
-              </ButtonLink>
-            </div>
-          </div>
-
-          {/* The creature, large, cut off by the bottom of the field. */}
-          <div className="relative -mb-24 flex justify-center self-end lg:-mb-32 lg:justify-end">
-            <Symbol className="w-64 text-white sm:w-80 lg:w-[30rem]" />
-          </div>
-        </div>
-      </header>
-
-      <section aria-label="What moomu covers" className="overflow-hidden border-b border-border py-6">
-        <Marquee speed={60} gap="2rem" className="text-xl font-semibold tracking-tight text-foreground/80">
-          {PARTS.map((p) => (
-            <span key={p} className="whitespace-nowrap">
-              <WithMarks text={p} />
-            </span>
-          ))}
-        </Marquee>
-      </section>
-
-      <main>
-        <section className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-16 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16 lg:py-24">
-          <div className="lg:sticky lg:top-8 lg:self-start">
-            <h2 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">one dashboard for the whole show.</h2>
-            <p className="mt-4 max-w-[40ch] text-base leading-7 text-muted-foreground">
-              Everything below is part of the free account. Open a row to see what it does.
-            </p>
-          </div>
-          <BouncyAccordion
-            items={WHAT.map((w) => ({ ...w, title: <WithMarks text={w.title} />, description: <WithMarks text={w.description} /> }))}
-            defaultValue="alerts"
-            classNames={{
-              trigger: 'min-h-14 text-base font-semibold',
-              description: 'text-base leading-7 text-muted-foreground',
-            }}
-          />
-        </section>
-
-        <section className="bg-card">
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-24">
-            <h2 className="max-w-[18ch] text-4xl font-extrabold leading-tight tracking-[-0.03em]">
-              three platforms, side by side.
-            </h2>
-            <p className="mt-4 max-w-[56ch] text-base leading-7 text-muted-foreground">
-              Sign in with any of them and link the others when you want. Chat, points, alerts and moderation treat every
-              platform the same, so no viewer is a second-class one.
-            </p>
-            <p className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-2 text-5xl font-extrabold tracking-[-0.04em] sm:text-7xl" aria-label="Twitch, Kick and YouTube">
-              {(['twitch', 'kick', 'youtube'] as const).map((b) => (
-                <span key={b} className="inline-flex items-center gap-4">
-                  <Mark brand={b} chip className="size-[0.8em] self-center" />
-                  {b === 'twitch' ? 'Twitch' : b === 'kick' ? 'Kick' : 'YouTube'}
-                </span>
-              ))}
-            </p>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-24">
-          <h2 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">two apps for when you're live.</h2>
-          <p className="mt-4 max-w-[56ch] text-base leading-7 text-muted-foreground">
-            They sign in with your moomu account, so there's nothing to paste. Windows and macOS.
-          </p>
-          <Tabs defaultValue="chat" className="mt-8">
-            <TabsList>
-              <TabsTrigger value="chat" className="min-h-11">
-                moomu Chat
-              </TabsTrigger>
-              <TabsTrigger value="control" className="min-h-11">
-                moomu Control
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="chat" className="mt-6">
-              <App
-                text="Every platform's chat in one window, with badges, emotes and mod actions where you'd expect them. Type a command and it fills in as you go."
-                href={`${RELEASES}/moomu-chat/releases/latest`}
-                name="Chat"
-              />
-            </TabsContent>
-            <TabsContent value="control" className="mt-6">
-              <App
-                text="Change your title and category on every platform at once and keep an eye on the stream without opening a browser tab."
-                href={`${RELEASES}/moomu-control/releases/latest`}
-                name="Control"
-              />
-            </TabsContent>
-          </Tabs>
-        </section>
-
-        <section className="bg-black text-white">
-          <div className="mx-auto flex max-w-6xl flex-col items-start gap-8 px-4 py-16 sm:px-8 lg:flex-row lg:items-end lg:justify-between lg:py-24">
-            <h2 className="max-w-[16ch] text-4xl font-extrabold leading-tight tracking-[-0.03em] sm:text-5xl">
-              your next stream can run on moomu.
-            </h2>
-            <ButtonLink href={start.href} size="lg" className="h-12 bg-lime px-8 font-semibold text-black hover:bg-lime/90">
-              {start.label}
-            </ButtonLink>
-          </div>
-        </section>
-      </main>
-
-      <Footer />
-    </div>
+        <button className="capture" aria-label={`Enlarge Moomu ${current.name} screenshot`} onClick={()=>dialog.current?.showModal()}>
+          <img loading="lazy" src={`/assets/${current.id}.webp`} alt={`Moomu ${current.name} with an example stream`}/>
+          <ZoomIn/>
+        </button>
+      </div>
+      <dialog ref={dialog} aria-label={`Moomu ${current.name}`} onClick={()=>dialog.current?.close()}>
+        <button aria-label="Close screenshot"><X/></button>
+        <img src={`/assets/${current.id}.webp`} alt={`Moomu ${current.name} with an example stream`}/>
+      </dialog>
+    </section>
   );
 }
 
-function App({ text, href, name }: { text: string; href: string; name: string }) {
+export function Landing({ signedIn }: { signedIn: boolean }) {
+  const [menu, setMenu] = useState(false);
+  const start = signedIn ? '/app' : '/signin';
+  useEffect(() => {
+    document.title = 'Moomu — Chat, alerts and overlays for your stream';
+  }, []);
   return (
-    <div className="flex flex-col items-start gap-6 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-      <p className="max-w-[52ch] text-lg leading-8">{text}</p>
-      <ButtonLink href={href} variant="secondary" size="lg" className="h-12 shrink-0 px-6 font-semibold" target="_blank" rel="noreferrer">
-        Download {name}
-      </ButtonLink>
+    <div className="marketing">
+      <div className="masthead">
+        <header onKeyDown={e => { if (e.key === 'Escape') setMenu(false); }}>
+          <div className="wrap">
+            <A href="/" aria-label="Moomu home"><Wordmark /></A>
+            <nav aria-label="Explore" id="explore" data-open={menu} onClick={() => setMenu(false)}>
+              <a href="#desktop">Desktop apps</a><a href="#tools">Stream tools</a><a href="#switch">Switch to Moomu</a><a href="#help">Help</a>
+            </nav>
+            <A className="account" href={start}>{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight size={15} /></A>
+            <button className="mobile-nav" aria-label="Menu" aria-expanded={menu} aria-controls="explore" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>
+          </div>
+        </header>
+        <div className="intro wrap">
+          <img className="sculpture" src="/assets/moomu-glass.webp" width="1280" height="1280" alt="" fetchPriority="high"/>
+          <div className="hero-copy">
+            <h1>Your stream.<br/>One place.</h1>
+            <p>Bring chat, alerts and overlays together for Kick, Twitch and YouTube. Keep the OBS setup you already use.</p>
+            <div className="hero-actions">
+              <A className="start" href={start}>{signedIn ? 'Open dashboard' : 'Get started free'} <ArrowRight/></A>
+              <a className="text-link" href="#desktop">See the apps <ArrowDown/></a>
+            </div>
+          </div>
+        </div>
+        <div className="platform-line wrap">
+          <span>Works with</span>
+          <Mark brand="kick"/>Kick <Mark brand="twitch"/>Twitch <Mark brand="youtube"/>YouTube <Mark brand="obsstudio"/>OBS Studio
+        </div>
+      </div>
+      <main>
+        <Desktop/>
+        <section id="tools" className="wrap editorial">
+          <div><div className="folio">02 / Stream tools</div><h2>Build your show<br/>in the browser.</h2></div>
+          <div>{tools.map(({title,href,text})=><A key={href} href={href}>
+            <h3>{title} <ArrowUpRight/></h3><p>{text}</p>
+          </A>)}</div>
+        </section>
+        <section id="switch" className="wrap editorial">
+          <div><div className="folio">03 / Switching</div><h2>Keep your<br/>commands.</h2></div>
+          <div>
+            <p>Bring supported commands over from StreamElements, Nightbot, Fossabot or a file. Check what transfers before you import, then turn on your bot when you’re ready.</p>
+            <A className="text-link" href="/app/settings?section=import">Review import options <ArrowRight/></A>
+          </div>
+        </section>
+        <section id="help" className="wrap editorial">
+          <div><div className="folio">04 / Help</div><h2>Before you start</h2></div>
+          <div>
+          {[
+            ['Does Moomu replace OBS?', 'Keep using OBS to broadcast. Add a browser source in OBS and paste the private link from Alerts or Overlays. A single alert source plays your active alert design. Each separate overlay gets its own link.'],
+            ['Do I need to install both apps?', 'No. Set up alerts, overlays and commands in the browser. Chat and Control are optional. Sign in to Moomu and approve each app when prompted.'],
+            ['Can I keep my current bot?', 'Yes. Leave the Moomu bot off until you want it to answer. If you run both, check for duplicate commands and timers.'],
+            ['How much does it cost?', 'Moomu is free to use. Payment processing fees apply to tips, and song requests require Spotify Premium.'],
+          ].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={16}/></summary><p>{a}</p></details>)}
+          </div>
+        </section>
+      </main>
+      <footer className="wrap"><A href="/" aria-label="Moomu home"><Wordmark/></A>
+        <A href="/privacy">Privacy</A><A href="/terms">Terms</A><a href="mailto:contact@moomu.live">Contact</a>
+      </footer>
     </div>
   );
 }

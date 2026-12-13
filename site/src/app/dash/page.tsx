@@ -7,17 +7,18 @@ import { Loader } from '@/components/motion/loader';
 import { Notice } from '@/app/ui/notice';
 
 export function Page({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  title = title.charAt(0).toUpperCase() + title.slice(1);
   useEffect(() => {
     document.title = `${title} · moomu`;
   }, [title]);
   return (
-    <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-4 pt-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="work-page">
+      <header>
         <div className="min-w-0">
-          <h1 className="text-4xl font-extrabold leading-tight tracking-[-0.03em]">{title}</h1>
-          {lead && <p className="mt-2 max-w-[60ch] text-base leading-7 text-muted-foreground">{marked(lead)}</p>}
+          <h1>{title}</h1>
+          {lead && <p>{marked(lead)}</p>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
       {children}
     </div>

@@ -8,7 +8,7 @@ import { useChannel } from '../channel';
 import { useLoad } from '../load';
 import type { MediaFile } from './model';
 
-export type MediaKind = 'sound' | 'image' | 'any';
+export type MediaKind = 'cover' | 'sound' | 'image' | 'any';
 
 const SOUND = /\.(mp3|ogg|wav|m4a|aac|webm)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
@@ -17,6 +17,7 @@ export const isSound = (name: string) => SOUND.test(name) && !/\.webm$/i.test(na
 export const isPicture = (name: string) => IMAGE.test(name) || VIDEO.test(name);
 const fits = (kind: MediaKind, name: string) => (kind === 'sound' ? isSound(name) : kind === 'image' ? isPicture(name) : true);
 const ACCEPT: Record<MediaKind, string> = {
+  cover: 'image/png,image/jpeg,image/gif,image/webp',
   sound: 'audio/*',
   image: 'image/*,video/mp4,video/webm',
   any: 'audio/*,image/*,video/mp4,video/webm',
@@ -63,8 +64,9 @@ export function MediaPick({ media, kind, value, onChange, label }: {
   media: Media; kind: MediaKind; value?: string; onChange: (id: string | undefined) => void; label: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const list = (media.files ?? []).filter((f) => fits(kind, f.name));
+  const list = (media.files ?? []).filter((f) => kind === 'cover' ? /\.(png|jpg|gif|webp)$/i.test(f.id) : fits(kind, f.name));
   const missing = value && media.files && !media.files.some((f) => f.id === value);
 
   return (
@@ -86,7 +88,7 @@ export function MediaPick({ media, kind, value, onChange, label }: {
           variant="secondary"
           size="icon"
           className="size-11 shrink-0"
-          aria-label={`Upload a ${kind === 'sound' ? 'sound' : kind === 'image' ? 'picture' : 'file'}`}
+          aria-label={`Upload a ${kind === 'sound' ? 'sound' : kind === 'image' || kind === 'cover' ? 'picture' : 'file'}`}
           disabled={busy}
           onClick={() => input.current?.click()}
         >
@@ -101,6 +103,10 @@ export function MediaPick({ media, kind, value, onChange, label }: {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (!file) return;
+            if (kind === 'cover' && (!ACCEPT.cover.split(',').includes(file.type) || file.size > 3_000_000)) {
+              toast({ title: 'Choose a PNG, JPG, GIF or WebP image up to 3 MB.', status: 'error' });
+              return;
+            }
             setBusy(true);
             const f = await media.upload(file);
             setBusy(false);

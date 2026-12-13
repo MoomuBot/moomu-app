@@ -661,6 +661,27 @@ impl DurableObject for ChannelDo {
                 self.media_delete(id)?;
                 Response::from_json(&self.media_list()?)
             }
+            (Method::Get, ["channel-cover"]) => {
+                Response::from_json(&serde_json::json!({ "cover": self.channel_cover()? }))
+            }
+            (Method::Post, ["channel-cover"]) => {
+                #[derive(Deserialize)]
+                struct Cover {
+                    cover: String,
+                }
+                let Ok(Cover { cover }) = req.json::<Cover>().await else {
+                    return Response::error("Choose a channel cover.", 400);
+                };
+                if !matches!(cover.as_str(), "auto" | "dusk" | "plain")
+                    && !(moomu_core::media::valid_id(&cover)
+                        && moomu_core::media::type_of(&cover).starts_with("image/")
+                        && self.media_exists(&cover)?)
+                {
+                    return Response::error("Choose an image from this channel.", 400);
+                }
+                self.set_config("channel_cover", &cover)?;
+                Response::from_json(&serde_json::json!({ "cover": cover }))
+            }
             (Method::Get, ["alert-settings"]) => Response::from_json(&self.alert_settings()?),
             (Method::Post, ["alert-settings"]) => {
                 let Ok(body) = req.json::<AlertSettings>().await else {

@@ -212,9 +212,9 @@ export function Tabs<T extends string = string>({
 }
 
 const listClasses: Record<Variant, string> = {
-  pill: "inline-flex items-center gap-1 rounded-full bg-card p-1",
+  pill: "inline-flex items-center gap-1 rounded-md bg-card p-1",
   underline: "inline-flex items-center gap-1 border-b border-border",
-  segment: "inline-flex items-center gap-0 rounded-full bg-card p-0.5",
+  segment: "inline-flex items-center gap-0 rounded-md bg-muted p-0.5",
 };
 
 export function TabsList({
@@ -435,7 +435,7 @@ export function TabsList({
     if (viewport) viewport.scrollBy({ left: direction * viewport.clientWidth * 0.8, behavior: reduce ? "instant" : "smooth" });
   };
   const controlClass = "absolute inset-y-0 z-20 inline-flex w-9 items-center justify-center text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-0";
-  const surfaceClass = variant === "pill" ? "rounded-full bg-card" : variant === "segment" ? "rounded-full bg-card" : "";
+  const surfaceClass = variant === "pill" ? "rounded-md bg-card" : variant === "segment" ? "rounded-md bg-card" : "";
 
   return (
     <div ref={rootRef} className={cn("relative isolate flex w-full max-w-full min-w-0 items-center", edges.overflow && surfaceClass, wrapperClassName)}>
@@ -612,8 +612,8 @@ export function TabsTrigger({
         <motion.span
           key="tracked"
           data-tabs-indicator=""
-          style={{ ...track, borderRadius: 9999 }}
-          className={cn("absolute top-0 left-0 rounded-full bg-foreground", indicatorClassName)}
+          style={{ ...track, borderRadius: 5 }}
+          className={cn("absolute top-0 left-0 rounded-md bg-foreground", indicatorClassName)}
         />
       ) : active ? (
         <motion.span
@@ -621,8 +621,8 @@ export function TabsTrigger({
           data-tabs-indicator=""
           layoutId={layoutId}
           layout
-          style={{ borderRadius: 9999 }}
-          className={cn("absolute inset-0 rounded-full bg-foreground", indicatorClassName)}
+          style={{ borderRadius: 5 }}
+          className={cn("absolute inset-0 rounded-md bg-foreground", indicatorClassName)}
         />
       ) : null}
       <button
@@ -644,7 +644,7 @@ export function TabsTrigger({
           // scrolling tab list cannot clip it. A mid gray reads on the page
           // and on the selected pill's fill in both themes.
           "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-muted-foreground",
-          "text-muted-foreground hover:text-foreground rounded-full",
+          "text-muted-foreground hover:text-foreground rounded-md",
           className,
         )}
       >

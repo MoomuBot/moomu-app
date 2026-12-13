@@ -495,6 +495,7 @@ impl ChannelDo {
         Ok(json!({
             "bot": self.public_commands()?.is_some(),
             "points": self.loyalty_settings()?.enabled,
+            "cover": self.channel_cover()?,
             "games": self.page_games_on()?,
             "tips": tips,
             "live": self.uptime_ms()?.is_some(),

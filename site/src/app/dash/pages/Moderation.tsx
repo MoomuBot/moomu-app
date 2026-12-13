@@ -1,3 +1,4 @@
+import { useEnabledPlatform } from '../kit';
 // /app/moderation: how strict chat is, each filter's limits, banned words and
 // allowed sites, the timeouts, and what MoomuBot did. Changes save a moment
 // after they're made. crates/moomu-core/src/moderation.rs checks every save
@@ -42,7 +43,7 @@ interface Entry {
 interface Tried { rule?: Rule; skipped: boolean; steps: Steps; action?: Action }
 
 const LEVELS: { id: Preset; label: string; what: string }[] = [
-  { id: 'off', label: 'Off', what: 'MoomuBot leaves your chat alone. Twitch AutoMod and your moderators work as usual.' },
+  { id: 'off', label: 'Off', what: 'Moomu filters are disabled. Platform moderation still applies.' },
   { id: 'relaxed', label: 'Relaxed', what: 'Only links, banned words and glitched text. Subscribers are trusted.' },
   { id: 'standard', label: 'Standard', what: 'The usual spam: links, shouting, walls of symbols, emote floods and very long messages.' },
   { id: 'strict', label: 'Strict', what: 'Tighter limits, and a short timeout from the first message that breaks a rule.' },
@@ -150,7 +151,7 @@ export function Moderation() {
   const status = state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : null;
 
   return (
-    <Page title="moderation" lead="What MoomuBot removes from your Twitch chat, and what happens to chatters who keep going."
+    <Page title="moderation" lead="Set filters and choose what happens after repeated violations."
       actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
       <Loading data={v.view && draft ? { view: v.view, s: draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
@@ -185,18 +186,20 @@ export function Moderation() {
 
 /** What stops MoomuBot from acting, and the one step that fixes it. */
 function Access({ view }: { view: View }) {
+  const usesTwitch = useEnabledPlatform('twitch');
   const { can, channel } = useChannel();
+  if (!usesTwitch) return null;
   let text: ReactNode = null;
   let action: ReactNode = null;
   if (view.permission === 'notMod') {
     text = <>MoomuBot needs to be a moderator in {can.own ? 'your' : `${channel.name}’s`} chat. Type <code className="rounded-lg bg-muted px-2 py-1 font-mono">/mod {view.botLogin}</code> in Twitch chat.</>;
   } else if (view.permission === 'botMissing') {
     text = view.operator && can.own
-      ? <>Your filters are paused until MoomuBot is set up. Sign in to Twitch as <b>{view.botLogin}</b> in a private window, then open Set up MoomuBot.</>
-      : 'Filters are paused until MoomuBot is connected. You can still try messages here.';
+      ? <>Twitch filters are paused until MoomuBot is set up. Sign in to Twitch as <b>{view.botLogin}</b> in a private window, then open Set up MoomuBot.</>
+      : 'Twitch filters are paused until MoomuBot is connected. You can still try messages here.';
     if (view.operator && can.own) action = <ButtonLink href="/auth/twitch/bot" target="_blank" rel="noopener" variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Set up MoomuBot</ButtonLink>;
   } else if (view.permission === 'missing' || view.permission === 'expired') {
-    text = can.own ? 'MoomuBot needs your permission on Twitch to remove messages and time chatters out.' : `MoomuBot can’t moderate until ${channel.name} allows it on this page.`;
+    text = can.own ? 'MoomuBot needs your permission on Twitch to remove messages and time chatters out.' : `MoomuBot can’t moderate Twitch until ${channel.name} allows it on this page.`;
     if (can.own) action = <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>;
   }
   if (!text) return null;
@@ -484,8 +487,8 @@ function Lists({ s, ro, set, tune }: { s: ModSettings; ro: boolean; set: (p: Par
       </Section>
       <Section title="Allowed sites" lead="Links to these never count, and neither do their subdomains.">
         <ChipList label="Sites" hint={`${s.allowedLinks.length} of ${MAX_SITES}`} items={s.allowedLinks} max={MAX_SITES} mono disabled={ro}
-          placeholder="Such as clips.twitch.tv" onChange={(allowedLinks) => set({ allowedLinks })}
-          clean={(raw) => { const h = cleanSite(raw); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? { value: h } : { error: 'Use a site name, such as clips.twitch.tv.' }; }} />
+          placeholder="Such as example.com" onChange={(allowedLinks) => set({ allowedLinks })}
+          clean={(raw) => { const h = cleanSite(raw); return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? { value: h } : { error: 'Use a site name, such as example.com.' }; }} />
       </Section>
     </div>
   );
@@ -585,13 +588,12 @@ function Log({ permission }: { permission: View['permission'] }) {
         <ul className="flex flex-col divide-y divide-border">
           {entries.map((e) => {
             const active = e.result === 'done' && !e.undoneAt && (e.action === 'ban' || (e.action === 'timeout' && e.at + e.seconds * 1000 > now));
-            const what = e.result === 'failed' ? `Not done: ${e.detail ?? 'Twitch said no'}`
+            const what = e.result === 'failed' ? `Not done: ${e.detail ?? 'The platform rejected the action'}`
               : e.action === 'delete' ? 'Message removed' : e.action === 'ban' ? 'Banned' : `Timed out for ${lasting(e.seconds)}`;
             return (
               <li key={e.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Mark brand="twitch" chip className="size-4" title="Twitch" />
                     <span className="font-semibold">{e.user}</span>
                     <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium">{NAMES[e.rule]}</span>
                   </div>

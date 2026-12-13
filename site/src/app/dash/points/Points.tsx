@@ -1,3 +1,4 @@
+import { useEnabledPlatform } from '../kit';
 // /app/points: what viewers buy with their points, how they earn them, every
 // viewer's balance, and the chat games. Each tab saves as you go. What
 // viewers buy waits under Activity, Rewards, to be marked done.
@@ -64,7 +65,7 @@ export function Points() {
   const state = tab === 'rewards' ? store.state : tab === 'viewers' ? null : loyalty.state;
 
   return (
-    <Page title="points" lead={`Viewers earn ${name} by watching and chatting on Twitch, Kick and YouTube, then spend them on rewards.`}
+    <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting, then spend them on rewards.`}
       actions={<SaveState state={state} />}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
         <TabsList aria-label="Part of points">
@@ -232,6 +233,7 @@ function RewardPanel({ item, isNew, name, ro, onSave, onClose, onDelete }: {
 type Rule = 'watch' | 'active' | 'follow' | 'sub' | 'gift' | 'cheer';
 
 function Earning({ l }: { l: Loyalty }) {
+  const usesTwitch = useEnabledPlatform('twitch');
   const { can, channel } = useChannel();
   const { view, s, set } = l;
   const [nameText, setNameText] = useState(s.name);
@@ -253,7 +255,7 @@ function Earning({ l }: { l: Loyalty }) {
   const cmd = (s.name || 'points').toLowerCase().replace(/ /g, '');
   return (
     <div className="flex flex-col gap-8">
-      {s.enabled && view.permission !== 'ok' && (
+      {usesTwitch && s.enabled && view.permission !== 'ok' && (
         <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-[60ch] text-sm leading-6">
             {can.own ? 'On Twitch, only viewers who chat earn for watching right now. Let moomu see who’s in your Twitch chat so people who only watch earn too.' : `On Twitch, only viewers who chat earn for watching until ${channel.name} allows the chat list.`}

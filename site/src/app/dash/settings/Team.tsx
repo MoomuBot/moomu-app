@@ -57,7 +57,7 @@ export function Team() {
 
   return (
     <>
-      <Section title="Add someone" lead="They sign in to moomu with their own Twitch account and see your channel beside theirs.">
+      <Section title="Add someone" lead="Team invitations currently require a Twitch username. Members sign in with that account to access this channel.">
         <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <Input label="Their Twitch name" value={login} onChange={setLogin} maxLength={26} autoComplete="off" autoCapitalize="none" spellCheck={false}
             leftIcon={<Mark brand="twitch" className="size-4" />} className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />

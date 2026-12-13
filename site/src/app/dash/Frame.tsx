@@ -1,26 +1,18 @@
-// The dashboard frame: beUI's animated sidebar, a slim top bar with search
-// (beUI command palette) and the theme switch, and the page beside them.
 import {
-  Activity, Bell, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
-  Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, X, type LucideIcon,
+  Activity, Bell, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
+  Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
-import {
-  AnimatedSidebar, AnimatedSidebarClose, AnimatedSidebarContent, AnimatedSidebarFooter, AnimatedSidebarGroup,
-  AnimatedSidebarGroupContent, AnimatedSidebarGroupLabel, AnimatedSidebarHeader, AnimatedSidebarInset,
-  AnimatedSidebarMenu, AnimatedSidebarMenuButton, AnimatedSidebarMenuItem, AnimatedSidebarProvider,
-  AnimatedSidebarRail, AnimatedSidebarTrigger,
-} from '@/components/motion/animated-sidebar';
+import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { signOut } from '@/app/api';
-import { Symbol } from '@/app/brand/logo';
-import { go } from '@/app/router';
+import { Wordmark } from '@/app/brand/logo';
+import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Avatar } from '@/app/ui/avatar';
 import { useChannel } from './channel';
 import { Mark } from '@/app/brand/platforms';
+import './workspace.css';
 
 // Discord's own mark in place of a stand-in icon, typed to sit with the others.
 const DiscordIcon = ((props: { className?: string }) => <Mark brand="discord" {...props} />) as unknown as LucideIcon;
@@ -35,142 +27,102 @@ export interface NavPage {
 }
 
 export const NAV: NavPage[] = [
-  { path: '/app', label: 'Overview', icon: Home, group: '' },
+  { path: '/app', label: 'Home', icon: Home, group: '' },
   { path: '/app/activity', label: 'Activity', icon: Activity, group: '', keywords: ['events', 'history', 'feed'] },
-  { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'On screen', keywords: ['follow', 'sub', 'raid', 'obs'] },
-  { path: '/app/overlays', label: 'Overlays', icon: LayoutTemplate, group: 'On screen', keywords: ['widgets', 'obs', 'html'] },
-  { path: '/app/media', label: 'Viewer media', icon: Video, group: 'On screen', keywords: ['youtube', 'clips', 'videos'] },
-  { path: '/app/songs', label: 'Song requests', icon: Music, group: 'On screen', keywords: ['spotify', 'queue', 'music'] },
-  { path: '/app/commands', label: 'Commands', icon: MessageSquareText, group: 'Chat', keywords: ['bot', 'timers', 'quotes', 'counters'] },
+  { path: '/app/analytics', label: 'Analytics', icon: ChartNoAxesCombined, group: '', keywords: ['statistics', 'streams', 'recap'] },
+  { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'Stream', keywords: ['follow', 'sub', 'raid', 'obs'] },
+  { path: '/app/overlays', label: 'Overlays', icon: LayoutTemplate, group: 'Stream', keywords: ['widgets', 'obs', 'html'] },
+  { path: '/app/media', label: 'Viewer media', icon: Video, group: 'Stream', keywords: ['youtube', 'clips', 'videos'] },
+  { path: '/app/songs', label: 'Song requests', icon: Music, group: 'Stream', keywords: ['spotify', 'queue', 'music'] },
+  { path: '/app/commands', label: 'Chat bot', icon: MessageSquareText, group: 'Chat', keywords: ['bot', 'timers', 'quotes', 'counters'] },
   { path: '/app/announcements', label: 'Announcements', icon: Megaphone, group: 'Chat', keywords: ['chat alerts', 'messages'] },
   { path: '/app/moderation', label: 'Moderation', icon: ShieldCheck, group: 'Chat', keywords: ['filters', 'banned words', 'timeouts'] },
-  { path: '/app/points', label: 'Points', icon: Sparkles, group: 'Viewers', keywords: ['loyalty', 'balances', 'games'] },
-  { path: '/app/redeems', label: 'Point redeems', icon: Gift, group: 'Viewers', keywords: ['rewards', 'tts', 'store'] },
-  { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Viewers', keywords: ['raffle', 'draw'] },
-  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Money', keywords: ['stripe', 'donations', 'payouts'] },
-  { path: '/app/platforms', label: 'Platforms', icon: Link2, group: 'Connections', keywords: ['twitch', 'kick', 'youtube', 'link'] },
-  { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Connections', keywords: ['go live', 'recap', 'webhook'] },
+  { path: '/app/points', label: 'Loyalty points', icon: Sparkles, group: 'Community', keywords: ['store', 'rewards', 'balances', 'games'] },
+  { path: '/app/redeems', label: 'Platform rewards', icon: Gift, group: 'Community', keywords: ['redeems', 'tts', 'channel points'] },
+  { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Community', keywords: ['raffle', 'draw'] },
+  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', keywords: ['stripe', 'donations', 'payouts'] },
+  { path: '/app/platforms', label: 'Connections', icon: Link2, group: 'Manage', keywords: ['twitch', 'kick', 'youtube', 'link'] },
+  { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Manage', keywords: ['go live', 'recap', 'webhook'] },
 ];
 
+const shortcuts = [
+  ['Timers', '/app/commands?tab=timers'], ['Quotes', '/app/commands?tab=quotes'],
+  ['Counters', '/app/commands?tab=counters'], ['AI chatbot', '/app/commands?tab=chatbot'],
+  ['Sign-in & security', '/app/settings?section=security'], ['Connected apps', '/app/settings?section=apps'],
+  ['Appearance', '/app/settings?section=appearance'], ['Viewer balances', '/app/points?tab=viewers'],
+  ['Redemption queue', '/app/activity?tab=rewards'], ['Moderation log', '/app/moderation?tab=log'],
+];
+const groups = Array.from(new Set(NAV.map(p => p.group)));
+
 export function Frame({ path, title, children }: { path: string; title: string; children: ReactNode }) {
-  const { me, channel, switchTo } = useChannel();
+  const { me, channel, switchTo, can } = useChannel();
   const toast = useToast();
   const [searching, setSearching] = useState(false);
-
-  const groups = useMemo(() => [...new Set(NAV.map((p) => p.group))], []);
-  const current = (p: string) => (p === '/app' ? path === '/app' : path === p || path.startsWith(p + '/'));
-
-  const commands: CommandItem[] = useMemo(
-    () => [
-      ...NAV.map((p) => ({ id: p.path, label: p.label, group: 'Pages', icon: p.icon, keywords: p.keywords, onSelect: () => go(p.path) })),
-      { id: 'settings', label: 'Settings', group: 'Pages', icon: Settings, keywords: ['account', 'security', 'team', 'apps'], onSelect: () => go('/app/settings') },
-      { id: 'site', label: 'Your channel page', group: 'Elsewhere', icon: Home, keywords: ['public'], onSelect: () => go(`/${channel.login}`) },
-    ],
-    [channel.login],
-  );
-
+  const [wide, setWide] = useState(() => localStorage.getItem('moomu.nav') !== 'hidden');
+  const drawer = useRef<HTMLDialogElement>(null);
+  const query = useQuery().toString();
+  const channelPage = '/' + encodeURIComponent(channel.login);
+  const commands: CommandItem[] = useMemo(() => [
+    ...NAV.map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
+    ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
+      .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
+    {id:'settings',label:'Settings',icon:Settings,group:'Pages',onSelect:()=>go('/app/settings')},
+    {id:'site',label:'Your channel page',icon:ExternalLink,group:'Pages',onSelect:()=>go(channelPage)},
+  ], [can.own, channelPage]);
+  useEffect(() => {
+    drawer.current?.close();
+    setSearching(false);
+  }, [path,query]);
   const leave = async () => {
     try {
       await signOut();
       location.assign('/');
     } catch (e) {
-      toast({ title: "Couldn't sign out", description: e instanceof Error ? e.message : String(e), status: 'error' });
+      toast({title:"Couldn’t sign out",description:e instanceof Error ? e.message : String(e),status:'error'});
     }
   };
-
-  const you = me.identities[0];
-
+  const navigation = (
+    <div className="side">
+      <div className="side-logo">
+        <A href="/" aria-label="Moomu home"><Wordmark /></A>
+        <button className="small-screen" onClick={()=>drawer.current?.close()} aria-label="Close navigation"><X/></button>
+      </div>
+      <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) drawer.current?.close();}}>
+        {groups.map(group=><div key={group}>
+          {group && <h2>{group}</h2>}
+          {NAV.filter(p=>p.group===group).map(({path:url,label,icon:Icon})=>
+            <A key={url} href={url} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
+        </div>)}
+      </nav>
+      <div className="side-bottom">
+        <A href="/app/settings" aria-current={path==='/app/settings'?'page':undefined}><Settings/>Settings</A>
+        <button onClick={leave}><LogOut/>Sign out</button>
+      </div>
+    </div>
+  );
   return (
-    <AnimatedSidebarProvider className="min-h-dvh bg-background">
-      <AnimatedSidebar ariaLabel="Dashboard" collapsible="icon" variant="inset" panelClassName="border-none">
-        <AnimatedSidebarHeader className="gap-2 p-3">
-          <div className="flex min-h-11 items-center gap-2 px-2">
-            <Symbol className="h-6 w-auto shrink-0 text-blue dark:text-brand-ink" title="moomu" />
-            <span className="text-lg font-extrabold tracking-[-0.03em] group-data-[state=collapsed]/sidebar:hidden">moomu</span>
-            <AnimatedSidebarClose className="ml-auto text-muted-foreground hover:bg-muted md:hidden">
-              <X aria-hidden className="size-4" />
-            </AnimatedSidebarClose>
-          </div>
-          {me.channels.length > 1 ? (
-            <div className="group-data-[state=collapsed]/sidebar:hidden">
-              <Select value={channel.key} onValueChange={switchTo}>
-                <SelectTrigger className="min-h-11 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {me.channels.map((c) => (
-                    <SelectItem key={c.key} value={c.key}>
-                      {c.name || c.login}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : (
-            <div className="flex min-h-11 items-center gap-2 px-2 group-data-[state=collapsed]/sidebar:hidden">
-              <Avatar src={channel.avatar} name={channel.name || channel.login} size={24} />
-              <span className="truncate text-sm font-semibold">{channel.name || channel.login}</span>
-            </div>
-          )}
-        </AnimatedSidebarHeader>
-
-        <AnimatedSidebarContent className="px-2">
-          {groups.map((g) => (
-            <AnimatedSidebarGroup key={g || 'top'} className="pb-2">
-              {g && <AnimatedSidebarGroupLabel>{g}</AnimatedSidebarGroupLabel>}
-              <AnimatedSidebarGroupContent>
-                <AnimatedSidebarMenu>
-                  {NAV.filter((p) => p.group === g).map((p) => (
-                    <AnimatedSidebarMenuItem key={p.path}>
-                      <AnimatedSidebarMenuButton href={p.path} isActive={current(p.path)} icon={<p.icon className="size-4" />} className="min-h-11">
-                        {p.label}
-                      </AnimatedSidebarMenuButton>
-                    </AnimatedSidebarMenuItem>
-                  ))}
-                </AnimatedSidebarMenu>
-              </AnimatedSidebarGroupContent>
-            </AnimatedSidebarGroup>
-          ))}
-        </AnimatedSidebarContent>
-
-        <AnimatedSidebarFooter className="gap-1 p-3">
-          <AnimatedSidebarMenu>
-            <AnimatedSidebarMenuItem>
-              <AnimatedSidebarMenuButton href="/app/settings" isActive={current('/app/settings')} icon={<Settings className="size-4" />} className="min-h-11">
-                Settings
-              </AnimatedSidebarMenuButton>
-            </AnimatedSidebarMenuItem>
-            <AnimatedSidebarMenuItem>
-              <AnimatedSidebarMenuButton onSelect={() => void leave()} icon={<LogOut className="size-4" />} className="min-h-11">
-                Sign out{you ? ` ${you.displayName || you.login}` : ''}
-              </AnimatedSidebarMenuButton>
-            </AnimatedSidebarMenuItem>
-          </AnimatedSidebarMenu>
-        </AnimatedSidebarFooter>
-        <AnimatedSidebarRail />
-      </AnimatedSidebar>
-
-      <AnimatedSidebarInset className="min-w-0 bg-card">
-        <header className="sticky top-0 z-10 flex h-16 items-center gap-2 bg-card/90 px-4 backdrop-blur sm:px-6">
-          <AnimatedSidebarTrigger className="size-11 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <PanelLeft aria-hidden className="size-4" />
-          </AnimatedSidebarTrigger>
-          <span className="sr-only">{title}</span>
-          <button
-            type="button"
-            onClick={() => setSearching(true)}
-            className="ml-auto flex min-h-11 w-full max-w-xs items-center gap-2 rounded-full bg-muted px-4 text-left text-sm text-muted-foreground hover:text-foreground"
-          >
-            <Search aria-hidden className="size-4" />
-            <span className="flex-1">Jump to a page</span>
-            <kbd className="hidden font-sans text-xs sm:inline">Ctrl K</kbd>
-          </button>
-          <ThemeToggle className="size-11" />
+    <div className="workspace" data-wide={wide}>
+      <a href="#workspace-content" className="sr-only focus:not-sr-only">Skip to content</a>
+      {wide && <aside>{navigation}</aside>}
+      <dialog className="drawer" ref={drawer} aria-label="Navigation">{navigation}</dialog>
+      <div className="work-area">
+        <header className="workspace-bar">
+          <button className="big-screen" aria-label="Toggle sidebar" aria-expanded={wide} onClick={()=>{
+            localStorage.setItem('moomu.nav',wide?'hidden':'visible'); setWide(!wide);
+          }}><PanelLeft/></button>
+          <button className="small-screen" aria-label="Open navigation" onClick={()=>drawer.current?.showModal()}><Menu/></button>
+          <Avatar src={channel.avatar} name={channel.name || channel.login} size={24}/>
+          {me.channels.length>1 ? <select aria-label="Current channel" value={channel.key} onChange={e=>switchTo(e.target.value)}>
+            {me.channels.map(c=><option key={c.key} value={c.key}>{c.name || c.login}</option>)}
+          </select> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
+          <span className="crumb">/　{title}</span>
+          <button className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></button>
+          <A href={channelPage} aria-label="Public channel page" title="Public channel page"><ExternalLink/></A>
+          <ThemeToggle className="size-9"/>
         </header>
-        <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-4 sm:px-8">{children}</div>
-      </AnimatedSidebarInset>
-
-      <CommandPalette items={commands} open={searching} onOpenChange={setSearching} placeholder="Find a page or setting" recent="moomu.recent" />
-    </AnimatedSidebarProvider>
+        <main id="workspace-content" tabIndex={-1} key={channel.key}>{children}</main>
+      </div>
+      <CommandPalette items={commands} open={searching} onOpenChange={setSearching} placeholder="Find a page, tool or setting" recent="moomu.recent"/>
+    </div>
   );
 }

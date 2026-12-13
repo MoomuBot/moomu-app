@@ -279,10 +279,20 @@ await check('alert settings: defaults, validation, switches, minimums and the vi
   assert.equal(served.status, 200);
   assert.equal(served.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+  const coverPath = `/v1/channels/${skey}/channel-cover`;
+  const chooseCover = (cover) => fetch(BASE + coverPath, {
+    method: 'POST', headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cover }),
+  });
+  assert.equal((await chooseCover('0000000000000000.png')).status, 400);
+  assert.equal((await chooseCover('plain')).status, 200);
+  assert.equal((await chooseCover(file.id)).status, 200);
+  assert.equal((await getJson(coverPath)).cover, file.id);
   const withArt = await post({ kinds: defaults.kinds.map((k) => (k.kind === 'follow' ? { ...k, image: file.id } : k)) });
   assert.equal(withArt.status, 200);
   assert.equal((await post({ kinds: defaults.kinds.map((k) => (k.kind === 'follow' ? { ...k, sound: file.id } : k)) })).status, 400, 'an image is not a sound');
   await fetch(`${BASE}/v1/channels/${skey}/media/${file.id}/delete`, { method: 'POST', headers: { Authorization: `Bearer ${ADMIN}` } });
+  assert.equal((await getJson(coverPath)).cover, 'auto');
   const after = await getJson(`/v1/channels/${skey}/alert-settings`);
   assert.equal(after.kinds.find((k) => k.kind === 'follow').image, undefined, 'a deleted file leaves the alert');
   assert.equal((await fetch(`${BASE}/media/${skey}/${file.id}`)).status, 404);

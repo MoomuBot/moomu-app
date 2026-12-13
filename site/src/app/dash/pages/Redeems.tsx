@@ -105,8 +105,8 @@ function where(r: PointRedeem, view: RedeemsView): { text: string; bad: boolean 
   if (errs.length) return { text: errs.join(' '), bad: true };
   if (!r.enabled) return { text: 'Off, so viewers don’t see it', bad: false };
   const on = [
-    r.twitch && view.twitch.linked && saved.onTwitch.id ? 'Twitch' : '',
     r.kick && view.kick.linked && saved.onKick.id ? 'Kick' : '',
+    r.twitch && view.twitch.linked && saved.onTwitch.id ? 'Twitch' : '',
   ].filter(Boolean);
   return on.length ? { text: `On ${on.join(' and ')}`, bad: false } : { text: 'Not on a platform yet', bad: false };
 }
@@ -133,7 +133,7 @@ export function Redeems() {
   }, [query, path, showToast]);
 
   return (
-    <Page title="point redeems" lead="Channel point rewards on Twitch and Kick, with text to speech built in. Each one shows on its own overlay." actions={<SaveState state={store.state} />}>
+    <Page title="Platform rewards" lead={<>Use Kick or Twitch channel points here. For points earned across platforms, open <a className="text-brand-ink" href="/app/points">Loyalty points</a>.</>} actions={<SaveState state={store.state} />}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
         <TabsList aria-label="Part of point redeems">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -173,18 +173,18 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
     const before = s;
     set({ ...s, redeems: s.redeems.filter((x) => x.id !== r.id) });
     setEditing(null);
-    showToast({ title: `${r.title} removed`, description: 'It comes off Twitch and Kick too.', status: 'success', action: { label: 'Undo', onClick: () => set(before) } });
+    showToast({ title: `${r.title} removed`, description: 'Removed from linked reward menus.', status: 'success', action: { label: 'Undo', onClick: () => set(before) } });
   };
 
   return (
     <div className="flex flex-col gap-8">
       {nowhere && (
         <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-[60ch] text-sm leading-6">Link Twitch or Kick so these show up as rewards viewers can redeem.</p>
+          <p className="max-w-[60ch] text-sm leading-6">Link Kick or Twitch so these show up as rewards viewers can redeem.</p>
           <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11 shrink-0">Link a platform</ButtonLink>
         </div>
       )}
-      <Section title={`Rewards · ${list.length}`} lead="Each one is a channel point reward on Twitch and Kick. Tap one to change it."
+      <Section title={`Rewards · ${list.length}`}
         actions={<>
           {list.length > 6 && <Input aria-label="Find a reward" placeholder="Find a reward" value={filter} onChange={setFilter} className="w-48" classNames={{ input: 'min-h-11' }} />}
           <Button variant="primary" className="min-h-11" disabled={ro || s.redeems.length >= MAX_REDEEMS} onClick={() => setEditing(blank())}><Plus className="size-4" aria-hidden />New redeem</Button>
@@ -229,7 +229,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
           </div>
         )}
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
-          Redemptions also show under Activity. Rewards you made on Twitch or Kick yourself still show on the redeems overlay, with the gem icon.
+          Redemptions also show under Activity. Rewards you made on Kick or Twitch yourself still show on the redeems overlay, with the gem icon.
         </p>
       </Section>
       {editing && (
@@ -290,13 +290,13 @@ function RedeemPanel({ redeem, isNew, icons, ro, canTry, onSave, onClose, onDele
         </Setting>
         {!tts && <ToggleSetting title="Viewer adds a message" desc="Such as a song name." on={d.input} disabled={ro} onChange={(input) => set({ input })} />}
         {!tts && <ToggleSetting title="Show only the icon" desc="On stream: the icon, who redeemed it and the reward. Good for Hydrate or Stretch." on={d.iconOnly} disabled={ro} onChange={(iconOnly) => set({ iconOnly })} />}
-        <Setting title={<span className="inline-flex items-center gap-2"><Mark brand="twitch" className="size-5" />On Twitch</span>}>
-          <Switch checked={d.twitch} disabled={ro} ariaLabel="On Twitch" onCheckedChange={(twitch) => set({ twitch })} />
-        </Setting>
         <Setting title={<span className="inline-flex items-center gap-2"><Mark brand="kick" className="size-5" />On Kick</span>}>
           <Switch checked={d.kick} disabled={ro} ariaLabel="On Kick" onCheckedChange={(kick) => set({ kick })} />
         </Setting>
-        <ToggleSetting title="On" desc="Off hides it from viewers everywhere." on={d.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
+        <Setting title={<span className="inline-flex items-center gap-2"><Mark brand="twitch" className="size-5" />On Twitch</span>}>
+          <Switch checked={d.twitch} disabled={ro} ariaLabel="On Twitch" onCheckedChange={(twitch) => set({ twitch })} />
+        </Setting>
+        <ToggleSetting title="Visible to viewers" on={d.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
       </Settings>
       {icons.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -335,8 +335,8 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   const put = (p: Partial<RedeemOverlay>) => set({ ...s, overlay: { ...o, ...p } });
   const tts = s.redeems.find((r) => r.kind === 'tts');
   const plain = s.redeems.find((r) => r.kind !== 'tts');
-  const latest = useRef({ o, tts, plain, icons: view.icons });
-  latest.current = { o, tts, plain, icons: view.icons };
+  const latest = useRef({ o, tts, plain, icons: view.icons, kick: view.kick.linked, twitch: view.twitch.linked });
+  latest.current = { o, tts, plain, icons: view.icons, kick: view.kick.linked, twitch: view.twitch.linked };
 
   const play = useCallback((speak: boolean) => {
     const { o: ov, tts: t, plain: p, icons } = latest.current;
@@ -345,7 +345,7 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
     const message = speak ? SAMPLE_TTS : r?.input && !r.iconOnly ? 'Hollow Knight please' : undefined;
     const reading = speak ? SAMPLE_TTS.length * 65 : 0;
     const id = stage.current?.play('redemption', {
-      name: 'Willow', reward: r?.title || 'Hydrate', cost: ov.showCost && r ? num(r.cost) : undefined, platform: 'twitch', message,
+      name: 'Willow', reward: r?.title || 'Hydrate', cost: ov.showCost && r ? num(r.cost) : undefined, platform: r?.kick && !r.twitch ? 'kick' : r?.twitch && !r.kick ? 'twitch' : latest.current.kick ? 'kick' : latest.current.twitch ? 'twitch' : 'moomu', message,
       icon, iconSvg: icons.find((i) => i.id === icon)?.svg ?? '', iconOnly: !!r?.iconOnly, accent: ov.accent,
       durationMs: Math.min(30_000, speak ? Math.max(ov.durationMs, reading + 1900) : Math.max(ov.durationMs, (message?.length ?? 0) * 65 + 2000)),
       volume: ov.volume, tts: speak ? 'preview' : undefined, ttsDelayMs: 0, ttsMs: reading, ttsLead: 0,
@@ -551,23 +551,23 @@ function Platforms({ view }: { view: RedeemsView }) {
   const rows: { brand: Brand; state: string; act?: ReactNode }[] = [
     {
       brand: 'twitch',
-      state: !t.linked ? 'Not linked.' : t.permission === 'ok' ? 'Ready. Twitch channel points need an affiliate or partner channel.'
+      state: !t.linked ? 'Not linked.' : t.permission === 'ok' ? 'Channel points require an Affiliate or Partner channel.'
         : t.permission === 'expired' ? 'Twitch stopped accepting moomu’s permission for channel points. Allow it again.' : 'Allow moomu to make your channel point rewards.',
       act: !t.linked ? <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Link Twitch</ButtonLink>
         : t.permission !== 'ok' && can.own ? <ButtonLink href={ALLOW_TWITCH} variant="secondary" className="min-h-11"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink> : undefined,
     },
     {
       brand: 'kick',
-      state: !k.linked ? 'Not linked.' : k.allowed ? 'Ready.' : 'Allow moomu to make your Kick channel rewards.',
+      state: !k.linked ? 'Not linked.' : k.allowed ? '' : 'Allow moomu to make your Kick channel rewards.',
       act: !k.linked ? <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Link Kick</ButtonLink>
         : !k.allowed && can.own ? <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}><Mark brand="kick" className="size-5" />Allow on Kick</Button> : undefined,
     },
-    { brand: 'youtube', state: 'YouTube has no channel points, so these aren’t on YouTube. Your moomu points store works there with !redeem.' },
+    { brand: 'youtube', state: 'Use the loyalty store with !redeem in YouTube chat.' },
   ];
   return (
     <Section title="Where viewers redeem" lead={can.own ? undefined : 'Only the channel owner can allow moomu on a platform.'}>
       <ul className="flex flex-col gap-2">
-        {rows.map((r) => (
+        {rows.sort((a,b) => a.brand.localeCompare(b.brand)).map((r) => (
           <li key={r.brand} className="flex flex-col gap-4 rounded-3xl bg-card p-4 sm:flex-row sm:items-center">
             <Mark brand={r.brand} chip className="size-11 shrink-0" />
             <div className="min-w-0 flex-1">

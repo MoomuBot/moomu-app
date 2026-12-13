@@ -57,6 +57,14 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "text/css; charset=utf-8",
             asset_cache,
         ),
+        "/assets/dusk.webp" => (web_file!("assets/dusk.webp"), "image/webp", asset_cache),
+        "/assets/moomu-glass.webp" => (
+            web_file!("assets/moomu-glass.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/chat.webp" => (web_file!("assets/chat.webp"), "image/webp", asset_cache),
+        "/assets/control.webp" => (web_file!("assets/control.webp"), "image/webp", asset_cache),
         "/favicon.svg" => (
             web_file!("favicon.svg"),
             "image/svg+xml",

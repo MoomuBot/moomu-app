@@ -234,3 +234,10 @@ export function Slide({ label, value, min, max, step = 1, unit = '', disabled, o
     </div>
   );
 }
+
+
+/** Permission prompts are relevant only on channels using that integration. */
+export function useEnabledPlatform(platform: 'kick' | 'twitch' | 'youtube') {
+  const {view} = useView<{platform:string; enabled:boolean; account?:{needsRelink:boolean}}[]>('platforms');
+  return !!view?.some(p => p.platform===platform && p.enabled && p.account && !p.account.needsRelink);
+}

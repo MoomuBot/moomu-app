@@ -55,7 +55,7 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
     }
     match rest {
         // Only the owner manages the team.
-        ["team", ..] => false,
+        ["team", ..] | ["channel-cover"] => false,
         // An import uses the owner's own StreamElements account.
         ["import", ..] => false,
         // The overlay link is a secret that shows the channel's alerts.
@@ -118,6 +118,8 @@ mod tests {
         assert_eq!(Role::parse("admin"), None);
 
         assert!(can(Role::Owner, true, "team"));
+        assert!(can(Role::Owner, true, "channel-cover"));
+        assert!(!can(Role::Editor, true, "channel-cover"));
         assert!(can(Role::Owner, true, "overlay/rotate"));
         for r in [Role::Viewer, Role::Moderator, Role::Editor] {
             assert!(!can(r, false, "team"), "{r:?}");

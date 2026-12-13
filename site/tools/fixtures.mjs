@@ -187,13 +187,15 @@ export function answer(path) {
         account: { id: 'k1', login: 'maplestream', name: 'Maple', avatar: '', url: 'https://kick.com/maplestream', linkedAt: now - 9e8, live: false, followers: 1204, needsRelink: false } },
       { platform: 'twitch', label: 'Twitch', ready: true, enabled: true, home: true, capabilities: caps({ raids: true, redemptions: true }),
         account: { id: 't1', login: 'maplestream', name: 'Maple', avatar: '', url: 'https://twitch.tv/maplestream', linkedAt: now - 3e9, live: true, followers: 18420, needsRelink: false } },
-      { platform: 'youtube', label: 'YouTube', ready: true, enabled: true, capabilities: caps({ follows: false, moderation: true }) },
+      { platform: 'youtube', label: 'YouTube', ready: true, enabled: true, capabilities: caps({ follows: false, moderation: true }),
+        account: { id: 'y1', login: 'maplestream', name: 'Maple', avatar: '', url: 'https://youtube.com/@maplestream', linkedAt: now - 2e8, live: false, needsRelink: false } },
     ];
   }
   if (rest === 'history') return u.searchParams.get('q') ? { headSeq: 500, events: events().slice(0, 3) } : { headSeq: 500, events: events() };
   if (rest === 'overlays') return overlays;
   if (rest === 'overlay') return { url: 'https://moomu.live/overlay/demo?token=preview-only' };
   if (rest === 'alert-settings') return { kinds: alertKinds };
+  if (rest === 'channel-cover') return { cover: 'auto' };
   if (rest === 'media') return [
     { id: 'chime.mp3', name: 'chime.mp3', size: 48000, at: now - 86400000 },
     { id: 'confetti.webp', name: 'confetti.webp', size: 220000, at: now - 3 * 86400000 },
@@ -235,9 +237,9 @@ function events() {
   return [
     ev(500, 2, 'tip', { platform: 'stripe', actor: actor('quietfox'), amount: 5, currency: 'USD', message: 'for the cat fund. she earned it' }),
     ev(499, 6, 'follow', { platform: 'kick', actor: actor('nightowl_88') }),
-    ev(498, 11, 'subscriber', { actor: actor('pixelpanda'), amount: 14, tier: '1000', message: 'fourteen months of this chaos' }),
+    ev(498, 11, 'subscriber', { actor: actor('pixelpanda'), amount: 14, platform: 'youtube', message: 'fourteen months of this chaos' }),
     ev(497, 20, 'cheer', { actor: actor('brisk'), amount: 500 }),
-    ev(496, 31, 'redemption', { actor: actor('lemonade'), redemption: 'Hydrate', platform: 'youtube' }),
+    ev(496, 31, 'redemption', { actor: actor('lemonade'), redemption: 'Hydrate', platform: 'kick' }),
     ev(495, 44, 'raid', { actor: actor('tomatojam'), amount: 37 }),
     ev(494, 70, 'communityGift', { actor: actor('mothman'), amount: 5, tier: '2000' }),
     ev(493, 95, 'other', { rawType: 'channel.update', raw: { moomuInfo: { changed: ['title'], title: 'cozy farming, then chaos', platforms: ['twitch', 'kick'] } } }),
@@ -380,7 +382,7 @@ function chatAlerts() {
   const info = (id, label, def, variables) => ({ id, label, default: def, variables });
   const groups = [
     { id: 'follows', title: 'Follow alerts', desc: 'When someone follows you.', alerts: [info('follow', 'Follow', 'Thanks for the follow, ${user}!', ['user'])] },
-    { id: 'subs', title: 'Sub alerts', desc: 'New subscribers.', alerts: [info('sub', 'New sub', 'Welcome to the herd, ${user}!', ['user', 'tier']), info('prime', 'Prime sub', '${user} subscribed with Prime!', ['user'])] },
+    { id: 'subs', title: 'Sub alerts', desc: 'New subscribers.', alerts: [info('sub_1', 'New sub', 'Welcome to the herd, ${user}!', ['user', 'tier']), info('sub_prime', 'Prime sub', '${user} subscribed with Prime!', ['user'])] },
     { id: 'raids', title: 'Raid alerts', desc: 'When another streamer sends their viewers.', alerts: [info('raid', 'Raid', '${user} is raiding with ${viewers} viewers!', ['user', 'viewers'])] },
     { id: 'bits', title: 'Bits alerts', desc: 'Cheers in chat.', alerts: [info('bits', 'Cheer', '${user} cheered ${bits} bits!', ['user', 'bits'])] },
     { id: 'hype', title: 'Hype train alerts', desc: 'When a hype train starts and ends.', alerts: [info('hypeStart', 'Starts', 'A hype train is leaving the station!', [])] },

@@ -18,6 +18,10 @@ use std::{env, fs, path::Path};
 const FILES: &[&str] = &[
     "index.html",
     "assets/app.js",
+    "assets/dusk.webp",
+    "assets/moomu-glass.webp",
+    "assets/chat.webp",
+    "assets/control.webp",
     "assets/index.css",
     "favicon.svg",
     "favicon.ico",

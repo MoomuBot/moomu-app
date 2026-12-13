@@ -51,10 +51,8 @@ const INSTANT = { duration: 0 } as const;
 // faster than the new one rises in, with a 2px blur that hides the overlap.
 const LABEL_IN = { duration: 0.18, ease: EASE_OUT } as const;
 const LABEL_OUT = { duration: 0.12, ease: EASE_OUT } as const;
-// The trigger is a pill (half its h-10 height). The panel is rounded-2xl, the
-// radius every floating list in the library uses.
-const TRIGGER_RADIUS = 20;
-const PANEL_RADIUS = 16;
+const TRIGGER_RADIUS = 7;
+const PANEL_RADIUS = 10;
 // How far the open panel sits from the trigger once it has pulled away.
 const GAP = 8;
 // The surface starts as a thin lip flush against the trigger's edge.

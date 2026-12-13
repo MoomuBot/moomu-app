@@ -453,6 +453,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 | (Method::Get, ["events"])
                 | (Method::Get, ["history"])
                 | (Method::Get, ["summary"])
+                | (Method::Get | Method::Post, ["channel-cover"])
                 | (Method::Get, ["alert-settings"])
                 | (Method::Get, ["widget-settings"])
                 | (Method::Post, ["widget-settings"])
@@ -1342,6 +1343,12 @@ async fn public_profile(env: &Env, login: &str) -> Result<Response> {
     v["name"] = json!(ch.name);
     v["avatar"] = json!(ch.avatar);
     v["banner"] = json!(ch.banner);
+    if let Some(id) = v["cover"]
+        .as_str()
+        .filter(|id| moomu_core::media::valid_id(id))
+    {
+        v["cover"] = json!(format!("/media/{}/{id}", ch.key));
+    }
     v["description"] = json!(ch.description);
     let mut out = Response::from_json(&v)?;
     out.headers_mut()

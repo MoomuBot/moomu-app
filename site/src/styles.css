@@ -3,6 +3,18 @@
  * site/DESIGN.md for what each token is for. */
 @import "tailwindcss";
 
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/inter-latin-wght.woff2') format('woff2');
+  font-weight:100 900;
+  font-display:swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/fonts/geist-mono-wght.woff2') format('woff2');
+  font-weight:100 900;
+  font-display:swap;
+}
 @custom-variant dark (&:where(.dark, .dark *));
 
 @font-face {
@@ -29,68 +41,59 @@
   --mist: #eef2ee;
   --mist-deep: #d7e8dd;
 
-  /* beUI base palette, light */
-  --background: var(--mist);
-  --foreground: #000000;
-  --card: #ffffff;
-  --muted-foreground: #4a524c;
-  --border: rgb(0 0 0 / 0.08);
-  --border-strong: rgb(0 0 0 / 0.16);
-  --accent-fg: #ffffff;
+  --background: #f7f8fa;
+  --foreground: #191b22;
+  --card: #fff;
+  --muted: #eef0f4;
+  --muted-foreground: #5e6471;
+  --border: #1315241a;
+  --border-strong: #13152436;
+  --accent-fg: white;
   --neon: var(--lime);
-  --danger: #c4261d;
-  --success: #12804a;
-  --warning: #9a5b00;
-  --glass-bg: rgb(255 255 255 / 0.6);
-  --glass-border: rgb(0 0 0 / 0.08);
-  --glass-strong-bg: rgb(255 255 255 / 0.75);
-  --glass-thin-bg: rgb(255 255 255 / 0.5);
-  /* shadcn semantic tokens */
+  --danger: #bf3028;
+  --success: #087350;
+  --warning: #935600;
+  --glass-bg: #ffffffed;
+  --glass-border: var(--border);
+  --glass-strong-bg: var(--card);
+  --glass-thin-bg: var(--glass-bg);
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  /* The primary action: black with lime type on light pages. */
-  --primary: #000000;
-  --primary-foreground: var(--lime);
+  --primary: #233ddb;
+  --primary-foreground: white;
   --secondary: var(--card);
   --secondary-foreground: var(--foreground);
-  --muted: #e2eae4;
-  /* Selection, links and focus: brand blue. */
-  --accent: var(--blue);
-  --accent-foreground: var(--accent-fg);
-  --brand-ink: var(--blue);
+  --accent: var(--primary);
+  --accent-foreground: white;
+  --brand-ink: #253bc9;
   --destructive: var(--danger);
   --input: var(--border-strong);
-  --ring: var(--blue);
+  --ring: var(--brand-ink);
   color-scheme: light;
 }
-
 .dark {
-  --background: #000000;
-  --foreground: #f4f7f4;
-  --card: #101211;
-  --muted: #1b1e1c;
-  --muted-foreground: #a3aca6;
-  --border: rgb(255 255 255 / 0.08);
-  --border-strong: rgb(255 255 255 / 0.16);
-  --danger: #ff6b5e;
-  --success: #4fd38c;
-  --warning: #f5b740;
-  --glass-bg: rgb(16 18 17 / 0.6);
-  --glass-border: rgb(255 255 255 / 0.08);
-  --glass-strong-bg: rgb(16 18 17 / 0.7);
-  --glass-thin-bg: rgb(0 0 0 / 0.45);
-  /* On black the primary action turns lime with black type. */
-  --primary: var(--lime);
-  --primary-foreground: #000000;
-  --brand-ink: #9db0ff;
-  --ring: #9db0ff;
+  --background: #0d0e11;
+  --card: #15161a;
+  --foreground: #f1f2f5;
+  --muted: #202227;
+  --muted-foreground: #a5aab6;
+  --border: #f4f6ff1a;
+  --border-strong: #f4f6ff38;
+  --danger: #ff867c;
+  --success: #69ddb7;
+  --warning: #f3bb70;
+  --glass-bg: #18191cf5;
+  --primary: #394fe4;
+  --brand-ink: #aabaff;
   color-scheme: dark;
 }
-
 @theme inline {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, sans-serif;
-  --font-mono: "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+  --font-sans: Inter, "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono", monospace;
+  --radius-2xl: 10px;
+  --radius-3xl: 12px;
+  --radius-4xl: 14px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -149,6 +152,7 @@
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
+  button:enabled, summary { cursor:pointer; }
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: "ss01";
@@ -205,4 +209,17 @@
 @keyframes reel {
   from { opacity: 0; transform: translateY(-24px); }
   to { opacity: 1; transform: none; }
+}
+
+.identity { min-height:100dvh; display:grid; grid-template-columns:1fr minmax(480px,46%); background:var(--card) }
+.identity aside { background:black; color:white; position:relative; display:grid; place-items:center }
+.identity aside img { width:min(78%,75vh) }
+.identity aside a { position:absolute; top:32px; left:6%; width:125px }
+.identity main { display:flex; flex-direction:column; justify-content:center; gap:20px; width:min(86%,360px); margin:48px auto }
+.identity h1 { font-size:30px; letter-spacing:-.05em; font-weight:600; margin-bottom:8px }
+@media(max-width:800px) {
+  .identity { display:block }
+  .identity aside { height:88px }
+  .identity aside img { display:none }
+  .identity aside a { width:110px }
 }

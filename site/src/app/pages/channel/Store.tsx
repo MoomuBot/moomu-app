@@ -2,6 +2,7 @@
 // leaderboard with a lookup.
 import { useEffect } from 'react';
 import { SiteFrame } from '@/app/ui/site';
+import { ChannelSection } from './Channel';
 import { Board, storeOf } from './Leaderboard';
 import { Card, Empty, Missing, Waiting, num, ready, useLoad } from './shared';
 
@@ -26,11 +27,10 @@ export function Store({ login, signedIn }: { login: string; signedIn: boolean })
   }
   const pts = data.pointsName || 'points';
   return (
-    <SiteFrame signedIn={signedIn} wide>
+    <ChannelSection login={login} signedIn={signedIn} tab="store">
       <div className="flex flex-col gap-6">
-        <div className="flex max-w-2xl flex-col gap-2 py-8">
-          <h1 className="text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">{data.channel}’s {pts}</h1>
-          <p className="text-lg leading-8 text-muted-foreground">
+        <div className="max-w-2xl">
+          <p className="text-base leading-7 text-muted-foreground">
             Earn {pts} by watching and chatting while {data.channel} is live. Type <code className="font-mono text-foreground">!{pts.replace(/ /g, '')}</code> in chat to see yours.
           </p>
         </div>
@@ -63,6 +63,6 @@ export function Store({ login, signedIn }: { login: string; signedIn: boolean })
           <Board login={login} data={data} />
         </div>
       </div>
-    </SiteFrame>
+    </ChannelSection>
   );
 }

@@ -231,7 +231,7 @@ export function PasswordReveal({
         autoCapitalize="off"
         autoCorrect="off"
         className={cn(
-          "h-9 w-full rounded-full border border-border bg-background pr-10 pl-3.5 font-mono text-sm",
+          "h-9 w-full rounded-md border border-border bg-background pr-10 pl-3.5 font-mono text-sm",
           "caret-foreground placeholder:font-sans placeholder:text-muted-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-50",

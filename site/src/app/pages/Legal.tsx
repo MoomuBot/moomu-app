@@ -24,7 +24,7 @@ function Legal({ signedIn, title, lead, parts }: { signedIn: boolean; title: str
           </ol>
         </nav>
         <article className="max-w-[68ch]">
-          <h1 className="text-5xl font-extrabold tracking-[-0.035em] sm:text-6xl">{title.toLowerCase()}</h1>
+          <h1 className="text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">{title}</h1>
           <p className="mt-4 text-lg leading-8">{lead}</p>
           <p className="mt-2 text-sm text-muted-foreground">Last changed {UPDATED}.</p>
           {parts.map((p) => (

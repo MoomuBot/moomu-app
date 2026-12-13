@@ -32,7 +32,7 @@ export function Activity() {
   const waiting = rewards.list?.filter((r) => r.status === 'pending') ?? [];
 
   return (
-    <Page title="activity" lead="Follows, subs, tips, raids and redeems from every platform, as they happen.">
+    <Page title="Activity">
       <Tabs value={tab} onValueChange={(v) => go(v === 'rewards' ? `${path}?tab=rewards` : path, { replace: true })} variant="segment" className="self-start">
         <TabsList aria-label="What to show">
           <TabsTrigger value="all" className="min-h-11 px-4">Timeline</TabsTrigger>
@@ -113,8 +113,12 @@ function Timeline() {
 
   const replay = async (e: StreamEvent) => {
     try {
-      live.setQueue(await api.post<AlertQueue>(`alerts/replay/${e.seq}`));
-      showToast({ title: 'Playing it again', description: `${say(e).who}'s alert is in the queue.`, status: 'success' });
+      const queue = await api.post<AlertQueue>(`alerts/replay/${e.seq}`);
+      live.setQueue(queue);
+      const connected = e.kind === 'redemption' ? queue.redeemOverlaysConnected : queue.overlaysConnected;
+      const description = queue.paused ? 'The queue is paused. Resume it in Alerts.' :
+        connected === 0 ? 'Waiting for the overlay to connect.' : 'Check the active scene in OBS for playback.';
+      showToast({ title: 'Replay requested', description, status: 'success' });
     } catch (x) {
       showToast({ title: "That alert can't play right now", description: (x as Error).message, status: 'error' });
     }
@@ -168,7 +172,7 @@ function Timeline() {
           <p className="max-w-[52ch] text-sm leading-6 text-muted-foreground">
             {filtered
               ? 'Try another name or word, or show everything.'
-              : 'Once someone follows, subs, tips or raids on a linked platform, it lands here within a second or two.'}
+              : 'New events will appear here as they arrive.'}
           </p>
           {filtered ? (
             <Button variant="secondary" className="h-11" onClick={() => { setTyped(''); pick('all'); }}>
