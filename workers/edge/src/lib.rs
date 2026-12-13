@@ -115,10 +115,10 @@ fn overlay_html() -> &'static str {
             ($name:literal, $title:literal, $alerts:literal) => {
                 serde_json::json!({
                     "name": $title,
-                    "html": include_str!(concat!("../../../web/src/widgets/", $name, ".html")),
-                    "css": include_str!(concat!("../../../web/src/widgets/", $name, ".css")),
-                    "js": include_str!(concat!("../../../web/src/widgets/", $name, ".js")),
-                    "fields": include_str!(concat!("../../../web/src/widgets/", $name, ".json")),
+                    "html": include_str!(concat!("../../../widgets/", $name, ".html")),
+                    "css": include_str!(concat!("../../../widgets/", $name, ".css")),
+                    "js": include_str!(concat!("../../../widgets/", $name, ".js")),
+                    "fields": include_str!(concat!("../../../widgets/", $name, ".json")),
                     "values": {},
                     "alerts": $alerts,
                 })

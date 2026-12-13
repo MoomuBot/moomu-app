@@ -13,7 +13,8 @@ This repository is in **Phase 1**. Streamers sign in with Twitch, and Moomu pick
 | `crates/moomu-core` | Plain Rust with no Cloudflare code: the normalized event model, Twitch EventSub verification and parsing, the realtime protocol, and sign in helpers (scopes, cookies, token encryption). Moomu Control can depend on it too. |
 | `workers/edge` | The Cloudflare Worker (Rust compiled to WebAssembly with workers-rs). Twitch sign in and webhooks, the API, and three kinds of Durable Object: `ChannelDo` per channel, `AccountDo` per account, and one `DirectoryDo`. |
 | `workers/edge/overlay` | The alert overlay for OBS, styled like Moomu Control. |
-| `web` | The website: the landing page and the dashboard, in React and TypeScript, built with Vite. Its look takes Moomu Control's ideas (neutral grays, one color per kind of event, flat cards) and lays them out as a site. It is built into the Worker (`workers/edge/build.rs`), so one deploy carries everything. |
+| `site` | The website and dashboard: the landing page, public channel pages and `/app`, in React and TypeScript on [beUI](https://beui.dev) components, built with Vite. It is built into the Worker (`workers/edge/build.rs`), so one deploy carries everything. |
+| `widgets` | The built-in overlay widgets (Spotlight alert, chat, redeems), served by the Worker and editable in the dashboard. |
 | `tools` | Node scripts that test a running Worker the way Twitch, OBS and the dashboard would, plus a fake Twitch for sign in tests. |
 
 ## Run it locally
@@ -31,7 +32,7 @@ npm run fake-twitch    # in another terminal, to sign in from a browser
 
 Open `http://localhost:8787` and press **Continue with Twitch**. The fake Twitch signs you in as `moomutester` at once. To sign in with real Twitch locally, run `npm run dev` instead and put the app's real secret in `.dev.vars` (the app needs `http://localhost:8787/auth/twitch/callback` as a redirect URL).
 
-`npm run dev` and `dev:test` build the dashboard into the Worker, and rebuild when you save a Rust file. While working on the dashboard, `npm run dev:web` serves it with hot reload on `http://localhost:5173` and passes API calls to the Worker.
+`npm run dev` and `dev:test` build the site into the Worker, and rebuild when you save a Rust file. While working on the site, `npm run dev:site` serves it with hot reload and passes API calls to the Worker.
 
 Tests, with the Worker running under `dev:test`:
 

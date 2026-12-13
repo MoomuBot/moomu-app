@@ -1,4 +1,4 @@
-//! The dashboard's files, embedded at build time (see `build.rs`).
+//! The website's and dashboard's files, embedded at build time (see `build.rs`).
 
 use worker::*;
 
@@ -57,11 +57,6 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "text/css; charset=utf-8",
             asset_cache,
         ),
-        "/logo.svg" => (
-            web_file!("logo.svg"),
-            "image/svg+xml",
-            "public, max-age=86400",
-        ),
         "/favicon.svg" => (
             web_file!("favicon.svg"),
             "image/svg+xml",
@@ -77,49 +72,29 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "image/png",
             "public, max-age=86400",
         ),
-        "/mod-badge.png" => (
-            web_file!("mod-badge.png"),
-            "image/png",
-            "public, max-age=86400",
-        ),
-        "/lost-bot.webp" => (
-            web_file!("lost-bot.webp"),
-            "image/webp",
-            "public, max-age=86400",
-        ),
-        "/LICENSE-Bot-Avatars.txt" => (
-            web_file!("LICENSE-Bot-Avatars.txt"),
-            "text/plain; charset=utf-8",
-            "public, max-age=86400",
-        ),
         "/moomubot.png" => (
             web_file!("moomubot.png"),
             "image/png",
             "public, max-age=86400",
         ),
-        "/apps/mist.webp" => (
-            web_file!("apps/mist.webp"),
-            "image/webp",
+        "/mod-badge.png" => (
+            web_file!("mod-badge.png"),
+            "image/png",
             "public, max-age=86400",
         ),
-        "/apps/moomu-chat.webp" => (
-            web_file!("apps/moomu-chat.webp"),
-            "image/webp",
-            "public, max-age=86400",
+        "/fonts/plus-jakarta-sans-latin-wght.woff2" => (
+            web_file!("fonts/plus-jakarta-sans-latin-wght.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
         ),
-        "/apps/moomu-control.webp" => (
-            web_file!("apps/moomu-control.webp"),
-            "image/webp",
-            "public, max-age=86400",
+        "/fonts/plus-jakarta-sans-latin-ext-wght.woff2" => (
+            web_file!("fonts/plus-jakarta-sans-latin-ext-wght.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
         ),
-        "/apps/moomu-dashboard-1280.webp" => (
-            web_file!("apps/moomu-dashboard-1280.webp"),
-            "image/webp",
-            "public, max-age=86400",
-        ),
-        "/apps/moomu-dashboard-2560.webp" => (
-            web_file!("apps/moomu-dashboard-2560.webp"),
-            "image/webp",
+        "/fonts/LICENSE-PlusJakartaSans.txt" => (
+            web_file!("fonts/LICENSE-PlusJakartaSans.txt"),
+            "text/plain; charset=utf-8",
             "public, max-age=86400",
         ),
         "/fonts/inter-latin-wght.woff2" => (
@@ -131,11 +106,6 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             web_file!("fonts/LICENSE-Inter.txt"),
             "text/plain; charset=utf-8",
             "public, max-age=86400",
-        ),
-        "/fonts/geist-wght.woff2" => (
-            web_file!("fonts/geist-wght.woff2"),
-            "font/woff2",
-            "public, max-age=31536000, immutable",
         ),
         "/fonts/geist-mono-wght.woff2" => (
             web_file!("fonts/geist-mono-wght.woff2"),
@@ -157,38 +127,13 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "font/woff2",
             "public, max-age=31536000, immutable",
         ),
-        "/fonts/stack-sans-text-600.woff2" => (
-            web_file!("fonts/stack-sans-text-600.woff2"),
-            "font/woff2",
-            "public, max-age=31536000, immutable",
-        ),
-        "/fonts/stack-sans-headline-400.woff2" => (
-            web_file!("fonts/stack-sans-headline-400.woff2"),
-            "font/woff2",
-            "public, max-age=31536000, immutable",
-        ),
-        "/fonts/stack-sans-headline-500.woff2" => (
-            web_file!("fonts/stack-sans-headline-500.woff2"),
-            "font/woff2",
-            "public, max-age=31536000, immutable",
-        ),
         "/fonts/stack-sans-headline-600.woff2" => (
             web_file!("fonts/stack-sans-headline-600.woff2"),
             "font/woff2",
             "public, max-age=31536000, immutable",
         ),
-        "/fonts/stack-sans-notch-600.woff2" => (
-            web_file!("fonts/stack-sans-notch-600.woff2"),
-            "font/woff2",
-            "public, max-age=31536000, immutable",
-        ),
         "/fonts/LICENSE-StackSans.txt" => (
             web_file!("fonts/LICENSE-StackSans.txt"),
-            "text/plain; charset=utf-8",
-            "public, max-age=86400",
-        ),
-        "/LICENSE-Phosphor.txt" => (
-            web_file!("LICENSE-Phosphor.txt"),
             "text/plain; charset=utf-8",
             "public, max-age=86400",
         ),

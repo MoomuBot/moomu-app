@@ -98,7 +98,7 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
         <section className="grid gap-6 rounded-[2rem] bg-blue p-6 text-white sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:p-8">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-white/80">Messages</p>
-            <p className="text-6xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl"><NumberTicker value={data.total} /></p>
+            <p className="text-5xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl"><NumberTicker value={data.total} locale /></p>
             <p className="mt-2 max-w-[56ch] text-sm leading-6 text-white/85">
               {data.imported
                 ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted before moomu${since ? `, then moomu’s count since ${since}` : ''}.`

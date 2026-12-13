@@ -1,48 +1,43 @@
-//! Embeds the dashboard (built by `npm run build:web` into `web/dist`) into the
-//! Worker, so one upload carries everything.
+//! Embeds the website and dashboard (built by `npm run build:site` into
+//! `site/dist`) into the Worker, so one upload carries everything. Files the
+//! overlays need from the site (their fonts, the bot's pictures) live in
+//! `static/` beside this file.
 //!
 //! Why not Workers static assets: deploys from Claude's cloud sessions go
 //! through a proxy that replaces the API token on every Cloudflare request,
 //! including the asset upload, which needs its own short lived token. Embedding
-//! sidesteps that, and the dashboard is small (about 100 KB gzipped).
+//! sidesteps that, and the site is small.
 //!
-//! When `web/dist` has not been built (for example `cargo clippy` alone), each
+//! When `site/dist` has not been built (for example `cargo clippy` alone), each
 //! file is replaced by a short note so the Worker still compiles.
 
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path};
 
-/// Files the Worker serves, as written by Vite (see web/vite.config.ts).
+/// Files the Worker serves from the site build (see site/vite.config.ts).
 const FILES: &[&str] = &[
     "index.html",
     "assets/app.js",
     "assets/index.css",
-    "logo.svg",
     "favicon.svg",
     "favicon.ico",
     "apple-touch-icon.png",
-    "mod-badge.png",
+    "fonts/plus-jakarta-sans-latin-wght.woff2",
+    "fonts/plus-jakarta-sans-latin-ext-wght.woff2",
+    "fonts/LICENSE-PlusJakartaSans.txt",
+];
+
+/// Files the Worker serves from `static/`.
+const STATIC: &[&str] = &[
     "moomubot.png",
-    "lost-bot.webp",
-    "LICENSE-Bot-Avatars.txt",
-    "apps/mist.webp",
-    "apps/moomu-chat.webp",
-    "apps/moomu-control.webp",
-    "apps/moomu-dashboard-1280.webp",
-    "apps/moomu-dashboard-2560.webp",
-    "LICENSE-Phosphor.txt",
+    "mod-badge.png",
     "fonts/inter-latin-wght.woff2",
     "fonts/LICENSE-Inter.txt",
-    "fonts/geist-wght.woff2",
     "fonts/geist-mono-wght.woff2",
     "fonts/LICENSE-Geist.txt",
     "fonts/stack-sans-text-400.woff2",
     "fonts/stack-sans-text-500.woff2",
-    "fonts/stack-sans-text-600.woff2",
-    "fonts/stack-sans-headline-400.woff2",
-    "fonts/stack-sans-headline-500.woff2",
     "fonts/stack-sans-headline-600.woff2",
-    "fonts/stack-sans-notch-600.woff2",
     "fonts/LICENSE-StackSans.txt",
 ];
 
@@ -50,40 +45,48 @@ const FILES: &[&str] = &[
 /// for a year and still fetch a new build at once.
 const VERSIONED: &[&str] = &["/assets/app.js", "/assets/index.css"];
 
-/// Every file in `web/public` must be served, or its address would fall
+/// Every file in a served folder must be listed, or its address would fall
 /// through to the channel pages (as `/moomubot.png` once did).
-fn check_public(dir: &Path, prefix: &str) {
+fn check_listed(root: &str, dir: &Path, prefix: &str, list: &[&str]) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for e in entries.flatten() {
         let name = format!("{prefix}{}", e.file_name().to_string_lossy());
         if e.path().is_dir() {
-            check_public(&e.path(), &format!("{name}/"));
-        } else if !FILES.contains(&name.as_str()) {
-            panic!(
-                "web/public/{name} is not served: add it to FILES in build.rs and to src/web.rs"
-            );
+            check_listed(root, &e.path(), &format!("{name}/"), list);
+        } else if !list.contains(&name.as_str()) {
+            panic!("{root}/{name} is not served: add it to build.rs and to src/web.rs");
         }
     }
 }
 
-fn main() {
-    let public = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../web/public");
-    println!("cargo:rerun-if-changed={}", public.display());
-    check_public(&public, "");
-    let dist = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../web/dist");
-    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("web");
-    println!("cargo:rerun-if-changed={}", dist.display());
-    for f in FILES {
-        let src = dist.join(f);
+fn copy(from: &Path, files: &[&str], out: &Path) {
+    println!("cargo:rerun-if-changed={}", from.display());
+    for f in files {
+        let src = from.join(f);
         println!("cargo:rerun-if-changed={}", src.display());
         let dst = out.join(f);
         fs::create_dir_all(dst.parent().unwrap()).unwrap();
         let bytes = fs::read(&src)
-            .unwrap_or_else(|_| b"The dashboard is not built. Run npm run build:web.".to_vec());
+            .unwrap_or_else(|_| b"The site is not built. Run npm run build:site.".to_vec());
         fs::write(&dst, bytes).unwrap();
     }
+}
+
+fn main() {
+    let here = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).to_path_buf();
+    let public = here.join("../../site/public");
+    let fixed = here.join("static");
+    println!("cargo:rerun-if-changed={}", public.display());
+    check_listed("site/public", &public, "", FILES);
+    check_listed("workers/edge/static", &fixed, "", STATIC);
+    for f in STATIC {
+        assert!(!FILES.contains(f), "{f} is listed twice in build.rs");
+    }
+    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("web");
+    copy(&here.join("../../site/dist"), FILES, &out);
+    copy(&fixed, STATIC, &out);
 
     // Point index.html at versioned files: `/assets/app.js?v=<hash>`.
     let index_path = out.join("index.html");

@@ -7,7 +7,7 @@ import { Card, Empty, Missing, Waiting, ready, type Load } from './shared';
 interface Song { title: string; author: string; track?: string; videoId: string; durationS: number; by: string }
 interface Songs { enabled: boolean; who: string; current: Song | null; queue: Song[]; playing: boolean; positionMs: number; at: number }
 
-const WHO: Record<string, string> = { everyone: 'anyone', followers: 'followers', subscriber: 'subscribers', vip: 'VIPs', moderator: 'moderators' };
+const WHO: Record<string, string> = { everyone: 'Anyone', followers: 'Followers', subscriber: 'Subscribers', vip: 'VIPs', moderator: 'Moderators' };
 
 export function Songs({ login, name }: { login: string; name: string }) {
   const [data, setData] = useState<Load<Songs>>(null);

@@ -4,13 +4,13 @@
 //
 //   node tools/live-check.mjs https://moomu.live haruxee
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-// Check the same versioned URLs the homepage uses, including both dashboard sizes.
-const screenshots = JSON.parse(readFileSync(new URL('../web/src/screenshots.json', import.meta.url), 'utf8'));
-const captures = Object.values(screenshots).map(path => ({
-  path, expected: readFileSync(new URL('../web/public' + path.split('?')[0], import.meta.url)),
-}));
+// The homepage must link this release's script, so a deploy whose Worker did
+// not take is caught. The build writes it to site/dist before deploying.
+const script = readFileSync(new URL('../site/dist/assets/app.js', import.meta.url));
+const version = createHash('sha256').update(script).digest('hex').slice(0, 12);
 
 const [site = 'https://moomu.live', login = 'haruxee'] = process.argv.slice(2);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -25,12 +25,10 @@ async function get(path, init) {
 
 async function once() {
   const problems = [];
-  await Promise.all(captures.map(async ({ path, expected }) => {
-    const res = await fetch(site + path, { headers: { 'User-Agent': 'moomu-live-check' } });
-    if (!res.ok || !expected.equals(new Uint8Array(await res.arrayBuffer()))) {
-      problems.push(`screenshot differs from this release: ${path} (HTTP ${res.status})`);
-    }
-  }));
+  const home = await fetch(site + '/', { headers: { 'User-Agent': 'moomu-live-check' } });
+  const page = await home.text();
+  if (!home.ok) problems.push(`homepage answered ${home.status}`);
+  else if (!page.includes(`/assets/app.js?v=${version}`)) problems.push('homepage does not link this release\'s script yet');
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');

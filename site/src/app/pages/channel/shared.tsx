@@ -56,7 +56,7 @@ export function Hero({ name, avatar, banner, live, sub, children }: {
           <div className="min-w-0">
             <h1 className="truncate text-3xl font-extrabold tracking-[-0.03em] sm:text-4xl">{name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              {live && <span className="inline-flex items-center gap-2 rounded-full bg-danger px-2 text-xs font-bold uppercase leading-6 tracking-wider text-white">Live</span>}
+              {live && <span className="inline-flex items-center gap-2 rounded-full bg-danger px-2 text-xs font-bold uppercase leading-6 tracking-wider text-background">Live</span>}
               {sub}
             </div>
           </div>
