@@ -59,6 +59,7 @@ export function answer(path) {
     { id: 'chime.mp3', name: 'chime.mp3', size: 48000, at: now - 86400000 },
     { id: 'confetti.webp', name: 'confetti.webp', size: 220000, at: now - 3 * 86400000 },
   ];
+  if (rest === 'songs') return songs();
   if (rest === 'viewer-media') return viewerMedia();
   if (rest === 'loyalty/redemptions') return { redemptions: u.searchParams.get('status') === 'pending' ? redemptions.slice(0, 3) : redemptions.slice(3) };
   return undefined;
@@ -150,5 +151,25 @@ function viewerMedia() {
       vmItem('h2', 'video', 'M7lc1UVf-VE', 'How a mechanical keyboard is made', 'Desk Shop', 'pixelpanda', { type: 'free' }, 22),
     ],
     overlays: 1, pointsOn: true, pointsName: 'moos', currency: 'USD',
+  };
+}
+
+const song = (id, track, title, author, durationS, by, minsAgo) => ({ id, track, videoId: '', title, author, durationS, by, byId: by, at: now - minsAgo * 60000 });
+function songs() {
+  const playing = song(40, '4uLU6hMCjMI75M1A2tKUQC', 'Paper Lanterns', 'The Low Tides', 214, 'quietfox', 12);
+  return {
+    settings: { enabled: true, service: 'spotify', who: 'everyone', maxQueue: 25, maxPerUser: 2, maxDurationS: 420, liveOnly: true, voteskipVotes: 4 },
+    now: { track: playing.track, title: playing.title, author: playing.author, durationMs: 214000, positionMs: 81000, playing: true, requestId: 40, at: now },
+    playing,
+    requests: [
+      song(41, '1', 'Slow Motion Weekend', 'Harbour Lights', 198, 'pixelpanda', 8),
+      song(42, '2', 'Copper Sky', 'Mae Okafor', 243, 'nightowl_88', 6),
+      song(43, '3', 'Fig Tree', 'Small Hours', 176, 'mossy_moss', 3),
+      song(44, '4', 'Nine Lives', 'The Kettle Club', 225, 'quietfox', 1),
+    ],
+    skipping: 1,
+    history: [song(39, '5', 'Lemon Light', 'Juno Park', 201, 'tomatojam', 20), song(38, '6', 'Overpass', 'Static Garden', 233, 'brisk', 24)],
+    spotify: { ready: true, name: 'Maple', needsPremium: false, needsReconnect: false },
+    banned: [{ track: '7', title: 'Ten Hours of Static', author: 'White Noise Co' }],
   };
 }
