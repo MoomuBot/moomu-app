@@ -187,7 +187,7 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
         <Ticket live prize={g.settings.prize} word={g.settings.keyword} lines={[
           ['Entry', g.settings.cost ? `${num(g.settings.cost)} ${view.pointsName}` : 'Free'],
           ['Who', levelLabel(g.settings.level)],
-          ['Opened', when(g.openedAt)],
+          ['Opened', new Date(g.openedAt).toDateString() === new Date().toDateString() ? new Date(g.openedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : new Date(g.openedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })],
         ]}>
           <div className="flex items-end justify-between gap-4">
             <div>

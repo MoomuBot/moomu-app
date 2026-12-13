@@ -21,6 +21,7 @@ import { Moderation } from './pages/Moderation';
 import { Points } from './points/Points';
 import { Redeems } from './pages/Redeems';
 import { Giveaways } from './pages/Giveaways';
+import { Tips } from './tips/Tips';
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Overview,
@@ -35,6 +36,7 @@ const PAGES: Record<string, ComponentType> = {
   '/app/points': Points,
   '/app/redeems': Redeems,
   '/app/giveaways': Giveaways,
+  '/app/tips': Tips,
 };
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */

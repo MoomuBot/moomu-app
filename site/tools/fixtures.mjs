@@ -40,17 +40,46 @@ export const me = {
   ],
 };
 
+function tips() {
+  const min = 60000;
+  const tip = (id, name, amount, status, ago, extra = {}) => ({
+    id, name, message: '', amount, currency: 'USD', base: amount, email: '', method: 'card', status, verified: true,
+    needsApproval: false, createdAt: now - ago * min, paidAt: now - ago * min, country: 'US', evidenceSent: false, blocked: false, ...extra,
+  });
+  return {
+    platformReady: true, testMode: false, pageUrl: 'https://moomu.live/maplestream/tip', testTips: 2,
+    account: { id: 'acct_1Pdemo', country: 'US', chargesEnabled: true, detailsSubmitted: true, due: 0, domain: 'moomu.live' },
+    currencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'], countries: ['US', 'CA', 'GB', 'DE', 'AU'], brianReady: true,
+    settings: {
+      enabled: true, currency: 'USD', min: 2, max: 500, suggested: [3, 5, 10, 25], hold: 'delay', holdOver: 100, holdFirst: true,
+      holdUnverified: true, delaySeconds: 60, mismatch: 'hold', refundOnWarning: true, autoEvidence: true, tts: true, ttsMin: 3,
+      ttsTemplate: '{name} tipped {amount}. {message}', ttsDelayMs: 1500, ttsVolume: 80, ttsMaxChars: 200, ttsWords: ['darn', 'heck'],
+      ttsWordMode: 'remove', note: 'Every tip goes toward a new mic. Thank you for hanging out!', avatar: '', banner: '', background: '',
+      bgColor: '#eef2ee', bgTile: false, tileSize: 96,
+    },
+    tips: [
+      tip('t1', 'quietfox', 150, 'held', 2, { message: 'For the mic fund, you deserve it', holdReason: 'over 100 USD', needsApproval: true, email: 'quietfox@example.com', risk: 'elevated' }),
+      tip('t2', 'saffron', 5, 'held', 1, { message: 'first time here!', holdReason: 'first tip', releaseAt: now + 30000, method: 'apple_pay' }),
+      tip('t3', 'nightowl_88', 10, 'shown', 25, { message: 'That boss fight was unreal', country: 'CA', method: 'google_pay' }),
+      tip('t4', 'pebble', 3, 'shown', 80, { message: 'Hydrate!' }),
+      tip('t5', 'gusto', 20, 'refunded', 300, { message: '', verified: false, cardCountry: 'BR', note: 'Refunded: Stripe warned of fraud.' }),
+      tip('t6', 'mossy_moss', 25, 'shown', 1500, { message: 'Happy one year of streaming', method: 'link' }),
+    ],
+  };
+}
+
 /** Answers for /v1/... paths the dashboard asks for; undefined means 404. */
 export function answer(path) {
   const u = new URL(path, 'http://x');
   const p = u.pathname;
   if (p === '/v1/me') return me;
+  if (p === '/v1/public/maplestream/tip') return { banner: '' };
   const m = p.match(/^\/v1\/channels\/[^/]+\/(.+)$/);
   if (!m) return undefined;
   const rest = m[1];
   if (rest === 'stats') return stats(Number(u.searchParams.get('days') ?? 30));
   if (rest === 'streams') return { live: { startedAt: now - 2 * 3600000, endedAt: null, follows: 12, subs: 2, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 4, chatLines: 900, chatters: 132, peakViewers: 188 }, past: [] };
-  if (rest === 'tips') return { settings: { currency: 'USD' } };
+  if (rest === 'tips') return tips();
   if (rest === 'history') return u.searchParams.get('q') ? { headSeq: 500, events: events().slice(0, 3) } : { headSeq: 500, events: events() };
   if (rest === 'overlays') return overlays;
   if (rest === 'overlay') return { url: 'https://moomu.live/overlay/demo?token=preview-only' };
