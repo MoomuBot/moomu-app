@@ -196,3 +196,13 @@
   *, *::before, *::after { scroll-behavior: auto !important; }
   .winner-in { animation: none; }
 }
+
+/* Points games: a card slides onto the table, a reel drops into place. */
+@keyframes deal {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reel {
+  from { opacity: 0; transform: translateY(-24px); }
+  to { opacity: 1; transform: none; }
+}

@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-(platforms|discord|settings)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^(pub-|privacy|terms|device)/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -56,6 +56,19 @@ const pages = [
   ['app-tips-protection', '/app/tips?tab=protection'],
   ['app-tips-voice', '/app/tips?tab=voice'],
   ['app-tips-payouts', '/app/tips?tab=payouts'],
+  ['pub-channel', '/maplestream'],
+  ['pub-leaderboard', '/maplestream/leaderboard'],
+  ['pub-commands', '/maplestream/commands'],
+  ['pub-songs', '/maplestream/songs'],
+  ['pub-games', '/maplestream/games'],
+  ['pub-store', '/s/maplestream'],
+  ['pub-stats-top', '/c'],
+  ['pub-stats', '/c/maplestream'],
+  ['pub-tip', '/tip/maplestream'],
+  ['pub-missing', '/nobody'],
+  ['privacy', '/privacy'],
+  ['terms', '/terms'],
+  ['device', '/device'],
   ['app-platforms', '/app/platforms'],
   ['app-discord', '/app/discord'],
   ['app-discord-recap', '/app/discord?tab=recap'],

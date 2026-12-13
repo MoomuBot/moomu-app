@@ -30,7 +30,7 @@ type Tab = (typeof TABS)[number]['id'];
 type V = ReturnType<typeof useView<SongsView>>;
 
 /** Songs queued before Spotify played from YouTube. */
-const songLink = (s: { track?: string; videoId: string }) => (s.track ? `https://open.spotify.com/track/${s.track}` : `https://youtu.be/${s.videoId}`);
+export const songLink = (s: { track?: string; videoId: string }) => (s.track ? `https://open.spotify.com/track/${s.track}` : `https://youtu.be/${s.videoId}`);
 
 export function clock(secs: number) {
   const s = Math.max(0, Math.floor(secs));
@@ -39,7 +39,7 @@ export function clock(secs: number) {
 }
 
 /** Where the song is now, moving on between reports while it plays. */
-function usePosition(positionMs: number, at: number, playing: boolean) {
+export function usePosition(positionMs: number, at: number, playing: boolean) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!playing) return;

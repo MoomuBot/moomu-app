@@ -73,7 +73,75 @@ export function answer(path) {
   const u = new URL(path, 'http://x');
   const p = u.pathname;
   if (p === '/v1/me') return me;
-  if (p === '/v1/public/maplestream/tip') return { banner: '' };
+  if (p === '/v1/public/maplestream/tip') return {
+    open: true, account: 'acct_demo', currency: 'USD', baseCurrency: 'USD', excluded: [], order: [], messageMax: 300, nameMax: 40,
+    currencies: [{ code: 'USD', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50], video: 10, clips: [5] }, { code: 'EUR', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50] }],
+    note: 'Every tip goes toward a better mic. Thank you for being here.', login: 'maplestream', name: 'Maple', avatar: '', banner: '', clips: ['airhorn'],
+    top: [{ name: 'mossy_moss', amount: 25 }, { name: 'nightowl_88', amount: 10 }, { name: 'saffron', amount: 5 }, { name: 'pebble', amount: 3 }],
+  };
+  if (p === '/v1/public/maplestream/profile') return {
+    login: 'maplestream', name: 'Maple', avatar: '', banner: '', description: 'Cozy games, slow mornings and too much tea. Streaming Tuesday to Saturday.',
+    bot: true, points: true, tips: true, live: true, games: true,
+    platforms: [
+      { platform: 'twitch', label: 'Twitch', login: 'maplestream', name: 'Maple', url: 'https://twitch.tv/maplestream', live: true },
+      { platform: 'kick', label: 'Kick', login: 'maplestream', name: 'Maple', url: 'https://kick.com/maplestream', live: false },
+      { platform: 'youtube', label: 'YouTube', login: 'maplestream', name: 'Maple', url: 'https://youtube.com/@maplestream', live: false },
+    ],
+  };
+  if (p === '/v1/public/maplestream') {
+    const top = ['mossy_moss', 'quietfox', 'pixelpanda', 'nightowl_88', 'saffron', 'gusto', 'fig', 'pebble', 'willow', 'lumen'].map((name, i) => ({ name, balance: Math.round(48200 / (i + 1.4)), rank: i + 1 }));
+    return {
+      channel: 'Maple', pointsName: 'moos', storeOn: true, top,
+      viewer: u.searchParams.get('viewer') ? { name: u.searchParams.get('viewer'), balance: 1840, rank: 57 } : undefined,
+      items: [
+        { number: 1, name: 'Hydrate', description: 'Maple drinks a full glass of water on stream.', cost: 100, stock: null, cooldown: 0, input: false },
+        { number: 2, name: 'Pick the next game', description: 'Choose from the three on the shortlist.', cost: 5000, stock: 1, cooldown: 1440, input: true },
+        { number: 3, name: 'Shoutout', description: '', cost: 1500, stock: null, cooldown: 60, input: false },
+        { number: 4, name: 'Signed sticker', description: 'Mailed anywhere.', cost: 20000, stock: 0, cooldown: 0, input: true },
+      ],
+    };
+  }
+  if (p === '/v1/public/maplestream/commands') return {
+    channel: 'Maple', login: 'maplestream',
+    commands: [
+      { name: 'lurk', aliases: ['afk'], text: '{user} is lurking. Enjoy the cozy vibes!', usage: '', level: 'everyone', cooldown: 5, builtin: false },
+      { name: 'ask', aliases: [], text: 'Ask the bot anything about the stream.', usage: 'ask <question>', level: 'everyone', cooldown: 10, builtin: true },
+      { name: 'discord', aliases: ['dc'], text: 'Join the den: discord.gg/example', usage: '', level: 'everyone', cooldown: 30, builtin: false },
+      { name: 'so', aliases: ['shoutout'], text: 'Shouts out another streamer.', usage: 'so <name>', level: 'moderator', cooldown: 0, builtin: true },
+      { name: 'moos', aliases: ['points'], text: 'Shows how many moos you have.', usage: '', level: 'everyone', cooldown: 0, builtin: true },
+      { name: 'schedule', aliases: [], text: 'Tuesday to Saturday, 10 AM Pacific.', usage: '', level: 'subscriber', cooldown: 60, builtin: false },
+    ],
+    counters: [{ name: 'deaths', label: 'Deaths', value: 412, enabled: true }, { name: 'tea', label: 'Cups of tea', value: 86, enabled: true }],
+  };
+  if (p === '/v1/public/maplestream/songs') return {
+    enabled: true, who: 'everyone', playing: true, positionMs: 74000, at: now,
+    current: { title: 'Gymnopédie No. 1', author: 'Erik Satie', track: 'abc', videoId: '', durationS: 192, by: 'quietfox' },
+    queue: [
+      { title: 'Holocene', author: 'Bon Iver', track: 'def', videoId: '', durationS: 337, by: 'saffron' },
+      { title: 'Night Owl', author: 'Galimatias', track: '', videoId: 'xyz', durationS: 214, by: 'nightowl_88' },
+      { title: 'Saturn', author: 'Sleeping At Last', track: 'ghi', videoId: '', durationS: 289, by: 'pebble' },
+    ],
+  };
+  if (p === '/v1/public/maplestream/games') return {
+    key: 'demo', on: true, pointsName: 'moos', cooldown: 10,
+    slots: { on: true, minBet: 10, maxBet: 5000 }, blackjack: { on: true, minBet: 50, maxBet: 10000 },
+    odds: { slotsPair: 150, slotsTriple: 500, slotsJackpot: 2500, slotsPayback: 95, blackjackNatural: 250 },
+    seats: [{ platform: 'twitch', name: 'quietfox', balance: 18240 }, { platform: 'kick', name: 'quietfox', balance: 920 }],
+    me: { platform: 'twitch', name: 'quietfox', balance: 18240, wait: { slots: 0, blackjack: 0 },
+      hand: { bet: 200, player: [10, 7], playerTotal: 17, dealer: [6], dealerTotal: 6, outcome: null, back: 0 } },
+  };
+  if (p === '/v1/chatstats/top') return ['Maple', 'Pinecone_Pat', 'lumen', 'harbor', 'quill', 'tidepool'].map((name, i) => ({ login: name.toLowerCase(), name, avatar: '', total: Math.round(2_400_000 / (i + 1.2)) }));
+  if (p === '/v1/public/maplestream/chatstats') {
+    const em = (pre, names) => names.map((n, i) => ({ id: `${pre}${i}`, name: n, uses: Math.round(9000 / (i + 1)), url: '' }));
+    return {
+      channel: { login: 'maplestream', name: 'Maple', avatar: '', banner: '' }, since: now - 220 * 864e5, total: 1_284_210, perSecond: 1.42, live: true,
+      chatters: ['mossy_moss', 'quietfox', 'pixelpanda', 'nightowl_88', 'saffron', 'gusto', 'fig', 'pebble'].map((name, i) => ({ login: name, name, messages: Math.round(31000 / (i + 1.3)) })),
+      emotes: { twitch: em('t', ['mapleHi', 'mapleTea', 'mapleLove', 'LUL', 'Kappa']), '7tv': em('s', ['catJAM', 'peepoHappy', 'OMEGALUL']), bttv: [], ffz: [] },
+      commands: [{ name: 'lurk', uses: 4120 }, { name: 'moos', uses: 2380 }, { name: 'discord', uses: 610 }],
+      hashtags: [{ name: 'cozy', uses: 210 }, { name: 'teatime', uses: 88 }],
+      imported: { messages: 820_000, chatters: 6400 },
+    };
+  }
   if (p === '/v1/apps') return [
     { id: 'a1', name: 'moomu Control', createdAt: now - 30 * 864e5, lastUsedAt: now - 2 * 3600000 },
     { id: 'a2', name: 'Stream Deck', createdAt: now - 3 * 864e5, lastUsedAt: null },

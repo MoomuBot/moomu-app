@@ -102,19 +102,19 @@ export function Security() {
       <Section title="Ways in" lead={lastOne ? 'You have one way in. Add a second so losing it never locks you out.' : `${st.methods} ways in. Any one of them signs you in.`}>
         <Rows>
           {st.platforms.map((p) => (
-            <Setting key={p.platform + p.login}
-              title={<Label icon={p.platform in BRANDS ? <Mark brand={p.platform as Brand} chip className="size-11" /> : null}>{BRANDS[p.platform as Brand]?.name ?? p.platform}</Label>}
+            <Row key={p.platform + p.login}
+              icon={p.platform in BRANDS ? <Mark brand={p.platform as Brand} chip className="size-11" /> : null} title={BRANDS[p.platform as Brand]?.name ?? p.platform}
               desc={`Signed in as ${p.displayName || p.login}. Link or unlink platforms on the Platforms page.`} />
           ))}
 
-          <Setting title={<Label icon={<Tile><KeyRound className="size-5" /></Tile>}>Password</Label>} desc={passwordDesc(st)}>
+          <Row icon={<Tile><KeyRound className="size-5" /></Tile>} title={'Password'} desc={passwordDesc(st)}>
             {form !== 'password' && (
               <>
                 <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => open('password')}>{st.password ? 'Change' : 'Set up'}</Button>
                 {st.password && <Remove last={lastOne} busy={busy} what="password" onRemove={guarded(async () => { await post('password/remove'); toast('Password removed'); })} />}
               </>
             )}
-          </Setting>
+          </Row>
           {form === 'password' && (
             <PasswordForm st={st} busy={busy} error={err} onCancel={() => open(null)}
               onSave={(username, password, signOutOthers) => void guarded(async () => {
@@ -126,7 +126,7 @@ export function Security() {
           )}
 
           {showEmail && (
-            <Setting title={<Label icon={<Tile><Mail className="size-5" /></Tile>}>Email</Label>}
+            <Row icon={<Tile><Mail className="size-5" /></Tile>} title={'Email'}
               desc={st.email ? <><span className="font-mono">{st.email}</span>. A link or code signs you in.</> : 'Get a sign-in link or code by email.'}>
               {form !== 'email' && (
                 <>
@@ -134,14 +134,14 @@ export function Security() {
                   {st.email && <Remove last={lastOne} busy={busy} what="email" onRemove={guarded(async () => { await post('email/remove'); toast('Email removed'); })} />}
                 </>
               )}
-            </Setting>
+            </Row>
           )}
           {form === 'email' && (
             <EmailForm current={st.email} guarded={guarded} post={post} busy={busy} error={err} onCancel={() => open(null)}
               onDone={(address) => { setForm(null); toast(`${address} can sign you in now`); }} />
           )}
 
-          <Setting title={<Label icon={<Tile><Fingerprint className="size-5" /></Tile>}>Passkeys</Label>}
+          <Row icon={<Tile><Fingerprint className="size-5" /></Tile>} title={'Passkeys'}
             desc={canUsePasskeys() ? 'Your fingerprint, face or screen lock, with nothing to type. Add one on each device you use.' : 'This browser can’t make passkeys. A recent Chrome, Safari, Edge or Firefox can.'}>
             {canUsePasskeys() && (
               <Button variant="secondary" className="min-h-11" disabled={busy || st.passkeys.length >= 10}
@@ -151,17 +151,17 @@ export function Security() {
                   toast('Passkey added');
                 })}>Add passkey</Button>
             )}
-          </Setting>
+          </Row>
           {st.passkeys.map((k) => typeof form === 'object' && form?.rename === k.id ? (
             <Rename key={k.id} passkey={k} busy={busy} onCancel={() => open(null)}
               onSave={(name) => void guarded(async () => { await post('passkeys/rename', { id: k.id, name }); setForm(null); })()} />
           ) : (
-            <Setting key={k.id} className="sm:pl-16"
+            <Row key={k.id} icon={<span className="hidden size-11 shrink-0 sm:block" />}
               title={<span className="flex items-center gap-2">{k.name}{k.synced && <span className="rounded-full bg-muted px-2 text-xs font-semibold leading-5">Synced</span>}</span>}
               desc={`Added ${date(k.createdAt)}. ${k.lastUsedAt ? `Last used ${date(k.lastUsedAt)}.` : 'Not used yet.'}`}>
               <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => open({ rename: k.id })}>Rename</Button>
               <Remove last={lastOne} busy={busy} what="passkey" onRemove={guarded(async () => { await post('passkeys/remove', { id: k.id }); toast('Passkey removed'); })} />
-            </Setting>
+            </Row>
           ))}
         </Rows>
         {!form && !retry && err}
@@ -173,14 +173,14 @@ export function Security() {
             onDone={(c) => { setForm(null); setCodes(c); toast('Two-factor is on'); }} />
         ) : (
           <Rows>
-            <Setting title={<Label icon={<Tile on={st.totp}><ShieldCheck className="size-5" /></Tile>}>Authenticator app</Label>}
+            <Row icon={<Tile on={st.totp}><ShieldCheck className="size-5" /></Tile>} title={'Authenticator app'}
               desc={st.totp ? `On since ${date(st.totpSince)}.` : 'Off. Works with 1Password, Google Authenticator, Authy and others.'}>
               {st.totp
                 ? <DeleteButton showLabel disabled={busy} labels={{ delete: 'Turn off', confirm: 'Turn off two-factor?' }} className="min-h-11" onDelete={guarded(async () => { await post('totp/remove'); toast('Two-factor is off'); })} />
                 : <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => open('totp')}>Turn on</Button>}
-            </Setting>
+            </Row>
             {st.totp && (
-              <Setting title={<Label icon={<Tile><Ticket className="size-5" /></Tile>}>Recovery codes</Label>}
+              <Row icon={<Tile><Ticket className="size-5" /></Tile>} title={'Recovery codes'}
                 desc={st.recoveryLeft ? `${st.recoveryLeft} of 10 left. Each one signs you in once if you lose your phone.` : 'None left. Make new ones so you can still get in without your phone.'}>
                 <Button variant="secondary" className="min-h-11" disabled={busy}
                   onClick={guarded(async () => {
@@ -188,7 +188,7 @@ export function Security() {
                     setCodes(r.recoveryCodes);
                     setSt({ ...st, recoveryLeft: r.recoveryCodes.length });
                   })}>Make new codes</Button>
-              </Setting>
+              </Row>
             )}
           </Rows>
         )}
@@ -196,11 +196,11 @@ export function Security() {
 
       <Section title="Where you’re signed in" lead="moomu Chat, moomu Control and other connected apps stay signed in. Sign those out under Connected apps.">
         <Rows>
-          <Setting title={<Label icon={<Tile><Laptop className="size-5" /></Tile>}>Browsers</Label>}
+          <Row icon={<Tile><Laptop className="size-5" /></Tile>} title={'Browsers'}
             desc={st.sessions > 1 ? `${st.sessions} browsers, this one included.` : 'Only this browser.'}>
             <Button variant="secondary" className="min-h-11" disabled={busy || st.sessions <= 1}
               onClick={guarded(async () => { await post('sessions/others/remove'); toast('Signed out of every other browser'); })}>Sign out the others</Button>
-          </Setting>
+          </Row>
         </Rows>
       </Section>
 
@@ -213,8 +213,20 @@ function Tile({ children, on }: { children: ReactNode; on?: boolean }) {
   return <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', on ? 'bg-blue text-white' : 'bg-mist text-foreground dark:bg-muted')} aria-hidden>{children}</span>;
 }
 
-function Label({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <span className="flex items-center gap-4">{icon}{children}</span>;
+/** A setting with its icon on the left and the words beside it, controls on the right. */
+function Row({ icon, title, desc, children }: { icon: ReactNode; title: ReactNode; desc?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+      <div className="flex min-w-0 items-start gap-4">
+        {icon}
+        <div className="min-w-0 self-center">
+          <div className="font-semibold">{title}</div>
+          {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{desc}</p>}
+        </div>
+      </div>
+      {children && <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{children}</div>}
+    </div>
+  );
 }
 
 function Remove({ last, busy, what, onRemove }: { last: boolean; busy: boolean; what: string; onRemove: () => void }) {
