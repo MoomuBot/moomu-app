@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-(alert|overlay)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^app-media/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -25,6 +25,9 @@ const pages = [
   ['app-overlays', '/app/overlays?id=chat'],
   ['app-alert-editor', '/app/alerts/spotlight'],
   ['app-overlay-editor', '/app/overlays/o2card'],
+  ['app-media', '/app/media'],
+  ['app-media-clips', '/app/media?tab=clips'],
+  ['app-media-rules', '/app/media?tab=rules'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [

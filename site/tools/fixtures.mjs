@@ -59,6 +59,7 @@ export function answer(path) {
     { id: 'chime.mp3', name: 'chime.mp3', size: 48000, at: now - 86400000 },
     { id: 'confetti.webp', name: 'confetti.webp', size: 220000, at: now - 3 * 86400000 },
   ];
+  if (rest === 'viewer-media') return viewerMedia();
   if (rest === 'loyalty/redemptions') return { redemptions: u.searchParams.get('status') === 'pending' ? redemptions.slice(0, 3) : redemptions.slice(3) };
   return undefined;
 }
@@ -123,3 +124,31 @@ const alertKinds = [
   kind('charity', 'Charity'),
   kind('hypeTrain', 'Hype train', { enabled: false }),
 ];
+
+const vmItem = (id, lane, source, title, author, by, paid, minsAgo, held = false) =>
+  ({ id, lane, source, title, author, by, byId: by, byLogin: by, paid, held, at: now - minsAgo * 60000 });
+function viewerMedia() {
+  return {
+    settings: {
+      videos: { enabled: true, who: 'everyone', points: 500, tip: 3, maxSeconds: 180, maxQueue: 10, perViewer: 2, approve: true },
+      clips: { enabled: true, who: 'everyone', cooldownS: 30, list: [
+        { name: 'airhorn', file: 'chime.mp3', points: 100, tip: 0, enabled: true },
+        { name: 'confetti', file: 'confetti.webp', points: 250, tip: 1, enabled: true },
+        { name: 'bonk', file: 'chime.mp3', points: 0, tip: 0, enabled: false },
+      ] },
+      volume: 70, liveOnly: true,
+    },
+    queue: [
+      vmItem('v2', 'video', 'dQw4w9WgXcQ', 'Lofi cat bakes bread for an hour', 'Slow Kitchen', 'quietfox', { type: 'points', points: 500 }, 4),
+      vmItem('v3', 'video', 'aqz-KE-bpKQ', 'The longest domino run in our town', 'Neighbourhood Builds', 'pixelpanda', { type: 'tip', amount: '$5.00' }, 2),
+      vmItem('v4', 'video', 'jNQXAC9IVRw', 'Frog orchestra, part two', 'Pond Notes', 'nightowl_88', { type: 'free' }, 1, true),
+    ],
+    playing: [{ item: vmItem('v1', 'video', 'ScMzIvxBSi4', 'Ten minutes of rain on a tin roof', 'Weather Room', 'mossy_moss', { type: 'points', points: 500 }, 6), started: now - 40000, deadline: now + 140000 }],
+    paused: false,
+    history: [
+      vmItem('h1', 'clip', 'airhorn', 'airhorn', '', 'quietfox', { type: 'points', points: 100 }, 9),
+      vmItem('h2', 'video', 'M7lc1UVf-VE', 'How a mechanical keyboard is made', 'Desk Shop', 'pixelpanda', { type: 'free' }, 22),
+    ],
+    overlays: 1, pointsOn: true, pointsName: 'moos', currency: 'USD',
+  };
+}
