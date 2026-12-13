@@ -64,6 +64,7 @@ export function answer(path) {
   if (rest === 'chat-alerts') return chatAlerts();
   if (rest === 'moderation') return moderation();
   if (rest === 'redeems') return redeems();
+  if (rest === 'giveaways') return giveaways();
   if (rest === 'redeems/test') return { text: 'hello chat, check out my site', overlays: 1 };
   if (rest === 'loyalty') return loyalty();
   if (rest === 'loyalty/store') return store();
@@ -344,5 +345,23 @@ function redeems() {
     twitch: { linked: true, permission: 'ok' },
     kick: { linked: true, allowed: false },
     youtubeLinked: true,
+  };
+}
+
+function giveaways() {
+  const g = (id, prize, status, at, winners, entries, extra = {}) => ({
+    id, settings: { prize, keyword: 'enter', level: 'everyone', cost: 0, subLuck: 2 }, status, openedAt: at,
+    seedHash: '9f2c4e7a1b3d5f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5e6f7',
+    seed: winners.length ? '4b1e9d2a7c6f3e8b' : undefined, winners, entries, tickets: entries + 6, ...extra,
+  });
+  const w = (userId, name, round, at) => ({ userId, name, round, at });
+  return {
+    current: g(7, 'A Steam key for Hollow Knight', 'closed', now - 40 * 60000, [w('u3', 'pixelpanda', 1, now - 2 * 60000)], 23),
+    entries: ['mossy_moss', 'quietfox', 'pixelpanda', 'nightowl_88', 'saffron', 'gusto', 'fig', 'pebble'].map((name, i) => ({ userId: `u${i + 1}`, name, tickets: i % 3 === 0 ? 2 : 1, at: now - i * 60000 })),
+    past: [
+      g(6, 'Signed poster', 'ended', now - 6 * 86400000, [w('u9', 'willow', 1, now - 6 * 86400000)], 41),
+      g(5, 'Discord Nitro', 'cancelled', now - 13 * 86400000, [], 3),
+    ],
+    pointsOn: true, pointsName: 'moos', botOn: true,
   };
 }

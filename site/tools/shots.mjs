@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-(moderation|points|redeems)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^app-(moderation|points|redeems|giveaways)/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -49,6 +49,8 @@ const pages = [
   ['app-redeems-overlay', '/app/redeems?tab=overlay'],
   ['app-redeems-speech', '/app/redeems?tab=speech'],
   ['app-redeems-platforms', '/app/redeems?tab=platforms'],
+  ['app-giveaways', '/app/giveaways'],
+  ['app-giveaways-past', '/app/giveaways?tab=past'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [
@@ -77,6 +79,8 @@ for (const scheme of ['light', 'dark']) {
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('WebSocket') && errors.push(m.text()));
     for (const [name, path] of pages) {
+      // Pages not under review were checked in earlier rounds; SHOTS_ALL=1 checks them all again.
+      if (!keep(name, size, scheme) && !process.env.SHOTS_ALL) continue;
       ctx.signedIn = signedIn(name);
       // A page that keeps a request open never goes idle; carry on after 15 seconds.
       await page.goto(base + path, { waitUntil: 'networkidle', timeout: 15000 }).catch(() => undefined);
