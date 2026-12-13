@@ -22,7 +22,7 @@ export function EventRow({ e, fresh, onReplay }: { e: StreamEvent; fresh?: boole
           <span className="font-bold">{s.who}</span> {s.did}
         </p>
         {s.message && <p className="mt-1 break-words text-sm leading-6 text-foreground/80">{s.message}</p>}
-        {s.facts.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{s.facts.map((f, i) => <span key={i}>{i > 0 && ' · '}<WithMarks text={f} /></span>)}</p>}
+        {s.facts.length > 0 && <p className="mt-1 flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">{s.facts.map((f, i) => <span key={i} className="inline-flex items-center gap-1">{i > 0 && <span aria-hidden>·</span>}<WithMarks text={f} /></span>)}</p>}
       </div>
       {canReplay ? (
         <button
