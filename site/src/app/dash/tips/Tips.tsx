@@ -98,7 +98,7 @@ function PageLink({ view, s }: { view: TipsView; s: TipSettings }) {
   if (!acct?.chargesEnabled || !view.pageUrl) return null;
   const state = !s.enabled ? 'Paused. The page is up but doesn’t take tips.' : view.testMode ? 'Test mode, so no real money moves.' : 'Taking tips.';
   return (
-    <div className="flex flex-col gap-4 rounded-3xl bg-mist p-4 text-brand-ink dark:bg-card dark:text-foreground sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-4 rounded-3xl bg-mist p-4 dark:bg-muted sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 px-2">
         <p className="truncate font-mono text-base font-semibold">{view.pageUrl.replace(/^https?:\/\//, '')}</p>
         <p className="text-sm opacity-80">{state}</p>
@@ -241,7 +241,7 @@ function TipRow({ t, act }: { t: Tip; act: (t: Tip, a: Act) => void }) {
     t.note && t.status !== 'held' ? t.note : '',
   ].filter(Boolean);
   return (
-    <li className={cn('flex flex-col gap-4 rounded-3xl p-4 sm:flex-row', t.status === 'held' ? 'bg-mist text-brand-ink dark:bg-card dark:text-foreground' : 'bg-card')}>
+    <li className={cn('flex flex-col gap-4 rounded-3xl p-4 sm:flex-row', t.status === 'held' ? 'bg-mist dark:bg-muted' : 'bg-card')}>
       <div className="flex min-w-0 flex-1 gap-4">
         <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-foreground text-lg font-bold text-background">{(t.name || '?').charAt(0).toUpperCase()}</span>
         <div className="min-w-0 flex-1">

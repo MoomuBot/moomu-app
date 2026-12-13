@@ -31,18 +31,15 @@ export function TipCard({ name, avatar, banner, note, children, className }: {
   name: string; avatar?: string; banner?: string; note?: string; children: ReactNode; className?: string;
 }) {
   return (
-    <div className={cn('w-full max-w-[28rem] overflow-hidden rounded-3xl bg-background text-foreground', className)}>
+    <div className={cn('w-full max-w-[28rem] overflow-hidden rounded-3xl bg-card text-card-foreground', className)}>
       <div className={cn('aspect-[3/1] w-full bg-blue bg-cover bg-center', !banner && 'bg-[linear-gradient(135deg,#1129d3,#5d74ff)]')}
         style={banner ? { backgroundImage: `url("${banner}")` } : undefined} />
       <div className="flex flex-col gap-6 px-6 pb-6">
-        <div className="-mt-8 flex items-end gap-4">
-          <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-mist text-2xl font-bold text-brand-ink ring-4 ring-background">
+        <div className="flex flex-col gap-2">
+          <span className="-mt-8 grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-mist text-2xl font-bold text-brand-ink ring-4 ring-card">
             {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : (name || '?').charAt(0).toUpperCase()}
           </span>
-          <div className="min-w-0 pb-1">
-            <p className="text-sm text-muted-foreground">Tip</p>
-            <h1 className="truncate text-xl font-bold leading-tight">{name}</h1>
-          </div>
+          <h1 className="truncate text-2xl font-bold leading-tight">Tip {name}</h1>
         </div>
         {note && <p className="whitespace-pre-line text-base leading-6">{note}</p>}
         {children}

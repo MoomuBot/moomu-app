@@ -80,6 +80,29 @@ export function answer(path) {
   if (rest === 'stats') return stats(Number(u.searchParams.get('days') ?? 30));
   if (rest === 'streams') return { live: { startedAt: now - 2 * 3600000, endedAt: null, follows: 12, subs: 2, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 4, chatLines: 900, chatters: 132, peakViewers: 188 }, past: [] };
   if (rest === 'tips') return tips();
+  if (rest === 'discord') return {
+    ready: false, connected: true, name: 'Maple’s Den', channelUrl: 'https://discord.com/channels/1/2', error: null,
+    last: { kind: 'live', at: now - 26 * 3600000 }, live: [], messageMax: 2000,
+    roles: [{ id: '11', name: 'Stream pings', color: 0 }, { id: '12', name: 'Mods', color: 0 }], addBotUrl: null,
+    videoHook: null, videoRoles: [], youtube: 'Maple', videoError: null,
+    settings: {
+      live: true, message: '{name} is live on {platforms}! {link}', mention: 'role', mentionRole: '11', mentionCustom: '',
+      headline: 'title', headlineText: '', ended: true, endedMessage: '', recapMessage: 'Thanks for hanging out!',
+      liveFooter: '', watchLabel: '', endedDescription: '', endedFooter: '', recapTitle: '', thanksLabel: '',
+      platforms: ['twitch', 'kick'], recap: true, recapMinMinutes: 30, videos: false, videoOwnChannel: false,
+      videoMessage: 'New video: {title} {link}', videoFooter: '', videoMention: 'none', videoMentionRole: '', videoMentionCustom: '',
+    },
+  };
+  if (rest === 'platforms') {
+    const caps = (o) => ({ chatRead: true, chatSend: true, follows: true, subs: true, tips: true, raids: false, redemptions: false, moderation: true, liveStatus: true, ...o });
+    return [
+      { platform: 'kick', label: 'Kick', ready: true, enabled: true, canEditTitle: false, capabilities: caps({ redemptions: true }),
+        account: { id: 'k1', login: 'maplestream', name: 'Maple', avatar: '', url: 'https://kick.com/maplestream', linkedAt: now - 9e8, live: false, followers: 1204, needsRelink: false } },
+      { platform: 'twitch', label: 'Twitch', ready: true, enabled: true, home: true, capabilities: caps({ raids: true, redemptions: true }),
+        account: { id: 't1', login: 'maplestream', name: 'Maple', avatar: '', url: 'https://twitch.tv/maplestream', linkedAt: now - 3e9, live: true, followers: 18420, needsRelink: false } },
+      { platform: 'youtube', label: 'YouTube', ready: true, enabled: true, capabilities: caps({ follows: false, moderation: true }) },
+    ];
+  }
   if (rest === 'history') return u.searchParams.get('q') ? { headSeq: 500, events: events().slice(0, 3) } : { headSeq: 500, events: events() };
   if (rest === 'overlays') return overlays;
   if (rest === 'overlay') return { url: 'https://moomu.live/overlay/demo?token=preview-only' };
