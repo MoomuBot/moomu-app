@@ -2,7 +2,7 @@
 // (beUI command palette) and the theme switch, and the page beside them.
 import {
   Activity, Bell, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
-  Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, Webhook, X, type LucideIcon,
+  Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, X, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
@@ -20,6 +20,10 @@ import { go } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Avatar } from '@/app/ui/avatar';
 import { useChannel } from './channel';
+import { Mark } from '@/app/brand/platforms';
+
+// Discord's own mark in place of a stand-in icon, typed to sit with the others.
+const DiscordIcon = ((props: { className?: string }) => <Mark brand="discord" {...props} />) as unknown as LucideIcon;
 
 export interface NavPage {
   path: string;
@@ -45,7 +49,7 @@ export const NAV: NavPage[] = [
   { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Viewers', keywords: ['raffle', 'draw'] },
   { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Money', keywords: ['stripe', 'donations', 'payouts'] },
   { path: '/app/platforms', label: 'Platforms', icon: Link2, group: 'Connections', keywords: ['twitch', 'kick', 'youtube', 'link'] },
-  { path: '/app/discord', label: 'Discord', icon: Webhook, group: 'Connections', keywords: ['go live', 'recap', 'webhook'] },
+  { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Connections', keywords: ['go live', 'recap', 'webhook'] },
 ];
 
 export function Frame({ path, title, children }: { path: string; title: string; children: ReactNode }) {

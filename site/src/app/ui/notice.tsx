@@ -1,3 +1,4 @@
+import { marked } from '@/app/brand/platforms';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -12,7 +13,7 @@ export function Notice({ tone = 'info', children, className }: { tone?: 'info' |
         className,
       )}
     >
-      {children}
+      {marked(children)}
     </p>
   );
 }

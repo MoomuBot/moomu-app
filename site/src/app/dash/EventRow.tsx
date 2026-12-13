@@ -1,6 +1,7 @@
 // One stream event as a line: the time, who did what, their words, and a
 // button to play its alert again.
 import { RotateCcw } from 'lucide-react';
+import { WithMarks } from '@/app/brand/platforms';
 import { cn } from '@/lib/utils';
 import { time } from './format';
 import { PLAYABLE, say } from './events';
@@ -21,7 +22,7 @@ export function EventRow({ e, fresh, onReplay }: { e: StreamEvent; fresh?: boole
           <span className="font-bold">{s.who}</span> {s.did}
         </p>
         {s.message && <p className="mt-1 break-words text-sm leading-6 text-foreground/80">{s.message}</p>}
-        {s.facts.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{s.facts.join(' · ')}</p>}
+        {s.facts.length > 0 && <p className="mt-1 text-sm text-muted-foreground">{s.facts.map((f, i) => <span key={i}>{i > 0 && ' · '}<WithMarks text={f} /></span>)}</p>}
       </div>
       {canReplay ? (
         <button

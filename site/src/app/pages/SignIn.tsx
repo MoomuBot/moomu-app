@@ -1,5 +1,6 @@
 // /signin: every way into a moomu account on one page, plus the steps that
 // follow some of them (?step=2fa for two-factor, ?token= from an email link).
+import { Mark } from '@/app/brand/platforms';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
@@ -269,6 +270,7 @@ export function SignIn({ me }: { me: Session }) {
             size="lg"
             className="h-12 w-full justify-center font-semibold"
           >
+            <Mark brand={p} chip className="size-6" />
             Continue with {PLATFORM[p]}
           </ButtonLink>
         ))}

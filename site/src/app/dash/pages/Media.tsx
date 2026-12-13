@@ -10,6 +10,7 @@ import { RangeSlider } from '@/components/motion/range-slider';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { A, go, usePath, useQuery } from '@/app/router';
+import { Mark } from '@/app/brand/platforms';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { ago } from '../format';
@@ -137,7 +138,7 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
       >
         {can.moderate && (
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void add(); }}>
-            <Input aria-label="YouTube link" placeholder="Paste a YouTube link" value={link} maxLength={200} onChange={setLink}
+            <Input aria-label="YouTube link" placeholder="Paste a YouTube link" leftIcon={<Mark brand="youtube" />} value={link} maxLength={200} onChange={setLink}
               className="min-w-0 flex-1 basis-64" classNames={{ input: 'min-h-11' }} />
             <Button type="submit" variant="secondary" className="min-h-11" disabled={busy || !link.trim()}>
               <Plus className="size-4" aria-hidden />{busy ? 'Adding' : 'Add video'}
@@ -255,8 +256,8 @@ function Clips({ view, v }: { view: MediaView; v: V }) {
                 <Switch checked={clip.enabled} disabled={ro} onCheckedChange={(on) => setClip(i, { enabled: on })} ariaLabel={`!sound ${clip.name} on or off`} />
                 <span className="truncate font-semibold">!sound {clip.name}</span>
               </div>
-              <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-[1fr_auto_auto]">
-                <MediaPick media={media} kind="any" label="File" value={clip.file} onChange={(f) => { if (f) setClip(i, { file: f }); }} />
+              <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-[1fr_auto_auto]">
+                <div className="col-span-2 sm:col-span-1"><MediaPick media={media} kind="any" label="File" value={clip.file} onChange={(f) => { if (f) setClip(i, { file: f }); }} /></div>
                 <Labelled label={view.pointsName}>
                   <NumberBox label={`!sound ${clip.name} cost in ${view.pointsName}`} value={clip.points} max={10_000_000} disabled={ro} onCommit={(n) => setClip(i, { points: n })} />
                 </Labelled>

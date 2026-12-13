@@ -3,6 +3,7 @@ import { type ComponentType, useEffect } from 'react';
 import { Loader } from '@/components/motion/loader';
 import type { Me } from '@/app/api';
 import { go } from '@/app/router';
+import { WithMarks } from '@/app/brand/platforms';
 import { ChannelProvider } from './channel';
 import { Frame, NAV } from './Frame';
 import { Page } from './page';
@@ -53,8 +54,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">
         <h1 className="text-4xl font-extrabold tracking-[-0.03em]">no channel yet.</h1>
         <p className="text-base leading-7 text-muted-foreground">
-          This account isn't linked to a streaming channel. Link Twitch, Kick or YouTube from the sign-in page, or ask the
-          channel owner to add you to their team.
+          <WithMarks text="This account isn't linked to a streaming channel. Link Twitch, Kick or YouTube from the sign-in page, or ask the channel owner to add you to their team." />
         </p>
       </main>
     );

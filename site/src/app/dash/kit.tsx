@@ -1,6 +1,7 @@
 // Small pieces the settings pages share: a setting row, number and money
 // fields that save when left, a labelled select, the page's data with
 // save-and-toast, and an OBS link block.
+import { marked } from '@/app/brand/platforms';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
@@ -16,8 +17,8 @@ export function Setting({ title, desc, children, className }: { title: ReactNode
   return (
     <div className={cn('flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8', className)}>
       <div className="min-w-0">
-        <div className="font-semibold">{title}</div>
-        {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{desc}</p>}
+        <div className="font-semibold">{marked(title)}</div>
+        {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{marked(desc)}</p>}
       </div>
       {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
     </div>
@@ -155,7 +156,7 @@ export function ObsLink({ widget, title, steps, open }: { widget: string; title:
       </div>
     </div>
   );
-  return <BouncyAccordion items={[{ id: 'obs', title, description: body }]} collapsible defaultValue={open ? 'obs' : null} />;
+  return <BouncyAccordion items={[{ id: 'obs', title: marked(title), description: body }]} collapsible defaultValue={open ? 'obs' : null} />;
 }
 
 /** Money in the channel's currency. */

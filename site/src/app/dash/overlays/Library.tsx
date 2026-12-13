@@ -1,5 +1,6 @@
 // The Alerts and Overlays pages: the list on one side, the picked one playing
 // big on the other, and what to do with it under the preview.
+import { marked } from '@/app/brand/platforms';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Pause, Play, Plus, SkipForward, Upload, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -322,7 +323,7 @@ function Setup({ link, alerts }: { link: string; alerts: boolean }) {
     </div>
   );
   return (
-    <BouncyAccordion items={[{ id: 'obs', title: 'Add it to OBS', description: steps }]} collapsible defaultValue={null} />
+    <BouncyAccordion items={[{ id: 'obs', title: marked('Add it to OBS'), description: steps }]} collapsible defaultValue={null} />
   );
 }
 

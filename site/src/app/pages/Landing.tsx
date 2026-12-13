@@ -6,6 +6,7 @@ import { Marquee } from '@/components/motion/marquee';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { TextReveal } from '@/components/motion/text-reveal';
 import { Symbol, Wordmark } from '@/app/brand/logo';
+import { Mark, WithMarks } from '@/app/brand/platforms';
 import { A } from '@/app/router';
 import { Field } from '@/app/ui/field';
 import { Footer } from '@/app/ui/footer';
@@ -99,8 +100,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
               className="max-w-[14ch] text-5xl font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl"
             />
             <p className="mt-6 max-w-[46ch] text-lg leading-8 text-white/90">
-              Alerts, chat, tips, points and song requests for Twitch, Kick and YouTube. Set it up here in the browser,
-              run it live from two small desktop apps. Free.
+              <WithMarks chip text="Alerts, chat, tips, points and song requests for Twitch, Kick and YouTube. Set it up here in the browser, run it live from two small desktop apps. Free." />
             </p>
             <div className="mt-8">
               <ButtonLink href={start.href} size="lg" className="h-12 px-8 font-semibold">
@@ -120,7 +120,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <Marquee speed={60} gap="2rem" className="text-xl font-semibold tracking-tight text-foreground/80">
           {PARTS.map((p) => (
             <span key={p} className="whitespace-nowrap">
-              {p}
+              <WithMarks text={p} />
             </span>
           ))}
         </Marquee>
@@ -135,7 +135,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             </p>
           </div>
           <BouncyAccordion
-            items={WHAT}
+            items={WHAT.map((w) => ({ ...w, title: <WithMarks text={w.title} />, description: <WithMarks text={w.description} /> }))}
             defaultValue="alerts"
             classNames={{
               trigger: 'min-h-14 text-base font-semibold',
@@ -147,16 +147,19 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <section className="bg-card">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 lg:py-24">
             <h2 className="max-w-[18ch] text-4xl font-extrabold leading-tight tracking-[-0.03em]">
-              Twitch, Kick and YouTube, side by side.
+              three platforms, side by side.
             </h2>
             <p className="mt-4 max-w-[56ch] text-base leading-7 text-muted-foreground">
               Sign in with any of them and link the others when you want. Chat, points, alerts and moderation treat every
               platform the same, so no viewer is a second-class one.
             </p>
             <p className="mt-8 flex flex-wrap items-baseline gap-x-6 gap-y-2 text-5xl font-extrabold tracking-[-0.04em] sm:text-7xl" aria-label="Twitch, Kick and YouTube">
-              <span>Twitch</span>
-              <span className="text-blue dark:text-brand-ink">Kick</span>
-              <span>YouTube</span>
+              {(['twitch', 'kick', 'youtube'] as const).map((b) => (
+                <span key={b} className="inline-flex items-center gap-4">
+                  <Mark brand={b} chip className="size-[0.8em] self-center" />
+                  {b === 'twitch' ? 'Twitch' : b === 'kick' ? 'Kick' : 'YouTube'}
+                </span>
+              ))}
             </p>
           </div>
         </section>
