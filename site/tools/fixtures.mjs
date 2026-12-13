@@ -61,6 +61,7 @@ export function answer(path) {
   ];
   if (rest === 'songs') return songs();
   if (rest === 'bot') return bot();
+  if (rest === 'chat-alerts') return chatAlerts();
   if (rest === 'bot/quotes') return { quotes: [
     { id: 1, text: 'I have never once missed a jump in my life.', by: '', game: 'Celeste', at: now - 40 * 86400000 },
     { id: 2, text: 'The frog is load-bearing.', by: 'hazelnut', game: 'Outer Wilds', at: now - 12 * 86400000 },
@@ -219,5 +220,24 @@ function bot() {
     chatbot: { aliases: ['ai'], mentions: true },
     shoutout: { settings: { message: 'Go check out ${name} at ${link}! They were last playing ${game}.', native: true, onRaid: true, minRaiders: 5, streamers: ['rowan', 'ashgrove'] }, native: 'ok' },
     translate: { settings: { aliases: ['tr'], engine: 'free' } },
+  };
+}
+
+function chatAlerts() {
+  const info = (id, label, def, variables) => ({ id, label, default: def, variables });
+  const groups = [
+    { id: 'follows', title: 'Follow alerts', desc: 'When someone follows you.', alerts: [info('follow', 'Follow', 'Thanks for the follow, ${user}!', ['user'])] },
+    { id: 'subs', title: 'Sub alerts', desc: 'New subscribers.', alerts: [info('sub', 'New sub', 'Welcome to the herd, ${user}!', ['user', 'tier']), info('prime', 'Prime sub', '${user} subscribed with Prime!', ['user'])] },
+    { id: 'raids', title: 'Raid alerts', desc: 'When another streamer sends their viewers.', alerts: [info('raid', 'Raid', '${user} is raiding with ${viewers} viewers!', ['user', 'viewers'])] },
+    { id: 'bits', title: 'Bits alerts', desc: 'Cheers in chat.', alerts: [info('bits', 'Cheer', '${user} cheered ${bits} bits!', ['user', 'bits'])] },
+    { id: 'hype', title: 'Hype train alerts', desc: 'When a hype train starts and ends.', alerts: [info('hypeStart', 'Starts', 'A hype train is leaving the station!', [])] },
+    { id: 'ads', title: 'Ad break alerts', desc: 'Before and after an ad break.', alerts: [info('adStart', 'Starts', 'Ads for ${count} seconds. Stretch and hydrate!', ['count'])] },
+  ];
+  const alerts = {};
+  for (const g of groups) for (const a of g.alerts) alerts[a.id] = { enabled: g.id !== 'hype' && g.id !== 'ads', message: a.default };
+  alerts.follow.message = 'Welcome in, ${user}! Grab a seat by the fire.';
+  return {
+    settings: { alerts, raidMin: 2, bitsMin: 100, charityMin: 0, watchStreakMin: 3, adAutomatic: false },
+    groups, needsGrant: ['hype', 'ads'], permission: 'missing', sender: { kind: 'moomu', login: 'moomubot' },
   };
 }
