@@ -62,6 +62,9 @@ export function answer(path) {
   if (rest === 'songs') return songs();
   if (rest === 'bot') return bot();
   if (rest === 'chat-alerts') return chatAlerts();
+  if (rest === 'moderation') return moderation();
+  if (rest === 'moderation/try') return { rule: 'links', skipped: false, steps: [0, 300, 3600] };
+  if (rest === 'moderation/log') return { entries: modLog() };
   if (rest === 'bot/quotes') return { quotes: [
     { id: 1, text: 'I have never once missed a jump in my life.', by: '', game: 'Celeste', at: now - 40 * 86400000 },
     { id: 2, text: 'The frog is load-bearing.', by: 'hazelnut', game: 'Outer Wilds', at: now - 12 * 86400000 },
@@ -240,4 +243,33 @@ function chatAlerts() {
     settings: { alerts, raidMin: 2, bitsMin: 100, charityMin: 0, watchStreakMin: 3, adAutomatic: false },
     groups, needsGrant: ['hype', 'ads'], permission: 'missing', sender: { kind: 'moomu', login: 'moomubot' },
   };
+}
+
+const standardRules = {
+  links: true, caps: { on: true, min: 20, percent: 80 }, symbols: { on: true, min: 15, percent: 60 },
+  emotes: { on: true, max: 15 }, length: { on: true, max: 400 }, repeats: { on: true, max: 20 }, zalgo: true,
+};
+function moderation() {
+  return {
+    settings: {
+      preset: 'standard', rules: standardRules, exempt: 'subscriber', steps: [0, 300, 3600],
+      words: ['spoilers', 'free followers', 'bigfollows'], allowedLinks: ['clips.twitch.tv', 'youtube.com'], notice: true,
+      tuning: { links: { skip: 'vip', action: { kind: 'remove' } } }, regulars: 50,
+    },
+    permission: 'ok', operator: false, botLogin: 'moomubot',
+    presets: [
+      ['relaxed', { rules: { ...standardRules, caps: { on: false, min: 20, percent: 80 }, symbols: { on: false, min: 15, percent: 60 }, emotes: { on: false, max: 15 }, length: { on: false, max: 400 }, repeats: { on: false, max: 20 } }, exempt: 'subscriber', steps: [0, 60, 600], tuning: {} }],
+      ['standard', { rules: standardRules, exempt: 'subscriber', steps: [0, 300, 3600], tuning: {} }],
+      ['strict', { rules: { ...standardRules, caps: { on: true, min: 12, percent: 60 }, symbols: { on: true, min: 10, percent: 40 }, emotes: { on: true, max: 8 }, length: { on: true, max: 250 }, repeats: { on: true, max: 12 } }, exempt: 'vip', steps: [60, 600, 3600], tuning: {} }],
+    ],
+  };
+}
+function modLog() {
+  const e = (id, mins, user, rule, message, action, seconds, extra = {}) => ({ id, at: now - mins * 60000, userId: user, user, rule, message, action, seconds, result: 'done', ...extra });
+  return [
+    e(9, 3, 'quick_follows', 'links', 'get 500 followers now at bigfollows dot com', 'timeout', 300),
+    e(8, 9, 'Rowan', 'caps', 'WHY IS THE BOSS SO HARD', 'delete', 0),
+    e(7, 40, 'spamtastic', 'words', 'free followers here', 'ban', 0),
+    e(6, 70, 'Birch', 'emotes', 'catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM catJAM', 'delete', 0, { result: 'failed', detail: 'MoomuBot isn’t a moderator yet' }),
+  ];
 }

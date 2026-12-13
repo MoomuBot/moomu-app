@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-(songs|commands|announcements)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^app-(commands|announcements|moderation)/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -37,6 +37,10 @@ const pages = [
   ['app-commands-quotes', '/app/commands?tab=quotes'],
   ['app-commands-chatbot', '/app/commands?tab=chatbot'],
   ['app-announcements', '/app/announcements'],
+  ['app-moderation', '/app/moderation'],
+  ['app-moderation-lists', '/app/moderation?tab=lists'],
+  ['app-moderation-timeouts', '/app/moderation?tab=timeouts'],
+  ['app-moderation-log', '/app/moderation?tab=log'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [
@@ -66,7 +70,8 @@ for (const scheme of ['light', 'dark']) {
     page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('WebSocket') && errors.push(m.text()));
     for (const [name, path] of pages) {
       ctx.signedIn = signedIn(name);
-      await page.goto(base + path, { waitUntil: 'networkidle' });
+      // A page that keeps a request open never goes idle; wait for load then.
+      await page.goto(base + path, { waitUntil: 'networkidle', timeout: 15000 }).catch(() => page.goto(base + path, { waitUntil: 'load' }));
       await page.waitForTimeout(2500);
       // Scroll down the page once so anything that animates in when seen has drawn.
       await page.evaluate(async () => {
