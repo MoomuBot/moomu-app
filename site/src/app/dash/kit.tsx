@@ -16,7 +16,7 @@ import { useChannel } from './channel';
 /** One setting: what it is on the left, the control on the right (stacked on phones). */
 export function Setting({ title, desc, children, className }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <div className={cn('flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8', className)}>
+    <div className={cn('field-row flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8', className)}>
       <div className="min-w-0">
         <div className="font-semibold">{marked(title)}</div>
         {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{marked(desc)}</p>}
@@ -28,7 +28,7 @@ export function Setting({ title, desc, children, className }: { title: ReactNode
 
 /** A list of settings with hairlines between them. */
 export function Settings({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex flex-col divide-y divide-border', className)}>{children}</div>;
+  return <div className={cn('field-group flex flex-col divide-y divide-border', className)}>{children}</div>;
 }
 
 /** A switch that reads as its own setting. */

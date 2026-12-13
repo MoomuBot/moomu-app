@@ -57,9 +57,8 @@ export function Tips() {
   const held = v.view?.tips.filter((t) => t.status === 'held').length ?? 0;
 
   return (
-    <Page title="tips" lead="Viewers tip on your own page, paid straight into your Stripe account. moomu takes no cut." actions={<SaveState state={auto.state} />}>
-      {v.view && auto.draft && <PageLink view={v.view} s={auto.draft} />}
-      <Tabs value={tab} onValueChange={(t) => go(t === 'tips' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+    <Page title="tips" actions={<SaveState state={auto.state} />}>
+      <Tabs value={tab} onValueChange={(t) => go(t === 'tips' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of tips">
           {TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">
@@ -68,6 +67,7 @@ export function Tips() {
           ))}
         </TabsList>
       </Tabs>
+      {v.view && auto.draft && <PageLink view={v.view} s={auto.draft} />}
       <Loading data={v.view && auto.draft ? { view: v.view, s: auto.draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
           const c: TipsCtx = { view, s, set: (p) => auto.setDraft((d) => d && { ...d, ...p }) };

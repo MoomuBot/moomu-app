@@ -14,10 +14,11 @@ import { useChannel } from '../channel';
 import { dayName, EventRow } from '../EventRow';
 import { FILTERS, say } from '../events';
 import { ago, time } from '../format';
-import { type AlertQueue, type StreamEvent, useLive } from '../live';
+import { useReplay } from '../Playback';
+import { type StreamEvent, useLive } from '../live';
 import { Page } from '../page';
 
-interface Redemption {
+export interface Redemption {
   id: number; itemName: string; cost: number; login: string; name: string;
   input: string; at: number; status: 'pending' | 'done' | 'refunded';
 }
@@ -33,11 +34,11 @@ export function Activity() {
 
   return (
     <Page title="Activity">
-      <Tabs value={tab} onValueChange={(v) => go(v === 'rewards' ? `${path}?tab=rewards` : path, { replace: true })} variant="segment" className="self-start">
+      <Tabs value={tab} onValueChange={(v) => go(v === 'rewards' ? `${path}?tab=rewards` : path, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="What to show">
-          <TabsTrigger value="all" className="min-h-11 px-4">Timeline</TabsTrigger>
+          <TabsTrigger value="all" className="min-h-11 px-4">Events</TabsTrigger>
           <TabsTrigger value="rewards" className="min-h-11 px-4">
-            Rewards to hand out{waiting.length > 0 && <span className="ml-2 tabular-nums">{waiting.length}</span>}
+            Reward queue{waiting.length > 0 && <span className="ml-2 tabular-nums">{waiting.length}</span>}
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -111,19 +112,7 @@ function Timeline() {
     return out;
   }, [events]);
 
-  const replay = async (e: StreamEvent) => {
-    try {
-      const queue = await api.post<AlertQueue>(`alerts/replay/${e.seq}`);
-      live.setQueue(queue);
-      const connected = e.kind === 'redemption' ? queue.redeemOverlaysConnected : queue.overlaysConnected;
-      const description = queue.paused ? 'The queue is paused. Resume it in Alerts.' :
-        connected === 0 ? 'Waiting for the overlay to connect.' : 'Check the active scene in OBS for playback.';
-      showToast({ title: 'Replay requested', description, status: 'success' });
-    } catch (x) {
-      showToast({ title: "That alert can't play right now", description: (x as Error).message, status: 'error' });
-    }
-  };
-
+  const replay = useReplay();
   const filtered = !!q || show !== 'all';
   const more = found ? found.more : live.more;
   const loading = !live.loaded || (searching && !found);
@@ -154,12 +143,12 @@ function Timeline() {
         </Select>
         <Button variant="secondary" className="h-11" disabled={!events.length} onClick={() => saveCsv(events)}>
           <Download aria-hidden className="size-4" />
-          Save as CSV
+          Export visible events
         </Button>
       </div>
 
       {!live.connected && live.loaded && (
-        <p className="text-sm text-muted-foreground">Reconnecting. New activity shows up again once moomu is back.</p>
+        <p className="text-sm text-muted-foreground">Reconnecting to live events…</p>
       )}
 
       {loading ? (
@@ -168,7 +157,7 @@ function Timeline() {
         </div>
       ) : days.length === 0 ? (
         <div className="flex flex-col items-start gap-4 rounded-3xl bg-muted p-8">
-          <h2 className="text-xl font-bold tracking-[-0.02em]">{filtered ? 'Nothing matches' : 'Quiet so far'}</h2>
+          <h2 className="text-xl font-bold tracking-[-0.02em]">{filtered ? 'Nothing matches' : 'No events yet'}</h2>
           <p className="max-w-[52ch] text-sm leading-6 text-muted-foreground">
             {filtered
               ? 'Try another name or word, or show everything.'
@@ -187,10 +176,7 @@ function Timeline() {
       ) : (
         days.map((d) => (
           <section key={d.name} aria-label={d.name}>
-            <h2 className="sticky top-16 z-10 -mx-2 flex items-baseline justify-between bg-background/95 px-2 py-2 text-sm font-bold">
-              {d.name}
-              <span className="font-normal tabular-nums text-muted-foreground">{d.events.length.toLocaleString()}</span>
-            </h2>
+            <h2 className="event-day">{d.name}</h2>
             <ol>
               {d.events.map((e) => (
                 <EventRow key={e.seq} e={e} fresh={!found && e.seq > live.freshFrom} onReplay={can.moderate ? replay : undefined} />

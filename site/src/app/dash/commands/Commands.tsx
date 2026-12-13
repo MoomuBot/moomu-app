@@ -2,7 +2,7 @@ import { useEnabledPlatform } from '../kit';
 // /app/commands: what the chat bot answers. Your own commands and the
 // built-in ones, timers, counters, quotes and the AI chatbot, each in a tab.
 // A side panel edits one thing at a time.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Button, ButtonLink } from "@/components/motion/button/base";
 import { Input } from '@/components/motion/input';
@@ -82,7 +82,7 @@ export function Commands() {
           const bot: Bot = { view, save: b.save, set: b.set, sender };
           return (
             <div className="flex flex-col gap-8">
-              <Tabs value={tab} onValueChange={(t) => go(t === 'library' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+              <Tabs value={tab} onValueChange={(t) => go(t === 'library' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
                 <TabsList aria-label="Part of commands">
                   {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
                 </TabsList>
@@ -115,7 +115,7 @@ export function setBuiltin(bot: Bot, b: Builtin, patch: Partial<BuiltinSetting>,
   return bot.save({ ...view.settings, builtins: view.builtins.map((x) => (x.name === b.name ? { ...mine(view, x), ...patch } : mine(view, x))) }, done);
 }
 
-type Show = 'all' | 'mine' | 'builtin';
+type Show = 'all' | 'mine' | 'builtin' | 'enabled' | 'disabled';
 
 function Library({ bot }: { bot: Bot }) {
   const usesTwitch = useEnabledPlatform('twitch');
@@ -137,9 +137,10 @@ function Library({ bot }: { bot: Bot }) {
 
   const q = find.trim().toLowerCase().replace(/^!/, '');
   const hit = (name: string, aliases: string[], text: string) => !q || name.includes(q) || aliases.some((a) => a.includes(q)) || text.toLowerCase().includes(q);
-  const own = s.commands.map((c, i) => ({ c, i })).filter(({ c }) => hit(c.name, c.aliases, c.reply));
+  const matches = (on: boolean) => show === 'enabled' ? on : show === 'disabled' ? !on : true;
+  const own = s.commands.map((c, i) => ({ c, i })).filter(({ c }) => matches(c.enabled) && hit(c.name, c.aliases, c.reply));
   // Music and media commands live on their own pages; !ask on the AI chatbot tab.
-  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && hit(b.name, b.aliases, b.about));
+  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && matches(mine(view, b).enabled) && hit(b.name, b.aliases, b.about));
   const editing = open === 'new' ? blank() : open !== null ? s.commands[open] : undefined;
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
   const waiting = (needs: 'commands' | 'moderation') => usesTwitch && s.enabled && view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
@@ -151,7 +152,8 @@ function Library({ bot }: { bot: Bot }) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <Input aria-label="Find a command" placeholder="Find a command or a reply" value={find} onChange={setFind} leftIcon={<Search />} className="flex-1" classNames={{ input: 'min-h-11' }} />
         <Choice<Show> label="Which commands" value={show} onChange={setShow} className="w-full sm:w-48"
-          options={[{ value: 'all', label: 'All commands' }, { value: 'mine', label: 'Yours' }, { value: 'builtin', label: 'Built in' }]} />
+          options={[{ value: 'all', label: 'All commands' }, { value: 'mine', label: 'Custom' }, { value: 'builtin', label: 'Built-in' },
+            { value: 'enabled', label: 'Enabled' }, { value: 'disabled', label: 'Disabled' }]} />
         {can.edit && (
           <Button variant="primary" className="min-h-11" disabled={full} onClick={() => setOpen('new')}>
             <Plus className="size-4" aria-hidden />New command
@@ -160,11 +162,12 @@ function Library({ bot }: { bot: Bot }) {
       </div>
 
       {show !== 'builtin' && (
-        <Section title={`Your commands · ${s.commands.length}`} lead={full ? 'You have 100, the most a channel can have. Delete one to add another.' : undefined}>
+        <Section title="Custom commands" lead={full ? 'You have 100, the most a channel can have. Delete one to add another.' : undefined}>
           {s.commands.length === 0 && <p className="text-sm text-muted-foreground">None yet. A good first one is !discord with a link to your server.</p>}
           {s.commands.length > 0 && own.length === 0 && <p className="text-sm text-muted-foreground">None of yours match that.</p>}
           {own.length > 0 && (
-            <ul className="flex flex-col divide-y divide-border">
+            <ul className="command-list">
+              <ColumnNames/>
               {own.map(({ c, i }) => (
                 <Row key={c.name + i} name={c.name} text={c.reply} on={c.enabled} who={levelShort(c.level)}
                   wait={c.cooldown ? short(c.cooldown) : c.userCooldown ? `${short(c.userCooldown)} each` : 'None'}
@@ -177,7 +180,7 @@ function Library({ bot }: { bot: Bot }) {
       )}
 
       {show !== 'mine' && (
-        <Section title={`Built in · ${builtins.length}`} lead="Custom commands take precedence over built-ins." actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
+        <Section title="Built-in commands" actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
           {waiting('commands') && (
             <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-[56ch] text-sm leading-6">
@@ -195,7 +198,8 @@ function Library({ bot }: { bot: Bot }) {
           )}
           {builtins.length === 0 && <p className="text-sm text-muted-foreground">No built-in command matches that.</p>}
           {builtins.length > 0 && (
-            <ul className="flex flex-col divide-y divide-border">
+            <ul className="command-list">
+              <ColumnNames/>
               {builtins.map((b) => {
                 const m = mine(view, b);
                 const over = replaced(s, b.name);
@@ -220,18 +224,21 @@ function Library({ bot }: { bot: Bot }) {
   );
 }
 
-/** One command in a list: its name and reply open it; who, wait and the switch sit beside. */
+function ColumnNames() {
+  return <li className="command-columns" aria-hidden="true">
+    <span>Command</span><span>Response or action</span><span>Access</span><span>Cooldown</span><span>Enabled</span>
+  </li>;
+}
 function Row({ name, text, on, dim, who, wait, onOpen, onToggle, disabled }: {
   name: string; text: string; on: boolean; dim?: boolean; who: string; wait: string; onOpen: () => void; onToggle: (on: boolean) => void; disabled: boolean;
 }) {
-  const facts = useMemo(() => [who, wait === 'None' ? 'no wait' : `${wait} wait`].join(' · '), [who, wait]);
   return (
-    <li className={cn('flex items-center gap-4 py-2', (!on || dim) && 'text-muted-foreground')}>
-      <button type="button" onClick={onOpen}
-        className="flex min-h-11 min-w-0 flex-1 flex-col items-start gap-1 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:flex-row sm:items-baseline sm:gap-4">
-        <span className={cn('shrink-0 font-mono text-sm font-semibold sm:w-36 sm:truncate', on && !dim && 'text-foreground')}>!{name}</span>
-        <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-6 sm:line-clamp-1">{text}</span>
-        <span className="shrink-0 text-sm text-muted-foreground">{facts}</span>
+    <li className={cn('command-row', (!on || dim) && 'text-muted-foreground')}>
+      <button type="button" onClick={onOpen}>
+        <span className="font-mono truncate font-semibold">!{name}</span>
+        <span className="line-clamp-2 sm:line-clamp-1">{text}</span>
+        <span>{who}</span>
+        <span><span className="sr-only">Cooldown </span>{wait}</span>
       </button>
       <Switch checked={on} disabled={disabled} onCheckedChange={onToggle} ariaLabel={`!${name} on or off`} />
     </li>

@@ -151,7 +151,7 @@ export function Moderation() {
   const status = state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : null;
 
   return (
-    <Page title="moderation" lead="Set filters and choose what happens after repeated violations."
+    <Page title="moderation"
       actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
       <Loading data={v.view && draft ? { view: v.view, s: draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
@@ -165,13 +165,14 @@ export function Moderation() {
           const set = (patch: Partial<ModSettings>) => setDraft({ ...s, ...patch });
           return (
             <div className="flex flex-col gap-8">
-              <Access view={view} />
-              <Strictness value={s.preset} ro={ro} onPick={pick} />
-              <Tabs value={tab} onValueChange={(t) => go(t === 'filters' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+              <Tabs value={tab} onValueChange={(t) => go(t === 'filters' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
                 <TabsList aria-label="Part of moderation">
                   {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
                 </TabsList>
               </Tabs>
+              <Access view={view} />
+              {(tab === 'filters' || (tab !== 'log' && s.preset === 'off')) &&
+                <Strictness value={s.preset} ro={ro} onPick={pick} />}
               {tab === 'filters' && <Filters s={s} ro={ro || s.preset === 'off'} tune={tune} />}
               {tab === 'lists' && <Lists s={s} ro={ro || s.preset === 'off'} set={set} tune={tune} />}
               {tab === 'timeouts' && <Timeouts s={s} ro={ro || s.preset === 'off'} set={set} tune={tune} />}
@@ -211,38 +212,23 @@ function Access({ view }: { view: View }) {
   );
 }
 
-/**
- * The page's main choice: four levels on one track, the chosen one filled.
- * Custom isn't a stop on the track; it shows when the filters no longer
- * match a level.
- */
 function Strictness({ value, ro, onPick }: { value: Preset; ro: boolean; onPick: (p: Preset) => void }) {
-  const at = LEVELS.findIndex((l) => l.id === value);
-  const what = at >= 0 ? LEVELS[at].what : CUSTOM;
   return (
-    <section aria-labelledby="strict-title" className="flex flex-col gap-4 rounded-3xl bg-mist p-6 text-brand-ink dark:bg-card dark:text-foreground">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="strict-title" className="text-xl font-bold tracking-[-0.02em]">How strict</h2>
-        {value === 'custom' && <span className="text-sm font-semibold">Custom</span>}
+    <fieldset className="mod-profile" disabled={ro}>
+      <legend className="sr-only">Filter preset</legend>
+      <div>
+        <h2>Filter preset{value === 'custom' ? ' · Custom' : ''}</h2>
+        <p aria-live="polite">{LEVELS.find(l => l.id === value)?.what ?? CUSTOM}</p>
       </div>
-      <div role="radiogroup" aria-labelledby="strict-title" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {LEVELS.map((l, i) => {
-          const on = l.id === value;
-          const filled = at >= 0 && i <= at && at > 0 && i > 0;
-          return (
-            <button key={l.id} type="button" role="radio" aria-checked={on} disabled={ro} onClick={() => onPick(l.id)}
-              className={cn('flex min-h-11 flex-col items-start justify-end gap-2 rounded-2xl px-4 py-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed',
-                on ? 'bg-blue text-white' : filled ? 'bg-blue/15 hover:bg-blue/25 dark:bg-blue/30' : 'bg-white/70 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10')}>
-              <span aria-hidden className="flex gap-1">
-                {[1, 2, 3].map((n) => <span key={n} className={cn('h-2 w-4 rounded-full', n <= i ? (on ? 'bg-white' : 'bg-blue') : on ? 'bg-white/30' : 'bg-current opacity-15')} />)}
-              </span>
-              <span className="font-semibold">{l.label}</span>
-            </button>
-          );
-        })}
+      <div>
+        {LEVELS.map(l => (
+          <label key={l.id}>
+            <input type="radio" name="filter-preset" className="sr-only" checked={value === l.id} onChange={() => onPick(l.id)} />
+            <span>{l.label}</span>
+          </label>
+        ))}
       </div>
-      <p className="max-w-[60ch] text-sm leading-6">{what}</p>
-    </section>
+    </fieldset>
   );
 }
 
@@ -321,7 +307,7 @@ function Filters({ s, ro, tune }: { s: ModSettings; ro: boolean; tune: (p: Parti
   );
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
-      <Section title="Filters" lead={s.preset === 'off' ? 'Pick a level above to turn the filters on.' : 'Each one removes a message that breaks it.'}>
+      <Section title="Filters" lead={s.preset === 'off' ? 'Pick a level above to turn the filters on.' : undefined}>
         <Settings>
           <Row name="Links" desc="Any site that isn’t on your allowed list." on={r.links} onToggle={(x) => rule('links', x)} {...props('links')} />
           <Row name="Capital letters" on={r.caps.on} onToggle={(x) => rule('caps', { ...r.caps, on: x })} {...props('caps')}>

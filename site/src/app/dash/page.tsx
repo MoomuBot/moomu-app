@@ -48,8 +48,8 @@ export function Loading<T>({ data, error, retry, children }: { data: T | undefin
 /** A titled block inside a page. */
 export function Section({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <section className="work-section flex flex-col gap-4">
+      <div className="section-label flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold tracking-[-0.02em]">{marked(title)}</h2>
           {lead && <p className="mt-1 max-w-[60ch] text-sm leading-6 text-muted-foreground">{marked(lead)}</p>}

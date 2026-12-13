@@ -1,7 +1,7 @@
 // The Alerts and Overlays pages: the list on one side, the picked one playing
 // big on the other, and what to do with it under the preview.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Pause, Play, Plus, SkipForward, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Copy, Pause, Play, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
@@ -9,7 +9,8 @@ import { go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { type AlertQueue, useLive } from '../live';
+import { Playback } from '../Playback';
+import { Choice } from '../kit';
 import { Loading, Page } from '../page';
 import { useLinkFor, useOverlays } from './data';
 import { ImportDialog } from './ImportDialog';
@@ -17,7 +18,7 @@ import { useMedia } from './Media';
 import {
   type Code, codeOf, describe, EVENTS, freeName, isAlert, MAX_ITEMS, NEW_ALERT, NEW_OVERLAY, newId, onStream, type Overlay, pinnedAlert,
 } from './model';
-import { Stage, type StageHandle } from './Stage';
+import { Stage, type StageHandle, type Backdrop } from './Stage';
 
 export function Library({ alerts }: { alerts: boolean }) {
   const store = useOverlays();
@@ -41,13 +42,10 @@ export function Library({ alerts }: { alerts: boolean }) {
   return (
     <Page
       title={alerts ? 'alerts' : 'overlays'}
-      lead={alerts
-        ? 'Choose an active design. All alerts share one OBS browser source.'
-        : 'Add a separate OBS browser source for each chat, goal or custom widget.'}
       actions={can.edit && (
         <>
           <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
-            <Upload className="size-4" aria-hidden /> Import from StreamElements
+            <Upload className="size-4" aria-hidden /> Import widget
           </Button>
           <Button variant="primary" className="min-h-11" onClick={() => add(alerts ? NEW_ALERT : NEW_OVERLAY)}>
             <Plus className="size-4" aria-hidden /> {alerts ? 'New alert' : 'New overlay'}
@@ -55,7 +53,6 @@ export function Library({ alerts }: { alerts: boolean }) {
         </>
       )}
     >
-      {alerts && <QueueBar />}
       <Loading data={store.list && store.kinds ? store.list : undefined} error={store.error} retry={store.reload}>
         {(list) => <Shelf list={list} alerts={alerts} picked={query.get('id')} base={base} />}
       </Loading>
@@ -85,7 +82,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
       <div className="flex flex-col items-start gap-2 rounded-2xl bg-muted p-8">
         <h2 className="text-xl font-bold tracking-[-0.02em]">No overlays yet</h2>
         <p className="max-w-[52ch] text-sm leading-6 text-muted-foreground">
-          Start one with New overlay, or bring in a StreamElements widget you already use. Chat is one of moomu’s.
+          Start one with New overlay, or bring in a StreamElements widget you already use.
         </p>
       </div>
     );
@@ -106,7 +103,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
     const o: Overlay = { ...current, id: newId(), name: freeName(list2, `${current.name} copy`), builtin: undefined, active: false, values: undefined, code: { ...c, alerts, values: { ...c.values } } };
     store.change((l) => [...l, o], { now: true });
     pick(o.id);
-    showToast({ title: `Made ${o.name}`, description: 'It’s your own code now, so the Code tab is yours to change.' });
+    showToast({ title: `Made ${o.name}`, description: 'Open Edit to customize the copy.' });
   };
 
   const remove = () => {
@@ -118,40 +115,10 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-      <nav aria-label={alerts ? 'Your alerts' : 'Your overlays'}>
-        <ul className="flex flex-col gap-1">
-          {items.map((o) => {
-            const on = o.id === current.id;
-            return (
-              <li key={o.id}>
-                <button
-                  type="button"
-                  onClick={() => pick(o.id)}
-                  aria-current={on ? 'true' : undefined}
-                  className={cn(
-                    'flex min-h-11 w-full flex-col items-start rounded-xl px-4 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    on ? 'bg-muted' : 'hover:bg-muted/60',
-                  )}
-                >
-                  <span className="flex w-full items-center justify-between gap-2">
-                    <span className="truncate font-semibold">{o.name}</span>
-                    {alerts && o.id === live?.id && (
-                      <span className="shrink-0 text-xs font-semibold text-brand-ink">Active</span>
-                    )}
-                  </span>
-                  <span className="text-sm text-muted-foreground">{describe(o, o.id === pinned?.id)}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {list.length >= MAX_ITEMS - 3 && <p className="mt-4 px-4 text-sm text-muted-foreground">{MAX_ITEMS - list.length} slots left for alerts and overlays.</p>}
-      </nav>
-
-      <div className="flex min-w-0 flex-col gap-6">
-        {link && <Setup link={link} alerts={alerts} />}
-
+    <div className="design-room">
+      {items.length > 1 && <Choice className="w-full lg:hidden" label="Select design" value={current.id} onChange={pick}
+        options={items.map(o => ({value: o.id, label: o.name + (o.id === live?.id ? ' (Active)' : '')}))} />}
+      <section className="design-stage">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 className="truncate text-2xl font-extrabold tracking-[-0.02em]">{current.name}</h2>
@@ -162,13 +129,13 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
               {alerts && !isLive && (
                 <Button variant="secondary" className="min-h-11" onClick={() => {
                   store.showOnStream(current.id);
-                  showToast({ title: `${current.name} is active`, description: 'Your alert source uses the new design automatically.' });
+                  showToast({ title: `Switching to ${current.name}`, description: 'Keep the same browser source in OBS.' });
                 }}>
-                  Show on stream
+                  Use for alerts
                 </Button>
               )}
               <Button variant="secondary" className="min-h-11" onClick={copy}>
-                <Copy className="size-4" aria-hidden /> Make a copy
+                <Copy className="size-4" aria-hidden /> Duplicate
               </Button>
               {!isPinned && (
                 <DeleteButton onDelete={remove} labels={{ delete: 'Delete', confirm: `Delete ${current.name}?` }} className="min-h-11" />
@@ -178,8 +145,42 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
           )}
         </div>
 
-        <Preview o={current} alerts={alerts} media={media} />
-      </div>
+        <Preview key={current.id} o={current} alerts={alerts} media={media} />
+        {alerts && <Playback/>}
+      </section>
+      <aside className="design-tools">
+        <h2>{alerts ? 'Alert designs' : 'Your overlays'}</h2>
+        <nav aria-label={alerts ? 'Your alerts' : 'Your overlays'}>
+          <ul className="flex flex-col gap-1">
+            {items.map((o) => {
+              const on = o.id === current.id;
+              return (
+                <li key={o.id}>
+                  <button
+                    type="button"
+                    onClick={() => pick(o.id)}
+                    aria-current={on ? 'true' : undefined}
+                    className={cn(
+                      'flex min-h-11 w-full flex-col items-start rounded-xl px-4 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      on ? 'bg-muted' : 'hover:bg-muted/60',
+                    )}
+                  >
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="truncate font-semibold">{o.name}</span>
+                      {alerts && o.id === live?.id && (
+                        <span className="shrink-0 text-xs font-semibold text-brand-ink">Active</span>
+                      )}
+                    </span>
+                    <span className="text-sm text-muted-foreground">{describe(o, o.id === pinned?.id)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {list.length >= MAX_ITEMS - 3 && <p className="mt-4 px-4 text-sm text-muted-foreground">{MAX_ITEMS - list.length} slots left for alerts and overlays.</p>}
+        </nav>
+        {link && <Setup link={link} alerts={alerts} height={(live ?? current).resolution ?? 1080}/>}
+      </aside>
     </div>
   );
 }
@@ -196,10 +197,15 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   }, [kinds]);
   const next = useRef(0);
   const timer = useRef(0);
-  const [playing, setPlaying] = useState(true);
+
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const playKind = (kind: string) => {
+  const [playing, setPlaying] = useState(!reduce);
+  const [backdrop, setBackdrop] = useState<Backdrop>('dark');
+  const [sample, setSample] = useState(order[0].kind);
+  const playKind = (kind: typeof sample) => {
+    setSample(kind);
+    stage.current?.stop();
     const k = kinds?.find((x) => x.kind === kind);
     stage.current?.play(kind, {
       durationMs: Math.min(k?.durationMs ?? 5000, 7000),
@@ -224,14 +230,14 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   useEffect(() => () => window.clearTimeout(timer.current), []);
   // Overlays get a live event every few seconds, so chat and lists move.
   useEffect(() => {
-    if (alerts || !playing || reduce) return;
+    if (alerts || !playing) return;
     const t = window.setInterval(playEvent, 2500);
     return () => window.clearInterval(t);
   });
 
   return (
-    <div className="flex flex-col gap-2">
-      <Stage
+    <div className="design-preview">
+      <Stage backdrop={backdrop}
         ref={stage}
         title={`Preview of ${o.name}`}
         code={code}
@@ -239,7 +245,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         onLoaded={() => {
           if (alerts) {
             if (playing && !reduce) playNext();
-            else if (reduce && order[0]) playKind(order[0].kind);
+            else if (order[0]) playKind(order[0].kind);
           } else if (o.builtin === 'chat') {
             // moomu chat has its own sample conversation.
             stage.current?.press('testChat');
@@ -248,59 +254,59 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
           }
         }}
         onDone={() => {
-          if (!alerts || !playing || reduce) return;
+          if (!alerts || !playing) return;
           timer.current = window.setTimeout(playNext, 900);
         }}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {alerts ? (
-          <>
-            <span className="mr-2 text-sm text-muted-foreground">Preview only</span>
-            {order.map((e) => (
-              <Button key={e.kind} variant="ghost" size="sm" className="min-h-11" onClick={() => { setPlaying(false); window.clearTimeout(timer.current); playKind(e.kind); }}>
-                {e.name}
-              </Button>
-            ))}
-          </>
-        ) : (
-          <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setPlaying((p) => !p)}>
-            {playing && !reduce ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}
-            {playing && !reduce ? 'Pause the made-up events' : 'Play made-up events'}
-          </Button>
-        )}
+      <div className="preview-controls">
+        <span>Local preview</span>
+        {alerts && <Choice label="Preview event" value={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}
+          onChange={kind => { setPlaying(false); window.clearTimeout(timer.current); playKind(kind); }}/>}
+        {alerts && <Button variant="ghost" size="sm" onClick={() => {
+          window.clearTimeout(timer.current);
+          setPlaying(false);
+          playKind(sample);
+        }}>Replay</Button>}
+        <button className="auto-preview" type="button" aria-pressed={playing} onClick={() => {
+          window.clearTimeout(timer.current);
+          if (playing) stage.current?.stop();
+          else if (alerts) playNext();
+          else playEvent();
+          setPlaying(!playing);
+        }}>{playing ? <Pause/> : <Play/>}{playing ? 'Stop cycle' : 'Cycle samples'}</button>
+        <Choice<Backdrop> label="Preview background" value={backdrop} onChange={setBackdrop}
+          options={[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
       </div>
     </div>
   );
 }
 
 /** Adding the link to OBS, folded away once it's in. */
-function Setup({ link, alerts }: { link: string; alerts: boolean }) {
+function Setup({ link, alerts, height }: { link: string; alerts: boolean; height: number }) {
   const store = useOverlays();
   const { can } = useChannel();
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const steps = (
     <div className="flex flex-col gap-4 pb-2">
       <ol className="flex list-decimal flex-col gap-2 pl-6 text-sm leading-6">
-        <li>Copy the link. It works without signing in, so keep it to yourself.</li>
-        <li>In OBS, add a Browser source to your scene and paste the link as its URL.</li>
-        <li>Set the width to 1920 and the height to 1080, then stretch it over the whole canvas.</li>
-        {alerts && <li>Every alert uses this one source. Show on stream picks which design it plays.</li>}
+        <li>Keep this link private. Anyone who has it can open this source.</li>
+        <li>Add a Browser source in OBS and paste the link into URL.</li>
+        <li>Set the source to {Math.round(height * 16 / 9)} × {height} and fit it to the scene.</li>
+        {alerts && <li>Every alert uses this one source. Choose “Use for alerts” to switch designs.</li>}
       </ol>
-      <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
-          {link.replace(/token=[^&]+/, 'token=…')}
-        </code>
-        <CopyButton value={link} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} className="min-h-11" />
-      </div>
+
       {can.own && (
         <p className="text-sm leading-6 text-muted-foreground">
-          Someone saw your link?{' '}
+          {confirm ? 'All existing alert and overlay links will stop working. ' : ''}
           <button
             type="button"
             disabled={busy}
             className="font-semibold text-foreground underline underline-offset-4 disabled:opacity-60"
             onClick={async () => {
+              if (!confirm) { setConfirm(true); return; }
+              setConfirm(false);
               setBusy(true);
               try {
                 await store.rotate();
@@ -312,70 +318,22 @@ function Setup({ link, alerts }: { link: string; alerts: boolean }) {
               }
             }}
           >
-            Make new links
-          </button>{' '}
-          and every old one stops working, for alerts and overlays alike.
+            {confirm ? 'Replace all links' : 'Reset private links'}
+          </button>
+          {confirm && <button className="ml-3" type="button" onClick={() => setConfirm(false)}>Cancel</button>}
         </p>
       )}
     </div>
   );
   return (
-    <details className="source-setup"><summary>Add to OBS</summary>{steps}</details>
+    <section className="obs-source">
+      <h2>Add to OBS</h2>
+      <p>{alerts ? 'All alert designs share one browser source.' : 'This link is for the selected overlay.'}</p>
+      <CopyButton value={link} showLabel labels={{copy:'Copy browser source', copied:'Copied'}}/>
+      <details className="source-setup" onToggle={e => { if (!e.currentTarget.open) setConfirm(false); }}>
+        <summary>Setup instructions</summary>
+        {steps}
+      </details>
+    </section>
   );
 }
-
-/** Pause, mute or skip what's playing on stream, for everyone watching. */
-function QueueBar() {
-  const { queue, setQueue } = useLive();
-  const { api, can } = useChannel();
-  const showToast = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
-  if (!queue) return null;
-
-  const act = async (what: 'pause' | 'resume' | 'mute' | 'unmute' | 'skip', done: string) => {
-    setBusy(what);
-    try {
-      setQueue(await api.post<AlertQueue>(`alerts/${what}`));
-      showToast({ title: done });
-    } catch (x) {
-      showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const waiting = queue.queued;
-  const where = queue.overlaysConnected;
-  const line = queue.paused
-    ? 'Alerts paused'
-    : !where ? 'Open your alert source in OBS to play alerts'
-    : queue.playing !== null ? 'Playing an alert' : 'Alert source connected';
-
-  return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-muted px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-      <p className="text-sm leading-6" role="status">
-        {line}{waiting > 0 && ` · ${waiting} waiting`}
-        {queue.muted && ' Sounds are off.'}
-      </p>
-      {can.moderate && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" className="min-h-11" disabled={!!busy}
-            onClick={() => act(queue.paused ? 'resume' : 'pause', queue.paused ? 'Alert queue resumed' : 'Alerts paused. New ones wait.')}>
-            {queue.paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
-            {queue.paused ? 'Resume' : 'Pause'}
-          </Button>
-          <Button variant="secondary" size="sm" className="min-h-11" disabled={!!busy}
-            onClick={() => act(queue.muted ? 'unmute' : 'mute', queue.muted ? 'Alert sounds are back on' : 'Alert sounds are off')}>
-            {queue.muted ? <Volume2 className="size-4" aria-hidden /> : <VolumeX className="size-4" aria-hidden />}
-            {queue.muted ? 'Sound on' : 'Mute'}
-          </Button>
-          <Button variant="secondary" size="sm" className="min-h-11" disabled={!!busy || queue.playing === null}
-            onClick={() => act('skip', 'Skipped the alert on screen')}>
-            <SkipForward className="size-4" aria-hidden /> Skip
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-

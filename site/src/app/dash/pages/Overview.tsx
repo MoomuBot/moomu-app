@@ -55,8 +55,8 @@ export function Overview() {
 
 
   return (
-    <Page title="Analytics" lead="Activity across linked platforms.">
-      <Tabs value={range} onValueChange={pick} variant="segment" className="self-start">
+    <Page title="Analytics" actions={
+      <Tabs value={range} onValueChange={pick} variant="segment" className="time-range">
         <TabsList aria-label="Time range">
           {RANGES.map((r) => (
             <TabsTrigger key={r.id} value={r.id} className="min-h-11 px-4">
@@ -65,6 +65,7 @@ export function Overview() {
           ))}
         </TabsList>
       </Tabs>
+    }>
 
       {live.data?.live && <OnAir recap={live.data.live} />}
 
@@ -87,14 +88,17 @@ function OnAir({ recap }: { recap: Recap }) {
 }
 
 function Body({ s, compare }: { s: Stats; compare: boolean }) {
+  const [metric, select] = useState('Chat messages');
   const numbers = [
-    { label: 'New followers', now: s.totals.follows, was: s.previous.follows },
-    { label: 'Subs, memberships & gifts', now: s.totals.subs + s.totals.gifted, was: s.previous.subs + s.previous.gifted },
-    { label: 'Redemptions', now: s.totals.redemptions, was: s.previous.redemptions },
-    { label: 'Chat messages', now: s.totals.chat, was: s.previous.chat },
-    { label: 'Chatters', now: s.totals.chatters, was: s.previous.chatters },
-    { label: 'Raids', now: s.totals.raids, was: s.previous.raids },
-  ].filter(n => n.now > 0 || (compare && n.was > 0));
+    { label: 'Chat messages', read: (d: Totals) => d.chat },
+    { label: 'Chatters', read: (d: Totals) => d.chatters },
+    { label: 'New followers', read: (d: Totals) => d.follows },
+    { label: 'Subs, memberships & gifts', read: (d: Totals) => d.subs + d.gifted },
+    { label: 'Redemptions', read: (d: Totals) => d.redemptions },
+    { label: 'Raids', read: (d: Totals) => d.raids },
+  ].map(m => ({ ...m, now: m.read(s.totals), was: m.read(s.previous) }))
+    .filter(n => n.now > 0 || (compare && n.was > 0));
+  const active = numbers.find(m => m.label === metric) ?? numbers[0];
   const ranks = [
     { label: 'Chatters', list: s.topChatters, unit: 'messages' },
     { label: 'Gifts', list: s.topGifters, unit: 'gifts' },
@@ -106,32 +110,30 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
   }
 
   const categories = s.series.map((d) => shortDate(d.start));
-  const series = [
-    { id: 'now', name: 'Chat messages', color: 'var(--color-brand-ink)', values: s.series.map((d) => d.chat) },
-    ...(compare && s.previous.chat > 0 ? [{ id: 'before', name: 'The period before', color: 'var(--color-muted-foreground)', values: s.previousSeries.map((d) => d.chat) }] : []),
+  const series = !active ? [] : [
+    { id: 'now', name: active.label, color: 'var(--color-brand-ink)', values: s.series.map(active.read) },
+    ...(compare && active.was > 0 ? [{ id: 'before', name: 'Previous period', color: 'var(--color-muted-foreground)', values: s.previousSeries.map(active.read) }] : []),
   ];
 
   return (
     <>
-      {!!numbers.length && <dl className="grid grid-cols-2 gap-6 py-4 sm:grid-cols-[repeat(auto-fit,minmax(135px,1fr))]">
-        {numbers.map((n) => (
-          <div key={n.label} className="flex flex-col gap-1">
-            <dt className="text-sm text-muted-foreground">{n.label}</dt>
-            <dd className="text-2xl tabular-nums font-semibold tracking-[-0.03em]">
-              {n.now.toLocaleString()}
-            </dd>
+      {!!numbers.length && <div className="trend-metrics" role="group" aria-label="Daily trend">
+        {numbers.map(n => (
+          <button key={n.label} type="button" aria-pressed={active === n} onClick={() => select(n.label)}>
+            <span>{n.label}</span>
+            <strong>{n.now.toLocaleString()}</strong>
             {compare && <Change now={n.now} was={n.was} />}
-          </div>
+          </button>
         ))}
-      </dl>}
+      </div>}
 
-      {s.series.length > 1 && (s.totals.chat > 0 || (compare && s.previous.chat > 0)) && (
-        <Section title="Daily chat messages" lead={s.newChatters > 0 ? `${s.newChatters.toLocaleString()} first-time chatters in this range.` : undefined}>
-          <LineChart series={series} categories={categories} variant="area" label="Chat messages per day" formatValue={(v) => Math.round(v).toLocaleString()} />
+      {s.series.length > 1 && active && (
+        <Section title={active.label + ' per day'} lead={active.label.startsWith('Chat') && s.newChatters > 0 ? `${s.newChatters.toLocaleString()} first-time chatters in this range.` : undefined}>
+          <LineChart key={active.label} series={series} categories={categories} variant="area" label={active.label + ' per day'} formatValue={(v) => Math.round(v).toLocaleString()} />
         </Section>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2">
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8", ranks.length > 0 && "lg:grid-cols-2")}>
         {ranks.length > 0 && <Section title="Community leaders">
           {ranks.length === 1 ? <Ranks list={ranks[0].list} unit={ranks[0].unit} /> : (
             <Tabs key={ranks.map(r => r.label).join()} defaultValue={ranks[0].label} variant="underline">
@@ -175,8 +177,8 @@ function Change({ now, was }: { now: number; was: number }) {
   const pct = Math.round(((now - was) / was) * 100);
   if (!pct) return null;
   return (
-    <span className={cn('text-sm', pct >= 0 ? 'text-success' : 'text-muted-foreground')}>
-      {pct >= 0 ? 'up' : 'down'} {Math.abs(pct)}% vs. prior period
+    <span className={cn('text-xs', pct >= 0 ? 'text-success' : 'text-muted-foreground')}>
+      {pct >= 0 ? 'up' : 'down'} {Math.abs(pct)}% <span className="sr-only">vs. prior period</span>
     </span>
   );
 }

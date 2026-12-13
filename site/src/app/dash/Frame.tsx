@@ -1,5 +1,5 @@
 import {
-  Activity, Bell, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
+  Activity, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
   Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
@@ -13,6 +13,7 @@ import { Avatar } from '@/app/ui/avatar';
 import { useChannel } from './channel';
 import { Mark } from '@/app/brand/platforms';
 import './workspace.css';
+import './desk.css';
 
 // Discord's own mark in place of a stand-in icon, typed to sit with the others.
 const DiscordIcon = ((props: { className?: string }) => <Mark brand="discord" {...props} />) as unknown as LucideIcon;
@@ -81,6 +82,22 @@ export function Frame({ path, title, children }: { path: string; title: string; 
       toast({title:"Couldn’t sign out",description:e instanceof Error ? e.message : String(e),status:'error'});
     }
   };
+  const [closed, setClosed] = useState(() => new Set(localStorage.getItem('moomu.groups')?.split('|').filter(Boolean)));
+  const toggle = (group: string) => {
+    const next = new Set(closed);
+    if (next.has(group)) next.delete(group);
+    else next.add(group);
+    setClosed(next);
+    localStorage.setItem('moomu.groups', [...next].join('|'));
+  };
+  useEffect(() => {
+    const active = NAV.find(p => p.path === path)?.group;
+    if (active) setClosed(previous => {
+      const next = new Set(previous);
+      next.delete(active);
+      return next;
+    });
+  }, [path]);
   const navigation = (
     <div className="side">
       <div className="side-logo">
@@ -89,8 +106,8 @@ export function Frame({ path, title, children }: { path: string; title: string; 
       </div>
       <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) drawer.current?.close();}}>
         {groups.map(group=><div key={group}>
-          {group && <h2>{group}</h2>}
-          {NAV.filter(p=>p.group===group).map(({path:url,label,icon:Icon})=>
+          {group && <h2><button type="button" onClick={()=>toggle(group)} aria-expanded={!closed.has(group)}>{group}<ChevronDown/></button></h2>}
+          {!closed.has(group) && NAV.filter(p=>p.group===group).map(({path:url,label,icon:Icon})=>
             <A key={url} href={url} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
         </div>)}
       </nav>
@@ -101,7 +118,7 @@ export function Frame({ path, title, children }: { path: string; title: string; 
     </div>
   );
   return (
-    <div className="workspace" data-wide={wide}>
+    <div className="workspace" data-page={path.split('/')[2] || 'home'} data-wide={wide}>
       <a href="#workspace-content" className="sr-only focus:not-sr-only">Skip to content</a>
       {wide && <aside>{navigation}</aside>}
       <dialog className="drawer" ref={drawer} aria-label="Navigation">{navigation}</dialog>
@@ -115,9 +132,9 @@ export function Frame({ path, title, children }: { path: string; title: string; 
           {me.channels.length>1 ? <select aria-label="Current channel" value={channel.key} onChange={e=>switchTo(e.target.value)}>
             {me.channels.map(c=><option key={c.key} value={c.key}>{c.name || c.login}</option>)}
           </select> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
-          <span className="crumb">/　{title}</span>
+          <span className="crumb">{title}</span>
           <button className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></button>
-          <A href={channelPage} aria-label="Public channel page" title="Public channel page"><ExternalLink/></A>
+          {path !== '/app' && <A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page" title="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A>}
           <ThemeToggle className="size-9"/>
         </header>
         <main id="workspace-content" tabIndex={-1} key={channel.key}>{children}</main>

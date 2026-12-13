@@ -53,8 +53,8 @@ export function Giveaways() {
   const tab = useQuery().get('tab') === 'past' ? 'past' : 'draw';
   const v = useView<GiveawaysView>('giveaways', 5000);
   return (
-    <Page title="giveaways" lead="Viewers enter by typing a word in chat. Draw a winner whenever you’re ready, and every draw can be checked afterwards.">
-      <Tabs value={tab} onValueChange={(t) => go(t === 'draw' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+    <Page title="giveaways">
+      <Tabs value={tab} onValueChange={(t) => go(t === 'draw' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of giveaways">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
         </TabsList>
@@ -82,7 +82,7 @@ export function Giveaways() {
 function Ticket({ prize, word, lines, children, live }: { prize: string; word: string; lines: [string, string][]; children?: ReactNode; live?: boolean }) {
   return (
     <article aria-label="The giveaway"
-      className="ticket relative flex flex-col gap-6 overflow-hidden rounded-3xl bg-blue p-8 text-white"
+      className="ticket relative flex flex-col gap-6 overflow-hidden rounded-3xl p-8 text-white"
       style={{ WebkitMask: 'radial-gradient(circle 16px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 16px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat', mask: 'radial-gradient(circle 16px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 16px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat' }}>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-semibold text-white/80">{live ? 'Giveaway' : 'Your giveaway'}</span>

@@ -67,7 +67,7 @@ export function Points() {
   return (
     <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting, then spend them on rewards.`}
       actions={<SaveState state={state} />}>
-      <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+      <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of points">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
         </TabsList>

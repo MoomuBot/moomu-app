@@ -91,7 +91,7 @@ export function Discord() {
             <div className="flex flex-col gap-8">
               <Connection view={view} setView={(n) => v.set(n)} />
               {view.connected && <>
-                <Tabs value={stage} onValueChange={(t) => go(t === 'live' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="max-w-full self-start overflow-x-auto">
+                <Tabs value={stage} onValueChange={(t) => go(t === 'live' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
                   <TabsList aria-label="Which post">
                     {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
                   </TabsList>

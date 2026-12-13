@@ -1,34 +1,34 @@
 .workspace { display:grid; grid-template-columns:minmax(0,1fr); min-height:100dvh; background:var(--card); font-size:14px }
-.workspace[data-wide=true] { grid-template-columns:229px minmax(0,1fr) }
+.workspace[data-wide=true] { grid-template-columns:222px minmax(0,1fr) }
 .workspace>aside { background:var(--background) }
-.side { position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; padding:0 12px; background:var(--background); color:var(--muted-foreground) }
+.side { position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; padding:0 12px; background:var(--background); color:color-mix(in srgb,var(--foreground) 70%,var(--muted-foreground)) }
 .side-logo,.workspace-bar,.side nav a,.side-bottom a,.side-bottom button,.workspace-bar button,.workspace-bar a { display:flex; align-items:center; gap:10px }
-.side-logo { min-height:66px; padding:0 12px; justify-content:space-between }
+.side-logo { min-height:58px; padding:0 12px; justify-content:space-between }
 .side-logo a svg { width:102px; color:var(--foreground) }
 .side nav { flex:1; overflow:auto; scrollbar-width:thin; padding:4px 0 20px }
-.side nav a,.side-bottom a,.side-bottom button { font-size:13px; font-weight:500; padding:0 12px; height:35px; border-radius:6px; width:100%; margin:1px 0 }
+.side nav a,.side-bottom a,.side-bottom button { font-size:13.5px; font-weight:475; padding:0 12px; height:35px; border-radius:6px; width:100%; margin:1px 0 }
 .side nav svg,.side-bottom svg { width:16px; height:16px; stroke-width:1.7 }
-.side nav h2 { font-size:11px; padding:19px 12px 5px; font-weight:600; letter-spacing:.015em }
+.side nav h2 { font-size:11px; padding:16px 12px 4px; font-weight:600; letter-spacing:.025em }
 .side nav a:hover,.side-bottom :is(a,button):hover,.workspace-bar :is(a,button):hover { color:var(--foreground); background:var(--muted) }
-.side a[aria-current] { color:var(--brand-ink); background:color-mix(in srgb,var(--brand-ink) 10%,transparent); font-weight:600 }
+.side a[aria-current] { color:var(--foreground); background:var(--muted); font-weight:600 }
 .side-bottom { padding:10px 0 }
 .work-area { min-width:0 }
-.workspace-bar { position:sticky; top:0; gap:9px; background:var(--card); z-index:12; padding:0 24px; min-height:64px; font-size:13px }
+.workspace-bar { position:sticky; top:0; gap:9px; background:var(--card); z-index:12; padding:0 24px; min-height:58px; font-size:13px }
 .workspace-bar button,.workspace-bar a,.side-logo button { min-width:36px; height:36px; justify-content:center; border-radius:6px; color:var(--muted-foreground) }
 .workspace-bar svg,.side-logo button svg { width:17px; height:17px }
 .workspace-bar select { max-width:28%; background:var(--card); font-weight:600; cursor:pointer }
 .workspace-bar .finder { margin-left:auto; padding:0 10px }
 .workspace-bar kbd { font:11px var(--font-mono); background:var(--background); padding:3px 5px; border-radius:4px }
 .crumb { color:var(--muted-foreground); margin-left:5px }
-.workspace main { width:min(1080px,92%); margin:0 auto; padding:30px 0 88px; outline:none }
+.workspace main { width:min(1140px,91%); margin:0 auto; padding:30px 0 88px; outline:none }
 .drawer { margin:0; max-height:100dvh; max-width:92vw; width:310px }
 .drawer::backdrop { background:#06091199 }
 .workspace .small-screen { display:none }
 .work-page { display:flex; flex-direction:column; gap:28px; min-width:0 }
 .work-page>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px }
-.work-page h1 { font-size:28px; line-height:1.18; font-weight:600; letter-spacing:-.045em }
+.work-page h1 { font-size:32px; line-height:1.18; font-weight:600; letter-spacing:-.045em }
 .work-page>header p { margin-top:8px; line-height:1.55; max-width:62ch; color:var(--muted-foreground) }
-.work-page h2 { font-size:17px; font-weight:600; letter-spacing:-.025em }
+.work-page h2 { font-size:18px; font-weight:600; letter-spacing:-.025em }
 .work-page .text-base { font-size:14px; line-height:1.55 }
 .work-page .text-sm { line-height:1.55 }
 .work-page .font-extrabold { font-weight:650 }
@@ -40,18 +40,6 @@
 .work-page :is(button,a).min-h-11 { min-height:36px }
 .work-page [role=switch] { flex-shrink:0 }
 .work-page section { min-width:0 }
-.home-layout { display:grid; grid-template-columns:1.3fr 1fr; gap:7%; align-items:start }
-.home-layout h2 { margin-bottom:13px }
-.home-layout section+section { margin-top:38px }
-.home-line { display:flex; align-items:center; gap:12px; padding:15px 0; font-size:14px; line-height:1.45 }
-.home-line svg { width:17px; height:17px; color:var(--muted-foreground); flex-shrink:0 }
-.home-line span { margin-left:auto; color:var(--muted-foreground); font-size:13px }
-.home-line:hover,.home-line:hover svg,.home-line:hover span,.home-more { color:var(--brand-ink) }
-.home-note { background:var(--background); border-radius:10px; padding:22px 24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px }
-.home-note h2 { margin:0 0 5px }
-.home-note p { color:var(--muted-foreground); max-width:65ch }
-.home-note a { font-weight:600; color:var(--brand-ink); display:flex; align-items:center; gap:10px }
-.home-more { font-size:13px; font-weight:550 }
 @media(max-width:900px){
  .workspace[data-wide=true] { grid-template-columns:minmax(0,1fr) }
  .workspace>aside,.workspace .big-screen,.crumb { display:none }
@@ -64,13 +52,11 @@
  .workspace-bar .finder span,.workspace-bar kbd { display:none }
  .workspace-bar .finder { padding:0 }
  .work-page h1 { font-size:24px }
- .home-layout { grid-template-columns:minmax(0,1fr); gap:32px }
  .work-page>header>div { min-width:0; max-width:100% }
  .workspace main { width:calc(100% - 32px) }
 }
 @media(pointer:coarse){ .work-page :is(button,a).min-h-11 { min-height:44px } }
 
-.home-line span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .feature-guide > summary,.source-setup > summary { cursor:pointer; font-size:15px; font-weight:600; padding:10px 0; color:var(--brand-ink) }
 .feature-guide[open] > summary,.source-setup[open] > summary { margin-bottom:12px }
 .studio :is(button,a).rounded-full,.public-site :is(button,a).rounded-full { border-radius:7px }

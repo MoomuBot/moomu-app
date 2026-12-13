@@ -56,7 +56,7 @@ export function Media() {
       <Loading data={v.view} error={v.error} retry={v.reload}>
         {(view) => (
           <div className="flex flex-col gap-8">
-            <Tabs value={tab} onValueChange={(t) => go(t === 'queue' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="self-start">
+            <Tabs value={tab} onValueChange={(t) => go(t === 'queue' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
               <TabsList aria-label="Part of viewer media">
                 {TABS.map((t) => (
                   <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-4">

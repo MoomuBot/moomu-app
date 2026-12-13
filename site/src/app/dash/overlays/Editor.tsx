@@ -15,6 +15,7 @@ import { A, go } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
+import { Choice } from '../kit';
 import { ago } from '../format';
 import { CodeEditor } from './CodeEditor';
 import { useLinkFor, useOverlays } from './data';
@@ -79,6 +80,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
   const stage = useRef<StageHandle>(null);
   const [tab, setTab] = useState<Tab>(alerts ? 'events' : 'design');
   const [backdrop, setBackdrop] = useState<Backdrop>('dark');
+  const [sample, setSample] = useState(alerts ? 'follow' : 'chat');
   const [hold, setHold] = useState(false);
   const [sound, setSound] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -151,13 +153,13 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             </Button>
           )}
           {alerts && editable && (live ? (
-            <span className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-ink">On stream</span>
+            <span className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-ink">Active design</span>
           ) : (
             <Button variant="primary" size="sm" className="min-h-11" onClick={() => {
               store.showOnStream(o.id);
-              showToast({ title: `${o.name} is active` });
+              showToast({ title: `Switching to ${o.name}` });
             }}>
-              Show on stream
+              Use for alerts
             </Button>
           ))}
         </div>
@@ -169,26 +171,26 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             onLoaded={() => {
               // Something on the canvas from the start, so the design shows.
               if (o.builtin === 'chat') stage.current?.press('testChat');
-              else play(alerts ? 'follow' : 'chat');
+              else play(sample);
             }} />
           <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-2 text-sm text-muted-foreground">Preview only</span>
-              {(alerts ? EVENTS : OVERLAY_EVENTS).map((e) => (
-                <Button key={e.kind} variant="ghost" size="sm" className="min-h-11" onClick={() => play(e.kind)}>{e.name}</Button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-              {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); if (!v) stage.current?.stop(); }} label="Keep on screen" />}
-              {alerts && <Switch checked={sound} onCheckedChange={setSound} label="Play sounds" />}
+            <div className="preview-controls">
+              <span>Local preview</span>
+              <Choice label="Preview event" options={(alerts ? EVENTS : OVERLAY_EVENTS).map(e => ({ value: e.kind, label: e.name }))}
+                value={sample} onChange={kind => { setSample(kind); play(kind); }} />
+              <Button variant="ghost" size="sm" onClick={() => play(sample)}>Replay</Button>
               <Select value={backdrop} onValueChange={(v) => setBackdrop(v as Backdrop)} className="w-44">
                 <SelectTrigger className="min-h-11" aria-label="Behind the preview"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="dark">Dark game</SelectItem>
-                  <SelectItem value="light">Light game</SelectItem>
-                  <SelectItem value="checks">See-through</SelectItem>
+                  <SelectItem value="dark">Dark background</SelectItem>
+                  <SelectItem value="light">Light background</SelectItem>
+                  <SelectItem value="checks">Transparent</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); if (!v) stage.current?.stop(); }} label="Hold preview" />}
+              {alerts && <Switch checked={sound} onCheckedChange={setSound} label="Preview audio" />}
               {o.builtin === 'chat' && (
                 <Button variant="ghost" size="sm" className="min-h-11" onClick={() => stage.current?.press('testChat')}>Send test messages</Button>
               )}
@@ -197,7 +199,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         </div>
 
         <aside className="flex min-w-0 flex-col gap-4 bg-card p-4 lg:overflow-y-auto lg:pb-8" aria-label="Settings">
-          <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} variant="segment" className="self-start">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} variant="underline" className="page-tabs">
             <TabsList aria-label="What to change">
               {tabs.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-4">{t.label}</TabsTrigger>)}
             </TabsList>
@@ -436,12 +438,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
       {link && (
         <div className="flex flex-col gap-2">
           <span className="text-sm font-semibold">{alerts ? 'Alert link, shared by every alert' : 'Link for OBS'}</span>
-          <div className="flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
-              {link.replace(/token=[^&]+/, 'token=…')}
-            </code>
-            <CopyButton value={link} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} className="min-h-11" />
-          </div>
+          <CopyButton value={link} showLabel labels={{ copy: 'Copy browser source', copied: 'Copied' }} className="min-h-11" />
           <p className="text-sm leading-6 text-muted-foreground">Paste it into an OBS Browser source. Anyone with it can show this on their screen, so keep it private.</p>
         </div>
       )}

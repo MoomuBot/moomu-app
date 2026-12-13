@@ -3,7 +3,7 @@
 // team, and importing from the bot used before.
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { ArrowRight, CircleUserRound, Download, Image, Monitor, Moon, PanelsTopLeft, ShieldCheck, Sun, SunMoon, Users } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
@@ -22,13 +22,13 @@ import { Team } from './Team';
 import { Import } from './Import';
 
 const SECTIONS = [
-  { id: 'account', label: 'Account', group: 'You', lead: '' },
-  { id: 'security', label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
-  { id: 'apps', label: 'Connected apps', group: 'You', lead: 'moomu Chat, moomu Control, the Stream Deck plugin and anything else signed in as you.' },
-  { id: 'appearance', label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
-  { id: 'cover', label: 'Channel cover', group: 'Channel', lead: 'Choose the background viewers see on your public channel and its community pages.', owner: true },
-  { id: 'team', label: 'Team', group: 'Channel', lead: 'People who help run your channel, and what each may change.', owner: true },
-  { id: 'import', label: 'Import data', group: 'Channel', lead: 'Bring commands, timers, points and more over from the bot you used before.', owner: true },
+  { id: 'account', icon: CircleUserRound, label: 'Account', group: 'You', lead: '' },
+  { id: 'security', icon: ShieldCheck, label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
+  { id: 'apps', icon: PanelsTopLeft, label: 'Connected apps', group: 'You', lead: 'moomu Chat, moomu Control, the Stream Deck plugin and anything else signed in as you.' },
+  { id: 'appearance', icon: SunMoon, label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
+  { id: 'cover', icon: Image, label: 'Channel cover', group: 'Channel', lead: 'Choose the background for your public channel, community pages and dashboard Home.', owner: true },
+  { id: 'team', icon: Users, label: 'Team', group: 'Channel', lead: 'People who help run your channel, and what each may change.', owner: true },
+  { id: 'import', icon: Download, label: 'Import data', group: 'Channel', lead: 'Bring commands, timers, points and more over from the bot you used before.', owner: true },
 ] as const;
 type Id = (typeof SECTIONS)[number]['id'];
 
@@ -50,13 +50,14 @@ export function Settings() {
             if (!items.length) return null;
             return (
               <div key={g} className="flex flex-col gap-1">
-                <p className="px-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{g}</p>
+                <p className="px-3 py-1 text-xs font-medium text-muted-foreground">{g}</p>
                 {items.map((s) => (
-                  <button key={s.id} type="button" aria-current={s.id === current.id ? 'page' : undefined} onClick={() => pick(s.id)}
-                    className={cn('flex min-h-11 items-center rounded-full px-4 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-                      s.id === current.id ? 'bg-muted text-brand-ink' : 'hover:bg-muted')}>
-                    {s.label}
-                  </button>
+                  <A key={s.id} href={s.id === 'account' ? path : `${path}?section=${s.id}`}
+                    aria-current={s.id === current.id ? 'page' : undefined}
+                    className={cn('flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium hover:bg-muted',
+                      s.id === current.id && 'bg-muted text-foreground')}>
+                    <s.icon className="size-4 text-muted-foreground" aria-hidden/>{s.label}
+                  </A>
                 ))}
               </div>
             );
@@ -93,7 +94,7 @@ function Account() {
       <Section title="Sign-in methods">
         <ul className="flex flex-col gap-2">
           {[...me.identities].sort((a,b) => a.platform.localeCompare(b.platform)).map((i) => (
-            <li key={`${i.platform}:${i.id}`} className="flex items-center gap-4 rounded-3xl bg-mist p-4 dark:bg-muted">
+            <li key={`${i.platform}:${i.id}`} className="flex items-center gap-4 py-2">
               <Avatar src={i.avatar} name={i.displayName || i.login} size={44} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{i.displayName || i.login}</p>
@@ -105,9 +106,19 @@ function Account() {
             </li>
           ))}
         </ul>
-        <p className="text-sm text-muted-foreground">Manage how you sign in under <A href="/app/settings?section=security" className="font-semibold underline underline-offset-4">Sign-in &amp; security</A>.</p>
       </Section>
-      {can.own && <DeleteAccount />}
+      <div className="account-links">
+        {SECTIONS.filter(s => s.id === 'security' || s.id === 'apps' || (can.own && s.id === 'cover')).map(s =>
+          <A key={s.id} href={`/app/settings?section=${s.id}`}>
+            <s.icon aria-hidden/>
+            <div>{s.label}<p>{s.lead}</p></div>
+            <ArrowRight aria-hidden/>
+          </A>)}
+      </div>
+      {can.own && <details>
+        <summary className="mb-5 cursor-pointer text-sm text-muted-foreground">Account deletion</summary>
+        <DeleteAccount />
+      </details>}
     </>
   );
 }

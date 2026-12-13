@@ -71,7 +71,7 @@ export function Songs() {
       <Loading data={v.view} error={v.error} retry={v.reload}>
         {(view) => (
           <div className="flex flex-col gap-8">
-            <Tabs value={tab} onValueChange={(t) => go(t === 'queue' ? path : `${path}?tab=${t}`, { replace: true })} variant="segment" className="self-start">
+            <Tabs value={tab} onValueChange={(t) => go(t === 'queue' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
               <TabsList aria-label="Part of song requests">
                 {TABS.map((t) => (
                   <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-4">
@@ -148,7 +148,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
   if (!sp.name) {
     return (
       <section className="flex flex-col items-start gap-4 rounded-3xl bg-card p-8">
-        <Mark brand="spotify" chip className="size-12" />
+        <div className="song-record"><Mark brand="spotify" className="size-7" /></div>
         <h2 className="text-2xl font-extrabold tracking-[-0.02em]">connect your Spotify.</h2>
         <p className="max-w-[52ch] text-base leading-7 text-muted-foreground">
           {!sp.ready
@@ -263,8 +263,8 @@ function NowPlayingCard({ view, v }: { view: SongsView; v: V }) {
           </div>
           <div className="flex items-center gap-4 text-sm tabular-nums text-muted-foreground" aria-hidden={!total}>
             <span>{clock(shown / 1000)}</span>
-            <span className="relative h-1 flex-1 overflow-hidden rounded-full bg-muted">
-              <span className="absolute inset-y-0 left-0 rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+            <span role="progressbar" aria-label="Track progress" aria-valuenow={Math.round(pct)} className="relative h-1 flex-1 overflow-hidden rounded-full bg-muted">
+              <span className="absolute inset-y-0 left-0 rounded-full bg-brand-ink" style={{ width: `${pct}%` }} />
             </span>
             <span>{total ? clock(total / 1000) : '-'}</span>
           </div>

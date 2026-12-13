@@ -23,6 +23,7 @@ try {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
+    if (path === '/overlay-frame') return route.fulfill({ path: 'workers/edge/overlay/frame.html' });
     if (path.startsWith('/v1/')) {
       let json = structuredClone(answer(path + url.search));
       if (path.endsWith('/channel-cover')) {
@@ -90,6 +91,35 @@ try {
     console.log(platform, 'passed');
   }
   platform = 'twitch';
+  await visit('/app');
+  const streamGroup = page.getByRole('button', { name: 'Stream', exact: true });
+  await streamGroup.click();
+  await visit('/app');
+  assert.equal(await streamGroup.getAttribute('aria-expanded'), 'false');
+  await streamGroup.click();
+  await page.getByRole('link', { name: /^Review \d+/ }).click();
+  await page.waitForURL('**/activity?tab=rewards');
+  await visit('/app/commands');
+  await page.getByLabel('Which commands').click();
+  await page.getByText('Disabled', { exact: true }).click();
+  assert.ok(await page.locator('.command-row').count());
+  assert.equal(await page.locator('.command-row [aria-checked=true]').count(), 0);
+  await visit('/app/moderation');
+  await page.getByRole('group', { name: 'Filter preset' }).waitFor();
+  await page.getByRole('tab', { name: 'Log' }).click();
+  assert.equal(await page.getByRole('group', { name: 'Filter preset' }).count(), 0);
+  await visit('/app/analytics');
+  await page.getByRole('button', { name: /New followers/ }).click();
+  await page.getByRole('heading', { name: 'New followers per day' }).waitFor();
+  await visit('/app/alerts');
+  await page.getByRole('button', { name: 'Cycle samples' }).click();
+  await page.getByRole('button', { name: 'Stop cycle' }).click();
+  await page.getByText('Setup instructions').click();
+  await page.getByRole('button', { name: 'Reset private links' }).click();
+  await page.getByRole('button', { name: 'Replace all links' }).waitFor();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Replace all links' }).count(), 0);
+  console.log('Navigation, rewards, command filtering, moderation, analytics and local alert controls passed');
   fault = 'network';
   await visit('/app/platforms');
   fault = 'subscription';
@@ -111,7 +141,8 @@ try {
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('dialog').getByText('Analytics', { exact: true }).click();
   await page.waitForURL('**/analytics');
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.getByRole('heading', { name: 'Analytics', exact: true }).waitFor();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
   await page.getByRole('button', { name: 'Moomu Control', exact: true }).click();
   await page.getByRole('button', { name: 'Enlarge Moomu Control screenshot' }).click();
@@ -123,12 +154,16 @@ try {
   await page.getByRole('button', { name: 'Save cover' }).click();
   await page.getByText('Channel cover saved', { exact: true }).waitFor();
   assert.equal(cover, 'plain');
+  await visit('/app');
+  assert.equal(await page.locator('.desk-cover img').count(), 0);
   await visit('/maplestream');
   assert.equal(await page.locator('.channel-landscape').count(), 0);
   cover = 'confetti.webp';
   await page.route('**/media/demo/confetti.webp', route => route.fulfill({ path: 'site/public/assets/dusk.webp' }));
   await visit('/maplestream');
   assert.equal(await page.locator('.channel-landscape').getAttribute('src'), '/media/demo/confetti.webp');
+  await visit('/app');
+  assert.equal(await page.locator('.desk-cover img').getAttribute('src'), '/media/demo/confetti.webp');
   cover = 'auto';
   console.log('Cover settings and live channel override passed');
   for (const width of [320, 768, 1440]) {
