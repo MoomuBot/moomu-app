@@ -14,6 +14,7 @@ import { OverlaysProvider } from './overlays/data';
 import { Editor } from './overlays/Editor';
 import { Media } from './pages/Media';
 import { Songs } from './pages/Songs';
+import { Commands } from './commands/Commands';
 import { Overview } from './pages/Overview';
 
 const PAGES: Record<string, ComponentType> = {
@@ -23,6 +24,7 @@ const PAGES: Record<string, ComponentType> = {
   '/app/overlays': Overlays,
   '/app/media': Media,
   '/app/songs': Songs,
+  '/app/commands': Commands,
 };
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */

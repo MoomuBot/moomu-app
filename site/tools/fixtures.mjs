@@ -60,6 +60,13 @@ export function answer(path) {
     { id: 'confetti.webp', name: 'confetti.webp', size: 220000, at: now - 3 * 86400000 },
   ];
   if (rest === 'songs') return songs();
+  if (rest === 'bot') return bot();
+  if (rest === 'bot/quotes') return { quotes: [
+    { id: 1, text: 'I have never once missed a jump in my life.', by: '', game: 'Celeste', at: now - 40 * 86400000 },
+    { id: 2, text: 'The frog is load-bearing.', by: 'hazelnut', game: 'Outer Wilds', at: now - 12 * 86400000 },
+    { id: 3, text: 'We do not talk about the second boss.', by: '', game: 'Hollow Knight', at: now - 2 * 86400000 },
+  ] };
+  if (rest === 'bot/try') return { reply: 'Come hang out on Discord: discord.gg/maple' };
   if (rest === 'viewer-media') return viewerMedia();
   if (rest === 'loyalty/redemptions') return { redemptions: u.searchParams.get('status') === 'pending' ? redemptions.slice(0, 3) : redemptions.slice(3) };
   return undefined;
@@ -171,5 +178,46 @@ function songs() {
     history: [song(39, '5', 'Lemon Light', 'Juno Park', 201, 'tomatojam', 20), song(38, '6', 'Overpass', 'Static Garden', 233, 'brisk', 24)],
     spotify: { ready: true, name: 'Maple', needsPremium: false, needsReconnect: false },
     banned: [{ track: '7', title: 'Ten Hours of Static', author: 'White Noise Co' }],
+  };
+}
+
+function bot() {
+  const b = (name, group, about, usage, extra = {}) => ({ name, aliases: [], group, about, usage, level: 'everyone', min: 'everyone', cooldown: 5, on: true, needs: 'nothing', ...extra });
+  return {
+    settings: {
+      enabled: true,
+      commands: [
+        { name: 'discord', aliases: ['dc'], reply: 'Come hang out on Discord: discord.gg/maple', level: 'everyone', cooldown: 30, userCooldown: 0, enabled: true, count: 412 },
+        { name: 'schedule', aliases: [], reply: 'Live Tuesday, Thursday and Saturday from 7 PM Eastern.', level: 'everyone', cooldown: 0, userCooldown: 60, enabled: true, count: 98 },
+        { name: 'lurk', aliases: [], reply: '${user} is lurking. Enjoy the cozy vibes!', level: 'everyone', cooldown: 0, userCooldown: 0, enabled: true, count: 1530 },
+        { name: 'setup', aliases: ['pc'], reply: 'Full gear list is in the panels below the stream.', level: 'subscriber', cooldown: 60, userCooldown: 0, enabled: false, count: 7 },
+      ],
+      timers: [
+        { id: 't1', name: 'Discord reminder', message: 'Our Discord is where clips and schedules land first: discord.gg/maple', interval: 30, lines: 5, liveOnly: true, enabled: true },
+        { id: 't2', name: 'Follow nudge', message: 'Enjoying the stream? A follow helps a ton.', interval: 15, lines: 10, liveOnly: true, enabled: false },
+      ],
+      counters: [{ name: 'deaths', label: 'Deaths', value: 37, enabled: true }, { name: 'wins', label: 'Wins', value: 4, enabled: true }],
+      quotes: { enabled: true, addLevel: 'moderator' },
+      builtins: [],
+    },
+    sender: { kind: 'moomu', id: '1', login: 'moomubot' },
+    timers: [{ id: 't1', nextAt: now + 12 * 60000 }, { id: 't2', waiting: 'off' }],
+    live: true,
+    builtins: [
+      b('ask', 'fun', 'Answers a question with your AI.', '!ask <question>'),
+      b('commands', 'commands', 'Links to every command viewers can use.', '!commands'),
+      b('so', 'stream', 'Shouts out another streamer.', '!so <name>', { level: 'moderator', min: 'moderator' }),
+      b('clip', 'stream', 'Makes a clip of the last 30 seconds.', '!clip', { needs: 'commands', cooldown: 30 }),
+      b('title', 'stream', 'Shows or changes the stream title.', '!title [new title]', { needs: 'commands' }),
+      b('uptime', 'info', 'How long you have been live.', '!uptime'),
+      b('translate', 'fun', 'Translates a message.', '!translate [language]', { aliases: ['tr'] }),
+      b('quote', 'quotes', 'Shows a saved quote.', '!quote [number or word]'),
+      b('sr', 'music', 'Requests a song.', '!sr <song>'),
+    ],
+    permissions: { commands: 'missing', moderation: 'ok' },
+    ask: { settings: { provider: 'anthropic', model: '', instructions: '', answerOffline: false }, keyHint: 'x7Qa' },
+    chatbot: { aliases: ['ai'], mentions: true },
+    shoutout: { settings: { message: 'Go check out ${name} at ${link}! They were last playing ${game}.', native: true, onRaid: true, minRaiders: 5, streamers: ['rowan', 'ashgrove'] }, native: 'ok' },
+    translate: { settings: { aliases: ['tr'], engine: 'free' } },
   };
 }

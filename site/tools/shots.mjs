@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-songs/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^app-(songs|commands)/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -30,6 +30,12 @@ const pages = [
   ['app-media-rules', '/app/media?tab=rules'],
   ['app-songs', '/app/songs'],
   ['app-songs-rules', '/app/songs?tab=rules'],
+  ['app-commands', '/app/commands'],
+  ['app-commands-new', '/app/commands?new=1'],
+  ['app-commands-timers', '/app/commands?tab=timers'],
+  ['app-commands-counters', '/app/commands?tab=counters'],
+  ['app-commands-quotes', '/app/commands?tab=quotes'],
+  ['app-commands-chatbot', '/app/commands?tab=chatbot'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [
