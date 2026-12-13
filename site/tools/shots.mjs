@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 
 // Only the pages under review this round, desktop light and phone dark.
-const keep = (name, size, scheme) => /^app-(tips|platforms|discord)/.test(name) && (size === 'desktop') === (scheme === 'light');
+const keep = (name, size, scheme) => /^app-(platforms|discord|settings)/.test(name) && (size === 'desktop') === (scheme === 'light');
 const frameHtml = readFileSync(new URL('../../workers/edge/overlay/frame.html', import.meta.url), 'utf8');
 import { chromium } from 'playwright';
 import { answer } from './fixtures.mjs';
@@ -59,6 +59,12 @@ const pages = [
   ['app-platforms', '/app/platforms'],
   ['app-discord', '/app/discord'],
   ['app-discord-recap', '/app/discord?tab=recap'],
+  ['app-settings', '/app/settings'],
+  ['app-settings-security', '/app/settings?section=security'],
+  ['app-settings-apps', '/app/settings?section=apps'],
+  ['app-settings-appearance', '/app/settings?section=appearance'],
+  ['app-settings-team', '/app/settings?section=team'],
+  ['app-settings-import', '/app/settings?section=import'],
 ];
 const signedIn = (name) => name.startsWith('app-');
 const sizes = [

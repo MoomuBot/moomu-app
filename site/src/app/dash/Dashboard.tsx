@@ -24,6 +24,7 @@ import { Giveaways } from './pages/Giveaways';
 import { Tips } from './tips/Tips';
 import { Platforms } from './pages/Platforms';
 import { Discord } from './pages/Discord';
+import { Settings } from './settings/Settings';
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Overview,
@@ -41,6 +42,7 @@ const PAGES: Record<string, ComponentType> = {
   '/app/tips': Tips,
   '/app/platforms': Platforms,
   '/app/discord': Discord,
+  '/app/settings': Settings,
 };
 
 /** Old addresses that still arrive from bookmarks and the desktop apps. */

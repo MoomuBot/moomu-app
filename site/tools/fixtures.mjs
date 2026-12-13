@@ -74,12 +74,31 @@ export function answer(path) {
   const p = u.pathname;
   if (p === '/v1/me') return me;
   if (p === '/v1/public/maplestream/tip') return { banner: '' };
+  if (p === '/v1/apps') return [
+    { id: 'a1', name: 'moomu Control', createdAt: now - 30 * 864e5, lastUsedAt: now - 2 * 3600000 },
+    { id: 'a2', name: 'Stream Deck', createdAt: now - 3 * 864e5, lastUsedAt: null },
+  ];
+  if (p === '/v1/account/sign-in') return {
+    email: null, emailVerifiedAt: null, username: 'maplestream', password: true, passwordUpdatedAt: now - 20 * 864e5,
+    totp: true, totpSince: now - 18 * 864e5, recoveryLeft: 8,
+    passkeys: [{ id: 'pk1', name: 'MacBook', synced: true, createdAt: now - 18 * 864e5, lastUsedAt: now - 864e5 }],
+    platforms: [{ platform: 'twitch', login: 'maplestream', displayName: 'Maple' }, { platform: 'kick', login: 'maplestream', displayName: 'Maple' }],
+    emailReady: false, recentUntil: null, methods: 4, sessions: 2, operator: false, rpId: 'moomu.live',
+  };
   const m = p.match(/^\/v1\/channels\/[^/]+\/(.+)$/);
   if (!m) return undefined;
   const rest = m[1];
   if (rest === 'stats') return stats(Number(u.searchParams.get('days') ?? 30));
   if (rest === 'streams') return { live: { startedAt: now - 2 * 3600000, endedAt: null, follows: 12, subs: 2, gifted: 0, bits: 0, raids: 0, raiders: 0, tips: 0, redemptions: 4, chatLines: 900, chatters: 132, peakViewers: 188 }, past: [] };
   if (rest === 'tips') return tips();
+  if (rest === 'twitch') return { linked: true, features: [
+    { feature: 'follows', on: true, problems: [] }, { feature: 'subs', on: true, problems: [] }, { feature: 'cheers', on: true, problems: [] },
+    { feature: 'chat', on: true, problems: [] }, { feature: 'raids', on: true, problems: [] }, { feature: 'stream', on: true, problems: [] },
+  ] };
+  if (rest === 'team') return { max: 25, team: [
+    { id: 'm1', login: 'pinecone_pat', name: 'Pinecone_Pat', avatar: '', role: 'moderator', addedAt: now - 40 * 864e5, joined: true },
+    { id: 'm2', login: 'lumen', name: 'lumen', avatar: '', role: 'editor', addedAt: now - 9 * 864e5, joined: false },
+  ] };
   if (rest === 'discord') return {
     ready: false, connected: true, name: 'Maple’s Den', channelUrl: 'https://discord.com/channels/1/2', error: null,
     last: { kind: 'live', at: now - 26 * 3600000 }, live: [], messageMax: 2000,
