@@ -63,6 +63,8 @@ export function answer(path) {
   if (rest === 'bot') return bot();
   if (rest === 'chat-alerts') return chatAlerts();
   if (rest === 'moderation') return moderation();
+  if (rest === 'redeems') return redeems();
+  if (rest === 'redeems/test') return { text: 'hello chat, check out my site', overlays: 1 };
   if (rest === 'loyalty') return loyalty();
   if (rest === 'loyalty/store') return store();
   if (rest === 'loyalty/viewers') return pointsViewers();
@@ -315,4 +317,32 @@ function pointsViewers() {
     v('t1', 'twitch', 'hazelnut', 48210, 61200), v('k1', 'kick', 'Rowan', 30115, 31800), v('y1', 'youtube', 'Cedar Lane', 22900, 25000),
     v('t2', 'twitch', 'Birch', 18400, 40210), v('t3', 'twitch', 'quietmoss', 9050, 9050), v('k2', 'kick', 'alder_k', 4400, 7900),
   ] };
+}
+
+function redeems() {
+  const r = (id, kind, title, cost, extra = {}) => ({
+    id, kind, title, prompt: '', cost, enabled: true, input: false, cooldown: 0, twitch: true, kick: true,
+    onTwitch: { id: `t-${id}`, error: '' }, onKick: { id: `k-${id}`, error: '' }, icon: '', iconOnly: false, ...extra,
+  });
+  return {
+    settings: {
+      redeems: [
+        r('tts', 'tts', 'Text to speech', 1000, { input: true, cooldown: 30 }),
+        r('r1a2b3c', 'plain', 'Hydrate', 100, { icon: 'drop', iconOnly: true }),
+        r('r4d5e6f', 'plain', 'Pick the next song', 1500, { icon: 'note', input: true, cooldown: 300 }),
+        r('r7a8b9c', 'plain', 'Posture check', 250, { enabled: false, onKick: { id: '', error: 'Kick says that name is taken.' } }),
+      ],
+      tts: { maxChars: 150, words: ['spoiler', 'cringe'], wordMode: 'remove', readName: true, volume: 80, delayMs: 1000, alertSound: true },
+      overlay: { enabled: true, sound: 'chime.mp3', volume: 60, durationMs: 6000, showCost: true, accent: '#1129d3' },
+    },
+    icons: [
+      { id: 'gem', name: 'Gem', svg: '<path d="M7 4h10l4 5-9 11L3 9z"/><path d="M3 9h18M9.5 4 8 9l4 11 4-11-1.5-5"/>' },
+      { id: 'mic', name: 'Microphone', svg: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>' },
+      { id: 'drop', name: 'Water', svg: '<path d="M12 3.5s-6.5 7-6.5 11.5a6.5 6.5 0 0 0 13 0C18.5 10.5 12 3.5 12 3.5z"/><path d="M9 15.5a3 3 0 0 0 3 3"/>' },
+      { id: 'note', name: 'Music', svg: '<path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>' },
+    ],
+    twitch: { linked: true, permission: 'ok' },
+    kick: { linked: true, allowed: false },
+    youtubeLinked: true,
+  };
 }

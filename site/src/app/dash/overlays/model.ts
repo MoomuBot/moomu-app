@@ -8,6 +8,10 @@ import chatHtml from '@widgets/twitch-chat.html?raw';
 import chatCss from '@widgets/twitch-chat.css?raw';
 import chatJs from '@widgets/twitch-chat.js?raw';
 import chatFields from '@widgets/twitch-chat.json?raw';
+import redHtml from '@widgets/moomu-redeems.html?raw';
+import redCss from '@widgets/moomu-redeems.css?raw';
+import redJs from '@widgets/moomu-redeems.js?raw';
+import redFields from '@widgets/moomu-redeems.json?raw';
 import type { Kind } from '../live';
 
 /** Code in StreamElements' five parts. It runs in the sandboxed /overlay-frame. */
@@ -58,6 +62,7 @@ export const MAX_ITEMS = 24;
 export const MAX_CODE_BYTES = 100_000;
 
 export const SPOTLIGHT: Code = { name: 'Spotlight', html: spotHtml, css: spotCss, js: spotJs, fields: spotFields, values: {}, alerts: true };
+export const REDEEMS: Code = { name: 'Point redeems', html: redHtml, css: redCss, js: redJs, fields: redFields, values: {}, alerts: true };
 export const CHAT: Code = { name: 'Chat', html: chatHtml, css: chatCss, js: chatJs, fields: chatFields, values: {}, alerts: false };
 
 /** Only the words carry over from the retired Pill design's values. */

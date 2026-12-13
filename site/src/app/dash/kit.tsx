@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
 import { Input } from '@/components/motion/input';
+import { RangeSlider } from '@/components/motion/range-slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
 import { Switch } from '@/components/motion/switch';
 import { useToast } from '@/app/toasts';
@@ -210,3 +211,26 @@ export function SaveState({ state }: { state: 'saving' | 'saved' | null }) {
 
 /** 1,234 */
 export const num = (n: number) => n.toLocaleString();
+
+/** A slider that saves once it stops moving. */
+export function Slide({ label, value, min, max, step = 1, unit = '', disabled, onCommit, className }: {
+  label: string; value: number; min: number; max: number; step?: number; unit?: string; disabled?: boolean; onCommit: (n: number) => void; className?: string;
+}) {
+  const [n, setN] = useState(value);
+  const latest = useRef(onCommit);
+  latest.current = onCommit;
+  useEffect(() => setN(value), [value]);
+  useEffect(() => {
+    if (n === value) return;
+    const t = window.setTimeout(() => latest.current(n), 400);
+    return () => window.clearTimeout(t);
+  }, [n, value]);
+  return (
+    <div className={cn('flex w-full items-center gap-4 sm:w-64', className)}>
+      <div className="min-w-0 flex-1">
+        <RangeSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN} aria-label={label} formatValueText={(x) => `${x}${unit}`} />
+      </div>
+      <span className="w-16 shrink-0 text-right text-sm tabular-nums">{n.toLocaleString()}{unit}</span>
+    </div>
+  );
+}

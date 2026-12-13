@@ -9,7 +9,9 @@ export type Backdrop = 'dark' | 'light' | 'checks';
 
 export interface StageHandle {
   /** Play one made-up event. Alert designs get it as an alert, others as a live event. */
-  play(kind: string, view?: Partial<AlertView>): void;
+  play(kind: string, view?: Partial<AlertView> & Record<string, unknown>): number | undefined;
+  /** Send the design a message of its own, such as a redemption starting to be read. */
+  post(m: Record<string, unknown>): void;
   /** Clear whatever alert is on screen. */
   stop(): void;
   /** Press one of the design's buttons (a field of type button). */
@@ -126,7 +128,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
 
   useImperativeHandle(ref, () => ({
     play(kind, view) {
-      if (!loaded.current) return;
+      if (!loaded.current) return undefined;
       const event = sample(kind);
       const id = event.seq as number;
       if (latest.current.code.alerts) {
@@ -137,6 +139,10 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
       } else {
         send({ type: 'event', event });
       }
+      return id;
+    },
+    post(m) {
+      send(m);
     },
     stop() {
       if (current.current) send({ type: 'stop', id: current.current.id });

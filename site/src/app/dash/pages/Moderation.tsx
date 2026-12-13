@@ -410,7 +410,7 @@ function Try({ s }: { s: ModSettings }) {
 }
 
 /** Items added one at a time as chips, each saved straight away. */
-function ChipList({ label, hint, items, max, placeholder, mono, clean, onChange, disabled }: {
+export function ChipList({ label, hint, items, max, placeholder, mono, clean, onChange, disabled }: {
   label: string; hint: string; items: string[]; max: number; placeholder: string; mono?: boolean; disabled: boolean;
   clean: (raw: string) => { value?: string; error?: string }; onChange: (items: string[]) => void;
 }) {
