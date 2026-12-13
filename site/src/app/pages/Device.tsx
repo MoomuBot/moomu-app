@@ -62,14 +62,14 @@ export function Device({ me }: { me: Session }) {
 
         {me === null && (
           <>
-            <Head title="connect an app" lead="Sign in to moomu first. Then you can approve the app that showed you a code." />
+            <Head title="Connect an app" lead="Sign in to moomu first. Then you can approve the app that showed you a code." />
             <ButtonLink href={`/signin?next=${encodeURIComponent(back)}`} size="lg" className="h-12 font-semibold">Sign in</ButtonLink>
           </>
         )}
 
         {me && (step.at === 'enter' || step.at === 'checking') && (
           <form onSubmit={submit} className="flex flex-col gap-6">
-            <Head title="connect an app" lead="Type the code the app shows you." />
+            <Head title="Connect an app" lead="Type the code the app shows you." />
             <Input label="Code" value={code} onChange={(v) => setCode(v.toUpperCase())} placeholder="BCDF-GHJK" autoComplete="off" autoCapitalize="characters"
               spellCheck={false} maxLength={12} autoFocus error={error || undefined} classNames={{ input: 'min-h-12 font-mono text-xl tracking-[0.2em]' }} />
             <Button type="submit" size="lg" className="h-12 font-semibold" disabled={step.at === 'checking' || !code.trim()}>{step.at === 'checking' ? 'Checking' : 'Continue'}</Button>
