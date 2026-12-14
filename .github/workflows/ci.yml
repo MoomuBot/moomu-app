@@ -53,6 +53,8 @@ jobs:
           echo "WebAssembly: $raw bytes ($gz gzipped). Workers allow 64 MiB uncompressed." >> "$GITHUB_STEP_SUMMARY"
           # Fail well before the platform limit so growth gets noticed early.
           test "$raw" -lt 8000000
+      - name: Verify marketplace orders with simulated payments
+        run: node tools/market-orders.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

@@ -117,7 +117,7 @@ async fn check_expiration(key: &str, account: &str, order: &Order) -> Result<boo
     }
     let mut init = RequestInit::new();
     init.with_method(Method::Get)
-        .with_redirect(RequestRedirect::Error)
+        .with_redirect(RequestRedirect::Manual)
         .with_headers(stripe_headers(key, account)?);
     let req = Request::new_with_init(
         &format!("https://api.stripe.com/v1/checkout/sessions/{id}"),
@@ -268,7 +268,9 @@ async fn checkout(mut req: Request, env: &Env, dir: &Stub, actor: &str) -> Resul
     headers.set("Content-Type", "application/x-www-form-urlencoded")?;
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
-        .with_redirect(RequestRedirect::Error)
+        // Workers supports manual redirects. Never forward the test account
+        // credentials. Only a 200 from the original endpoint is accepted.
+        .with_redirect(RequestRedirect::Manual)
         .with_headers(headers)
         .with_body(Some(form.encode().into()));
     let request = Request::new_with_init("https://api.stripe.com/v1/checkout/sessions", &init)?;

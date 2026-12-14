@@ -19,8 +19,8 @@ export const FAKE_USER = {
 };
 /** The one password the fake Have I Been Pwned lists. */
 export const BREACHED_PASSWORD = 'correct horse battery staple';
-const CLIENT_ID = 't9z14i1qdp044der47bq7lpu5w0eru';
-const CLIENT_SECRET = 'local-dev-client-secret';
+export const CLIENT_ID = 't9z14i1qdp044der47bq7lpu5w0eru';
+export const CLIENT_SECRET = 'local-dev-client-secret';
 const SCOPES = ['moderator:read:followers', 'channel:read:subscriptions', 'bits:read',
                 'user:read:chat', 'user:bot', 'channel:bot'];
 export const MOD_SCOPES = ['moderator:manage:chat_messages', 'moderator:manage:banned_users'];
