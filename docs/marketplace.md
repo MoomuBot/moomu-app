@@ -1,0 +1,25 @@
+# Moomu Marketplace
+
+The first release tests one question. Can someone find a design that fits their own scene, then add it without changing what viewers see?
+
+## Research and decisions
+
+- [StreamElements’ gallery and setup guide](https://support.streamelements.com/hc/en-us/articles/10474479981074-Overlays-The-Complete-Guide-Gallery-OBS-Setup-Widgets-Alerts-Data) separates discovery, owned overlays, editing and browser-source setup. In Moomu the public catalog leads into the existing Alerts and Overlays libraries. Each installed piece links to its editor and Setup.
+- [Streamlabs’ theme library](https://streamlabs.com/themes) lets a streamer choose matching widgets during installation. A Moomu collection opens with all four pieces selected. Opening one design selects only that piece. Existing copies stay untouched when adding the rest.
+- [Elgato’s Valor Essentials listing](https://marketplace.elgato.com/product/valor-essentials-0b2129f8-1991-48fd-a409-17066047e4b7) shows how much can go into a matching package. Moomu starts with one alert design, a stream screen, a chat stack and a supporter label per collection. Each can be edited independently.
+
+These examples give us design patterns. They do not establish demand for paid products or third-party listings. All launch items are free Moomu designs. There is no checkout or seller upload path.
+
+## What to try
+
+1. Browse /marketplace without signing in. Search, filter by type, or bookmark a design in this browser.
+2. Open an alert. Try a raid or a sub. Choose an accent and use **Try my scene** with a screenshot. That image stays in the page, behind the sandboxed widget. Installed size shows placement on a 16:9 canvas. The screenshot is discarded when the preview closes.
+3. Choose pieces and continue to /app/marketplace. Sign-in carries the collection, selection, accent and supporter type. Adding designs requires owner or editor access and available library slots.
+4. Open **Edit** after the server confirms the save. Alerts use the channel’s event settings. Choose **Use for alerts** to switch the live design. An overlay gets its own browser source for OBS or Meld Studio.
+5. In either editor, use **Events** for sounds. A specific event sound wins over an overlay default. Imported widget audio is a fallback. Choose **Listen on replay** to hear the local preview.
+
+## Validation
+
+After building the site, run `node site/tools/marketplace.mjs` and `node site/tools/sounds.mjs` with Playwright Core and a browser installed. For Edge, set BROWSER_CHANNEL to msedge. Both use simulated channels.
+
+For the first creator sessions, observe whether people can select only one component, recognize the installed position, and set it up in their broadcast software without help. Record any accidental activation or confusion over the active alert. Ask what they paid for their last design before testing prices. A bookmark alone does not indicate willingness to pay.

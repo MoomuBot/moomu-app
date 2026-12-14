@@ -5,7 +5,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { cn } from '@/lib/utils';
 import { type Code, sample, SAMPLE_DATA, SAMPLE_VIEW } from './model';
 
-export type Backdrop = 'studio' | 'dark' | 'light' | 'checks';
+export type Backdrop = 'studio' | 'dark' | 'light' | 'checks' | 'clear';
 
 export interface StageHandle {
   /** Play one made-up event. Alert designs get it as an alert, others as a live event. */

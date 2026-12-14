@@ -221,7 +221,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <A href="/" aria-label="Moomu home"><Wordmark /></A>
             <button ref={toggle} className="mobile-nav" aria-label="Menu" aria-expanded={menu} aria-controls="explore" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>
             <nav aria-label="Explore" id="explore" data-open={menu} onClick={() => setMenu(false)}>
-              <a href="#tools">Product</a><a href="#desktop">Desktop apps</a><a href="#switch">Import</a><a href="#help">FAQ</a>
+              <a href="#tools">Product</a><A href="/marketplace">Marketplace</A><a href="#desktop">Desktop apps</a><a href="#switch">Import</a><a href="#help">FAQ</a>
             </nav>
             <A className="account" href={start}>{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight size={15} /></A>
           </div>

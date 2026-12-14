@@ -1,6 +1,6 @@
 import {
   Activity, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
-  Search, Settings, ShieldCheck, Sparkles, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
+  Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
@@ -33,6 +33,7 @@ export const NAV: NavPage[] = [
   { path: '/app/analytics', label: 'Analytics', icon: ChartNoAxesCombined, group: '', keywords: ['statistics', 'streams', 'recap'] },
   { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'Stream', keywords: ['follow', 'sub', 'raid', 'obs', 'meld'] },
   { path: '/app/overlays', label: 'Overlays', icon: LayoutTemplate, group: 'Stream', keywords: ['widgets', 'obs', 'meld', 'html'] },
+  { path: '/app/marketplace', label: 'Marketplace', icon: Store, group: 'Stream', keywords: ['designs', 'themes', 'alerts', 'overlays', 'chat'] },
   { path: '/app/media', label: 'Viewer media', icon: Video, group: 'Stream', keywords: ['youtube', 'clips', 'videos'] },
   { path: '/app/songs', label: 'Song requests', icon: Music, group: 'Stream', keywords: ['spotify', 'queue', 'music'] },
   { path: '/app/commands', label: 'Chat bot', icon: MessageSquareText, group: 'Chat', keywords: ['bot', 'timers', 'quotes', 'counters'] },

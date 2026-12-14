@@ -11,6 +11,7 @@ import { LiveProvider } from './live';
 import { Activity } from './pages/Activity';
 import { Alerts, Overlays } from './pages/Alerts';
 import { OverlaysProvider } from './overlays/data';
+import { Marketplace } from './overlays/Marketplace';
 import { Editor } from './overlays/Editor';
 import { Media } from './pages/Media';
 import { Songs } from './pages/Songs';
@@ -33,6 +34,7 @@ const PAGES: Record<string, ComponentType> = {
   '/app/activity': Activity,
   '/app/alerts': Alerts,
   '/app/overlays': Overlays,
+  '/app/marketplace': Marketplace,
   '/app/media': Media,
   '/app/songs': Songs,
   '/app/commands': Commands,
@@ -93,7 +95,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
   return (
     <ChannelProvider me={me}>
       <LiveProvider>
-        <OverlaysProvider active={/^\/app\/(alerts|overlays)(\/|$)/.test(path)}>
+        <OverlaysProvider active={/^\/app\/(alerts|overlays|marketplace)(\/|$)/.test(path)}>
           {editing ? (
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
           ) : (

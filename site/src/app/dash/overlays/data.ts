@@ -107,16 +107,26 @@ function useStore(active: boolean) {
     return () => { generation.current++; };
   }, [load, wanted, designs.clear, settings.clear]);
 
-  const saveList = (next: Overlay[], now?: boolean) => {
+  const saveList = (next: Overlay[], now?: boolean, confirmedOnly = false) => {
+    // An edit made during installation must build on the pending snapshot.
+    // Only show a new marketplace item in the library after the POST succeeds.
+    const previous = latest.current;
     latest.current = next;
-    setList(next);
-    designs.save(() => api.post<Overlay[]>('overlays', next), saved => {
+    if (!confirmedOnly) setList(next);
+    designs.save(async () => {
+      try {
+        return await api.post<Overlay[]>('overlays', next);
+      } catch (error) {
+        if (confirmedOnly && latest.current === next) latest.current = previous;
+        throw error;
+      }
+    }, saved => {
       latest.current = saved;
       setList(saved);
     }, now);
   };
 
-  const change = (fn: (l: Overlay[]) => Overlay[], opts: { now?: boolean } = {}) => {
+  const change = (fn: (l: Overlay[]) => Overlay[], opts: { now?: boolean; confirmedOnly?: boolean } = {}) => {
     const cur = latest.current;
     if (!cur || !can.edit) return;
     const next = fn(cur);
@@ -127,7 +137,7 @@ function useStore(active: boolean) {
     if (cur.length === next.length && changed.length === 1 && next.some(o => o.id === changed[0].id && o.active === changed[0].active)) {
       past.current = [...past.current.slice(-29), { id: changed[0].id, list: cur }];
     } else past.current = [];
-    saveList(next, opts.now);
+    saveList(next, opts.now, opts.confirmedOnly);
   };
   const canUndo = (id: string) => past.current.at(-1)?.id === id;
   const undo = (id: string) => {
@@ -150,7 +160,20 @@ function useStore(active: boolean) {
     return r.url;
   }, [api]);
 
-  return { list, kinds, error, reload: load, url, status, savedAt, change, undo, canUndo, setKind, showOnStream, rotate };
+  // A failed marketplace write may have reached the server. Re-read its
+  // snapshot before retrying, and invalidate the failed save's toast action.
+  const reload = () => {
+    if (status === 'saving') return;
+    designs.clear();
+    settings.clear();
+    latest.current = undefined;
+    latestKinds.current = undefined;
+    past.current = [];
+    setList(undefined);
+    setKinds(undefined);
+    load();
+  };
+  return { list, kinds, error, reload, url, status, savedAt, change, undo, canUndo, setKind, showOnStream, rotate };
 }
 
 export type Store = ReturnType<typeof useStore>;

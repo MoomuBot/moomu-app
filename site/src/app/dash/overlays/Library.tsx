@@ -5,7 +5,7 @@ import { Copy, Pause, Play, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
-import { go, useQuery } from '@/app/router';
+import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
@@ -49,6 +49,7 @@ export function Library({ alerts }: { alerts: boolean }) {
       title={alerts ? 'alerts' : 'overlays'}
       actions={can.edit && (
         <>
+          <A className="inline-flex items-center px-2 text-sm font-semibold hover:text-brand-ink" href={'/app/marketplace?type=' + (alerts ? 'alert' : 'overlay')}>Marketplace</A>
           <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
             <Upload className="size-4" aria-hidden /> Import widget
           </Button>
