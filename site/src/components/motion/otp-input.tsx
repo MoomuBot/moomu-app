@@ -261,7 +261,7 @@ export function OTPInput({
       : hint;
 
   return (
-    <div className={cn("inline-flex flex-col gap-2", className)}>
+    <div className={cn("inline-flex min-w-0 max-w-full flex-col gap-2", className)}>
       {label ? (
         <label
           htmlFor={`${uid}-input`}
@@ -271,7 +271,7 @@ export function OTPInput({
         </label>
       ) : null}
       <fieldset
-        className="relative m-0 inline-flex w-max border-0 p-0"
+        className="relative m-0 inline-flex w-max min-w-0 max-w-full border-0 p-0"
         onMouseDown={(e) => {
           if (disabled) return;
           // Suppress the native click-caret; we drive the active slot ourselves.
@@ -306,7 +306,7 @@ export function OTPInput({
           className="absolute inset-0 z-20 h-full w-full cursor-text bg-transparent text-transparent caret-transparent opacity-0 outline-none disabled:cursor-not-allowed"
         />
 
-        <div ref={slotsRef} className="flex items-center gap-2">
+        <div ref={slotsRef} className="flex min-w-0 max-w-full items-center gap-1.5">
           {Array.from({ length }, (_, i) => {
             const char = slots[i] ?? "";
             const isActive = i === activeIndex;
@@ -317,7 +317,7 @@ export function OTPInput({
                 data-active={isActive}
                 data-filled={char !== ""}
                 className={cn(
-                  "relative grid h-14 w-12 place-items-center overflow-hidden rounded-full border text-xl font-medium tabular-nums transition-colors duration-200",
+                  "relative grid h-12 w-12 min-w-0 place-items-center overflow-hidden rounded-lg border text-xl font-medium tabular-nums transition-colors duration-200",
                   showSuccess
                     ? "border-emerald-500/60 text-foreground"
                     : status === "error"
@@ -396,7 +396,7 @@ export function OTPInput({
                   ? { duration: 0 }
                   : SPRING_PRESS
               }
-              className="pointer-events-none absolute -right-7 top-1/2 -translate-y-1/2 text-emerald-500"
+              className="pointer-events-none absolute right-0 sm:-right-7 top-1/2 -translate-y-1/2 text-emerald-500"
               aria-hidden
             >
               <svg

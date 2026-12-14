@@ -7,111 +7,142 @@ import { type EventSetting, makeActive, type Overlay } from './model';
 
 type Status = 'saved' | 'saving' | 'error';
 
+// Each endpoint saves a complete snapshot. Invalidate an old response as soon
+// as typing starts, then serialize requests so the newest write also wins on disk.
+function useSaveQueue() {
+  const showToast = useToast();
+  const [status, setStatus] = useState<Status>('saved');
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const version = useRef(0);
+  const timer = useRef(0);
+  const tail = useRef(Promise.resolve());
+
+  const reset = useCallback(() => {
+    window.clearTimeout(timer.current);
+    version.current++;
+  }, []);
+  useEffect(() => reset, [reset]);
+
+  const save = useCallback(<T,>(write: () => Promise<T>, accept: (saved: T) => void, now = false) => {
+    reset();
+    const mine = version.current;
+    const send = () => {
+      if (mine !== version.current) return;
+      setStatus('saving');
+      tail.current = tail.current.then(async () => {
+        if (mine !== version.current) return;
+        try {
+          const result = await write();
+          if (mine !== version.current) return;
+          accept(result);
+          setSavedAt(Date.now());
+          setStatus('saved');
+        } catch (x) {
+          if (mine !== version.current) return;
+          setStatus('error');
+          showToast({ title: 'Your change didn’t save', description: (x as Error).message,
+            status: 'error', action: { label: 'Try again', onClick: send } });
+        }
+      });
+    };
+    if (now) send();
+    else {
+      setStatus('saving');
+      timer.current = window.setTimeout(send, 700);
+    }
+  }, [reset, showToast]);
+  const clear = useCallback(() => {
+    reset();
+    setStatus('saved');
+    setSavedAt(null);
+  }, [reset]);
+  return { status, savedAt, save, clear };
+}
+
 function useStore(active: boolean) {
   const { api, can } = useChannel();
-  const showToast = useToast();
   const [list, setList] = useState<Overlay[] | undefined>(undefined);
   const [kinds, setKinds] = useState<EventSetting[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>('saved');
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const past = useRef<Overlay[][]>([]);
-  const timer = useRef(0);
-  const kindTimer = useRef(0);
-  const edits = useRef(0);
+  const designs = useSaveQueue();
+  const settings = useSaveQueue();
+  const status: Status = designs.status === 'error' || settings.status === 'error' ? 'error'
+    : designs.status === 'saving' || settings.status === 'saving' ? 'saving' : 'saved';
+  const savedAt = Math.max(designs.savedAt ?? 0, settings.savedAt ?? 0) || null;
+  const latest = useRef<Overlay[] | undefined>(undefined);
+  const latestKinds = useRef<EventSetting[] | undefined>(undefined);
+  const past = useRef<{ id: string; list: Overlay[] }[]>([]);
+  const generation = useRef(0);
 
   const load = useCallback(() => {
+    const mine = ++generation.current;
     setError(null);
     Promise.all([api.get<Overlay[]>('overlays'), api.get<{ kinds: EventSetting[] }>('alert-settings')]).then(
       ([o, s]) => {
+        if (generation.current !== mine) return;
+        latest.current = o;
+        latestKinds.current = s.kinds;
         setList(o);
         setKinds(s.kinds);
       },
-      (x: Error) => setError(x.message),
+      (x: Error) => { if (generation.current === mine) setError(x.message); },
     );
-    if (can.edit) api.get<{ url: string }>('overlay').then((r) => setUrl(r.url), () => setUrl(null));
+    if (can.edit) api.get<{ url: string }>('overlay').then((r) => { if (generation.current === mine) setUrl(r.url); }, () => {});
   }, [api, can.edit]);
 
   // Loaded the first time a page needs it, and again for another channel.
   const [wanted, setWanted] = useState(active);
   useEffect(() => { if (active) setWanted(true); }, [active]);
   useEffect(() => {
+    designs.clear();
+    settings.clear();
+    setUrl(null);
+    latest.current = undefined;
+    latestKinds.current = undefined;
     setList(undefined);
     setKinds(undefined);
     past.current = [];
     if (wanted) load();
-  }, [load, wanted]);
-  useEffect(() => () => {
-    window.clearTimeout(timer.current);
-    window.clearTimeout(kindTimer.current);
-  }, []);
+    return () => { generation.current++; };
+  }, [load, wanted, designs.clear, settings.clear]);
 
-  const send = useCallback((next: Overlay[]) => {
-    const mine = ++edits.current;
-    setStatus('saving');
-    api.post<Overlay[]>('overlays', next).then(
-      (saved) => {
-        // A newer edit is on its way; let its answer win.
-        if (mine !== edits.current) return;
-        setList(saved);
-        setStatus('saved');
-        setSavedAt(Date.now());
-      },
-      (x: Error) => {
-        if (mine !== edits.current) return;
-        setStatus('error');
-        showToast({ title: 'Your change didn’t save', description: x.message, status: 'error', action: { label: 'Try again', onClick: () => send(next) } });
-      },
-    );
-  }, [api, showToast]);
+  const saveList = (next: Overlay[], now?: boolean) => {
+    latest.current = next;
+    setList(next);
+    designs.save(() => api.post<Overlay[]>('overlays', next), saved => {
+      latest.current = saved;
+      setList(saved);
+    }, now);
+  };
 
-  /** Change the list. Typing waits until it stops; a click saves at once. */
-  const change = useCallback((fn: (l: Overlay[]) => Overlay[], opts: { now?: boolean } = {}) => {
-    setList((cur) => {
-      if (!cur) return cur;
-      const next = fn(cur);
-      if (next === cur) return cur;
-      past.current = [...past.current.slice(-29), cur];
-      window.clearTimeout(timer.current);
-      setStatus('saving');
-      if (opts.now) send(next);
-      else timer.current = window.setTimeout(() => send(next), 700);
-      return next;
-    });
-  }, [send]);
+  const change = (fn: (l: Overlay[]) => Overlay[], opts: { now?: boolean } = {}) => {
+    const cur = latest.current;
+    if (!cur || !can.edit) return;
+    const next = fn(cur);
+    if (next === cur) return;
+    // Undo is local to the design being edited. Don't undo a create, delete
+    // or switch of the active alert from another design's editor.
+    const changed = cur.filter((o, i) => o !== next[i]);
+    if (cur.length === next.length && changed.length === 1 && next.some(o => o.id === changed[0].id && o.active === changed[0].active)) {
+      past.current = [...past.current.slice(-29), { id: changed[0].id, list: cur }];
+    } else past.current = [];
+    saveList(next, opts.now);
+  };
+  const canUndo = (id: string) => past.current.at(-1)?.id === id;
+  const undo = (id: string) => {
+    if (can.edit && canUndo(id)) saveList(past.current.pop()!.list, true);
+  };
 
-  const undo = useCallback(() => {
-    const prev = past.current.pop();
-    if (!prev) return;
-    window.clearTimeout(timer.current);
-    setList(prev);
-    send(prev);
-  }, [send]);
+  const setKind = (k: EventSetting, opts: { now?: boolean } = {}) => {
+    if (!latestKinds.current || !can.edit) return;
+    const next = latestKinds.current.map(x => x.kind === k.kind ? k : x);
+    latestKinds.current = next;
+    setKinds(next);
+    settings.save(() => api.post('alert-settings', { kinds: next }), () => {}, opts.now);
+  };
 
-  const setKind = useCallback((k: EventSetting, opts: { now?: boolean } = {}) => {
-    setKinds((cur) => {
-      if (!cur) return cur;
-      const next = cur.map((x) => (x.kind === k.kind ? k : x));
-      window.clearTimeout(kindTimer.current);
-      setStatus('saving');
-      kindTimer.current = window.setTimeout(() => {
-        api.post<{ kinds: EventSetting[] }>('alert-settings', { kinds: next }).then(
-          () => {
-            setStatus('saved');
-            setSavedAt(Date.now());
-          },
-          (x: Error) => {
-            setStatus('error');
-            showToast({ title: 'That event setting didn’t save', description: x.message, status: 'error' });
-          },
-        );
-      }, opts.now ? 0 : 700);
-      return next;
-    });
-  }, [api, showToast]);
-
-  const showOnStream = useCallback((id: string) => change((l) => makeActive(l, id), { now: true }), [change]);
+  const showOnStream = (id: string) => change((l) => makeActive(l, id), { now: true });
 
   const rotate = useCallback(async () => {
     const r = await api.post<{ url: string }>('overlay/rotate');
@@ -119,7 +150,7 @@ function useStore(active: boolean) {
     return r.url;
   }, [api]);
 
-  return { list, kinds, error, reload: load, url, status, savedAt, change, undo, canUndo: past.current.length > 0, setKind, showOnStream, rotate };
+  return { list, kinds, error, reload: load, url, status, savedAt, change, undo, canUndo, setKind, showOnStream, rotate };
 }
 
 export type Store = ReturnType<typeof useStore>;
@@ -142,6 +173,6 @@ export function useLinkFor() {
   return useMemo(() => (o: Overlay, isAlertOverlay: boolean) => {
     if (!url) return null;
     if (isAlertOverlay) return url;
-    return o.builtin === 'chat' || o.id === 'chat' ? `${url}&widget=chat` : `${url}&overlay=${encodeURIComponent(o.id)}`;
+    return o.id === 'chat' ? `${url}&widget=chat` : `${url}&overlay=${encodeURIComponent(o.id)}`;
   }, [url]);
 }

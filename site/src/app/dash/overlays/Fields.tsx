@@ -102,10 +102,10 @@ function One({ id, f, value, set, press, media }: {
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-4">
             <span className="text-sm font-semibold">{title}</span>
-            <span className="text-sm tabular-nums text-muted-foreground">{n}</span>
+            <span className="text-sm tabular-nums text-muted-foreground">{n}{note && /^(%|px|ms|s\b)/.test(note) ? note : ''}</span>
           </div>
           <RangeSlider value={n} min={min} max={max} step={step} showTicks={(max - min) / step <= 20} onValueChange={set} aria-label={title} />
-          {hint}
+          {note && !/^(%|px|ms|s\b)/.test(note) && hint}
         </div>
       );
     }
@@ -125,7 +125,7 @@ function One({ id, f, value, set, press, media }: {
       );
     case 'colorpicker':
       return (
-        <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 [&>span:last-child]:col-span-full">
           <span className="text-sm font-semibold">{title}</span>
           <ColorPicker value={String(value || '#000000')} onValueChange={set} alpha>
             <ColorPickerTrigger className="min-h-11 self-start" aria-label={title} />

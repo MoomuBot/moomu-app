@@ -16,7 +16,7 @@
 .workspace-bar { position:sticky; top:0; gap:9px; background:var(--card); z-index:12; padding:0 24px; min-height:58px; font-size:13px }
 .workspace-bar button,.workspace-bar a,.side-logo button { min-width:36px; height:36px; justify-content:center; border-radius:6px; color:var(--muted-foreground) }
 .workspace-bar svg,.side-logo button svg { width:17px; height:17px }
-.workspace-bar select { max-width:28%; background:var(--card); font-weight:600; cursor:pointer }
+.workspace-bar select { min-width:0; min-height:36px; max-width:28%; background:var(--card); font-weight:600; cursor:pointer }
 .workspace-bar .finder { margin-left:auto; padding:0 10px }
 .workspace-bar kbd { font:11px var(--font-mono); background:var(--background); padding:3px 5px; border-radius:4px }
 .crumb { color:var(--muted-foreground); margin-left:5px }
@@ -36,7 +36,7 @@
 .work-page :is(.rounded-2xl,.rounded-3xl).bg-card { background:var(--muted) }
 .work-page [role=tablist] { max-width:100% }
 .work-page :is(button,a)[role=tab] { font-size:13px; font-weight:550 }
-.work-page :is(button,a).rounded-full { border-radius:7px }
+.work-page :is(button,a).rounded-full:not([role=switch]) { border-radius:7px }
 .work-page :is(button,a).min-h-11 { min-height:36px }
 .work-page [role=switch] { flex-shrink:0 }
 .work-page section { min-width:0 }
@@ -59,6 +59,29 @@
 
 .feature-guide > summary,.source-setup > summary { cursor:pointer; font-size:15px; font-weight:600; padding:10px 0; color:var(--brand-ink) }
 .feature-guide[open] > summary,.source-setup[open] > summary { margin-bottom:12px }
-.studio :is(button,a).rounded-full,.public-site :is(button,a).rounded-full { border-radius:7px }
+.studio :is(button,a).rounded-full:not([role=switch]),.public-site :is(button,a).rounded-full:not([role=switch]) { border-radius:7px }
 .studio :is(.rounded-3xl,.rounded-2xl),.public-site :is(section,article,div):is(.rounded-3xl,.rounded-2xl,[class~="rounded-[2rem]"]) { border-radius:12px }
 .public-site :is(h1,h2,h3) { font-weight:600; letter-spacing:-.035em }
+
+.workspace-bar { border-bottom:1px solid color-mix(in srgb,var(--foreground) 7%,transparent) }
+.workspace main :is(button,input,select,textarea,a,summary) { scroll-margin-top:76px }
+.studio aside :is(button,input,select,textarea,summary) { scroll-margin-top:76px }
+.workspace .side :is(button,a):focus-visible { outline-offset:-2px }
+.desk-heading a:focus-visible,.channel-byline a:focus-visible { border-radius:4px }
+@media(pointer:coarse),(max-width:680px) {
+  .workspace-bar { padding:0 8px; gap:4px }
+  .workspace-bar :is(button,a),.side-logo button { min-width:44px; height:44px }
+  .workspace-bar select,.side nav h2 button { min-height:44px }
+  .work-page :is(button,a).min-h-11,.work-page .obs-source button,.preview-controls button,.work-page [role=tab] { min-height:44px }
+  .work-page .obs-source summary { display:list-item; padding-block:11px; margin-block:0 }
+  .desk-cover .desk-links { gap:4px }
+  .workspace .desk-links a { min-width:40px; min-height:44px; justify-content:center }
+  .workspace .desk-heading a { min-height:40px }
+  .work-page button:is(.size-8,.size-9)[aria-label] { min-width:40px; min-height:40px }
+}
+@media(max-width:380px) {
+  .workspace-bar { gap:2px; padding:0 5px }
+  .workspace .playback>div { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+  .workspace .playback button { padding-inline:4px; font-size:12px; gap:4px }
+  .workspace .playback button svg { display:none }
+}

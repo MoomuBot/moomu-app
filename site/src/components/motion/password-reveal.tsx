@@ -231,7 +231,7 @@ export function PasswordReveal({
         autoCapitalize="off"
         autoCorrect="off"
         className={cn(
-          "h-9 w-full rounded-md border border-border bg-background pr-10 pl-3.5 font-mono text-sm",
+          "h-9 w-full rounded-md border border-border bg-background pr-12 pl-3.5 font-mono text-sm",
           "caret-foreground placeholder:font-sans placeholder:text-muted-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-50",
@@ -242,7 +242,7 @@ export function PasswordReveal({
       {active ? (
         <RunLayer key={active.id} run={active} onDone={() => setRun(null)} />
       ) : null}
-      <div className="absolute inset-y-0 right-1 flex items-center">
+      <div className="absolute inset-y-0 right-0 flex items-center">
         <Tooltip content={visible ? t("hide") : t("show")}>
           <motion.button
             type="button"
@@ -254,7 +254,7 @@ export function PasswordReveal({
             whileTap={reduce ? undefined : { scale: 0.88 }}
             transition={SPRING_PRESS}
             className={cn(
-              "flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200",
+              "flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200",
               "hover:bg-muted/60 hover:text-foreground",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               "disabled:pointer-events-none disabled:opacity-50",

@@ -1,9 +1,8 @@
 // One alert or overlay, full window: the canvas on the left playing it, and
 // everything about it on the right. Changes save as they're made.
-import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Plus, Undo2, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Maximize, Plus, RotateCcw, Undo2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
-import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
@@ -34,6 +33,8 @@ const OVERLAY_EVENTS = [
   { kind: 'cheer', name: 'Cheer' },
   { kind: 'raid', name: 'Raid' },
   { kind: 'chat', name: 'Chat message' },
+  ...EVENTS.filter(e => !['follow', 'subscriber', 'cheer', 'raid'].includes(e.kind)),
+  { kind: 'redemption', name: 'Redemption' },
 ];
 
 type Tab = 'events' | 'design' | 'sounds' | 'code' | 'source';
@@ -78,29 +79,45 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
   const showToast = useToast();
   const media = useMedia();
   const stage = useRef<StageHandle>(null);
-  const [tab, setTab] = useState<Tab>(alerts ? 'events' : 'design');
-  const [backdrop, setBackdrop] = useState<Backdrop>('dark');
-  const [sample, setSample] = useState(alerts ? 'follow' : 'chat');
-  const [hold, setHold] = useState(false);
+  const [tab, setTab] = useState<Tab>('design');
+  const [backdrop, setBackdrop] = useState<Backdrop>('studio');
+  const [sample, setSample] = useState(o.builtin === 'chat' ? 'chat' : 'follow');
+  const [hold, setHold] = useState(true);
   const [sound, setSound] = useState(false);
+  const samples = useRef<HTMLAudioElement[]>([]);
+  useEffect(() => () => {
+    for (const audio of samples.current) audio.pause();
+    samples.current = [];
+  }, [sound, o.id]);
   const [importing, setImporting] = useState(false);
   const code = useMemo(() => codeOf(o), [o]);
   const live = alerts && onStream(store.list ?? [])?.id === o.id;
   const pinned = alerts && pinnedAlert(store.list ?? [])?.id === o.id;
   const editable = can.edit;
 
-  const update = (fn: (x: Overlay) => Overlay, now = false) => store.change((l) => l.map((x) => (x.id === o.id ? fn(x) : x)), { now });
+  const update = (fn: (x: Overlay) => Overlay, now = false) => editable && store.change((l) => l.map((x) => (x.id === o.id ? fn(x) : x)), { now });
   const setCode = (patch: Partial<Code>) => {
     const next = { ...code, ...patch };
     if (codeBytes(next) > MAX_CODE_BYTES) return;
     update((x) => ({ ...x, code: next }));
   };
 
-  const play = (kind: string) => {
+  const play = (kind: string, keep = hold) => {
     const k = store.kinds?.find((x) => x.kind === kind);
     stage.current?.stop();
+    if (!alerts && sound) {
+      for (const audio of samples.current) audio.pause();
+      samples.current = [];
+      for (const rule of o.sounds) {
+        if (!rule.media || (rule.on !== 'any' && rule.on !== kind)) continue;
+        const audio = new Audio(media.url(rule.media));
+        audio.volume = Math.max(0, Math.min(1, rule.volume));
+        samples.current.push(audio);
+        void audio.play().catch(() => {});
+      }
+    }
     stage.current?.play(kind, {
-      durationMs: hold ? 600_000 : k?.durationMs ?? 5000,
+      durationMs: keep ? 600_000 : k?.durationMs ?? 5000,
       imageUrl: media.url(k?.image),
       soundUrl: media.url(k?.sound),
       volume: k?.volume,
@@ -123,8 +140,8 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
   };
 
   const tabs: { id: Tab; label: string }[] = [
-    ...(alerts ? [{ id: 'events' as const, label: 'Events' }] : []),
     { id: 'design', label: 'Design' },
+    ...(alerts ? [{ id: 'events' as const, label: 'Events' }] : []),
     ...(alerts ? [] : [{ id: 'sounds' as const, label: 'Sounds' }]),
     { id: 'code', label: 'Code' },
     { id: 'source', label: 'Setup' },
@@ -148,7 +165,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         <SaveState />
         <div className="ml-auto flex flex-wrap gap-2">
           {editable && (
-            <Button variant="ghost" size="sm" className="min-h-11" disabled={!store.canUndo} onClick={store.undo}>
+            <Button variant="ghost" size="sm" className="min-h-11" disabled={!store.canUndo(o.id) || tab === 'events'} onClick={() => store.undo(o.id)}>
               <Undo2 className="size-4" aria-hidden /> Undo
             </Button>
           )}
@@ -165,34 +182,43 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 content-start gap-6 px-4 pb-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:pb-0">
-        <div className="flex min-w-0 flex-col gap-4 lg:overflow-y-auto lg:pb-8">
+      <div className="studio-body">
+        <div className="studio-canvas">
+          <div className="studio-screen">
           <Stage ref={stage} title={`Preview of ${o.name}`} code={code} values={code.values} backdrop={backdrop} sound={sound}
             onLoaded={() => {
               // Something on the canvas from the start, so the design shows.
               if (o.builtin === 'chat') stage.current?.press('testChat');
               else play(sample);
             }} />
-          <div className="flex flex-col gap-4">
+          </div>
+          <div className="studio-toolbar">
             <div className="preview-controls">
               <span>Local preview</span>
               <Choice label="Preview event" options={(alerts ? EVENTS : OVERLAY_EVENTS).map(e => ({ value: e.kind, label: e.name }))}
                 value={sample} onChange={kind => { setSample(kind); play(kind); }} />
-              <Button variant="ghost" size="sm" onClick={() => play(sample)}>Replay</Button>
+              <Button variant="ghost" size="sm" onClick={() => play(sample)}><RotateCcw className="size-4" /> Replay</Button>
               <Select value={backdrop} onValueChange={(v) => setBackdrop(v as Backdrop)} className="w-44">
                 <SelectTrigger className="min-h-11" aria-label="Behind the preview"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="dark">Dark background</SelectItem>
-                  <SelectItem value="light">Light background</SelectItem>
+                  <SelectItem value="studio">Studio</SelectItem>
+                  <SelectItem value="dark">Dark</SelectItem>
+                  <SelectItem value="light">Light</SelectItem>
                   <SelectItem value="checks">Transparent</SelectItem>
                 </SelectContent>
               </Select>
+              {document.fullscreenEnabled && (
+                <Button variant="ghost" size="icon" aria-label="Full screen preview" onClick={() => {
+                  void document.querySelector('.studio-screen')?.requestFullscreen().catch(() =>
+                    showToast({ title: 'Couldn’t open full screen', status: 'error' }));
+                }}><Maximize className="size-4" /></Button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-              {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); if (!v) stage.current?.stop(); }} label="Hold preview" />}
-              {alerts && <Switch checked={sound} onCheckedChange={setSound} label="Preview audio" />}
+              {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); play(sample, v); }} label="Hold preview" />}
+              {(alerts || o.sounds.some(rule => rule.media)) && <Switch checked={sound} onCheckedChange={setSound} label="Preview audio" />}
               {o.builtin === 'chat' && (
-                <Button variant="ghost" size="sm" className="min-h-11" onClick={() => stage.current?.press('testChat')}>Send test messages</Button>
+                <Button variant="ghost" size="sm" className="min-h-11" onClick={() => stage.current?.press('testChat')}>Preview conversation</Button>
               )}
             </div>
           </div>
@@ -205,7 +231,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             </TabsList>
           </Tabs>
 
-          {tab === 'events' && <Events media={media} />}
+          {tab === 'events' && <Events media={media} sample={sample} choose={kind => { setSample(kind); play(kind); }} active={live} />}
           {tab === 'design' && (
             <Fields
               fields={code.fields}
@@ -257,54 +283,64 @@ function SaveState() {
 }
 
 /** How each event plays. Shared by every alert design. */
-function Events({ media }: { media: Media }) {
-  const { kinds, setKind } = useOverlays();
-  const { api, can } = useChannel();
-  const showToast = useToast();
-  const [open, setOpen] = useState<string | null>(null);
-  if (!kinds) return null;
-
-  const test = async (kind: string) => {
-    const t = TESTS.find((x) => x.kind === kind);
-    if (!t) return;
-    try {
-      const r = await api.post<{ alert: boolean }>('test-event', { kind: t.kind, name: t.name, amount: t.amount, message: t.message });
-      showToast(r.alert
-        ? { title: `Test ${t.label.toLowerCase()} requested`, description: 'Check your active scene. The event is marked Test in Activity.' }
-        : { title: 'The test went in, but no alert plays', description: 'This event is off, or under its minimum.' });
-    } catch (x) {
-      showToast({ title: 'The test didn’t send', description: (x as Error).message, status: 'error' });
-    }
-  };
-
+function Events({ media, sample, choose, active }: {
+  media: Media; sample: string; choose: (kind: string) => void; active: boolean;
+}) {
+  const { kinds, setKind, status } = useOverlays();
+  const { can } = useChannel();
+  const event = EVENTS.find(e => e.kind === sample);
+  const setting = kinds?.find(k => k.kind === sample);
+  const test = TESTS.find(t => t.kind === sample);
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm leading-6 text-muted-foreground">These apply to every alert design, so switching designs keeps them.</p>
-      <BouncyAccordion
-        value={open}
-        onValueChange={setOpen}
-        collapsible
-        items={EVENTS.map((e) => {
-          const k = kinds.find((x) => x.kind === e.kind);
-          if (!k) return { id: e.kind, title: e.name, disabled: true };
-          return {
-            id: e.kind,
-            title: (
-              <span className="flex items-baseline gap-2">
-                <span>{e.name}</span>
-                <span className="text-sm font-normal text-muted-foreground">{summary(k, e.unit)}</span>
-              </span>
-            ),
-            description: (
-              <Kind k={k} unit={e.unit} message={!!e.message} media={media} disabled={!can.edit}
-                set={(patch, now) => setKind({ ...k, ...patch }, { now })}
-                test={TESTS.some((t) => t.kind === e.kind) && can.edit ? () => test(e.kind) : undefined} />
-            ),
-          };
+      <p className="text-sm text-muted-foreground">Event settings apply to every alert design.</p>
+      <div className="event-picker" role="group" aria-label="Event to customize">
+        {EVENTS.map(e => {
+          const k = kinds?.find(x => x.kind === e.kind);
+          return k && <button key={e.kind} type="button" aria-pressed={sample === e.kind} onClick={() => choose(e.kind)}>
+            {e.name}<small>{summary(k, e.unit)}</small>
+          </button>;
         })}
-      />
+      </div>
+      {setting && event && <Kind key={sample} k={setting} unit={event.unit} message={!!event.message} media={media}
+        disabled={!can.edit} set={(patch, now) => can.edit && setKind({ ...setting, ...patch }, { now })} />}
+      {can.edit && setting?.enabled && test && (active
+        ? status === 'saved' && <StreamTest key={sample} test={test} />
+        : <p className="text-sm text-muted-foreground">Switch to this design to test it on stream.</p>)}
     </div>
   );
+}
+
+function StreamTest({ test }: { test: typeof TESTS[number] }) {
+  const { api } = useChannel();
+  const showToast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (busy) return;
+    setBusy(true);
+    const { kind, name, amount, message } = test;
+    try {
+      const r = await api.post<{ alert: boolean }>('test-event', { kind, name, amount, message });
+      showToast(r.alert
+        ? { title: 'Test sent', description: 'Check your active scene. Look for Test in Activity.' }
+        : { title: 'No alert played', description: 'The event is off or below its minimum.' });
+    } catch (x) {
+      showToast({ title: 'The test didn’t send', description: (x as Error).message, status: 'error' });
+    } finally {
+      setBusy(false);
+      setConfirm(false);
+    }
+  };
+  return confirm ? (
+    <div className="flex flex-col gap-3 rounded-xl bg-muted p-4 text-sm">
+      <p>Viewers can see and hear this {test.label.toLowerCase()} alert from {test.name}.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
+        <Button variant="primary" disabled={busy} onClick={send}>Send to stream</Button>
+      </div>
+    </div>
+  ) : <Button variant="secondary" onClick={() => setConfirm(true)}>Test on stream…</Button>;
 }
 
 function summary(k: EventSetting, unit?: string) {
@@ -315,9 +351,9 @@ function summary(k: EventSetting, unit?: string) {
   return bits.join(', ');
 }
 
-function Kind({ k, unit, message, media, disabled, set, test }: {
+function Kind({ k, unit, message, media, disabled, set }: {
   k: EventSetting; unit?: string; message: boolean; media: Media; disabled: boolean;
-  set: (patch: Partial<EventSetting>, now?: boolean) => void; test?: () => void;
+  set: (patch: Partial<EventSetting>, now?: boolean) => void;
 }) {
   return (
     <div className="flex flex-col gap-4 pb-2">
@@ -357,7 +393,6 @@ function Kind({ k, unit, message, media, disabled, set, test }: {
             </div>
           )}
           <MediaPick media={media} kind="image" label="Picture or video" value={k.image} onChange={(v) => set({ image: v }, true)} />
-          {test && <Button variant="secondary" className="min-h-11 self-start" onClick={test}>Send test · visible on stream</Button>}
         </>
       )}
     </div>
@@ -380,7 +415,7 @@ function Sounds({ sounds, media, onChange }: { sounds: Sound[]; media: Media; on
   const at = (i: number, patch: Partial<Sound>) => onChange(sounds.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm leading-6 text-muted-foreground">Sounds this overlay plays when something happens. Alerts have their own on the Alerts page.</p>
+      <p className="text-sm leading-6 text-muted-foreground">Choose an event and a sound. Turn on Preview audio, then replay that event to listen.</p>
       {sounds.map((s, i) => (
         <div key={i} className="flex flex-col gap-4 rounded-2xl bg-muted p-4">
           <div className="flex items-end gap-2">
@@ -430,6 +465,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
   const showToast = useToast();
   const linkFor = useLinkFor();
   const link = linkFor(o, alerts);
+  const active = alerts ? onStream(store.list ?? []) : undefined;
   const size = String(o.resolution ?? 1080);
   const back = alerts ? '/app/alerts' : '/app/overlays';
 
@@ -437,17 +473,20 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
     <div className="flex flex-col gap-6">
       {link && (
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-semibold">{alerts ? 'Alert link, shared by every alert' : 'Overlay link'}</span>
+          <span className="text-sm font-semibold">{alerts ? 'Browser source for the active alert' : 'Overlay link'}</span>
+          {active && active.id !== o.id && <p className="text-sm text-muted-foreground">
+            This link shows {active.name}. The size below applies when you switch to {o.name}.
+          </p>}
           <CopyButton value={link} showLabel labels={{ copy: 'Copy browser source', copied: 'Copied' }} className="min-h-11" />
           <details className="text-sm leading-6 text-muted-foreground">
             <summary className="cursor-pointer">Set up in OBS or Meld Studio</summary>
-            <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5"><BrowserSteps height={Number(size)}/></ol>
+            <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5"><BrowserSteps height={active?.resolution ?? (active ? 1080 : Number(size))}/></ol>
           </details>
         </div>
       )}
       <div className="flex flex-col gap-2">
         <span className="text-sm font-semibold">Browser source size</span>
-        <Select value={size} onValueChange={(v) => store.change((l) => l.map((x) => (x.id === o.id ? { ...x, resolution: v === '1080' ? null : Number(v) } : x)), { now: true })}>
+        <Select disabled={!can.edit} value={size} onValueChange={(v) => store.change((l) => l.map((x) => (x.id === o.id ? { ...x, resolution: v === '1080' ? null : Number(v) } : x)), { now: true })}>
           <SelectTrigger className="min-h-11" aria-label="Browser source size"><SelectValue /></SelectTrigger>
           <SelectContent>{SIZES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
         </Select>

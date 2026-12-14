@@ -16,25 +16,30 @@ import { useLinkFor, useOverlays } from './data';
 import { ImportDialog } from './ImportDialog';
 import { useMedia } from './Media';
 import {
-  type Code, codeOf, describe, EVENTS, freeName, isAlert, MAX_ITEMS, NEW_ALERT, NEW_OVERLAY, newId, onStream, type Overlay, pinnedAlert,
+  type Code, codeOf, describe, EVENTS, freeName, isAlert, MAX_ITEMS, newId, onStream, type Overlay, pinnedAlert,
 } from './model';
 import { Stage, type StageHandle, type Backdrop } from './Stage';
+
+import { StarterDialog } from './StarterDialog';
+import './studio.css';
 
 export function Library({ alerts }: { alerts: boolean }) {
   const store = useOverlays();
   const { can } = useChannel();
   const showToast = useToast();
   const query = useQuery();
+  const [choosing, setChoosing] = useState(false);
   const [importing, setImporting] = useState(false);
   const base = alerts ? '/app/alerts' : '/app/overlays';
 
-  const add = (code: Code) => {
+  const add = (code: Code, builtin?: Overlay['builtin']) => {
     const list = store.list ?? [];
     if (list.length >= MAX_ITEMS) {
       showToast({ title: `You have ${MAX_ITEMS} already`, description: 'Delete one you don’t use to make room.', status: 'error' });
       return;
     }
-    const o: Overlay = { id: newId(), name: freeName(list, code.name), code: { ...code, alerts, values: { ...code.values } }, sounds: [] };
+    const o: Overlay = { id: newId(), name: freeName(list, code.name), sounds: [],
+      ...(builtin ? { builtin, values: { ...code.values } } : { code: { ...code, alerts, values: { ...code.values } } }) };
     store.change((l) => [...l, o], { now: true });
     go(`${base}/${o.id}`);
   };
@@ -47,7 +52,7 @@ export function Library({ alerts }: { alerts: boolean }) {
           <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
             <Upload className="size-4" aria-hidden /> Import widget
           </Button>
-          <Button variant="primary" className="min-h-11" onClick={() => add(alerts ? NEW_ALERT : NEW_OVERLAY)}>
+          <Button variant="primary" className="min-h-11" disabled={!store.list} onClick={() => setChoosing(true)}>
             <Plus className="size-4" aria-hidden /> {alerts ? 'New alert' : 'New overlay'}
           </Button>
         </>
@@ -56,6 +61,8 @@ export function Library({ alerts }: { alerts: boolean }) {
       <Loading data={store.list && store.kinds ? store.list : undefined} error={store.error} retry={store.reload}>
         {(list) => <Shelf list={list} alerts={alerts} picked={query.get('id')} base={base} />}
       </Loading>
+      {choosing && <StarterDialog alerts={alerts} onClose={() => setChoosing(false)}
+        onPick={({ code, builtin }) => { setChoosing(false); add(code, builtin); }} />}
       <ImportDialog open={importing} alerts={alerts} onClose={() => setImporting(false)} onPick={add} />
     </Page>
   );
@@ -108,10 +115,12 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
 
   const remove = () => {
     const name = current.name;
-    const was = store.list ?? [];
     store.change((l) => l.filter((o) => o.id !== current.id), { now: true });
     go(base, { replace: true });
-    showToast({ title: `Deleted ${name}`, action: { label: 'Undo', onClick: () => store.change(() => was, { now: true }) } });
+    showToast({ title: `Deleted ${name}`, action: { label: 'Undo', onClick: () => store.change(items => {
+      if (items.some(item => item.id === current.id) || items.length >= MAX_ITEMS) return items;
+      return [...items, { ...current, active: false, name: freeName(items, current.name) }];
+    }, { now: true }) } });
   };
 
   return (
@@ -122,7 +131,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 className="truncate text-2xl font-extrabold tracking-[-0.02em]">{current.name}</h2>
-            {alerts && !isLive && <p className="mt-1 text-sm text-muted-foreground">Previewing an inactive design.</p>}
+            {alerts && !isLive && <p className="mt-1 text-sm text-muted-foreground">{live?.name} is active. Switching keeps the same browser source.</p>}
           </div>
           {can.edit && (
             <div className="flex flex-wrap gap-2">
@@ -201,14 +210,14 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const [playing, setPlaying] = useState(!reduce);
-  const [backdrop, setBackdrop] = useState<Backdrop>('dark');
+  const [backdrop, setBackdrop] = useState<Backdrop>('studio');
   const [sample, setSample] = useState(order[0].kind);
-  const playKind = (kind: typeof sample) => {
+  const playKind = (kind: typeof sample, cycling = false) => {
     setSample(kind);
     stage.current?.stop();
     const k = kinds?.find((x) => x.kind === kind);
     stage.current?.play(kind, {
-      durationMs: Math.min(k?.durationMs ?? 5000, 7000),
+      durationMs: cycling ? Math.min(k?.durationMs ?? 5000, 7000) : 600_000,
       imageUrl: media.url(k?.image),
       soundUrl: media.url(k?.sound),
       volume: k?.volume,
@@ -217,7 +226,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   };
   const playNext = () => {
     const e = order[next.current++ % order.length];
-    playKind(e.kind);
+    playKind(e.kind, true);
   };
   const MIX = ['chat', 'follow', 'chat', 'subscriber', 'chat', 'cheer', 'chat', 'raid'];
   const playEvent = () => stage.current?.play(MIX[next.current++ % MIX.length]);
@@ -236,7 +245,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   });
 
   return (
-    <div className="design-preview">
+    <div className="design-preview" data-alerts={alerts}>
       <Stage backdrop={backdrop}
         ref={stage}
         title={`Preview of ${o.name}`}
@@ -269,13 +278,14 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         }}>Replay</Button>}
         <button className="auto-preview" type="button" aria-pressed={playing} onClick={() => {
           window.clearTimeout(timer.current);
-          if (playing) stage.current?.stop();
+          if (playing && alerts) playKind(sample);
+          else if (playing) stage.current?.stop();
           else if (alerts) playNext();
           else playEvent();
           setPlaying(!playing);
         }}>{playing ? <Pause/> : <Play/>}{playing ? 'Stop cycle' : 'Cycle samples'}</button>
         <Choice<Backdrop> label="Preview background" value={backdrop} onChange={setBackdrop}
-          options={[{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
+          options={[{value:'studio',label:'Studio'},{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
       </div>
     </div>
   );

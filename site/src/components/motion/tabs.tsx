@@ -77,9 +77,9 @@ function useTabs() {
 // Scale stiffness and damping together for a quicker glide with the same feel.
 const transition: Transition = {
   type: "spring",
-  stiffness: 245,
-  damping: 36,
-  mass: 1.2,
+  stiffness: 620,
+  damping: 50,
+  mass: 1,
 };
 
 /**
@@ -258,8 +258,8 @@ export function TabsList({
     const rtl = getComputedStyle(viewport).direction === "rtl";
     const fromLeft = Math.max(0, Math.min(max, rtl ? max + viewport.scrollLeft : viewport.scrollLeft));
     // Keep the selected/focused label clear of the arrows over the faded edges.
-    const left = frame.left + (fromLeft > 1 ? 36 : 0);
-    const right = frame.right - (fromLeft < max - 1 ? 36 : 0);
+    const left = frame.left + (fromLeft > 1 ? 44 : 0);
+    const right = frame.right - (fromLeft < max - 1 ? 44 : 0);
     const delta = item.left < left ? item.left - left : item.right > right ? item.right - right : 0;
     // Scroll only this viewport; scrollIntoView can also move the whole page.
     if (delta) viewport.scrollBy({ left: delta, behavior: reduce ? "instant" : "smooth" });
@@ -434,7 +434,7 @@ export function TabsList({
     const viewport = viewportRef.current;
     if (viewport) viewport.scrollBy({ left: direction * viewport.clientWidth * 0.8, behavior: reduce ? "instant" : "smooth" });
   };
-  const controlClass = "absolute inset-y-0 z-20 inline-flex w-9 items-center justify-center text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-0";
+  const controlClass = "absolute inset-y-0 z-20 inline-flex w-11 items-center justify-center text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-0";
   const surfaceClass = variant === "pill" ? "rounded-md bg-card" : variant === "segment" ? "rounded-md bg-card" : "";
 
   return (
@@ -450,7 +450,7 @@ export function TabsList({
         layoutScroll
         className={cn("w-full min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", edges.overflow && "[border-radius:inherit]")}
         style={edges.overflow ? {
-          maskImage: `linear-gradient(to right, ${edges.left ? "transparent, black 40px" : "black, black 0px"}, ${edges.right ? "black calc(100% - 40px), transparent" : "black 100%"})`,
+          maskImage: `linear-gradient(to right, ${edges.left ? "transparent 30px, black 44px" : "black, black 0px"}, ${edges.right ? "black calc(100% - 44px), transparent calc(100% - 30px)" : "black 100%"})`,
         } : undefined}
         onFocusCapture={(event) => {
           if (event.target instanceof HTMLElement && event.target.getAttribute("role") === "tab") reveal(event.target);
@@ -460,12 +460,6 @@ export function TabsList({
           {children}
         </div>
       </motion.div>
-      {edges.overflow && edges.left && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 rounded-l-[inherit] backdrop-blur-[2px] [mask-image:linear-gradient(to_right,black,transparent)]" />
-      )}
-      {edges.overflow && edges.right && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 rounded-r-[inherit] backdrop-blur-[2px] [mask-image:linear-gradient(to_left,black,transparent)]" />
-      )}
       {edges.overflow && (
         <button type="button" aria-label={t("scrollRight")} aria-controls={viewportId} disabled={!edges.right} onClick={() => scroll(1)} className={cn(controlClass, "right-0 rounded-r-full")}>
           <ChevronRight size={20} aria-hidden="true" />

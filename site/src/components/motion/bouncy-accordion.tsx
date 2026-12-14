@@ -66,42 +66,10 @@ export interface BouncyAccordionProps {
   classNames?: BouncyAccordionClassNames;
 }
 
-// Local springs keep the accordion's connected groups moving together while
-// avoiding scale projection on text-heavy row contents.
-// Gap spring: must not overshoot y - positive y overshoot drifts items below
-// their mt-3 resting point and briefly overlaps the next item.
-const ROW_TRANSITION: Transition = {
-  type: "spring",
-  duration: 0.55,
-  bounce: 0.38,
-};
-
-const CONTENT_OPEN_TRANSITION: Transition = {
-  type: "spring",
-  duration: 0.58,
-  bounce: 0.32,
-};
-
-// The card, its panel and the rows below all share this one curve on close,
-// so they bounce together. When the rows sprang on a different curve than the
-// card, the next row overshot into the collapsed card, which read as a stutter.
-const CLOSE_TRANSITION: Transition = {
-  type: "spring",
-  duration: 0.55,
-  bounce: 0.38,
-};
-
-const DESCRIPTION_TRANSITION: Transition = {
-  duration: 0.18,
-  ease: EASE_OUT,
-};
-
-const CHEVRON_TRANSITION: Transition = {
-  type: "spring",
-  duration: 0.42,
-  bounce: 0.28,
-};
-
+// Match the row and panel timing so adjacent groups never overshoot.
+const ROW_TRANSITION: Transition = { duration: 0.22, ease: EASE_OUT };
+const DESCRIPTION_TRANSITION: Transition = { duration: 0.14, ease: EASE_OUT };
+const CHEVRON_TRANSITION: Transition = { duration: 0.16, ease: EASE_OUT };
 
 function useControllableAccordionValue({
   value,
@@ -139,13 +107,11 @@ function BouncyAccordionRow({
   contentId,
   triggerId,
   reduce,
-  closing,
   classNames,
   onToggle,
 }: {
   item: BouncyAccordionItem;
   open: boolean;
-  closing: boolean;
   startsGroup: boolean;
   endsGroup: boolean;
   separatedFromPrevious: boolean;
@@ -176,18 +142,14 @@ function BouncyAccordionRow({
     };
   }, []);
 
-  const rowTransition = reduce ? { duration: 0 } : closing ? CLOSE_TRANSITION : ROW_TRANSITION;
-  const contentTransition = reduce
-    ? { duration: 0 }
-    : open
-      ? CONTENT_OPEN_TRANSITION
-      : CLOSE_TRANSITION;
+  const rowTransition = reduce ? { duration: 0 } : ROW_TRANSITION;
+  const contentTransition = rowTransition;
 
   return (
     <motion.div
       layout="position"
       initial={false}
-      style={{ marginTop: separatedFromPrevious ? 12 : 0 }}
+      style={{ marginTop: separatedFromPrevious ? 6 : 0 }}
       transition={rowTransition}
     >
       <motion.div
@@ -196,10 +158,10 @@ function BouncyAccordionRow({
         data-state={open ? "open" : "closed"}
         initial={false}
         animate={{
-          borderTopLeftRadius: startsGroup ? 28 : 0,
-          borderTopRightRadius: startsGroup ? 28 : 0,
-          borderBottomLeftRadius: endsGroup ? 28 : 0,
-          borderBottomRightRadius: endsGroup ? 28 : 0,
+          borderTopLeftRadius: startsGroup ? 10 : 0,
+          borderTopRightRadius: startsGroup ? 10 : 0,
+          borderBottomLeftRadius: endsGroup ? 10 : 0,
+          borderBottomRightRadius: endsGroup ? 10 : 0,
         }}
         transition={reduce ? { duration: 0 } : { ...ROW_TRANSITION, layout: contentTransition }}
         className={cn(
@@ -220,7 +182,7 @@ function BouncyAccordionRow({
           aria-controls={contentId}
           onClick={onToggle}
           className={cn(
-            "flex min-h-[54px] w-full items-center gap-4 px-5 text-left outline-none transition-colors",
+            "flex min-h-[48px] w-full items-center gap-3 px-4 py-2 text-left outline-none transition-colors",
             // An outline rather than a fill: the theme's muted colour is the
             // card colour, so a muted fill would not show on the card. Its
             // radius is the card's 16px less the 2px inset, so it stays
@@ -288,7 +250,7 @@ function BouncyAccordionRow({
             transition={
               reduce ? { duration: 0 } : { ...DESCRIPTION_TRANSITION, layout: contentTransition }
             }
-            className="px-5 pb-5"
+            className="px-4 pb-4"
           >
             <div
               className={cn(
@@ -322,16 +284,6 @@ export function BouncyAccordion({
     onValueChange,
   });
   const activeIndex = items.findIndex((item) => item.id === activeValue);
-
-  // The item that closed in the latest change, tracked during render so the
-  // rows that move because of it pick the close curve in the same commit.
-  const [previousValue, setPreviousValue] = useState(activeValue);
-  const [closedValue, setClosedValue] = useState<string | null>(null);
-  if (previousValue !== activeValue) {
-    setPreviousValue(activeValue);
-    setClosedValue(previousValue);
-  }
-  const closedIndex = items.findIndex((item) => item.id === closedValue);
 
   const toggleItem = useCallback(
     (id: string) => {
@@ -370,8 +322,6 @@ export function BouncyAccordion({
             contentId={contentId}
             triggerId={triggerId}
             reduce={reduce}
-            // Rows at or below a closing item move with it, on its curve.
-            closing={closedIndex !== -1 && index >= closedIndex}
             classNames={classNames}
             onToggle={() => toggleItem(item.id)}
           />

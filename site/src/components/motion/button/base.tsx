@@ -31,7 +31,7 @@ export interface ButtonProps extends Omit<
   variant?: ButtonVariant;
   /** Height and padding; "icon" is a square icon-only button. Default: "md" */
   size?: ButtonSize;
-  /** Scale while pressed. Default 0.97: subtle, so the press reads as feedback, not a squash. */
+  /** Scale while pressed. Default 0.99: subtle, so the press reads as feedback, not a squash. */
   pressScale?: number;
   /** Spawn a Material-style ripple from the press point. Off by default. */
   ripple?: boolean;
@@ -48,7 +48,7 @@ export interface ButtonLinkProps extends Omit<
   variant?: ButtonVariant;
   /** Height and padding; "icon" is a square icon-only link. Default: "md" */
   size?: ButtonSize;
-  /** Scale while pressed. Default 0.97. */
+  /** Scale while pressed. Default 0.99. */
   pressScale?: number;
   children?: ReactNode;
 }
@@ -57,16 +57,16 @@ type Ripple = { id: number; x: number; y: number; size: number };
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  secondary: "border border-border bg-card text-foreground hover:border-border",
+  secondary: "border border-border bg-card text-foreground hover:bg-muted",
   ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
   outline:
     "border border-border bg-transparent text-foreground hover:bg-muted/60",
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5 rounded-md",
-  md: "h-9 px-4 text-sm gap-2 rounded-md",
-  lg: "h-11 px-5 text-sm gap-2 rounded-md",
+  sm: "min-h-8 py-1.5 px-3 text-[13px] gap-1.5 rounded-md",
+  md: "min-h-9 py-1.5 px-3.5 text-sm gap-2 rounded-md",
+  lg: "min-h-11 py-2 px-5 text-sm gap-2 rounded-md",
   icon: "h-8 w-8 rounded-md",
 };
 
@@ -128,6 +128,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <motion.button
         ref={ref}
         type="button"
+        data-ui-size={size}
         whileTap={reduce ? undefined : { scale: pressScale }}
         transition={SPRING_PRESS}
         onPointerDown={handlePointerDown}
@@ -193,6 +194,7 @@ export const ButtonLink = forwardRef<HTMLAnchorElement, ButtonLinkProps>(
     return (
       <motion.a
         ref={ref}
+        data-ui-size={size}
         whileTap={reduce ? undefined : { scale: pressScale }}
         transition={SPRING_PRESS}
         className={cn(

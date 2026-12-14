@@ -90,7 +90,7 @@ export function CopyButton({
       <motion.button
         type="button"
         aria-label={showLabel ? undefined : t("copy")}
-        whileTap={reduce ? undefined : { scale: 0.95 }}
+        whileTap={reduce ? undefined : { scale: 0.99 }}
         transition={SPRING_PRESS}
         onClick={async (event) => {
           onClick?.(event);
@@ -108,7 +108,7 @@ export function CopyButton({
           timer.current = setTimeout(() => setCopied(false), timeout);
         }}
         className={cn(
-          "inline-flex h-8 items-center rounded-full border px-2 text-sm font-medium transition-colors duration-200",
+          "inline-flex min-h-9 justify-center items-center rounded-md border px-3 text-sm font-medium transition-colors duration-200",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           "disabled:pointer-events-none disabled:opacity-50",
           copied

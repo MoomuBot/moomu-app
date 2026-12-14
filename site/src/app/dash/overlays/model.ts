@@ -232,10 +232,13 @@ export const NEW_ALERT: Code = {
 .message { margin: 16px 0 0; font-size: 40px; max-width: 1300px; }
 .detail:empty, .message:empty { display: none; }
 
+.alert[hidden] { display:none; }
+@media (prefers-reduced-motion:no-preference) {
 .alert.in { animation: in .45s cubic-bezier(.2, .9, .2, 1) both; }
 .alert.out { animation: out .35s ease-in both; }
 @keyframes in { from { opacity: 0; transform: translateY(48px); } }
-@keyframes out { to { opacity: 0; } }`,
+@keyframes out { to { opacity: 0; } }
+}`,
   js: `// One alert at a time. view has label, name, detail, message and durationMs.
 // The event itself is there too: event.kind, event.amount, event.platform.
 const box = document.getElementById('alert');
@@ -245,7 +248,17 @@ font.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(Moo
 document.head.append(font);
 const fill = (id, text) => { document.getElementById(id).textContent = text || ''; };
 
-Moomu.on('alert', ({ view }) => {
+let fade, finish;
+function stop() {
+  clearTimeout(fade);
+  clearTimeout(finish);
+  box.hidden = true;
+  box.className = 'alert';
+}
+Moomu.on('stop', stop);
+Moomu.on('alert', ({ id, view }) => {
+  stop();
+  void box.offsetWidth;
   fill('label', view.label);
   fill('name', view.name);
   fill('detail', view.detail);
@@ -253,9 +266,9 @@ Moomu.on('alert', ({ view }) => {
   box.hidden = false;
   box.className = 'alert in';
   const time = view.durationMs || 5000;
-  setTimeout(() => { box.className = 'alert out'; }, time - 350);
+  fade = setTimeout(() => { box.className = 'alert out'; }, time - 350);
   // Moomu.done() lets the next alert play.
-  setTimeout(() => { box.hidden = true; Moomu.done(); }, time);
+  finish = setTimeout(() => { stop(); Moomu.done(id); }, time);
 });`,
   fields: `{
   "background": { "type": "colorpicker", "label": "Background", "value": "#1129d3", "group": "Colors" },
@@ -294,7 +307,7 @@ const show = (name) => {
   who.classList.add('pop');
 };
 Moomu.on('data', (d) => {
-  const last = d.latest.find((e) => e.kind === 'follow');
+  const last = d.latest?.find((e) => e.kind === 'follow');
   if (last) who.textContent = last.actor.displayName;
 });
 Moomu.on('follow', (e) => show(e.actor.displayName));`,

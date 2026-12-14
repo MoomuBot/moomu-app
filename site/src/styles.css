@@ -223,3 +223,19 @@
   .identity aside img { display:none }
   .identity aside a { width:110px }
 }
+
+/* Keep the visual track compact while making the whole row easy to tap. */
+[data-ui-size] { line-height:1.35; overflow-wrap:anywhere }
+[data-ui-size]>svg { flex-shrink:0 }
+@media(pointer:coarse),(max-width:680px) {
+  [data-ui-size],button[role=option] { min-height:44px }
+  [data-ui-size=icon] { min-width:44px }
+  span:has(>.ui-switch) { min-height:44px }
+  button.ui-switch::after { content:''; position:absolute; inset:-8px 0 }
+  .ui-switch+label { display:flex; align-items:center; min-height:44px }
+  .marketing footer a,.identity aside>a { display:inline-flex; min-height:44px; align-items:center }
+}
+@media(prefers-reduced-motion:reduce) {
+  :is(button,a,summary,input,select,textarea),.marketing :is(button,a,summary) { transition:none }
+  .press:active { transform:none }
+}

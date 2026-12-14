@@ -1,0 +1,93 @@
+.studio { --line:color-mix(in srgb,var(--foreground) 9%,transparent) }
+/* A backdrop for judging contrast on transparent widgets. Never exported. */
+.stage-studio {
+  background:
+    radial-gradient(ellipse 110% 159% at 108% 122%, #0d1023 22%, #131a43 43%, #2b45a4 50%, #6b8dfa 53%, #5368c14a 53.4%, transparent 73%),
+    radial-gradient(ellipse 125% 135% at -18% -50%, #20234b 35%, #595cc3 60%, #9eb8ff 65%, #394ec3 65.4%, #1c265d 71%, #101327 91%);
+}
+body:has(dialog.starter[open]) { overflow:hidden }
+dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:none; max-height:92dvh; padding:0; background:var(--card); color:var(--foreground); border-radius:16px; box-shadow:0 22px 100px #0005 }
+.starter::backdrop { background:#050610b8 }
+.starter>div { padding:18px 24px 22px }
+.starter :is(header,footer,.starter-caption) { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.starter header { margin-bottom:16px }
+.starter h2 { font-size:21px; letter-spacing:-.04em; font-weight:640 }
+.starter svg { width:16px; height:16px }
+.starter-body { display:grid; grid-template-columns:minmax(0,1fr) 27%; gap:20px }
+.starter-caption,.starter footer p { color:var(--muted-foreground); font-size:13px; line-height:1.45 }
+.starter-caption { margin-top:5px }
+.starter footer { margin-top:16px; padding-top:18px; border-top:1px solid var(--line) }
+.starter-list { display:flex; flex-direction:column; gap:4px }
+.starter-list button,.event-picker button { display:grid; grid-template-columns:1fr auto; align-content:center; gap:3px; padding:13px 14px; text-align:left; font-size:14px; border-radius:9px; font-weight:550; line-height:1.35; cursor:pointer }
+.starter-list button:hover,.event-picker button { background:var(--muted) }
+.starter-list :is(span,small),.event-picker small { grid-column:1/-1; font-weight:400; font-size:13px; color:var(--muted-foreground) }
+.starter-list button[aria-pressed=true],.event-picker button[aria-pressed=true] { background:color-mix(in srgb,var(--brand-ink) 14%,transparent); color:var(--brand-ink) }
+.starter-list button[aria-pressed=true] span,.event-picker button[aria-pressed=true] small { color:inherit }
+.studio>header { border-bottom:1px solid var(--line) }
+.studio-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(360px,29vw,470px); grid-template-rows:minmax(0,1fr) }
+.studio-canvas { display:flex; flex-direction:column; min-width:0; padding:clamp(16px,3vw,54px); overflow-y:auto; gap:20px; background:var(--background) }
+.studio-screen { display:grid; place-items:center; margin-top:auto; flex:none }
+.studio-screen>div { max-width:calc((100dvh - 280px) * 16/9); box-shadow:0 8px 28px #080e271a }
+.studio-screen:fullscreen { background:#090a10 }
+.studio-screen:fullscreen>div { max-width:calc(100dvh * 16/9); border-radius:0 }
+.studio-toolbar { display:flex; flex-direction:column; gap:16px; margin:0 auto auto; width:100%; max-width:calc((100dvh - 280px) * 16/9) }
+.studio-body>aside { border-left:1px solid var(--line); padding:0 22px 32px; gap:20px; scrollbar-width:thin }
+.studio-body .page-tabs { position:sticky; z-index:3; top:0; padding-top:10px; background:var(--card) }
+.studio-body .page-tabs [role=tablist] { display:flex; justify-content:space-between }
+.studio-body .page-tabs [role=tab] { padding-inline:8px; font-size:14px }
+.studio-body :is(input,button).rounded-xl { border-radius:8px }
+.event-picker { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+.event-picker button { padding:10px 12px; font-size:13px; grid-template-columns:1fr; min-height:58px }
+.event-picker button:hover { box-shadow:inset 0 0 0 1px var(--brand-ink) }
+.event-picker small { font-size:12px }
+@media(max-width:1023px) {
+  .studio-body { display:block }
+  .studio-canvas { gap:14px }
+  .studio-screen>div,.studio-toolbar { max-width:none }
+  .studio-body>aside { border-left:0; border-top:1px solid var(--line); padding-inline:16px }
+}
+@media(max-width:740px) {
+  .starter>div { padding:12px 14px 16px }
+  .starter-body { grid-template-columns:minmax(0,1fr); gap:8px }
+  .starter header { margin-bottom:10px }
+  .starter-list button { padding:9px 10px; gap:1px }
+  .starter-list button span { font-size:12px }
+  .starter footer { margin-top:10px; padding-top:12px }
+  .starter footer p { font-size:12px }
+  .starter footer button { flex-shrink:0 }
+  .studio>header { padding:6px 12px; gap:4px }
+  .studio>header input { min-width:110px; width:35% }
+  .studio-body .page-tabs [role=tab] { font-size:13px; padding-inline:5px }
+  .studio .preview-controls>div { min-width:106px }
+  .studio .preview-controls>span:first-child { width:100% }
+}
+@media(min-width:1024px) and (max-height:540px) {
+  .studio-screen>div,.studio-toolbar { max-width:none }
+}
+@media(max-width:540px) {
+  .design-preview[data-alerts=true] .preview-controls {
+    display:grid; grid-template-columns:1fr 1fr;
+  }
+  .design-preview[data-alerts=true] .preview-controls>span:first-child { grid-column:1/-1 }
+  .design-preview[data-alerts=true] .preview-controls .auto-preview { justify-content:center }
+  .design-preview[data-alerts=true] .preview-controls>div:last-child { grid-row:2; grid-column:2 }
+  .studio-toolbar .preview-controls { display:grid; grid-template-columns:minmax(0,1fr) auto auto }
+  .studio-toolbar .preview-controls>span:first-child { grid-column:1/3 }
+  .studio-toolbar .preview-controls>div:last-of-type { grid-row:1; grid-column:3 }
+  .studio-toolbar .preview-controls>div:last-of-type button { width:100% }
+  .studio-toolbar .preview-controls>div:first-of-type { min-width:0 }
+  .studio-toolbar .preview-controls>button:last-child { justify-self:end }
+}
+@media(max-width:375px) {
+  .studio-toolbar .preview-controls>div:last-of-type { grid-column:2/4 }
+  .studio-toolbar .preview-controls>span:first-child { grid-column:1 }
+  .studio-toolbar .preview-controls>div:first-of-type button { padding-inline:6px }
+  .studio-toolbar .preview-controls>button { padding-inline:6px }
+}
+
+@media(pointer:coarse),(max-width:680px) {
+  .studio .preview-controls button,.design-preview .preview-controls button,.obs-source p button { min-height:44px }
+  .studio .studio-toolbar>div:last-child { gap:6px 16px }
+  .studio .studio-toolbar .ui-switch+label { font-size:13px }
+  .studio .studio-toolbar span:has(.ui-switch) { gap:7px }
+}

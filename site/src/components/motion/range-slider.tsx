@@ -4,18 +4,13 @@ import {
   motion,
   useMotionValue,
   useReducedMotion,
-  useSpring,
   useTransform,
 } from "motion/react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
-import { SPRING_GLIDE } from "@/lib/ease";
 import { type SliderOptions, useSlider } from "@/lib/hooks/use-slider";
 import { TOUCH_GESTURE_CLASS } from "@/lib/touch";
 import { cn } from "@/lib/utils";
-
-// Bouncy grab feedback for the thumb scale only.
-const SPRING_BOUNCY = { type: "spring", stiffness: 500, damping: 14, mass: 0.7 } as const;
 
 export interface RangeSliderProps extends SliderOptions {
   /** Render a tick dot at each step. */
@@ -41,13 +36,9 @@ export function RangeSlider({ showTicks = true, className, ...options }: RangeSl
     return () => observer.disconnect();
   }, [trackProps.ref]);
 
-  // Spring-smoothed position drives both the thumb and the fill.
-  const target = useMotionValue(percent);
-  useEffect(() => {
-    target.set(percent);
-  }, [percent, target]);
-  const smooth = useSpring(target, SPRING_GLIDE);
-  const pos = reduce ? target : smooth;
+  // Both edges follow the pointer directly, including fast direction changes.
+  const pos = useMotionValue(percent);
+  useLayoutEffect(() => { pos.set(percent); }, [percent, pos]);
   const thumbX = useTransform(pos, (p) => 8 + Math.max(0, trackWidth - 20) * p / 100);
   // Match InlineSlider: the 4px handle starts 8px inside the track, and
   // the rounded fill extends 8px past its left edge. Translate a full-size
@@ -70,7 +61,7 @@ export function RangeSlider({ showTicks = true, className, ...options }: RangeSl
     <div
       {...trackProps}
       className={cn(
-        "relative flex h-10 w-full touch-none items-center overflow-hidden rounded-lg bg-muted",
+        "relative flex h-10 focus-within:ring-2 focus-within:ring-ring w-full touch-none items-center overflow-hidden rounded-lg bg-muted",
         TOUCH_GESTURE_CLASS,
         options.disabled
           ? "pointer-events-none opacity-50"
@@ -99,8 +90,8 @@ export function RangeSlider({ showTicks = true, className, ...options }: RangeSl
       {/* Keep the handle inside the rounded progress fill at both ends. */}
       <motion.div
         {...sliderProps}
-        animate={reduce ? undefined : { scaleY: dragging ? 1.35 : 1 }}
-        transition={SPRING_BOUNCY}
+        animate={reduce ? undefined : { scaleY: dragging ? 1.14 : 1 }}
+        transition={{ duration: 0.1 }}
         className="absolute left-0 top-1/2 h-6 w-1 rounded-full bg-primary outline-none ring-inset ring-primary/30 focus-visible:ring-4"
         style={{ x: thumbX, y: "-50%" }}
       />

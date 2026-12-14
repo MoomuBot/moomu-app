@@ -5,7 +5,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { cn } from '@/lib/utils';
 import { type Code, sample, SAMPLE_DATA, SAMPLE_VIEW } from './model';
 
-export type Backdrop = 'dark' | 'light' | 'checks';
+export type Backdrop = 'studio' | 'dark' | 'light' | 'checks';
 
 export interface StageHandle {
   /** Play one made-up event. Alert designs get it as an alert, others as a live event. */
@@ -159,6 +159,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
       ref={box}
       className={cn(
         'relative aspect-video w-full overflow-hidden rounded-2xl',
+        backdrop === 'studio' && 'stage-studio',
         backdrop === 'dark' && 'bg-[#0b0c10]',
         backdrop === 'light' && 'bg-[#eef2ee]',
         backdrop === 'checks' && 'stage-checks',

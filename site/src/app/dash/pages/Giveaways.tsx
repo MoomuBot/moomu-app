@@ -189,16 +189,16 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
           ['Who', levelLabel(g.settings.level)],
           ['Opened', new Date(g.openedAt).toDateString() === new Date().toDateString() ? new Date(g.openedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : new Date(g.openedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })],
         ]}>
-          <div className="flex items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-sm text-white/80">{open ? 'Taking entries' : 'Entries closed'}</p>
               <p className="text-5xl font-bold tabular-nums leading-none"><NumberTicker value={g.entries} startOnView={false} /></p>
               <p className="mt-1 text-sm text-white/80">{g.entries === 1 ? 'entry' : 'entries'}{g.tickets !== g.entries ? `, ${num(g.tickets)} tickets` : ''}</p>
             </div>
             {latest && (
-              <div className="min-w-0 text-right" aria-live="polite">
+              <div className="min-w-0 sm:text-right" aria-live="polite">
                 <p className="text-sm text-white/80">{g.winners.length > 1 ? `Winner ${latest.round}` : 'Winner'}</p>
-                <p key={latest.round} className="winner-in truncate text-2xl font-bold">{latest.name}</p>
+                <p key={latest.round} className="winner-in [overflow-wrap:anywhere] text-2xl font-bold">{latest.name}</p>
               </div>
             )}
           </div>

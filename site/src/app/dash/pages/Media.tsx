@@ -198,15 +198,15 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
 
 function Now({ label, playing, pointsName, empty, onSkip }: { label: string; playing?: MediaItem; pointsName: string; empty: string; onSkip?: () => void }) {
   return (
-    <div className="flex items-center gap-4 border-t border-border pt-4">
-      <span className="w-16 shrink-0 text-sm font-semibold text-muted-foreground">{label}</span>
+    <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 border-t border-border pt-4 sm:grid-cols-[4rem_1fr_auto]">
+      <span className="col-span-full text-sm font-semibold text-muted-foreground sm:col-auto">{label}</span>
       <div className="min-w-0 flex-1">
         {playing ? (
           <>
             {playing.lane === 'video'
-              ? <a href={youtube(playing.source)} target="_blank" rel="noreferrer" className="block truncate text-lg font-bold hover:underline">{playing.title}</a>
+              ? <a href={youtube(playing.source)} target="_blank" rel="noreferrer" className="block line-clamp-2 text-base font-semibold hover:underline">{playing.title}</a>
               : <p className="truncate text-lg font-bold">!sound {playing.title}</p>}
-            <p className="truncate text-sm text-muted-foreground">{[`from ${playing.by}`, paid(playing, pointsName)].filter(Boolean).join(' · ')}</p>
+            <p className="break-words text-sm text-muted-foreground">{[`from ${playing.by}`, paid(playing, pointsName)].filter(Boolean).join(' · ')}</p>
           </>
         ) : <p className="text-base text-muted-foreground">{empty}</p>}
       </div>

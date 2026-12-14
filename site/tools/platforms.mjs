@@ -12,6 +12,8 @@ try {
   page.setDefaultTimeout(4500);
   const errors = [];
   let cover = 'auto';
+  const designs = [], streamTests = [];
+  let delaySave = false;
   let scenario, platform, queued = 0, fault, checks = 0, repairs = 0;
   page.on('pageerror', e => errors.push(e.message));
   await page.routeWebSocket(/.*/, ws => ws.onMessage(msg => {
@@ -19,13 +21,24 @@ try {
       type: 'ready', state: { overlaysConnected: 0, paused: false, muted: false, playing: null, queued }
     }));
   }));
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
     if (path === '/overlay-frame') return route.fulfill({ path: 'workers/edge/overlay/frame.html' });
     if (path.startsWith('/v1/')) {
       let json = structuredClone(answer(path + url.search));
+      if (path.endsWith('/overlays')) {
+        if (route.request().method() === 'POST') {
+          designs.push(route.request().postDataJSON());
+          if (delaySave) await new Promise(resolve => setTimeout(resolve, 350));
+        }
+        json = designs.at(-1) ?? json;
+      }
+      if (path.endsWith('/test-event')) {
+        streamTests.push(route.request().postDataJSON());
+        json = { alert: true };
+      }
       if (path.endsWith('/channel-cover')) {
         if (route.request().method() === 'POST') cover = route.request().postDataJSON().cover;
         json = { cover };
@@ -122,6 +135,59 @@ try {
   await page.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await page.getByRole('button', { name: 'Replace all links' }).count(), 0);
   console.log('Navigation, rewards, command filtering, moderation, analytics and local alert controls passed');
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  const preview = page.frameLocator('.studio iframe');
+  await click('New alert');
+  const gallery = page.getByRole('dialog');
+  await gallery.frameLocator('iframe').getByText('Saffron').waitFor();
+  await gallery.getByRole('button', { name: /Paper/ }).click();
+  await gallery.frameLocator('iframe').getByText(/Pebble/i).first().waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(designs.length, 0);
+  await click('New alert');
+  delaySave = true;
+  await click('Create alert');
+  await preview.getByText('Pebble').waitFor();
+  const title = page.getByRole('textbox', { name: 'Name', exact: true });
+  await title.fill('Indigo');
+  await page.waitForTimeout(500);
+  assert.equal(await title.inputValue(), 'Indigo');
+  delaySave = false;
+  await page.getByText(/Saved now/).waitFor();
+  assert.equal(designs.at(-1).at(-1).name, 'Indigo');
+  assert.equal(designs.at(-1).find(o => o.active).id, 'spotlight');
+  await page.getByRole('tab', { name: 'Events' }).click();
+  await page.getByRole('button', { name: /^Raids/ }).click();
+  await preview.getByText('Comet').waitFor();
+  assert.equal(await page.getByText(/Test on stream/).count(), 0);
+  await click('Use for alerts');
+  await click('Test on stream…');
+  await click('Cancel');
+  assert.equal(streamTests.length, 0);
+  await click('Test on stream…');
+  await click('Send to stream');
+  await page.getByText('Test sent', { exact: true }).waitFor();
+  assert.deepEqual(streamTests.map(t => t.kind), ['raid']);
+  await visit('/app/overlays');
+  await click('New overlay');
+  await gallery.frameLocator('iframe').getByText('Marlo').waitFor();
+  await click('Create overlay');
+  await preview.getByText('Pebble').first().waitFor();
+  assert.equal(await preview.locator('article').count(), 4);
+  await page.getByText(/Saved now/).waitFor();
+  await visit('/app/overlays');
+  await click('New overlay');
+  await gallery.getByRole('button', { name: /Live chat/ }).click();
+  await click('Create overlay');
+  await page.getByText(/Saved now/).waitFor();
+  const chat = designs.at(-1).at(-1);
+  await page.getByRole('tab', { name: 'Setup' }).click();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async value => { window.copied = value; } }
+  }));
+  await click('Copy browser source');
+  assert.equal(new URL(await page.evaluate(() => window.copied)).searchParams.get('overlay'), chat.id);
+  console.log('Design previews, autosave, stream test confirmation and separate chat sources passed');
   fault = 'network';
   await visit('/app/platforms');
   fault = 'subscription';
