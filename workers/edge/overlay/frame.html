@@ -53,7 +53,9 @@
   });
   const dispatch = (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail }));
 
-  window.Moomu = {
+  // `Sylva` is the same object, so overlay code written before the rename
+  // to Moomu keeps working.
+  window.Moomu = window.Sylva = {
     fields: {},
     data: null,
     site: '',

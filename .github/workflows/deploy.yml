@@ -52,6 +52,14 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npm run deploy
+      # Keeps the old workers.dev address (overlays in OBS, Stripe, Twitch)
+      # answering after the Worker's rename; see workers/old-address.
+      - name: Deploy the old address
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: cd workers/old-address && ../../node_modules/.bin/wrangler deploy
       # The release is only done once the live site answers with it.
       - name: Check the live site
         run: node tools/live-check.mjs https://moomu.live haruxee
+      - name: Check Twitch events and the old address
+        run: node tools/events-check.mjs https://moomu.live https://sylva-edge.haruxe.workers.dev
