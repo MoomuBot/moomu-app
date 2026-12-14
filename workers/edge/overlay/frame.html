@@ -45,6 +45,47 @@
   let current = null;
   let alertsMode = false;
   let loaded = false;
+  let preview = false, muted = false, eventSound = false;
+  const status = () => ({ isEditorMode: preview, muted: muted || eventSound });
+  // Imported widgets often call new Audio(...).play() without checking
+  // SE_API. Silence their clip when the host owns this event's sound, but
+  // keep playback and 'ended' running so their animations still finish.
+  const silenced = new WeakSet();
+  const playing = new Set();
+  const silence = (node) => {
+    if (!node.muted) { node.muted = true; silenced.add(node); }
+  };
+  const prepare = (node) => {
+    if (status().muted) silence(node);
+    else if (silenced.delete(node)) node.muted = false;
+  };
+  const track = (node) => {
+    if (playing.has(node)) return;
+    playing.add(node);
+    const release = () => {
+      playing.delete(node);
+      for (const type of ['ended', 'pause', 'error', 'emptied']) node.removeEventListener(type, release);
+    };
+    for (const type of ['ended', 'pause', 'error', 'emptied']) node.addEventListener(type, release);
+  };
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    prepare(this);
+    const started = play.call(this);
+    started.then(() => {
+      if (!this.paused) {
+        if (muted) silence(this);
+        track(this);
+      }
+    }, () => {});
+    return started;
+  };
+  document.addEventListener('play', e => {
+    if (e.target instanceof HTMLMediaElement) {
+      if (status().muted) silence(e.target);
+      track(e.target);
+    }
+  }, true);
   let resumes = false;
   const waiting = [];
   const send = (m) => parent.postMessage(Object.assign({ moomuFrame: true }, m), '*');
@@ -83,7 +124,7 @@
     sanitize: (m) => Promise.resolve({ result: { message: (m && m.message) || '' }, skip: false }),
     cheerFilter: (m) => Promise.resolve(m),
     setField() {},
-    getOverlayStatus: () => Promise.resolve({ isEditorMode: false, muted: false }),
+    getOverlayStatus: () => Promise.resolve(status()),
   };
 
   // StreamElements' field defaults, with the streamer's values over them.
@@ -253,6 +294,7 @@
       emit('data', f.data);
       dispatch('onSessionUpdate', { session: seSession(f.data).data });
     } else if (f.type === 'event') {
+      if (!alertsMode) eventSound = !!f.eventSound;
       const e = f.event;
       emit('event', e);
       emit(e.kind, e);
@@ -267,6 +309,7 @@
       emit('top', f.top);
     } else if (f.type === 'alert') {
       current = f.id;
+      eventSound = !!(f.view && f.view.soundUrl);
       emit('alert', { id: f.id, event: f.event, view: f.view });
       const s = seEvent(f.event);
       if (s) dispatch('onEventReceived', s);
@@ -287,7 +330,9 @@
       if (current === f.id) current = null;
       if (alertsMode) dispatch('onEventReceived', { listener: 'event:skip', event: {} });
     } else if (f.type === 'mute') {
-      dispatch('onEventReceived', { listener: 'alertService:toggleSound', event: { muted: !!f.muted } });
+      muted = !!f.muted;
+      if (muted) playing.forEach(silence);
+      dispatch('onEventReceived', { listener: 'alertService:toggleSound', event: { muted } });
     } else if (f.type === 'button') {
       dispatch('onEventReceived', { listener: 'widget-button', event: { field: f.field, value: f.value } });
     } else if (f.type === 'fields') {
@@ -318,6 +363,8 @@
     if (typeof f.site === 'string' && /^https?:\/\/[\w.:-]+$/.test(f.site)) site = f.site;
     window.Moomu.site = site;
     alertsMode = !!f.alerts;
+    preview = !!f.preview;
+    muted = !!f.muted;
     fieldsText = f.fields || '';
     placeholders = /\{\{\s*[\w.-]+\s*\}\}/.test([f.html, f.css, f.js].join('\n'));
     const fields = fieldData(f.fields, f.values);
@@ -342,7 +389,7 @@
       session: seSession(f.data),
       recents: [],
       currency: currencyOf(f),
-      overlay: { isEditorMode: !!f.preview, muted: false },
+      overlay: status(),
     });
     if (f.data) emit('data', f.data);
     loaded = true;

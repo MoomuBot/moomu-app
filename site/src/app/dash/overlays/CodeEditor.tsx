@@ -9,7 +9,7 @@ const PARTS: { id: Part; label: string; hint: string }[] = [
   { id: 'html', label: 'HTML', hint: 'What goes on the canvas. {{field}} puts a setting in.' },
   { id: 'css', label: 'CSS', hint: 'How it looks. {{field}} works here too.' },
   { id: 'js', label: 'JS', hint: 'Moomu.on(\'alert\', fn) or Moomu.on(\'follow\', fn), Moomu.fields for settings. StreamElements code works as it is.' },
-  { id: 'fields', label: 'Fields', hint: 'The settings on the Design tab, as StreamElements fields JSON.' },
+  { id: 'fields', label: 'Fields', hint: 'StreamElements fields JSON. Audio settings appear in Events, visual settings in Design.' },
 ];
 
 export function CodeEditor({ code, onChange, readOnly }: { code: Code; onChange: (patch: Partial<Code>) => void; readOnly?: boolean }) {

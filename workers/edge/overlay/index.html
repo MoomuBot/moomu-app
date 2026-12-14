@@ -517,7 +517,7 @@
 
   // The streamer's own code, in a sandboxed frame (see /overlay-frame). In
   // alert mode it plays alerts from the queue and says when each is done.
-  function customWidget(host, it, ack, onShown) {
+  function customWidget(host, it, ack, soundRule) {
     const code = it.code || {};
     const frame = el('iframe', 'custom');
     frame.setAttribute('sandbox', 'allow-scripts');
@@ -546,7 +546,7 @@
         ready = true;
         frame.contentWindow.postMessage({
           moomu: true, type: 'load', html: code.html, css: code.css, js: code.js,
-          fields: code.fields, values: code.values, alerts: !!code.alerts,
+          fields: code.fields, values: code.values, alerts: !!code.alerts, muted: soundOff,
           data: window.moomu.data, channel: '', site: location.origin,
         }, '*');
         queue.splice(0).forEach((q) => frame.contentWindow.postMessage(q, '*'));
@@ -565,13 +565,12 @@
         // The widget hears when the message starts being read aloud.
         const aid = p.f.alertId;
         playSound(p.view, () => { if (current === aid) post({ type: 'speaking', id: aid }); });
-        if (onShown) onShown(p.f);
       } else if (m.data.type === 'done') finish(m.data.id);
     };
     addEventListener('message', onMessage);
     return {
       data(d) { post({ type: 'data', data: d }); },
-      event(e) { post({ type: 'event', event: e }); },
+      event(e, eventSound = false) { post({ type: 'event', event: e, eventSound }); },
       top(list) { post({ type: 'top', top: list }); },
       play(f) {
         // A reconnect sends the alert on screen again: it is already showing.
@@ -580,9 +579,14 @@
         current = f.alertId;
         window.moomu.shown.push(f.alertId);
         const base = f.view || fallbackView(f.event);
+        // Old custom alerts may have their own sound rules. Use one only
+        // when no channel sound was chosen, with the same timing as usual.
+        const rule = !base.sound && soundRule && soundRule(f.event && f.event.kind);
+        const sound = rule ? rule.media : base.sound;
         // The page plays the alert's sound; the widget gets links to both.
         const view = Object.assign({}, base, {
-          soundUrl: base.sound ? mediaUrl(base.sound) : '',
+          sound, volume: rule ? rule.volume * 100 : base.volume,
+          soundUrl: sound ? mediaUrl(sound) : '',
           imageUrl: base.image ? mediaUrl(base.image) : '',
         });
         // The sound starts when the widget says the alert is on screen.
@@ -901,14 +905,9 @@
       if (live && live.alertId === aid) live = null;
       if (alertConn && alertConn.send({ type: 'ack', alertId: aid })) window.moomu.acked.push(aid);
     };
-    const ring = (kind) => {
-      if (soundOff) return;
-      for (const r of rules) {
-        if (r.on !== 'any' && r.on !== kind && !(r.on === 'alert' && alerts)) continue;
-        const a = new Audio(mediaUrl(r.media));
-        a.volume = clamp(r.volume, 0, 1, 1);
-        a.play().catch(() => {});
-      }
+    const soundRule = (kind) => {
+      const find = (on) => rules.find(r => r.on === on && r.media);
+      return find(kind) || (alerts && find('alert')) || find('any');
     };
     const target = {
       play: (f) => { live = f; if (w) w.play(f); },
@@ -941,8 +940,7 @@
       sig = s;
       if (w) { w.remove(); w = null; }
       if (!o) { setState('overlay', alertLink ? 'no alert to show, make one on the Alerts page' : 'this overlay was deleted'); return; }
-      // The overlay's own sounds ring with the alert's visual, not before it.
-      w = customWidget(host, { widget: 'custom', code: o.code }, ack, (f) => ring(f.event && f.event.kind));
+      w = customWidget(host, { widget: 'custom', code: o.code }, ack, soundRule);
       if (soundOff) w.mute(true);
       alerts = !!o.code.alerts;
       if (alerts && live) w.play(live);
@@ -953,7 +951,15 @@
     window.moomu.overlay = id;
     const proxy = {
       data: (d) => { if (w) w.data(d); },
-      event: (e) => { if (!alerts) ring(e.kind); if (w) w.event(e); },
+      event: (e) => {
+        const rule = !alerts && soundRule(e.kind);
+        if (rule && !soundOff) {
+          const a = new Audio(mediaUrl(rule.media));
+          a.volume = Math.min(1, Math.max(0, rule.volume ?? 1));
+          a.play().catch(() => {});
+        }
+        if (w) w.event(e, !!rule);
+      },
       top: (t) => { if (w) w.top(t); },
     };
     widgetConnection(() => [proxy], (d) => show(resolve(d.overlays)));

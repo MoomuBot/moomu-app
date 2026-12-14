@@ -18,7 +18,7 @@ export const isPicture = (name: string) => IMAGE.test(name) || VIDEO.test(name);
 const fits = (kind: MediaKind, name: string) => (kind === 'sound' ? isSound(name) : kind === 'image' ? isPicture(name) : true);
 const ACCEPT: Record<MediaKind, string> = {
   cover: 'image/png,image/jpeg,image/gif,image/webp',
-  sound: 'audio/*',
+  sound: '.mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav',
   image: 'image/*,video/mp4,video/webm',
   any: 'audio/*,image/*,video/mp4,video/webm',
 };
@@ -60,25 +60,28 @@ export function useMedia() {
 export type Media = ReturnType<typeof useMedia>;
 
 /** Pick an uploaded file of one kind, or upload a new one right here. */
-export function MediaPick({ media, kind, value, onChange, label }: {
+export function MediaPick({ media, kind, value, onChange, label, empty = 'None', external, disabled }: {
   media: Media; kind: MediaKind; value?: string; onChange: (id: string | undefined) => void; label: string;
+  empty?: string; external?: boolean; disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const list = (media.files ?? []).filter((f) => kind === 'cover' ? /\.(png|jpg|gif|webp)$/i.test(f.id) : fits(kind, f.name));
+  const list = (media.files ?? []).filter((f) => kind === 'cover' ? /\.(png|jpg|gif|webp)$/i.test(f.id) : fits(kind, f.id));
   const missing = value && media.files && !media.files.some((f) => f.id === value);
 
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm font-semibold">{label}</span>
       <div className="flex gap-2">
-        <Select value={value && !missing ? value : 'none'} onValueChange={(v) => onChange(v === 'none' ? undefined : v)} className="min-w-0 flex-1">
+        <Select disabled={disabled || busy} value={external ? 'external' : missing ? 'missing' : value || 'none'} onValueChange={(v) => onChange(v === 'none' ? undefined : v)} className="min-w-0 flex-1">
           <SelectTrigger className="min-h-11" aria-label={label}>
-            <SelectValue placeholder="None" />
+            <SelectValue placeholder={empty} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">None</SelectItem>
+            {external && <SelectItem value="external" disabled>Widget file</SelectItem>}
+            {missing && <SelectItem value="missing" disabled>Missing file</SelectItem>}
+            <SelectItem value="none">{empty}</SelectItem>
             {list.map((f) => (
               <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
             ))}
@@ -89,7 +92,7 @@ export function MediaPick({ media, kind, value, onChange, label }: {
           size="icon"
           className="size-11 shrink-0"
           aria-label={`Upload a ${kind === 'sound' ? 'sound' : kind === 'image' || kind === 'cover' ? 'picture' : 'file'}`}
-          disabled={busy}
+          disabled={disabled || busy}
           onClick={() => input.current?.click()}
         >
           <Upload className="size-4" aria-hidden />
@@ -103,6 +106,10 @@ export function MediaPick({ media, kind, value, onChange, label }: {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (!file) return;
+            if (kind === 'sound' && (!/\.(mp3|ogg|wav)$/i.test(file.name) || file.size > 3_000_000)) {
+              toast({ title: 'Choose an MP3, OGG or WAV file up to 3 MB.', status: 'error' });
+              return;
+            }
             if (kind === 'cover' && (!ACCEPT.cover.split(',').includes(file.type) || file.size > 3_000_000)) {
               toast({ title: 'Choose a PNG, JPG, GIF or WebP image up to 3 MB.', status: 'error' });
               return;
@@ -110,7 +117,8 @@ export function MediaPick({ media, kind, value, onChange, label }: {
             setBusy(true);
             const f = await media.upload(file);
             setBusy(false);
-            if (f) onChange(f.id);
+            if (f && fits(kind, f.id)) onChange(f.id);
+            else if (f) toast({ title: 'That file is the wrong format for this setting.', status: 'error' });
           }}
         />
       </div>

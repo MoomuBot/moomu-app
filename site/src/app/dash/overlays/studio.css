@@ -40,6 +40,10 @@ dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:non
 .event-picker button { padding:10px 12px; font-size:13px; grid-template-columns:1fr; min-height:58px }
 .event-picker button:hover { box-shadow:inset 0 0 0 1px var(--brand-ink) }
 .event-picker small { font-size:12px }
+.overlay-events button { grid-template-columns:1fr auto; min-height:44px; align-items:center; gap:6px }
+.overlay-events button small { grid-column:2; font-variant-numeric:tabular-nums }
+.widget-audio { border-top:1px solid var(--line); padding-top:8px }
+.widget-audio summary { cursor:pointer; font-size:14px; font-weight:600; padding:13px 0 }
 @media(max-width:1023px) {
   .studio-body { display:block }
   .studio-canvas { gap:14px }

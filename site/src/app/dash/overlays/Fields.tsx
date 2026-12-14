@@ -1,6 +1,6 @@
 // A design's settings, drawn from its fields JSON (the StreamElements format),
 // grouped the way the design groups them.
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/motion/button/base';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { ColorPicker, ColorPickerArea, ColorPickerContent, ColorPickerHexInput, ColorPickerHue, ColorPickerTrigger } from '@/components/motion/color-picker';
@@ -18,27 +18,40 @@ function split(label: string | undefined, key: string) {
   return m ? { title: m[1], note: m[2] } : { title: text, note: '' };
 }
 
-export function Fields({ fields: text, values, onChange, onPress, media }: {
-  fields: string;
+// Keep the widget's actual keys, defaults and grouping intact. A mixed
+// "Follow" group can contain both a picture and a sound.
+export function splitFields(text: string) {
+  const { fields, error } = readFields(text);
+  const design: Record<string, Field> = {};
+  const audio: Record<string, Field> = {};
+  for (const [key, f] of Object.entries(fields)) {
+    if (!f || typeof f !== 'object' || f.type === 'hidden') continue;
+    const name = (key.replace(/([a-z])([A-Z])/g, '$1 $2') + ' ' + (f.label ?? '')).replace(/_/g, ' ');
+    const sound = f.type === 'sound-input' || (/^(audio|sounds?|sound effects|sfx)$/i.test(f.group?.trim() ?? '')
+      || /\b(audio|sounds?|sfx|volume|mute)\b/i.test(name)) && !['image-input', 'video-input', 'colorpicker', 'googleFont'].includes(f.type ?? '');
+    (sound ? audio : design)[key] = f;
+  }
+  return { design, audio, error };
+}
+
+export function Fields({ fields, error, values, onChange, onPress, media }: {
+  fields: Record<string, Field>;
+  error?: string | null;
   values: Record<string, unknown>;
   onChange: (patch: Record<string, unknown>) => void;
   onPress: (field: string) => void;
   media: Media;
 }) {
-  const { fields, error } = useMemo(() => readFields(text), [text]);
-  const groups = useMemo(() => {
-    const out = new Map<string, [string, Field][]>();
-    for (const [key, f] of Object.entries(fields)) {
-      if (!f || typeof f !== 'object' || f.type === 'hidden') continue;
-      const g = f.group?.trim() || 'Settings';
-      out.set(g, [...(out.get(g) ?? []), [key, f]]);
-    }
-    return [...out];
-  }, [fields]);
+  const out = new Map<string, [string, Field][]>();
+  for (const [key, f] of Object.entries(fields)) {
+    const g = f.group?.trim() || 'Settings';
+    out.set(g, [...(out.get(g) ?? []), [key, f]]);
+  }
+  const groups = [...out];
   const [open, setOpen] = useState<string | null>(null);
 
   if (error) return <p className="text-sm leading-6 text-muted-foreground">{error} Fix it on the Code tab and the settings come back.</p>;
-  if (!groups.length) return <p className="text-sm leading-6 text-muted-foreground">This design has no settings. Add some to its fields on the Code tab.</p>;
+  if (!groups.length) return <p className="text-sm leading-6 text-muted-foreground">This widget has no visual settings. Manage sounds in Events.</p>;
 
   const value = (key: string, f: Field) => (key in values ? values[key] : f.value);
   const body = (list: [string, Field][]) => (
@@ -148,6 +161,7 @@ function One({ id, f, value, set, press, media }: {
             kind={f.type === 'sound-input' ? 'sound' : 'image'}
             label={title}
             value={mediaId(value)}
+            external={f.type === 'sound-input' && !!value && !mediaId(value)}
             onChange={(v) => set(v ? location.origin + media.url(v) : '')}
           />
           {hint}

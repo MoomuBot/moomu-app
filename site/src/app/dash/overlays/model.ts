@@ -25,8 +25,15 @@ export interface Code {
   alerts: boolean;
 }
 
-export type SoundOn = 'any' | 'alert' | 'follow' | 'subscriber' | 'communityGift' | 'cheer' | 'raid' | 'redemption' | 'chat';
+export type SoundOn = 'any' | 'alert' | 'follow' | 'subscriber' | 'giftedSub' | 'communityGift' | 'cheer' | 'raid' | 'redemption' | 'chat' | 'tip' | 'charity' | 'hypeTrain';
 export interface Sound { on: SoundOn; media: string; volume: number }
+
+/** Same precedence as overlayPage in the browser source. Older designs can
+ * have an alert-wide rule in addition to the channel's alert settings. */
+export function soundFor(rules: Sound[], kind: string, alerts: boolean): Sound | undefined {
+  const find = (on: string) => rules.find(r => r.on === on && r.media);
+  return find(kind) ?? (alerts ? find('alert') : undefined) ?? find('any');
+}
 
 export interface Overlay {
   id: string;
@@ -162,6 +169,7 @@ export function sample(kind: string): Record<string, unknown> {
   switch (kind) {
     case 'follow': return { ...base, actor: person('Pebble', '1') };
     case 'subscriber': return { ...base, actor: person('Saffron', '2'), amount: 4, message: 'four months, still here' };
+    case 'giftedSub': return { ...base, actor: person('Saffron', '2'), sender: 'Gusto', amount: 1 };
     case 'communityGift': return { ...base, actor: person('Gusto', '3'), amount: 10 };
     case 'cheer': return { ...base, actor: person('Fig', '4'), amount: 1000, message: 'that save was ridiculous' };
     case 'raid': return { ...base, actor: person('Comet', '5'), amount: 64 };

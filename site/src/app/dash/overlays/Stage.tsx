@@ -63,6 +63,14 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
   const send = useCallback((m: Record<string, unknown>) => {
     frame.current?.contentWindow?.postMessage({ moomu: true, ...m }, '*');
   }, []);
+  const playAudio = useCallback((view?: Partial<AlertView>) => {
+    audio.current?.pause();
+    if (!latest.current.sound || !view?.soundUrl) return;
+    const a = new Audio(view.soundUrl);
+    a.volume = Math.min(1, Math.max(0, (view.volume ?? 100) / 100));
+    audio.current = a;
+    void a.play().catch(() => {});
+  }, []);
 
   // Fit 1920 by 1080 into whatever width the stage has.
   useEffect(() => {
@@ -90,7 +98,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
       if (!f || !f.moomuFrame) return;
       const { code: c, values: v } = latest.current;
       if (f.type === 'ready') {
-        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true });
+        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true, muted: !latest.current.sound });
       } else if (f.type === 'loaded') {
         loaded.current = true;
         latest.current.onLoaded?.();
@@ -99,13 +107,9 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
         loaded.current = false;
         setGeneration((g) => g + 1);
       } else if (f.type === 'shown' && current.current?.id === f.id) {
-        const view = current.current?.view;
-        if (latest.current.sound && view?.soundUrl) {
-          audio.current?.pause();
-          const a = new Audio(view.soundUrl);
-          a.volume = Math.min(1, Math.max(0, (view.volume ?? 100) / 100));
-          audio.current = a;
-          void a.play().catch(() => {});
+        if (current.current?.view) {
+          playAudio(current.current.view);
+          current.current.view = undefined;
         }
       } else if (f.type === 'done' && current.current?.id === f.id) {
         current.current = null;
@@ -114,7 +118,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
-  }, [send]);
+  }, [send, playAudio]);
 
   // Settings change in place when the design allows it.
   useEffect(() => {
@@ -123,7 +127,8 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
 
   useEffect(() => {
     if (!sound) audio.current?.pause();
-  }, [sound]);
+    send({ type: 'mute', muted: !sound });
+  }, [sound, send]);
   useEffect(() => () => audio.current?.pause(), []);
 
   useImperativeHandle(ref, () => ({
@@ -137,7 +142,8 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
         current.current = { id, view: full };
         send({ type: 'alert', id, event, view: full });
       } else {
-        send({ type: 'event', event });
+        playAudio(view);
+        send({ type: 'event', event, eventSound: !!view?.soundUrl });
       }
       return id;
     },
@@ -152,7 +158,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
     press(field) {
       send({ type: 'button', field, value: '' });
     },
-  }), [send]);
+  }), [send, playAudio]);
 
   return (
     <div
