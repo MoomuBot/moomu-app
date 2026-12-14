@@ -41,7 +41,10 @@ const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 
 const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
 
 export function Import() {
-  const [service, setService] = useState<Service>('streamelements');
+  const [service, setService] = useState<Service>(() => {
+    const from = new URLSearchParams(location.search).get('from');
+    return SERVICES.find(s => s.id === from)?.id ?? 'streamelements';
+  });
   return (
     <>
       <Section title="Moving from" lead="Import as often as you like. Commands moomu already has are left alone, and viewers keep whichever balance is higher, so nothing doubles.">

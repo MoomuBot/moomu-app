@@ -1,89 +1,161 @@
-.marketing { background:#000; color:#fafafa; font:500 15px/1.5 Inter,Arial,sans-serif; letter-spacing:-.015em; --ink:#a2a2aa }
-.marketing .wrap { width:min(1260px,86%); margin:auto }
-.marketing :focus-visible { outline-color:#baf814 }
+.marketing {
+  --night:#080b13; --ink:#b4bbca; --apricot:#ffb08b;
+  background:var(--night); color:#f9faff; font:500 15px/1.5 Inter,Arial,sans-serif;
+  letter-spacing:-.015em; color-scheme:dark;
+}
+.marketing .wrap { width:min(1200px,84%); margin-inline:auto }
+.marketing :focus-visible { outline:2px solid var(--apricot); outline-offset:4px }
+.marketing :is(button,a,summary) { transition:color .18s,background .18s; cursor:pointer }
+.marketing :is(a,button) svg { flex:none }
+.marketing p { color:var(--ink); font-size:clamp(17px,1.38vw,20px); line-height:1.56; text-wrap:pretty; font-weight:400 }
+.marketing h2 { font-size:clamp(40px,4.4vw,66px); line-height:1.05; letter-spacing:-.064em; font-weight:550 }
+.marketing .text-link,.marketing .start,.platform-line span,.marketing .account,.tour-head button { display:inline-flex; align-items:center; gap:9px }
+.marketing .text-link,.marketing .start { min-height:49px; width:fit-content; font-size:15px }
+.marketing .start { padding:0 21px; border-radius:9px; color:#121623; background:#fff; font-weight:610; gap:18px }
+.marketing .start:hover { background:#ffe2d1 }
+.marketing .start svg,.marketing .text-link svg { width:17px }
+.marketing .text-link:hover,.marketing .account:hover,.marketing nav a:hover,.marketing footer a:hover,.marketing summary:hover { color:var(--apricot) }
+.masthead { isolation:isolate; position:relative; overflow:hidden; background:#071331 }
+.airwaves { width:max(100%,1340px); position:absolute; left:74%; transform:translateX(-74%); height:100%; inset-block:0; z-index:-2 }
+.airwaves img { width:100%; height:100% }
+.masthead::after { content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(0deg,var(--night),transparent 22%),linear-gradient(90deg,#050d22a8,transparent 66%) }
 .masthead header { position:relative; z-index:2 }
-.masthead header .wrap,.masthead nav,.marketing footer,.marketing .account,.hero-actions,.hero-actions a,.platform-line,.marketing .text-link,.app-options,.marketing h3,.marketing summary { display:flex; align-items:center; gap:10px }
+.masthead header .wrap,.masthead nav,.marketing footer,.hero-actions,.platform-line,.tour-head,.tour-head>div,.tour-caption,.app-options,.marketing summary,.closing { display:flex; align-items:center }
 .masthead header .wrap { height:88px; justify-content:space-between }
-.marketing a[aria-label] svg { width:122px }
-.masthead nav,.marketing footer { gap:32px; font-size:14px; color:#b1b1ba }
-.masthead nav a:hover,.marketing footer a:hover,.marketing .account:hover,.marketing .text-link:hover { color:#bbf714 }
-.marketing .account { gap:5px; font-size:14px }
+.marketing a[aria-label] svg { width:121px }
+.masthead nav { gap:34px; font-size:14px; color:#e2e6f2 }
+.marketing .account { font-size:14px; gap:6px; padding:10px 0 }
 .mobile-nav { display:none }
-.intro { display:flex; align-items:center; min-height:clamp(550px,47vw,710px); position:relative; isolation:isolate }
-.sculpture { position:absolute; z-index:-1; width:53%; right:-4%; top:50%; transform:translateY(-49%) }
-.hero-copy { padding:70px 0; width:56% }
-.intro h1 { font-size:clamp(62px,7.4vw,110px); line-height:.99; font-weight:550; letter-spacing:-.078em }
-.marketing p { color:var(--ink); font-size:clamp(17px,1.45vw,21px); line-height:1.5; text-wrap:pretty; font-weight:400 }
-.intro p { max-width:40ch; margin:30px 0 36px; width:89%; color:#b2b2bc }
-.hero-actions { gap:28px; flex-wrap:wrap }
-.hero-actions a,.marketing .text-link { min-height:46px; font-size:15px; width:fit-content }
-.hero-actions .start { padding:0 20px; background:#bbf714; color:#121708; border-radius:8px; font-weight:600; gap:20px }
-.hero-actions .start:hover { background:#ceff47 }
-.hero-actions svg,.marketing .text-link svg { width:17px }
-.platform-line { height:115px; color:#c7c7cb; font-size:16px; gap:8px; font-weight:600; letter-spacing:-.03em }
-.platform-line span,.folio { font:500 11px/1.5 'Geist Mono',monospace; letter-spacing:.075em; text-transform:uppercase; color:#90919c }
-.platform-line svg { color:inherit; width:20px; height:20px; margin-left:25px }
-.marketing main { overflow:hidden }
-.desktop-story { background:radial-gradient(ellipse at 79% 72%,#2139b4 0%,#0d1450 22%,#070817 45%,#070709 70%); padding:clamp(68px,9vw,146px) 0 }
+.intro { display:flex; align-items:center; min-height:clamp(590px,49vw,790px) }
+.hero-copy { padding:54px 0 84px }
+.intro h1 { font-size:clamp(70px,7.44vw,112px); letter-spacing:-.079em; line-height:.986; font-weight:550 }
+.intro p { max-width:43ch; width:46vw; color:#d2d9e8; margin:28px 0 34px; letter-spacing:-.02em }
+.hero-actions { gap:30px }
+.platform-line { gap:24px; margin-top:52px; font-size:15px; font-weight:570; letter-spacing:-.025em; color:#d3d9e7 }
+.platform-line svg path[fill] { fill:#0d152c }
+.platform-line svg { height:19px; width:19px; color:inherit }
+@media(prefers-reduced-motion:no-preference){
+  .airwaves::after { content:''; position:absolute; left:75.2%; top:21.15%; transform:translate(-50%,-50%); width:5px; height:5px; border-radius:100%; background:#fff6e3; box-shadow:0 0 6px 3px #ff4b35,0 0 23px 10px #ff301788; animation:beacon 4.5s ease infinite }
+  @keyframes beacon { 0%,28%,100% { opacity:0 } 8% { opacity:1 } }
+}
+.marketing main { overflow:clip }
+.tour { padding:36px 0 clamp(72px,8vw,130px) }
+.tour-head,.tour-caption,.closing { justify-content:space-between; gap:24px }
+.tour-head { margin-bottom:26px }
+.tour-head h2 { font-size:clamp(26px,2.5vw,38px); letter-spacing:-.054em }
+.tour-head>div { gap:25px }
+.tour-head button,.app-options button { padding:11px 0; color:#aab2c3; font-size:15px }
+.tour-head button svg { width:16px }
+.tour-head button:hover,.app-options button:hover { color:white }
+.marketing button[aria-pressed=true] { color:white; box-shadow:0 2px var(--apricot) }
+.marketing button[aria-pressed=true] svg { color:var(--apricot) }
+.marketing .capture { display:block; position:relative; cursor:zoom-in; overflow:hidden; border-radius:15px; box-shadow:0 25px 65px #0005,0 0 0 1px #ffffff16 }
+.tour .capture { width:100%; aspect-ratio:1.6; background:#111317 }
+.capture img { width:100%; height:100%; object-fit:contain }
+.marketing .capture svg { position:absolute; bottom:16px; right:16px; padding:9px; border-radius:9px; width:37px; height:37px; background:#272b36ec }
+.marketing .capture:hover svg { background:#424959 }
+.tour-caption { margin-top:24px; position:relative }
+.tour-caption p { font-size:16px; max-width:62ch }
+.tour-caption a { flex:none }
+.marketing dialog { background:transparent; margin:auto; max-height:96dvh; max-width:96vw; color:white; border:0; padding:0 }
+.marketing dialog::backdrop { background:#030307ed }
+.marketing dialog button { position:fixed; right:14px; top:14px; background:#242732; padding:10px; border-radius:8px; z-index:1 }
+.marketing dialog img { max-height:94dvh; margin:auto; border-radius:10px }
+.desktop-story { padding-block:clamp(72px,8vw,130px); background:radial-gradient(ellipse at 80% 90%,#623b48 0%,#212e58 30%,#101729 59%,#0e1320 85%) }
 .desktop-story .wrap,.editorial { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:6vw }
-.marketing main h2 { font-size:clamp(38px,4.4vw,68px); line-height:1.04; letter-spacing:-.065em; font-weight:550; margin-top:24px }
-.desktop-copy p { max-width:36ch; min-height:5em }
-.app-options { gap:24px; margin:46px 0 20px }
-.app-options button { color:#9797a2; padding:8px 0; font-weight:550 }
-.app-options button[aria-pressed=true] { color:white; box-shadow:0 2px #bbf714 }
-.desktop-copy .text-link,#switch .text-link { margin-top:25px }
-.desktop-copy small { color:#9999a4 }
-.capture { justify-self:center; position:relative; cursor:zoom-in }
-.capture img { height:min(44vw,645px); border-radius:12px; box-shadow:0 40px 100px #0009,0 0 0 1px #ffffff15 }
-.capture svg { position:absolute; bottom:0; left:calc(100% + 15px); width:18px }
-.marketing dialog { background:transparent; margin:auto; max-height:96dvh; max-width:94vw; cursor:zoom-out; color:white }
-.marketing dialog::backdrop { background:#030305eb }
-.marketing dialog button { position:fixed; right:14px; top:14px; background:#16171b; padding:10px; border-radius:8px }
-.marketing dialog img { max-height:94dvh }
-.editorial { padding:clamp(70px,9vw,152px) 0; align-items:start }
-#tools h2 { margin-bottom:30px }
-#tools a { display:block; padding:0 0 40px }
-#tools a:last-child { padding:0 }
-#tools a:hover h3 { color:#bbf714 }
-.marketing h3 { font-size:25px; font-weight:550; margin-bottom:8px; letter-spacing:-.04em }
-#tools p,.marketing details p { font-size:17px }
-#switch { box-shadow:0 0 0 50vw #101baa; clip-path:inset(0 -50vw); background:#101baa }
-#switch p,#switch .folio { color:#d5d9ff }
-.marketing summary { padding:20px 0; cursor:pointer; justify-content:space-between; font-size:18px }
-.marketing details { border-bottom:1px solid #ffffff26 }
+.folio { color:var(--apricot); font-size:14px; margin-bottom:20px }
+.desktop-copy p { max-width:37ch; min-height:5em }
+.app-options { gap:25px; margin:36px 0 20px }
+.desktop-copy .text-link,#switch .text-link { margin-top:20px }
+.desktop-copy small { display:block; color:var(--ink); font-size:13px }
+.app-photo { justify-self:center; width:min(26vw,335px); aspect-ratio:.51; display:grid; align-items:center }
+.app-photo .capture { width:100% }
+.editorial { padding:clamp(75px,8vw,135px) 0; align-items:start }
+#switch { align-items:start }
+.source-picker { display:flex; align-items:center; width:fit-content; position:relative; gap:14px; color:var(--ink); margin-bottom:21px }
+.source-picker select { cursor:pointer; appearance:none; border:none; background:#1e2433; color:white; font:inherit; padding:12px 40px 12px 14px; border-radius:8px; max-width:100% }
+.source-picker svg { pointer-events:none; width:16px; position:absolute; right:14px; color:white }
+#switch p { min-height:4.8em }
+html:has(.marketing dialog[open]) { overflow:hidden }
+#help,.marketing footer { border-top:1px solid #ffffff1c }
+.marketing summary { list-style:none; justify-content:space-between; font-size:18px; cursor:pointer; gap:14px; padding:21px 0 }
+.marketing summary::-webkit-details-marker { display:none }
+.marketing details:first-child summary { padding-top:0 }
+.marketing details+details { border-top:1px solid #ffffff1c }
 .marketing details[open] svg { transform:rotate(180deg) }
-.marketing details p { padding-bottom:20px }
-.marketing footer { padding:36px 0; border-top:1px solid #ffffff20 }
+.marketing details p { font-size:16px; padding-bottom:22px }
+.closing { padding:60px 0; border-top:1px solid #ffffff1c }
+.closing h2 { font-size:clamp(32px,3vw,46px) }
+.marketing footer { padding:38px 0; gap:30px; color:var(--ink); font-size:14px }
 .marketing footer a:first-child { margin-right:auto; color:white }
-@media(max-width:950px){
-  .marketing .wrap { width:90% }
-  .masthead header .wrap { height:68px }
-  .marketing .account { margin-left:auto }
-  .mobile-nav { display:grid; place-items:center; width:44px; height:44px }
-  .masthead nav { display:none; position:absolute; top:100%; left:0; width:100%; background:#09090c; padding:16px 5% }
-  .masthead nav[data-open=true] { display:grid; gap:0 }
-  .masthead nav a { padding:14px 0 }
-  .hero-actions { gap:18px }
-  .intro { min-height:460px }
-  .platform-line { height:80px }
+
+@media(min-width:1670px){
+  .intro { min-height:48vw }
+}
+@media(max-width:1180px){
+  .marketing .wrap { width:88% }
+  .airwaves { width:max(100%,1160px); left:77% }
+  .intro p { width:48vw }
+  .masthead::after { background:linear-gradient(0deg,var(--night),transparent 22%),linear-gradient(90deg,#030b20bb 8%,#030b2055 48%,transparent 71%) }
+  .app-photo { width:32vw }
+}
+@media(max-width:900px){
+  .masthead header .wrap { height:70px }
+  .masthead nav { font-size:13px; gap:18px }
+  .intro { min-height:548px }
+  .intro h1 { font-size:7.8vw }
+  .hero-copy { padding:48px 0 62px }
+  .platform-line { gap:18px; font-size:14px }
+  .tour-head>div { gap:18px }
+  .tour-head button { font-size:14px; gap:6px }
+  .hero-actions { gap:20px }
+  .marketing .start,.marketing .text-link { font-size:14px }
+  .marketing .start { gap:10px; padding-inline:16px }
 }
 @media(max-width:740px){
-  .marketing .wrap { width:88% }
-  .intro { display:flex; flex-direction:column-reverse; align-items:start }
-  .hero-copy { width:100%; padding:48px 0 12px }
-  .intro h1 { font-size:clamp(46px,13.5vw,82px) }
-  .intro p { margin:22px 0; width:100% }
-  .sculpture { position:static; transform:none; width:min(100%,390px); margin:auto }
-  .hero-actions a { font-size:14px }
-  .hero-actions .start { padding:0 13px; gap:9px }
-  .desktop-story .wrap,.editorial { grid-template-columns:1fr; gap:28px }
-  .platform-line { font-size:13px; gap:5px; justify-content:space-between; height:auto; padding:10px 0 46px }
-  .platform-line svg { width:16px; margin-left:4px }
-  .platform-line span { display:none }
-  .capture img { height:min(120vw,570px) }
-  .app-options { margin-top:22px }
+  .masthead { background:linear-gradient(#06112b,#0c1a46) }
+  .masthead header .wrap { gap:12px; height:66px }
+  .masthead header .account { margin-left:auto }
+  .mobile-nav { order:3; display:grid; place-items:center; margin-right:-9px; height:44px; width:44px }
+  .masthead nav { display:none; position:absolute; inset:100% 0 auto; padding:10px 6% 20px; background:#07112cf7; box-shadow:0 24px 40px #02081b44 }
+  .masthead nav[data-open=true] { display:grid; gap:0 }
+  .masthead nav a { font-size:16px; padding:14px 0 }
+  .marketing a[aria-label] svg { width:103px }
+  .intro { min-height:0; padding-bottom:clamp(303px,67vw,430px) }
+  .hero-copy { width:100%; padding:42px 0 0 }
+  .intro h1 { font-size:clamp(45px,13.5vw,78px); line-height:1 }
+  .intro p { margin:21px 0 24px; width:100%; font-size:17px; max-width:39ch }
+  .airwaves { top:auto; width:clamp(690px,152vw,960px); height:auto; aspect-ratio:2; left:66%; bottom:0; mask-image:linear-gradient(transparent,#000 29%) }
+  .masthead::after { background:linear-gradient(0deg,var(--night),transparent 17%) }
+  .platform-line { margin-top:28px; gap:12px; font-size:13px; justify-content:space-between; max-width:370px }
+  .platform-line span { gap:6px }
+  .platform-line svg { width:16px; height:16px }
+  .tour { padding-top:18px }
+  .tour-head,.tour-caption,.closing { flex-direction:column; align-items:start; gap:14px }
+  .tour-caption { margin-top:20px; gap:6px }
+  .tour-head { margin-bottom:20px }
+  .tour-head>div { width:100%; gap:12px; justify-content:space-between }
+  .tour-head button svg { display:none }
+  .tour-head button { min-height:44px }
+  .marketing .capture { border-radius:9px }
+  .marketing .capture svg { width:31px; height:31px; padding:7px; bottom:8px; right:8px }
+  .tour dialog { width:96vw; overflow:auto; overscroll-behavior:contain }
+  .tour dialog img { max-width:none; width:1050px; max-height:none }
+  .desktop-story .wrap,.editorial { grid-template-columns:minmax(0,1fr); gap:36px }
   .desktop-copy p { min-height:0 }
-  .marketing footer { gap:16px; flex-wrap:wrap }
-  .marketing footer a[aria-label] svg { width:84px }
+  .app-options { margin:22px 0 16px }
+  .app-photo { width:min(80%,310px) }
+  .marketing h2 br { display:none }
   .marketing summary { font-size:16px }
+  .marketing footer { gap:16px; flex-wrap:wrap; font-size:13px }
+  .marketing footer a[aria-label] svg { width:82px }
+}
+@media(max-width:385px){
+  .hero-actions { gap:13px }
+  .hero-actions :is(.start,.text-link) { font-size:13px; gap:6px }
+  .hero-actions .start { padding-inline:11px }
+  .platform-line { font-size:11px; gap:5px }
+  .platform-line span { gap:4px }
+  .tour-head button { font-size:13px }
+  .marketing footer { gap:11px }
 }

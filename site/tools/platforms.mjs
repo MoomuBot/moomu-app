@@ -144,6 +144,24 @@ try {
   await page.getByRole('heading', { name: 'Analytics', exact: true }).waitFor();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('link', { name: 'Product', exact: true }).click();
+  await page.waitForURL('**/#tools');
+  const tour = page.getByRole('group', { name: 'Choose dashboard screenshot' });
+  for (const name of ['Home', 'Chat bot', 'Alerts', 'Analytics']) {
+    await tour.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Enlarge Moomu ' + name + ' screenshot' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await dialog.locator('img').evaluate(img => img.decode());
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  await page.getByRole('combobox', { name: 'Moving from' }).selectOption('nightbot');
+  await page.getByRole('link', { name: 'Review import options' }).click();
+  await page.getByRole('radio', { name: /Nightbot/, checked: true }).waitFor();
+  console.log('Landing page mobile navigation, tour and import handoff passed');
+  await visit('/');
   await page.getByRole('button', { name: 'Moomu Control', exact: true }).click();
   await page.getByRole('button', { name: 'Enlarge Moomu Control screenshot' }).click();
   await page.getByRole('dialog').waitFor();

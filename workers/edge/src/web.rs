@@ -57,6 +57,31 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "text/css; charset=utf-8",
             asset_cache,
         ),
+        "/assets/broadcast.webp" => (
+            web_file!("assets/broadcast.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/tour-overview.webp" => (
+            web_file!("assets/tour-overview.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/tour-alerts.webp" => (
+            web_file!("assets/tour-alerts.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/tour-commands.webp" => (
+            web_file!("assets/tour-commands.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/tour-analytics.webp" => (
+            web_file!("assets/tour-analytics.webp"),
+            "image/webp",
+            asset_cache,
+        ),
         "/assets/dusk.webp" => (web_file!("assets/dusk.webp"), "image/webp", asset_cache),
         "/assets/moomu-glass.webp" => (
             web_file!("assets/moomu-glass.webp"),
