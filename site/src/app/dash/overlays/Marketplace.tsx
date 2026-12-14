@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowRight, ArrowUpRight, Bookmark, Check, ChevronLeft, ChevronRight, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bookmark, Check, ChevronLeft, ChevronRight, Download, RotateCcw, Search, X } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
 import { A, go, useQuery } from '@/app/router';
 import { useChannel } from '../channel';
@@ -8,6 +8,7 @@ import { useOverlays, type Store } from './data';
 import { artwork, collections, latestEvents, makeDesign, parts, type Collection, type Part } from './catalog';
 import { EVENTS, freeName, MAX_ITEMS, newId, type Overlay } from './model';
 import { Stage, type StageHandle } from './Stage';
+import { downloadPack } from './download';
 import './marketplace.css';
 
 type Library = { store: Store; editable: boolean; channel: string };
@@ -35,6 +36,7 @@ export function PublicMarketplace({signedIn}: {signedIn:boolean}) {
       <A href="/app/marketplace">{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight/></A>
     </header>
     <h1>Marketplace</h1>
+    <p>Free stream designs for Moomu, StreamElements and OBS. Download without an account.</p>
     <Catalog signedIn={signedIn}/>
   </main>;
 }
@@ -179,6 +181,9 @@ function Details({set,item,library,signedIn,initialColor,close}:{
     const include = q.get('include')?.split('-');
     return new Set(parts.filter(p=>include ? include.includes(p.id) : !item || item===p).map(p=>p.id));
   });
+  const pieces = parts.filter(p=>selected.has(p.id));
+  const formats = [pieces.some(p=>p.id!=='screen') && 'StreamElements custom widgets',
+    selected.has('screen') && 'a local OBS screen'].filter(Boolean).join(' and ');
   const adding = parts.filter(p=>selected.has(p.id) && !owned(p));
   const [submitted,submit] = useState(false);
   const [track,setTrack] = useState(Object.keys(latestEvents).find(id=>id===q.get('track')) ?? 'follow');
@@ -258,21 +263,26 @@ function Details({set,item,library,signedIn,initialColor,close}:{
           <h3>Accent</h3>
           <div className="market-colors">{set.colors.map(c=><button key={c} aria-pressed={color===c} style={{'--swatch':c} as CSSProperties}
             aria-label={'Accent '+c} onClick={()=>tint(c)}>{color===c && <Check/>}</button>)}</div>
-          <p>Works with OBS and Meld Studio. Your active alert and browser sources stay unchanged.</p>
-          {!library ? selected.size ? <A className="market-action" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
-            {signedIn ? 'Continue in dashboard' : 'Sign in to add'} <ArrowRight/></A> : <button className="market-action" disabled>Select designs to add</button>
+          {!library ? <>
+            <p>{formats ? 'Includes '+formats+'. Setup guide inside.' : 'Choose at least one piece to download.'}</p>
+            <button className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces,color,track)}><Download/> Download free ZIP</button>
+            {selected.size>0 && <A className="market-alt" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
+              {signedIn ? 'Continue in dashboard' : 'Sign in to add to Moomu'} <ArrowRight/></A>}
+          </>
           : !library.editable ? <p>Only owners and editors can add designs.</p>
           : store?.status==='error' && !submitted ? <p role="alert">A previous edit hasn’t saved. Retry that edit before adding designs.</p>
           : store?.error || store?.status==='error' ? <div role="alert">
             <p>Couldn’t confirm your library. Reload to check your designs.</p>
             <button className="market-action" onClick={()=>store.reload()}>Reload library</button></div>
           : done ? <p role="status">Added to {library.channel}. Choose Edit to customize or set up a browser source.</p>
-          : <>{full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}
+          : <><p>Works with OBS and Meld Studio. Your active alert and browser sources stay unchanged.</p>
+            {full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}
             <button className="market-action" disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
               {!store?.list ? 'Loading library…' : store.status==='saving' ? 'Saving…' : !adding.length ?
                 (parts.every(owned) ? 'In your library' : 'Select designs to add') :
                 'Add '+adding.length+(adding.length===1?' design':' designs')+' to library'}
             </button></>}
+          {library && <A className="market-alt" href={next.replace('/app/marketplace','/marketplace')}>Get standalone files <ArrowUpRight/></A>}
         </section>
       </div>
     </div>

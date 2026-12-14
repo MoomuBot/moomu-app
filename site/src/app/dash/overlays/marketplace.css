@@ -4,6 +4,7 @@
 .public-market>header a:first-child svg { width:115px }
 .public-market>header a:last-child svg,.market svg { width:17px; height:17px; flex:none }
 .public-market h1 { margin:36px 0 24px; font-size:clamp(29px,3.5vw,46px); line-height:1.06; letter-spacing:-.055em; font-weight:580 }
+.public-market>p { color:var(--muted-foreground); margin:-9px 0 24px; line-height:1.55; font-size:15px }
 .market { font-size:14px; line-height:1.45; min-width:0; container-type:inline-size }
 .market :is(button,a,select,summary,input[type=checkbox]) { cursor:pointer }
 .market :is(button,a,select,input):focus-visible { outline:2px solid var(--brand-ink); outline-offset:3px }
@@ -75,6 +76,8 @@ dialog.market-details { margin:auto; width:min(1080px,94vw); max-height:94dvh; b
 .market-colors button[aria-pressed=true] { box-shadow:0 0 0 1.5px var(--foreground) }
 .market-action { margin-top:16px; background:var(--foreground); color:var(--card); width:100%; min-height:46px }
 .market-action:disabled { opacity:.5; cursor:default }
+.market-alt { display:flex; justify-content:center; align-items:center; gap:7px; min-height:44px; margin-top:4px; font-size:13px; font-weight:550; color:var(--brand-ink) }
+.market-alt:hover { text-decoration:underline }
 .demo-tools { flex-wrap:wrap; margin:12px 0 16px }
 .demo-tools :is(button,select) { border-radius:7px; min-height:40px; background:var(--muted); padding:0 10px; min-width:0; font-size:13px; max-width:100% }
 .demo-tools select:last-child { margin-left:auto }

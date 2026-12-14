@@ -1,5 +1,7 @@
 // npm run build:site, then BROWSER_CHANNEL=msedge node site/tools/marketplace.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 import { answer } from './fixtures.mjs';
 
@@ -45,6 +47,11 @@ try {
   const click = name=>page.getByRole('button',{name,exact:true}).click();
   const modal=page.getByRole('dialog');
   const widget=modal.frameLocator('iframe');
+  async function download() {
+    const [file] = await Promise.all([page.waitForEvent('download'),click('Download free ZIP')]);
+    const zip = unzipSync(readFileSync(await file.path()));
+    return Object.fromEntries(Object.entries(zip).map(([k,v])=>[k,strFromU8(v)]));
+  }
   const checkWidth=async()=>{
     assert.ok(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open]')].every(el=>el.scrollWidth<=el.clientWidth+1)));
   };
@@ -66,13 +73,56 @@ try {
   await search.fill('bloom');
   assert.equal(await page.locator('.market-card').count(),4);
   await search.fill('');
+  const external = await browser.newPage();
+  external.setDefaultTimeout(2500);
+  external.on('pageerror',e=>errors.push(e.message));
+  await external.route('**/*',r=>r.abort());
   for(const name of ['Prism','Apex','Bloom']) {
+    await visit('/marketplace?set='+name.toLowerCase());
+    await modal.getByText('Download free ZIP').waitFor();
+    const files = await download();
+    assert.equal(Object.keys(files).length,14);
+    assert.ok(files['README.txt'].includes('StreamElements'));
+    await external.goto('about:blank');
+    await external.setContent(files['OBS/'+name+' screen.html']);
+    await external.getByText('Starting soon').waitFor();
+    for(const part of ['Alerts','Chat','Latest supporter']) {
+      const src = 'StreamElements/'+name+' '+part+'/';
+      const fields = JSON.parse(files[src+'FIELDS.json']);
+      await external.goto('about:blank');
+      await external.setContent('<style>'+files[src+'CSS.txt']+'</style>'+files[src+'HTML.txt']);
+      await external.addScriptTag({content:files[src+'JS.txt']});
+      await external.evaluate(data=>{
+        window.dispatchEvent(new CustomEvent('onWidgetLoad',{detail:{fieldData:data}}));
+      },Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value])));
+      const send = (listener,event)=>external.evaluate(detail=>{
+        window.dispatchEvent(new CustomEvent('onEventReceived',{detail}));
+      },{listener,event});
+      if(part==='Chat'){
+        await send('message',{data:{displayName:'Maple',text:'<b>hey</b>',msgId:'one',userId:'a'}});
+        await external.getByText('<b>hey</b>').waitFor();
+        await send('delete-message',{msgId:'one'});
+        assert.equal(await external.locator('article').count(),0);
+      } else {
+        await send('follower-latest',{name:'Maple'});
+        await external.getByText('Maple',{exact:true}).waitFor();
+        if(part==='Alerts'){
+          await send('raid-latest',{name:'Lotus',amount:42});
+          await send('event:skip',{});
+          await external.getByText('Lotus').waitFor();
+          await external.getByText('42 viewers').waitFor();
+        }
+      }
+    }
+    await click('Close preview');
     for(const [part,text] of [['Alerts','Pebble'],['Chat','Saffron'],['Stream screen','Starting soon'],['Latest supporter','Pebble']]) {
       await click('Preview '+name+' '+part);
       await widget.getByText(text,{exact:true}).first().waitFor();
       await click('Close preview');
     }
   }
+  await external.close();
+  console.log('Three standalone OBS screens and nine exported widgets passed simulated StreamElements events');
   await click('View collection');
   await click('Accent #86f4dc');
   await modal.getByLabel('Include Chat').uncheck();
@@ -86,6 +136,12 @@ try {
   await click('Latest supporter');
   await modal.getByLabel('Preview event').selectOption('tip');
   await widget.getByText('Marlo').waitFor();
+  const pack=await download();
+  assert.equal(Object.keys(pack).length,10);
+  assert.ok(!JSON.stringify(pack).includes('data:image'));
+  const prefs=JSON.parse(pack['StreamElements/Prism Latest supporter/FIELDS.json']);
+  assert.equal(prefs.track.value,'tip');
+  assert.equal(prefs.accent.value,'#86f4dc');
   const href=await modal.getByRole('link',{name:/Sign in to add/}).getAttribute('href');
   const next = new URL(href,origin).searchParams.get('next');
   assert.match(next,/^\/app\/marketplace\?[A-Za-z0-9?=&_-]+$/);

@@ -10,11 +10,20 @@ The first release tests one question. Can someone find a design that fits their 
 
 These examples give us design patterns. They do not establish demand for paid products or third-party listings. All launch items are free Moomu designs. There is no checkout or seller upload path.
 
+## Standalone downloads
+
+The public preview offers a ZIP without sign-in. The export uses the original catalog entries, chosen accent and label type. It never reads the channel library. A local scene screenshot stays outside both the ZIP and the sandbox. The dashboard links back to this public flow.
+
+- The intro screen is one standalone HTML file for the [OBS local browser source](https://obsproject.com/kb/browser-source). Refreshing the source restarts the optional timer.
+- Alerts, chat and labels are [StreamElements custom widgets](https://docs.streamelements.com/overlays/custom-widget). A small adapter translates [documented widget events](https://docs.streamelements.com/overlays/events) into the inputs used by the Moomu designs. Live events need the connected service. Exports contain no audio files. Platform event coverage can differ.
+
+Verify each archive in a real broadcast setup before advertising compatibility as tested. Ask independent buyers which software they use and whether they could reach a working preview from the downloaded files. Validate actual purchase intent separately. Free downloads alone cannot tell us what buyers will pay.
+
 ## What to try
 
 1. Browse /marketplace without signing in. Search, filter by type, or bookmark a design in this browser.
 2. Open an alert. Try a raid or a sub. Choose an accent and use **Try my scene** with a screenshot. That image stays in the page, behind the sandboxed widget. Installed size shows placement on a 16:9 canvas. The screenshot is discarded when the preview closes.
-3. Choose pieces and continue to /app/marketplace. Sign-in carries the collection, selection, accent and supporter type. Adding designs requires owner or editor access and available library slots.
+3. Download the selected pieces or continue to /app/marketplace. Sign-in carries the collection, selection, accent and supporter type. Adding designs requires owner or editor access and available library slots.
 4. Open **Edit** after the server confirms the save. Alerts use the channel’s event settings. Choose **Use for alerts** to switch the live design. An overlay gets its own browser source for OBS or Meld Studio.
 5. In either editor, use **Events** for sounds. A specific event sound wins over an overlay default. Imported widget audio is a fallback. Choose **Listen on replay** to hear the local preview.
 
