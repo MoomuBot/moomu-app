@@ -15,31 +15,41 @@
 .marketing .start:hover { background:#d9e3ff }
 .marketing .start svg,.marketing .text-link svg { width:17px }
 .marketing .text-link:hover,.marketing .account:hover,.marketing nav a:hover,.marketing footer a:hover,.marketing summary:hover { color:var(--accent-light) }
-.masthead { isolation:isolate; position:relative; overflow:hidden; background:linear-gradient(#030407 72%,var(--night)) }
+.masthead { isolation:isolate; position:relative; overflow:hidden; background:linear-gradient(#030407 87%,var(--night)) }
 .glass-mark {
   position:absolute; width:52%; right:-3%; top:48%; transform:translateY(-50%);
-  aspect-ratio:1; pointer-events:none; mix-blend-mode:screen;
+  aspect-ratio:1; pointer-events:none;
   --mark:url('/assets/moomu-glass.webp');
 }
-.glass-mark::before,.glass-mark::after { content:''; position:absolute; z-index:-1; pointer-events:none }
-.glass-mark::before { inset:-27%; background:radial-gradient(ellipse 46% 39% at 50% 53%,#1b3bdf69,#0a23b421 65%,transparent) }
-.glass-mark::after { inset:84% -27% -7%;
+.glass-mark::after { content:''; position:absolute; inset:84% -27% -7%; z-index:-1;
   background:radial-gradient(ellipse 31% 9% at 50% 48%,#749cff4d,transparent),
     radial-gradient(ellipse 39% 33% at 51% 53%,#153bf648,transparent),
     radial-gradient(ellipse 47% 4% at 57% 48%,#386aff33,transparent);
   transform:rotate(-2deg) }
-.glass-light { isolation:isolate; mix-blend-mode:screen }
-.glass-light img { width:100%; height:auto }
-.glass-specular,.glass-specular::after { position:absolute; inset:0; mix-blend-mode:overlay }
-.glass-specular {
-  pointer-events:none;
-  background:linear-gradient(124deg,transparent 39%,#a9d7ff45 45%,#fff9 50%,#94c6ff38 54%,transparent 58%);
-  background-size:360% 100%; background-position:100% 50%;
+/* Paint the glow and artwork together once so floating doesn't blend the
+   entire moving layer against the page. The img prioritizes the same URL. */
+.glass-light {
+  position:relative; isolation:isolate; overflow:hidden;
+  background:radial-gradient(ellipse 50% 43% at 50% 47%,#0d2071,#070f2e 68%,#030407),
+    var(--mark) center/cover;
+  background-blend-mode:screen;
+  clip-path:inset(1px 1px 10%);
 }
-.glass-specular::after { content:''; background:radial-gradient(circle 175px at var(--spot-x,50%) var(--spot-y,50%),#daeaffae,transparent); opacity:0; transition:opacity .45s }
-.glass-mark[data-lit] .glass-specular::after { opacity:1 }
+.glass-light img { display:block; width:100%; height:auto; opacity:0 }
+/* Move prepainted light layers over the glass. Animating gradient stops or
+   background-position would repaint the full image every frame. */
+.glass-light::after,.glass-spot { position:absolute; mix-blend-mode:overlay }
+.glass-light::after {
+  content:''; inset:0; transform:translate3d(-110%,0,0);
+  background:linear-gradient(124deg,transparent 28%,#a9d7ff45 40%,#fff9 50%,#94c6ff38 58%,transparent 68%);
+}
+.glass-spot {
+  left:0; top:0; width:350px; height:350px; margin:-175px;
+  background:radial-gradient(closest-side,#daeaffae,transparent); opacity:0;
+}
+.glass-mark[data-lit] .glass-spot { opacity:1; will-change:transform }
 .glass-reflection { mix-blend-mode:screen; position:absolute; top:91%; left:0; width:100%; height:22%; overflow:hidden; mask-image:linear-gradient(transparent,#000a 23%,transparent 75%) }
-.glass-reflection::before { content:''; position:absolute; inset:0; background:var(--mark) center/100% 100%; transform:scaleY(-1); filter:blur(6px); mix-blend-mode:screen }
+.glass-reflection::before { content:''; position:absolute; inset:0; background:var(--mark) center/100% 100%; transform:scaleY(-1); filter:blur(6px) }
 .masthead header { position:relative; z-index:2 }
 .masthead header .wrap,.masthead nav,.marketing footer,.hero-actions,.platform-line,.tour-head,.tour-head>div,.tour-caption,.app-options,.marketing summary,.closing { display:flex; align-items:center }
 .masthead header .wrap { height:88px; justify-content:space-between }
@@ -58,10 +68,21 @@
 .platform-line svg path[fill] { fill:#0d152c }
 .platform-line svg { height:19px; width:19px; color:inherit }
 @media(prefers-reduced-motion:no-preference){
-  .glass-mark[data-visible] .glass-specular { animation:glass-sweep 11s ease-in-out infinite }
-  @keyframes glass-sweep { 0%,12% { background-position:100% 50% } 54%,100% { background-position:0 50% } }
-  .glass-mark[data-visible] .glass-light { animation:glass-float 8s ease-in-out infinite }
-  @keyframes glass-float { 50% { transform:translateY(-1.6%) } }
+  .glass-spot { transition:opacity .3s }
+  .glass-mark[data-visible] .glass-light::after { animation:glass-sweep 11s ease-in-out infinite }
+  @keyframes glass-sweep {
+    0%,12% { transform:translate3d(-110%,0,0) }
+    54%,100% { transform:translate3d(110%,0,0) }
+  }
+  .glass-mark { --lift:-15px }
+  .glass-mark[data-visible] .glass-light {
+    animation:glass-float 6.8s cubic-bezier(.37,0,.63,1) infinite;
+    will-change:transform;
+  }
+  @keyframes glass-float {
+    0%,100% { transform:translate3d(0,0,0) }
+    50% { transform:translate3d(0,var(--lift),0) }
+  }
 }
 .marketing main { overflow:clip }
 .tour { padding:36px 0 clamp(72px,8vw,130px) }
@@ -145,7 +166,7 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .masthead nav a { font-size:16px; padding:14px 0 }
   .marketing a[aria-label] svg { width:103px }
   .intro { min-height:0; flex-direction:column; padding:0 0 35px }
-  .glass-mark { position:relative; width:min(80vw,360px); top:auto; right:auto; transform:none; margin:0 auto 24px }
+  .glass-mark { --lift:-10px; position:relative; width:min(80vw,360px); top:auto; right:auto; transform:none; margin:0 auto 24px }
   .glass-reflection { height:20%; opacity:.72 }
   .hero-copy { width:100%; padding:0; text-align:center }
   .hero-actions { justify-content:center }

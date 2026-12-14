@@ -105,28 +105,59 @@ function Desktop() {
 
 function GlassMark() {
   const stage = useRef<HTMLDivElement>(null);
+  const highlight = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const glass = stage.current!;
     const hero = glass.closest<HTMLElement>('.masthead')!;
-    const visibility = new IntersectionObserver(([entry]) => glass.toggleAttribute('data-visible', entry.isIntersecting));
-    visibility.observe(glass);
+    const spot = highlight.current!;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0, previous = 0;
+    let x = 0, y = 0, targetX = 0, targetY = 0;
+    let pending: PointerEvent | undefined;
+
+    const follow = (now: number) => {
+      frame = 0;
+      if (pending) {
+        const box = glass.getBoundingClientRect();
+        targetX = Math.min(box.width, Math.max(0, pending.clientX - box.left));
+        targetY = Math.min(box.height, Math.max(0, pending.clientY - box.top));
+        pending = undefined;
+      }
+      // Keep the same settling time on 60 Hz and high-refresh displays.
+      const amount = previous ? 1 - Math.exp(-Math.max(0, now - previous) / 75) : 1;
+      previous = now;
+      x += (targetX - x) * amount;
+      y += (targetY - y) * amount;
+      spot.style.transform = `translate3d(${x}px,${y}px,0)`;
+      if (Math.abs(targetX - x) + Math.abs(targetY - y) > 0.1) frame = requestAnimationFrame(follow);
+    };
     const move = (event: PointerEvent) => {
       if (motion.matches || event.pointerType !== 'mouse') return;
-      const bounds = glass.getBoundingClientRect();
-      const x = (event.clientX - bounds.left) / bounds.width;
-      const y = (event.clientY - bounds.top) / bounds.height;
-      glass.style.setProperty('--spot-x', `${Math.min(100, Math.max(0, x * 100))}%`);
-      glass.style.setProperty('--spot-y', `${Math.min(100, Math.max(0, y * 100))}%`);
-      glass.toggleAttribute('data-lit', true);
+      pending = event;
+      if (!frame) {
+        if (previous) previous = performance.now();
+        frame = requestAnimationFrame(follow);
+      }
+      if (!glass.hasAttribute('data-lit')) glass.setAttribute('data-lit', '');
     };
-    const dim = () => glass.removeAttribute('data-lit');
+    const dim = () => {
+      cancelAnimationFrame(frame);
+      frame = previous = 0;
+      pending = undefined;
+      glass.removeAttribute('data-lit');
+    };
+    const visibility = new IntersectionObserver(([entry]) => {
+      glass.toggleAttribute('data-visible', entry.isIntersecting);
+      if (!entry.isIntersecting) dim();
+    });
+    visibility.observe(glass);
     const onMotion = () => { if (motion.matches) dim(); };
     hero.addEventListener('pointermove', move);
     hero.addEventListener('pointerleave', dim);
     motion.addEventListener('change', onMotion);
     return () => {
       visibility.disconnect();
+      dim();
       hero.removeEventListener('pointermove', move);
       hero.removeEventListener('pointerleave', dim);
       motion.removeEventListener('change', onMotion);
@@ -136,7 +167,7 @@ function GlassMark() {
     <div className="glass-mark" aria-hidden="true" ref={stage}>
       <div className="glass-light">
         <img src="/assets/moomu-glass.webp" width="1254" height="1254" alt="" fetchPriority="high" />
-        <div className="glass-specular" />
+        <div ref={highlight} className="glass-spot" />
       </div>
       <div className="glass-reflection" />
     </div>
