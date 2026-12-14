@@ -1,4 +1,4 @@
-//! Public card metadata and optional per-piece code. Settings are rendered
+//! Public card metadata and seller code for every piece. Settings are rendered
 //! by the dashboard outside the widget sandbox and need their own validation.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,8 +14,7 @@ pub struct Product {
     pub description: String,
     pub parts: Vec<String>,
     pub price_cents: u32,
-    pub creative: Creative,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     pub sources: BTreeMap<String, Source>,
 }
 
@@ -117,30 +116,12 @@ impl Source {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Creative {
-    layout: String,
-    accent: String,
-    ink: String,
-    surface: String,
-    font: String,
-    motion: String,
-    motif: String,
-}
-
 pub fn valid_text(text: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&text.chars().count())
         && !text.chars().any(|c| {
             c.is_control()
                 || matches!(c, '<' | '>' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
-}
-
-fn color(value: &str) -> bool {
-    value.len() == 7
-        && value.starts_with('#')
-        && value.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
 }
 
 impl Product {
@@ -176,22 +157,14 @@ impl Product {
         if self.price_cents != 0 && !(500..=15000).contains(&self.price_cents) {
             return Err("Choose Free or set a price from $5 to $150 USD.");
         }
-        for (part, source) in &self.sources {
-            if !self.parts.contains(part) {
-                return Err("Only add code for a piece included in this design.");
-            }
-            source.validate(part)?;
+        if self.sources.len() != self.parts.len() {
+            return Err("Include your own code for every selected piece.");
         }
-        let c = &self.creative;
-        if !matches!(c.layout.as_str(), "ribbon" | "folio" | "orbit")
-            || !matches!(c.font.as_str(), "sans" | "serif" | "mono")
-            || !matches!(c.motion.as_str(), "rise" | "slide" | "fade" | "still")
-            || !matches!(c.motif.as_str(), "star" | "wave" | "diamond" | "none")
-            || !color(&c.ink)
-            || !color(&c.surface)
-            || !color(&c.accent)
-        {
-            return Err("Choose a supported design and use six-digit hex colors.");
+        for part in &self.parts {
+            self.sources
+                .get(part)
+                .ok_or("Include your own code for every selected piece.")?
+                .validate(part)?;
         }
         Ok(())
     }
@@ -203,9 +176,8 @@ mod tests {
     use serde_json::json;
     fn product() -> serde_json::Value {
         json!({"seller":"Studio A","title":"Field notes","description":"An editorial set",
-            "parts":["alert","chat"],"priceCents":1250,"creative":{
-            "layout":"folio","font":"mono","motion":"rise","motif":"star",
-            "accent":"#adcBED","ink":"#111111","surface":"#ffffff"}})
+            "parts":["alert","chat"],"priceCents":1250,
+            "sources":{"alert":source(),"chat":source()}})
     }
 
     fn source() -> Value {
@@ -219,11 +191,15 @@ mod tests {
     #[test]
     fn custom_pieces_belong_to_the_product_and_use_a_supported_format() {
         let mut p = product();
+        p.as_object_mut().unwrap().remove("sources");
+        assert!(!valid(p.clone()));
         p["sources"] = json!({});
-        let saved =
-            serde_json::to_value(serde_json::from_value::<Product>(p.clone()).unwrap()).unwrap();
-        assert!(saved.get("sources").is_none());
+        assert!(!valid(p.clone()));
         p["sources"]["alert"] = source();
+        assert!(!valid(p.clone()));
+        let mut wrong_piece = p.clone();
+        wrong_piece["sources"]["screen"] = source();
+        assert!(!valid(wrong_piece));
         p["sources"]["chat"] = source();
         p["sources"]["chat"]["format"] = json!("streamelements");
         assert!(valid(p.clone()));
@@ -238,6 +214,7 @@ mod tests {
             p["sources"]["screen"]["format"] = json!(format);
             assert!(!valid(p.clone()));
         }
+        p["parts"] = json!(["alert"]);
         p["sources"] = json!({"alert":source()});
         p["sources"]["alert"]["html"] = json!("   ");
         assert!(!valid(p.clone()));
@@ -260,7 +237,6 @@ mod tests {
     #[test]
     fn settings_cannot_inject_prototype_keys_or_invalid_dashboard_controls() {
         let mut p = product();
-        p["sources"] = json!({"alert":source()});
         for text in [
             "",
             "{}",
@@ -302,6 +278,7 @@ mod tests {
         assert!(valid(product()));
         for bad in [
             json!({"code":"alert(1)"}),
+            json!({"creative":{}}),
             json!({"seller":"Moomu support"}),
             json!({"parts":["screen","screen"]}),
             json!({"parts":["js"]}),
@@ -313,11 +290,6 @@ mod tests {
             p.as_object_mut()
                 .unwrap()
                 .extend(bad.as_object().unwrap().clone());
-            assert!(!valid(p));
-        }
-        for field in ["layout", "accent", "ink", "font", "motion", "motif", "css"] {
-            let mut p = product();
-            p["creative"][field] = json!("url(https://invalid)");
             assert!(!valid(p));
         }
     }

@@ -16,7 +16,8 @@ struct Edit {
     product: Option<Product>,
     note: Option<String>,
     rights: Option<bool>,
-    code_reviewed: Option<bool>,
+    #[serde(default)]
+    code_reviewed: bool,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -149,7 +150,7 @@ pub(crate) async fn handle(mut req: Request, env: &Env, op: &str) -> Result<Resp
                 body["revision"] = json!(edit.revision);
             }
             if op == "approve" {
-                body["codeReviewed"] = json!(edit.code_reviewed == Some(true));
+                body["codeReviewed"] = json!(edit.code_reviewed);
             }
             if op == "save" {
                 let Some(mut product) = edit.product else {

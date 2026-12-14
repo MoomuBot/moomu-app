@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Plus, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Plus, RotateCcw } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
 import { A, go } from '@/app/router';
-import { art, Cover, Demo } from './Marketplace';
-import { SellerCode, sourceIssue } from './SellerCode';
+import { Demo } from './Marketplace';
+import { SellerCode, sourceIssue, emptySource } from './SellerCode';
 import { parts, type Part } from './catalog';
-import type { Creative } from './creatorDesign';
 import { asCollection, market, money, usage, type Listing, type Product, type Sale, type Source, type Studio } from './marketClient';
 import './seller.css';
 
 const initial:Product = {
-  title:'',seller:'',description:'',priceCents:0,parts:parts.map(p=>p.id),
-  creative:{layout:'orbit',font:'sans',motion:'rise',motif:'star',accent:'#98caff',ink:'#ffffff',surface:'#101628'},
+  title:'',seller:'',description:'',priceCents:0,parts:[],sources:{},
 };
 const labels = {draft:'Draft',pending:'In review',changes:'Changes requested',live:'Published',archived:'Unpublished',removed:'Removed'};
 const shopPath = (id:string)=>'/marketplace?shop='+id;
@@ -63,90 +61,31 @@ function Pricing() {
   </section>;
 }
 
-function Preview({product,editable,change,selection,pick,running,restart,problem}:{product:Product;editable?:boolean;change?:(p:Product)=>void;
-  selection?:Part;pick?:(p:Part)=>void;running?:boolean;restart?:number;problem?:(msg:string)=>void}) {
-  const [local,choose] = useState<Part>(parts[0]);
-  const piece=selection ?? local;
-  const setPiece=pick ?? choose;
-  const [replay,repeat] = useState(0);
-  const options = parts.filter(p=>product.parts.includes(p.id));
-  const part = options.includes(piece) ? piece : options[0];
-  const custom = product.sources?.[part.id];
-  const set = useMemo(()=>asCollection({id:'sample',revision:0,sellerId:'',product:{...initial,creative:product.creative,sources:product.sources}}),[product.creative,product.sources]);
-  return <div className="seller-preview market">
-    <div data-art="sample" style={art(set)}>
-      {custom && !running ? <div className="seller-hold"><h3>{part.name}</h3><span>Use Run preview to test the code.</span></div>
-        : <Demo set={set} part={part} key={part.id+replay+'-'+restart} detail onProblem={problem}/>}
-    </div>
-    <div className="seller-tabs" role="group" aria-label="Preview piece">
-      {options.map(p=><button key={p.id} aria-pressed={part===p} onClick={()=>setPiece(p)}>{p.name}</button>)}
-      {(!custom || running) && <button aria-label="Replay design" onClick={()=>repeat(replay+1)}><RotateCcw/></button>}
-    </div>
-    {editable && <div className="seller-includes"><h3>Included in the set</h3>
-      <div>{parts.map(p=>{
-        const on=product.parts.includes(p.id);
-        return <label key={p.id}><input type="checkbox" checked={on} disabled={on && options.length===1} onChange={()=>{
-          if (on && product.sources?.[p.id] && !confirm('Remove '+p.name+' and its custom code from this set?')) return;
-          const ids = on ? product.parts.filter(id=>id!==p.id) : [...product.parts,p.id];
-          const sources = {...product.sources};
-          if (on) delete sources[p.id];
-          change?.({...product,parts:ids,sources:Object.keys(sources).length ? sources : undefined});
-          if (!on) setPiece(p);
-        }}/>{p.name}</label>;
-      })}</div>
-    </div>}
-  </div>;
-}
-
 function Invitation({start}:{start?:()=>void}) {
-  const [example,show] = useState(initial);
-  return <>
-    <section className="seller-invitation">
-      <div>
-        <h2>Design a set.<br/>Share it anywhere.</h2>
-        <p>Pair alerts with chat, a starting screen or a supporter label. Streamers can add your set to Moomu or download it for StreamElements and OBS.</p>
-        {start ? <button className="seller-primary" onClick={start}>Create your first set <ArrowRight/></button>
-          : <A className="seller-primary" href={studioPath}>Open seller studio <ArrowRight/></A>}
-        <p className="seller-fine">Bring your own HTML, CSS and JavaScript, import a StreamElements widget or start with a layout.</p>
-      </div>
-      <div>
-        <Preview product={example}/>
-        <div className="seller-looks">{(['orbit','folio','ribbon'] as const).map((layout,i)=>
-          <button key={layout} aria-pressed={example.creative.layout===layout} onClick={()=>show({...example,creative:{...initial.creative,
-            layout,accent:['#98caff','#ffbc90','#d3ff69'][i],font:i===1?'serif':i===2?'mono':'sans',motif:i===0?'star':i===1?'diamond':'wave'}})}>
-            <i style={{background:['#98caff','#ffbc90','#d3ff69'][i]}}/>{layout[0].toUpperCase()+layout.slice(1)}</button>)}</div>
-      </div>
-    </section>
-    <Pricing/>
-  </>;
+  return <section className="seller-invitation">
+    <p>Publish your own alerts and overlays. Import HTML, CSS, JavaScript and field settings or write them in the studio.</p>
+    {start ? <button className="seller-primary" onClick={start}><Plus/> New set</button>
+      : <A className="seller-primary" href={studioPath}>Open seller studio <ArrowRight/></A>}
+  </section>;
 }
 export function SellerIntro({signedIn}:{signedIn:boolean}) {
   return <Shell><h1>Sell on Moomu</h1>
     <Invitation start={signedIn ? ()=>go(studioPath) : undefined}/>
+    <Pricing/>
   </Shell>;
 }
 
-function Appearance({value,change}:{value:Creative;change:(v:Creative)=>void}) {
-  const choices = {
-    layout:['ribbon','folio','orbit'],font:['sans','serif','mono'],
-    motif:['star','wave','diamond','none'],motion:['rise','slide','fade','still'],
-  };
-  const colors = {accent:'Accent',ink:'Text',surface:'Surface'};
-  return <>
-    <div className="seller-choices">{(Object.keys(choices) as (keyof typeof choices)[]).map(key=>
-      <label key={key}>{key}<select value={value[key]} onChange={e=>change({...value,[key]:e.target.value})}>
-        {choices[key].map(x=><option key={x} value={x}>{x[0].toUpperCase()+x.slice(1)}</option>)}
-      </select></label>)}</div>
-    <div className="seller-palette">{(Object.keys(colors) as (keyof typeof colors)[]).map(key=>
-      <label key={key}><input type="color" value={value[key]} onChange={e=>change({...value,[key]:e.target.value})}/>
-        <span>{colors[key]}<small>{value[key]}</small></span></label>)}</div>
-  </>;
+function draft(row?:Listing,byline=''):Product {
+  if (!row) return {...initial,seller:byline};
+  const {title,seller,description,priceCents,parts:ids,sources} = row.product;
+  return {title,seller,description,priceCents,parts:ids,
+    sources:Object.fromEntries(ids.map(id=>[id,sources?.[id] ?? {...emptySource}]))};
 }
 
 function Editor({studio,row,review,close,finish,dirty}:{
   studio:Studio;row?:Listing;review:boolean;close:()=>void;finish:(msg:string)=>void;dirty:(on:boolean)=>void;
 }) {
-  const [product,setProduct] = useState<Product>(()=>row?.product ?? {...initial,seller:studio.listings[0]?.product.seller ?? ''});
+  const [product,setProduct] = useState<Product>(()=>draft(row,studio.listings[0]?.product.seller));
   const [paid,charge] = useState(product.priceCents>0);
   const [price,setPrice] = useState(product.priceCents ? (product.priceCents/100).toFixed(2) : '20');
   const [rights,acknowledge] = useState(false);
@@ -154,22 +93,30 @@ function Editor({studio,row,review,close,finish,dirty}:{
   const [busy,wait] = useState(false);
   const [error,fail] = useState('');
   const [saved,remember] = useState(row && reference(row));
-  const [selected,pick] = useState<Part>(parts[0]);
+  const [selected,pick] = useState<Part>();
   const [executed,run] = useState<Source>();
   const [restart,bump] = useState(0);
   const [runtime,report] = useState('');
   const [codeReviewed,confirmReview] = useState(false);
-  const part = product.parts.includes(selected.id) ? selected : parts.find(p=>product.parts.includes(p.id))!;
-  const source = product.sources?.[part.id];
-  const coded = product.parts.filter(id=>product.sources?.[id]);
-  const custom = coded.length>0;
-  function select(p:Part) { pick(p); run(undefined); report(''); }
-  function updateCode(value?:Source) {
+  const included = parts.filter(p=>product.parts.includes(p.id));
+  const part = selected && included.includes(selected) ? selected : included[0];
+  const source = part && product.sources?.[part.id];
+  const set = useMemo(()=>asCollection({id:'preview',revision:0,sellerId:'',product}),[product]);
+  function select(p?:Part) { pick(p); run(undefined); report(''); }
+  function addPiece(p:Part) {
+    change({...product,parts:[...product.parts,p.id],sources:{...product.sources,[p.id]:{...emptySource}}});
+    select(p);
+  }
+  function removePiece(p:Part) {
     const sources = {...product.sources};
-    if (!value) delete sources[part.id];
-    else sources[part.id]=value;
+    if (!confirm('Remove '+p.name+' and its files from the set?')) return;
+    delete sources[p.id];
+    change({...product,parts:product.parts.filter(id=>id!==p.id),sources});
+    select();
+  }
+  function updateCode(value:Source) {
     report(''); run(undefined); fail('');
-    change({...product,sources:Object.keys(sources).length ? sources : undefined});
+    change({...product,sources:{...product.sources,[part.id]:value}});
   }
   const pending = row?.status==='pending';
   const editable = !review && !pending;
@@ -180,7 +127,7 @@ function Editor({studio,row,review,close,finish,dirty}:{
       if (op==='save' || op==='submit') {
         for (const p of parts) {
           const src = product.sources?.[p.id];
-          if (src && sourceIssue(src)) { select(p); throw Error(p.name+' · '+sourceIssue(src)); }
+          if (product.parts.includes(p.id) && (!src || sourceIssue(src))) { select(p); throw Error(p.name+' · '+(src ? sourceIssue(src) : 'Add source files.')); }
         }
         if (paid && !cents(price)) throw Error('Choose a price between $5 and $150 USD.');
         if (op==='submit' && product.description.trim().length<20) throw Error('Describe this set in at least 20 characters.');
@@ -193,31 +140,42 @@ function Editor({studio,row,review,close,finish,dirty}:{
         }
         if (op==='submit') await market('submit',{...draft,rights});
       } else {
-        await market(op,{...saved,...(note ? {note}: {}),...(op==='approve' && custom ? {codeReviewed} : {})});
+        await market(op,{...saved,...(note ? {note}: {}),...(op==='approve' ? {codeReviewed} : {})});
       }
       finish(message);
     } catch(e) { fail((e as Error).message); wait(false); }
   }
   return <>
     <button className="seller-back" disabled={busy} onClick={close}><ArrowLeft/> {review?'Review queue':'My designs'}</button>
-    <div className={'seller-editor'+(source?' has-source':'')}>
+    <div className="seller-editor">
       <div>
-        <Preview product={product} editable={editable && !busy} change={change} selection={part} pick={select}
-          running={!!source && source===executed} restart={restart} problem={report}/>
+        <h2>{review ? pending?'Review submission':'Published version' : editable ? row?'Edit set':'New set' : 'In review'}</h2>
+        {included.length>0 && <div className="seller-tabs" role="group" aria-label="Edit piece">
+          {included.map(p=><button key={p.id} aria-pressed={p===part} onClick={()=>select(p)}>{p.name}</button>)}
+        </div>}
+        {editable && included.length<parts.length && <section className="seller-add">
+          {!included.length && <p>Choose what to add to your set.</p>}
+          <div className="seller-actions">
+            {parts.filter(p=>!included.includes(p)).map(p=>
+              <button key={p.id} disabled={busy} onClick={()=>addPiece(p)}><Plus/> Add {p.name}</button>)}
+          </div>
+        </section>}
+        {source && executed===source && <div className="seller-preview">
+          <Demo set={set} part={part} key={part.id+restart} onProblem={report}/>
+          <button aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</button>
+        </div>}
         {runtime && <p role="alert">{runtime}</p>}
-        {custom && <p>Custom code · {parts.filter(p=>coded.includes(p.id)).map(p=>p.name).join(', ')}</p>}
         {row?.published && !review && <p>The approved version stays available while you edit. Unpublish it from My designs to take it down.</p>}
       </div>
-      <fieldset disabled={busy} className="seller-fields" onChange={()=>fail('')}>
-        <h2>{review ? pending?'Review submission':'Published version' : editable ? row?'Edit set':'New set' : 'In review'}</h2>
+      <fieldset disabled={busy} className="seller-fields">
         {row?.note && <p className="seller-feedback">Reviewer feedback · {row.note}</p>}
-        <SellerCode key={part.id} part={part} product={product} readOnly={!editable} change={updateCode}
-          run={()=>{report('');run(source);bump(restart+1);}} running={!!source && source===executed}/>
+        {source && <SellerCode key={part.id} part={part} src={source} readOnly={!editable} change={updateCode}
+          run={()=>{report('');run(source);bump(restart+1);}} running={source===executed}/>}
         {editable ? <>
-          {!source && <Appearance value={product.creative} change={creative=>change({...product,creative})}/>}
-          <label>Set name<input maxLength={40} placeholder="Name your set" value={product.title} onChange={e=>change({...product,title:e.target.value})}/></label>
-          <label>Public designer name<input maxLength={40} placeholder="Your name or studio" value={product.seller} onChange={e=>change({...product,seller:e.target.value})}/></label>
-          <label>Description<textarea rows={3} placeholder="What makes it yours? Use 20–320 characters." maxLength={320} value={product.description}
+          {part && <button className="seller-reset" onClick={()=>removePiece(part)}>Remove {part.name}</button>}
+          <label>Set name<input maxLength={40} value={product.title} onChange={e=>change({...product,title:e.target.value})}/></label>
+          <label>Public designer name<input maxLength={40} value={product.seller} onChange={e=>change({...product,seller:e.target.value})}/></label>
+          <label>Description<textarea rows={3} maxLength={320} value={product.description}
             onChange={e=>change({...product,description:e.target.value.replace(/[\r\n]+/g,' ')})}/></label>
           <div className="seller-price" role="group" aria-label="Pricing">
             <button aria-pressed={!paid} onClick={()=>{charge(false);fail('');dirty(true);}}>Free</button>
@@ -229,8 +187,8 @@ function Editor({studio,row,review,close,finish,dirty}:{
           <label className="seller-rights"><input type="checkbox" checked={rights} onChange={e=>acknowledge(e.target.checked)}/>
             I have the rights to distribute this set and authorize Moomu to offer it under these terms.</label>
           <div className="seller-actions">
-            <button onClick={()=>action('save','Draft saved.')}>Save draft</button>
-            <button className="seller-primary" disabled={!rights} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</button>
+            <button disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</button>
+            <button className="seller-primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</button>
           </div>
         </> : <>
           <h3>{product.title} · {product.seller}</h3>
@@ -238,14 +196,14 @@ function Editor({studio,row,review,close,finish,dirty}:{
           <p>{product.parts.length} {product.parts.length===1?'piece':'pieces'} · {product.priceCents ? money(product.priceCents)+' USD · Test only' : 'Free'}</p>
           {review ? <>
             <p>Check each piece for readability, accurate descriptions and brand misuse. Approved free sets are public immediately.</p>
-            {custom && pending && <label className="seller-rights">
+            {pending && <label className="seller-rights">
               <input type="checkbox" checked={codeReviewed} onChange={e=>confirmReview(e.target.checked)}/>
               I inspected the source for every custom piece, checked for hidden behavior and tested the previews.
             </label>}
             <label>Feedback for the designer<textarea rows={4} value={note} maxLength={300} onChange={e=>setNote(e.target.value)}/></label>
             <div className="seller-actions">
               {pending ? <><button disabled={note.trim().length<3} onClick={()=>action('return','Changes requested.')}>Request changes</button>
-                <button className="seller-primary" disabled={!!note.trim() || (custom && !codeReviewed)} onClick={()=>action('approve','Set approved.')}>Approve set</button></>
+                <button className="seller-primary" disabled={!!note.trim() || !codeReviewed} onClick={()=>action('approve','Set approved.')}>Approve set</button></>
               : <button disabled={note.trim().length<3} onClick={()=>action('remove','Removed from the marketplace.')}>Remove listing</button>}
             </div>
           </> : <>
@@ -348,12 +306,9 @@ export function SellerStudio() {
           <div className="seller-list">
             {rows.map(row=>{
               const p = row.product;
-              const set = asCollection(row);
-              const piece = parts.find(part=>p.parts.includes(part.id))!;
               const status = row.status==='live' && p.priceCents ? review ? 'Approved' : visible(row) ? 'Test checkout' : 'Approved · Checkout closed' : labels[row.status];
               return <article key={row.id}>
                 <button className="seller-item" onClick={()=>switchView(row)}>
-                  <div className="market"><div data-art="sample" style={art(set)}><Cover set={set} part={piece}/></div></div>
                   <div>
                     <h3>{p.title}</h3>
                     <p>{p.seller} · {p.priceCents?money(p.priceCents):'Free'}</p>

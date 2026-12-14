@@ -102,19 +102,20 @@ try {
   await visit('/marketplace/sell','');
   await page.getByLabel('Price in USD').fill('20.05');
   await page.getByText('$18.04').waitFor();
-  await click('Folio');
-  await page.frameLocator('iframe').getByText('Pebble').waitFor();
+  assert.equal(await page.locator('iframe').count(),0);
   await shot('intro');
   for(const w of [320,390,768,1024,1440]) await resize(w);
   await visit(studio,'seller');
-  await click('Create your first set');
-  await page.getByLabel('Layout').selectOption('ribbon');
-  await page.getByLabel('Font').selectOption('mono');
-  await page.getByRole('checkbox',{name:'Chat'}).uncheck();
-  await page.getByRole('checkbox',{name:'Latest supporter'}).uncheck();
-  await click('Stream screen');
-  await page.frameLocator('iframe').getByText('Starting soon').waitFor();
+  await click('New set');
+  assert.equal(await page.locator('iframe').count(),0);
+  assert.ok(await button('Save draft').isDisabled());
+  await click('Add Alerts');
+  assert.equal(await page.getByLabel('HTML source').inputValue(),'');
+  await page.getByLabel('HTML source').fill('<main>Test alert</main>');
+  await click('Add Stream screen');
+  await page.getByLabel('HTML source').fill('<main>Test screen</main>');
   await click('Alerts');
+  await click('Run preview');
   await page.getByLabel('Set name').fill('Night Sky');
   await page.getByLabel('Public designer name').fill('Night Studio');
   await page.getByLabel('Description').fill('An inky two-piece design for night streams.');
@@ -124,11 +125,11 @@ try {
   await page.getByRole('alert').first().waitFor();
   assert.equal(row,undefined);
   await page.getByLabel('Price in USD').fill('18.25');
-  await page.frameLocator('iframe').getByText('Pebble').waitFor();
+  await page.frameLocator('iframe').getByText('Test alert').waitFor();
   await shot('edit');
   for(const w of [320,390,768,1024,1440]) {
     await resize(w);
-    await page.frameLocator('iframe').getByText('Pebble').waitFor();
+    await page.frameLocator('iframe').getByText('Test alert').waitFor();
     if(w===390) await shot('mobile');
   }
   await click('Save draft');
@@ -162,6 +163,7 @@ try {
   await visit(studio,'reviewer');
   await click('Review');
   await click('Review set');
+  await page.getByLabel(/I inspected the source/).check();
   await click('Approve set');
   await page.getByText('Set approved.').waitFor();
   await visit('/marketplace?shop='+sellerId,'');
@@ -169,10 +171,10 @@ try {
   assert.equal(await page.locator('.market-part').count(),2);
   const [zip] = await Promise.all([page.waitForEvent('download'),click('Download free ZIP')]);
   const files=unzipSync(readFileSync(await zip.path()));
-  assert.equal(Object.keys(files).length,6);
+  assert.ok(Object.keys(files).length>=6);
   assert.match(strFromU8(files['README.txt']),/by Night Studio/);
   assert.ok(files['OBS/Night Sky screen.html']);
-  assert.equal(JSON.parse(strFromU8(files['StreamElements/Night Sky Alerts/FIELDS.json'])).layout.value,'ribbon');
+  assert.match(strFromU8(files['StreamElements/Night Sky Alerts/HTML.txt']),/Test alert/);
   await visit('/app/marketplace?set='+id+'&part=chat&include=chat-alert-screen','buyer');
   await click('Add 2 designs to library');
   await page.getByText(/Added to /).first().waitFor();
@@ -180,12 +182,13 @@ try {
   page.on('dialog',d=>d.accept());
   await click('Unpublish');
   await click('Delete');
-  await button('Create your first set').waitFor();
+  await button('New set').waitFor();
   assert.equal(row,undefined);
   receipt={id,revision:3,product:{title:'Sky',seller:'Night Studio',description:'Single alert set.',priceCents:2000,parts:['alert'],
-    creative:{layout:'orbit',font:'mono',motion:'rise',motif:'star',accent:'#ffaaff',surface:'#122345',ink:'#ffffff'}},sellerId};
+    sources:{alert:{html:'<main>Paid alert</main>',css:'',js:'',fields:'{}',format:'moomu'}}},sellerId};
   paid=structuredClone(receipt);
-  delete paid.product.creative;
+  delete paid.product.sources;
+  paid.product.codedParts=['alert'];
   await visit('/marketplace?item='+id,'buyer');
   await click('Test purchase · $20.00 USD');
   await page.getByText('Checkout unavailable in this test.').waitFor();
@@ -201,13 +204,13 @@ try {
   await resize(320);
   await resize(1440);
   await visit(studio,'seller');
-  await click('Create your first set');
+  await click('New set');
   const source={
     html:'<main id="custom">Waiting</main>',css:'main {color: white; font: 92px Arial}',
     js:"window.addEventListener('onEventReceived',e=>{document.querySelector('#custom').textContent='Hello '+e.detail.event.name;});",
     fields:'{"accent":{"label":"Color","type":"colorpicker","value":"#ffffff"}}',
   };
-  await click('Write code');
+  await click('Add Alerts');
   await page.getByLabel('Widget format').selectOption('streamelements');
   await page.getByLabel('HTML source').fill(source.html);
   await click('CSS');
@@ -226,7 +229,7 @@ try {
   await shot('code');
   await resize(320);
   await resize(1440);
-  await click('Stream screen');
+  await click('Add Stream screen');
   await page.getByLabel('Source files').setInputFiles([{name:'HTML.txt',mimeType:'text/plain',buffer:Buffer.from('<h1>Offline studio</h1>')}]);
   await click('Run preview');
   await page.frameLocator('iframe').getByText('Offline studio').waitFor();
@@ -234,7 +237,7 @@ try {
   await click('JS');
   assert.equal(await page.getByLabel('JS source').inputValue(),source.js);
   await page.getByLabel('Set name').fill('Horizon');
-  await page.getByLabel('Public designer name').fill('Orbit Studio');
+  await page.getByLabel('Public designer name').fill('Event Studio');
   await page.getByLabel('Description').fill('Custom alerts and a matching screen.');
   await submit();
   assert.equal(row.product.sources.alert.js,source.js);

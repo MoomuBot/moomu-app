@@ -1,6 +1,5 @@
 import { call } from '@/app/api';
 import type { Collection, Part } from './catalog';
-import type { Creative } from './creatorDesign';
 import type { Code } from './model';
 
 export type Source = Pick<Code,'html'|'css'|'js'|'fields'> & {format:'moomu'|'streamelements'};
@@ -12,7 +11,6 @@ export interface Product {
   description:string;
   parts:Part['id'][];
   priceCents:number;
-  creative:Creative;
   sources?:Sources;
   // Public cards contain metadata only. Source is fetched on opening a set.
   codedParts?:Part['id'][];
@@ -44,14 +42,12 @@ export interface Sale {
   createdAt:number;
   status:'paid'|'refunded'|'disputed';
 }
-// Test offers carry metadata only until a signed payment grants access.
-export type Offer = Omit<Listing,'product'> & {product:Omit<Product,'creative'> & {creative?:Creative}};
 export const market = <T>(op:string,body?:unknown) =>
   call<T>(body===undefined?'GET':'POST','/v1/marketplace/'+op,body);
 
 export const money = (cents:number) => '$'+(cents/100).toFixed(2);
 export function asCollection({id,sellerId,product,revision}:Pick<Listing,'id'|'sellerId'|'product'|'revision'>):Collection {
-  return {id,name:product.title,colors:[product.creative.accent],description:product.description,creator:{...product,sellerId,revision}};
+  return {id,name:product.title,description:product.description,creator:{...product,sellerId,revision}};
 }
 
 export const usage = 'One creator may edit and use these files on their own channels, including monetized streams. No resale or redistribution.';

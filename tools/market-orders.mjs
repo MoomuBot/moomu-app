@@ -99,7 +99,6 @@ try {
   };
   const product = {
     title: 'Sale test', seller: 'Example', description: 'A fixture for test orders.', priceCents: 2000, parts: ['alert'],
-    creative: { layout: 'ribbon', font: 'mono', motion: 'rise', motif: 'wave', accent: '#eeccaa', surface: '#111111', ink: '#ffffff' },
     sources: { alert: { format: 'moomu', html: '<h1>Paid version</h1>', js: '', css: '', fields: '{}' } },
   };
   const { id } = await post('save', { actor: 'shop', product });
@@ -109,6 +108,9 @@ try {
   const purchases = async () => (await (await get(api + 'purchases', cookie)).json()).listings;
   const card = (await (await get(api + 'catalog')).json()).listings[0];
   assert.ok(card && !card.product.sources && !card.product.creative);
+  assert.deepEqual(card.product.codedParts, ['alert']);
+  assert.deepEqual(card.product.formats, { alert: 'moomu' });
+  assert.equal((await get(api + 'design?id=' + id + '&revision=3')).status, 404);
 
   const buy = () => fetch(base + api + 'checkout', {
     method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' },
@@ -126,7 +128,7 @@ try {
   assert.equal((await purchases()).length, 1);
   assert.equal((await buy()).status, 409);
   await post('archive', { id, actor: 'shop', revision: 3 });
-  assert.equal((await purchases())[0].product.sources.alert.html, product.sources.alert.html);
+  assert.deepEqual((await purchases())[0].product, product);
   const sales = await post('billing/sales', { actor: 'shop' });
   assert.equal(sales.sales[0].feeCents, 200);
   await hook('charge.refunded', { object: 'charge', livemode: false, payment_intent: 'pi_demo', refunded: true });

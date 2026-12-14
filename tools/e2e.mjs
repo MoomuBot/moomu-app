@@ -2669,17 +2669,15 @@ if (!fake || !usesFake) {
     assert.equal(res.status, expected, `marketplace/${op} returned ${res.status}: ${text}`);
     return res.ok ? JSON.parse(text) : text;
   };
-  const product = {
-    seller: 'Paper Studio', title: 'Daybreak', parts: ['alert', 'chat'], priceCents: 0,
-    description: 'A two-piece set for morning streams.',
-    creative: { layout: 'folio', font: 'serif', motion: 'rise', motif: 'star',
-      accent: '#faa712', ink: '#222233', surface: '#fff8ea' },
-  };
   const publicListing = async (id) => (await market(null, 'catalog')).listings.find((l) => l.id === id);
   const design = (id, revision, expected = 200) => market(null, `design?id=${id}&revision=${revision}`, undefined, expected);
   const customSource = {
     html: '<section>Good morning</section>', js: 'Moomu.on("alert", () => {});', css: 'section{color:gold}',
     format: 'moomu', fields: JSON.stringify({ text: { type: 'text', value: 'Morning' } }),
+  };
+  const product = {
+    seller: 'Paper Studio', title: 'Daybreak', parts: ['alert'], priceCents: 0,
+    description: 'An alert for morning streams.', sources: { alert: customSource },
   };
 
   await check('marketplace accepts only browser-owned, same-origin designs and validates custom sources', async () => {
@@ -2693,8 +2691,8 @@ if (!fake || !usesFake) {
     for (const invalid of [
       { title: '../escape' }, { seller: 'Moomu Support' }, { description: '<script>bad()</script>' },
       { parts: ['alert', 'alert'] }, { parts: ['script'] }, { priceCents: 499 }, { priceCents: 15001 },
-      { code: 'alert(1)' }, { creative: { ...product.creative, css: 'body{}' } },
-      { creative: { ...product.creative, accent: 'url(https://elsewhere.example)' } },
+      { code: 'alert(1)' }, { creative: {} }, { sources: undefined }, { sources: {} },
+      { parts: ['alert', 'chat'] }, { sources: { alert: customSource, chat: customSource } },
       { sources: { alert: { ...customSource, a: true } } },
       { sources: { latest: customSource } },
       { sources: { alert: { ...customSource, format: 'other' } } },
@@ -2712,6 +2710,7 @@ if (!fake || !usesFake) {
     const sources = {
       alert: customSource,
       chat: { ...customSource, format: 'streamelements', html: '<div>Chat</div>', js: '', css: ' '.repeat(10000) },
+      screen: { ...customSource, html: '<h1>Live shortly</h1>', js: '' },
     };
     const custom = { ...product, parts: ['chat', 'screen', 'alert'], sources };
     const { id } = await market(session, 'save', { product: custom });
@@ -2727,13 +2726,13 @@ if (!fake || !usesFake) {
     await market(operator, 'approve', { id, revision: 2, codeReviewed: true });
     const card = await publicListing(id);
     assert.ok(!('sources' in card.product));
-    assert.deepEqual(card.product.codedParts, ['chat', 'alert']);
-    assert.deepEqual(card.product.formats, { chat: 'streamelements', alert: 'moomu' });
-    assert.deepEqual(card.product.creative, product.creative);
+    assert.deepEqual(card.product.codedParts, custom.parts);
+    assert.deepEqual(card.product.formats, { chat: 'streamelements', alert: 'moomu', screen: 'moomu' });
+    assert.ok(!('creative' in card.product));
     const published = await design(id, 3);
     assert.deepEqual(published, { listing: { ...card, product: custom } });
     await design(id, 2, 404);
-    const edit = { ...custom, sources: { alert: { ...customSource, html: 'Another revision' } } };
+    const edit = { ...custom, sources: { ...sources, alert: { ...customSource, html: 'Another revision' } } };
     await market(session, 'save', { id, revision: 3, product: edit });
     await market(session, 'submit', { id, revision: 4, rights: true });
     assert.deepEqual(await design(id, 3), published);
@@ -2786,11 +2785,12 @@ if (!fake || !usesFake) {
     await market(watcherSession, 'approve', { id, revision: 2 }, 403);
     await market(operator, 'approve', { id, revision: 1 }, 409);
     assert.equal(await publicListing(id), undefined);
-    await market(operator, 'approve', { id, revision: 2 });
+    await market(operator, 'approve', { id, revision: 2, codeReviewed: true });
     const live = await publicListing(id);
     assert.ok(live?.updatedAt > 0);
+    const { sources, ...metadata } = product;
     assert.deepEqual(live, { id, sellerId: studio.sellerId, revision: 3, status: 'live', published: true,
-      updatedAt: live.updatedAt, product });
+      updatedAt: live.updatedAt, product: { ...metadata, codedParts: ['alert'], formats: { alert: sources.alert.format } } });
     await market(session, 'delete', { id, revision: 3 }, 409);
 
     const edit = { ...product, title: 'Unreleased revision' };
@@ -2825,10 +2825,10 @@ if (!fake || !usesFake) {
     const publish = async (design) => {
       const { id } = await market(owner, 'save', { product: design });
       await market(owner, 'submit', { id, revision: 1, rights: true });
-      await market(operator, 'approve', { id, revision: 2, codeReviewed: !!design.sources });
+      await market(operator, 'approve', { id, revision: 2, codeReviewed: true });
       return { id, revision: 3 };
     };
-    const paid = await publish({ ...product, title: 'Nightfall', priceCents: 1200, sources: { alert: customSource } });
+    const paid = await publish({ ...product, title: 'Nightfall', priceCents: 1200 });
     const free = await publish(product);
     assert.equal(await publicListing(paid.id), undefined);
     await design(paid.id, paid.revision, 404);
@@ -2837,7 +2837,7 @@ if (!fake || !usesFake) {
     await market(owner, 'checkout', paid, 403);
     await market(session, 'checkout', free, 409);
     await market(session, 'checkout', { ...paid, revision: 2 }, 409);
-    assert.doesNotMatch(await market(session, 'checkout', paid, 503), /Nightfall|creative|#faa712/);
+    assert.doesNotMatch(await market(session, 'checkout', paid, 503), /Nightfall|sources|Good morning/);
     await market(session, 'offer', paid, 404);
     assert.deepEqual((await market(session, 'purchases')).listings, []);
     assert.deepEqual((await market(owner, 'sales')).sales, []);

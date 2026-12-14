@@ -72,7 +72,8 @@ struct Row {
     #[serde(deserialize_with = "parse_product")]
     product: Value,
     updated_at: i64,
-    live: Option<String>,
+    #[serde(deserialize_with = "parse_snapshot")]
+    live: Option<Value>,
     live_at: i64,
 }
 
@@ -80,7 +81,58 @@ fn parse_product<'de, D: serde::Deserializer<'de>>(de: D) -> std::result::Result
     serde_json::from_str(&String::deserialize(de)?).map_err(serde::de::Error::custom)
 }
 
+fn parse_snapshot<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> std::result::Result<Option<Value>, D::Error> {
+    Option::<String>::deserialize(de)?
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
+// Older products could depend on a preset for any number of their pieces.
+// Keep these snapshots for sellers, but only distribute self-contained sets.
+fn all_parts_present(parts: &Value, entries: &Value) -> bool {
+    let (Some(parts), Some(entries)) = (parts.as_array(), entries.as_object()) else {
+        return false;
+    };
+    !parts.is_empty()
+        && parts.len() == entries.len()
+        && parts
+            .iter()
+            .all(|part| part.as_str().is_some_and(|id| entries.contains_key(id)))
+}
+
+fn complete(product: &Value) -> bool {
+    let sources = &product["sources"];
+    all_parts_present(&product["parts"], sources)
+        && sources.as_object().is_some_and(|pieces| {
+            pieces.values().all(|source| {
+                ["html", "js"].iter().any(|key| {
+                    source[key]
+                        .as_str()
+                        .is_some_and(|text| !text.trim().is_empty())
+                })
+            })
+        })
+}
+
 impl Row {
+    fn approved(&self) -> Option<&Value> {
+        self.live
+            .as_ref()
+            .filter(|snapshot| complete(&snapshot["product"]))
+    }
+
+    fn status(&self) -> &str {
+        if self.status == "live" && self.approved().is_none() {
+            "archived"
+        } else {
+            &self.status
+        }
+    }
+
     // This is also the purchase snapshot. Keep review notes and studio-only
     // information out of it, even if the listing has been returned before.
     fn listing(&self) -> Value {
@@ -91,33 +143,30 @@ impl Row {
             "status": self.status,
             "product": self.product,
             "updatedAt": self.updated_at,
-            "published": self.live.is_some(),
+            "published": self.approved().is_some(),
         })
     }
 
-    fn studio(&self) -> Result<Value> {
+    fn studio(&self) -> Value {
         let mut current = self.listing();
-        let approved = self
-            .live
-            .as_deref()
-            .map(serde_json::from_str::<Value>)
-            .transpose()?;
+        current["status"] = json!(self.status());
         current["note"] = json!(self.note);
-        current["publishedPriceCents"] =
-            json!(approved.and_then(|v| v["product"]["priceCents"].as_u64()));
-        Ok(current)
+        current["publishedPriceCents"] = json!(self
+            .approved()
+            .and_then(|v| v["product"]["priceCents"].as_u64()));
+        current
     }
 
     // Moderators can see a submitted edit, never the seller's private work
     // in progress. Removing a live snapshot requires the current row revision.
-    fn review(&self) -> Result<Value> {
+    fn review(&self) -> Option<Value> {
         if self.status == "pending" {
-            return self.studio();
+            return Some(self.studio());
         }
-        let mut current: Value = serde_json::from_str(self.live.as_deref().unwrap_or_default())?;
+        let mut current = self.approved()?.clone();
         current["revision"] = self.revision.into();
         current["publishedPriceCents"] = current["product"]["priceCents"].clone();
-        Ok(current)
+        Some(current)
     }
 }
 
@@ -130,7 +179,7 @@ fn studio(sql: &SqlStorage, cmd: &Command) -> Result<Response> {
         .to_array::<Row>()?
         .iter()
         .map(Row::studio)
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let review = if cmd.operator {
         sql.exec(
             "SELECT * FROM market_listings WHERE owner != ?
@@ -140,8 +189,8 @@ fn studio(sql: &SqlStorage, cmd: &Command) -> Result<Response> {
         )?
         .to_array::<Row>()?
         .iter()
-        .map(Row::review)
-        .collect::<Result<Vec<_>>>()?
+        .filter_map(Row::review)
+        .collect()
     } else {
         Vec::new()
     };
@@ -161,24 +210,16 @@ impl Card {
             return Ok(None);
         };
         product.remove("sources");
-        if product.get("priceCents").and_then(Value::as_u64) != Some(0) {
-            if !include_paid {
-                return Ok(None);
-            }
-            product.remove("creative");
+        product.remove("creative");
+        if !include_paid && product.get("priceCents").and_then(Value::as_u64) != Some(0) {
+            return Ok(None);
         }
-        let formats: serde_json::Map<String, Value> = serde_json::from_str(&self.formats)?;
-        if !formats.is_empty() {
-            let coded: Vec<_> = product["parts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .filter(|id| formats.contains_key(*id))
-                .collect();
-            product.insert("codedParts".into(), json!(coded));
-            product.insert("formats".into(), Value::Object(formats));
+        let formats: Value = serde_json::from_str(&self.formats)?;
+        if !all_parts_present(&product["parts"], &formats) {
+            return Ok(None);
         }
+        product.insert("codedParts".into(), product["parts"].clone());
+        product.insert("formats".into(), formats);
         Ok(Some(listing))
     }
 }
@@ -222,7 +263,13 @@ fn offer(sql: &SqlStorage, cmd: &Command, public: bool) -> Result<Response> {
     let Some(row) = rows.first() else {
         return Response::error("Listing is unavailable.", 404);
     };
-    let listing: Value = serde_json::from_str(&row.live)?;
+    let mut listing: Value = serde_json::from_str(&row.live)?;
+    if !complete(&listing["product"]) {
+        return Response::error("Listing is unavailable.", 404);
+    }
+    if let Some(product) = listing["product"].as_object_mut() {
+        product.remove("creative");
+    }
     if public {
         if !free_design(&listing, cmd) {
             return Response::error("Listing is unavailable.", 404);
@@ -290,6 +337,9 @@ fn mutate(sql: &SqlStorage, op: &str, cmd: Command, now: i64) -> Result<Response
     if !allowed(sql, &cmd.actor, now)? {
         return Response::error("Too many listing changes. Try again in a minute.", 429);
     }
+    if op == "save" && !cmd.product.as_ref().is_some_and(complete) {
+        return Response::error("Include your own code for every selected piece.", 400);
+    }
     if op == "save" && cmd.id.is_none() {
         return create(sql, &cmd, now);
     }
@@ -324,7 +374,7 @@ fn mutate(sql: &SqlStorage, op: &str, cmd: Command, now: i64) -> Result<Response
                 row.note.into(),
                 row.product.to_string().into(),
                 row.updated_at.into(),
-                row.live.into(),
+                row.live.map(|snapshot| snapshot.to_string()).into(),
                 row.live_at.into(),
                 id.as_str().into(),
                 revision.into(),
@@ -353,11 +403,17 @@ fn apply(
     if Some(row.revision) != cmd.revision {
         return Err((CONFLICT, 409));
     }
-    let pending = row.status == "pending";
-    let published = row.live.is_some();
+    let pending = row.status() == "pending";
+    let published = row.approved().is_some();
     let note = cmd.note.as_deref().unwrap_or_default().trim();
     if matches!(op, "return" | "remove") && note.is_empty() {
         return Err(("Explain the decision to the seller.", 400));
+    }
+    if matches!(op, "approve" | "submit") && !complete(&row.product) {
+        return Err((
+            "The seller must add their own code to every selected piece before review.",
+            400,
+        ));
     }
     let next = match op {
         "save" if !pending => {
@@ -379,11 +435,7 @@ fn apply(
         }
         "withdraw" if pending => "draft",
         "approve" if pending => {
-            if !cmd.code_reviewed
-                && row.product["sources"]
-                    .as_object()
-                    .is_some_and(|s| !s.is_empty())
-            {
+            if !cmd.code_reviewed {
                 return Err((
                     "Review the custom code for every piece and confirm before approving.",
                     400,
@@ -393,8 +445,8 @@ fn apply(
         }
         "return" if pending => "changes",
         "remove" if published => "removed",
-        "archive" if published && row.status == "live" => "archived",
-        "archive" if published => row.status.as_str(),
+        "archive" if published && row.status() == "live" => "archived",
+        "archive" if published => row.status(),
         "delete" if !published && !pending => return Ok(()),
         _ => {
             return Err((
@@ -415,7 +467,7 @@ fn apply(
         "approve" => {
             let mut listing = row.listing();
             listing["published"] = true.into();
-            row.live = Some(listing.to_string());
+            row.live = Some(listing);
             row.live_at = now;
         }
         "archive" | "remove" => {
@@ -449,7 +501,8 @@ mod tests {
 
     fn draft(price: u32) -> Row {
         let product = json!({
-            "title": "Folio", "priceCents": price, "creative": {"font": "serif"},
+            "title": "Field notes", "priceCents": price, "parts": ["alert"],
+            "sources":{"alert":{"format":"moomu","html":"<p>New event</p>","js":"","css":"","fields":"{}"}},
             "description": "A quiet, paper-inspired stream alert."
         });
         serde_json::from_value(json!({
@@ -471,7 +524,7 @@ mod tests {
             revision: Some(row.revision),
             product: Some(row.product.clone()),
             note: None,
-            code_reviewed: false,
+            code_reviewed: reviewer,
         }
     }
 
@@ -489,8 +542,8 @@ mod tests {
         for price in [0, 500] {
             let row = publish(price);
             let offer = Card {
-                live: row.live.unwrap(),
-                formats: "{}".to_owned(),
+                live: row.live.unwrap().to_string(),
+                formats: json!({"alert":"moomu"}).to_string(),
             };
             let listing = offer.public(true).unwrap().unwrap();
             assert!(!listing.to_string().contains(&row.owner));
@@ -499,7 +552,9 @@ mod tests {
             assert_eq!(listing["published"], true);
             assert!(listing.get("note").is_none());
             assert!(listing.get("publishedPriceCents").is_none());
-            assert_eq!(listing["product"].get("creative").is_some(), price == 0);
+            assert!(listing["product"].get("sources").is_none());
+            assert_eq!(listing["product"]["codedParts"], json!(["alert"]));
+            assert_eq!(listing["product"]["formats"], json!({"alert":"moomu"}));
             assert_eq!(offer.public(false).unwrap().is_some(), price == 0);
         }
     }
@@ -508,7 +563,7 @@ mod tests {
     fn reviewed_source_is_retrieved_only_for_the_exact_free_revision() {
         for price in [0, 500] {
             let mut row = draft(price);
-            row.product["parts"] = json!(["chat", "screen", "alert"]);
+            row.product["parts"] = json!(["chat", "alert"]);
             let formats = json!({"alert":"moomu","chat":"streamelements"});
             row.product["sources"] = json!({
                 "alert":{"format":"moomu","html":"private code"},
@@ -517,6 +572,7 @@ mod tests {
             let submit = command(&row, false);
             apply(&mut row, "submit", &submit, 2).unwrap();
             let mut approve = command(&row, true);
+            approve.code_reviewed = false;
             assert_eq!(apply(&mut row, "approve", &approve, 3).unwrap_err().1, 400);
             assert!(row.live.is_none());
             approve.code_reviewed = true;
@@ -528,7 +584,7 @@ mod tests {
             assert!(!free_design(&listing, &query));
             assert_eq!(listing["product"]["sources"], row.product["sources"]);
             let card = Card {
-                live: row.live.unwrap(),
+                live: row.live.unwrap().to_string(),
                 formats: formats.to_string(),
             };
             let card = card.public(true).unwrap().unwrap();
@@ -536,6 +592,48 @@ mod tests {
             assert!(!card.to_string().contains("private code"));
             assert_eq!(card["product"]["codedParts"], json!(["chat", "alert"]));
             assert_eq!(card["product"]["formats"], formats);
+        }
+    }
+
+    #[test]
+    fn incomplete_legacy_listings_remain_editable_but_do_not_publish() {
+        for price in [0, 500] {
+            let mut row = publish(price);
+            let full_product = row.product.clone();
+            row.product["parts"] = json!(["alert", "chat"]);
+            row.live.as_mut().unwrap()["product"] = row.product.clone();
+            let old_snapshot = row.live.clone();
+            let old = row.studio();
+            assert_eq!(old["status"], "archived");
+            assert_eq!(old["published"], false);
+            assert_eq!(old["publishedPriceCents"], Value::Null);
+            assert_eq!(old["product"], row.product);
+            assert!(row.review().is_none());
+            let card = Card {
+                live: row.live.as_ref().unwrap().to_string(),
+                formats: json!({"alert":"moomu"}).to_string(),
+            };
+            assert!(card.public(true).unwrap().is_none());
+            assert!(card.public(false).unwrap().is_none());
+            let mut owner = command(&row, false);
+            assert!(apply(&mut row, "delete", &owner, 4).is_ok());
+            assert!(apply(&mut row, "archive", &owner, 4).is_err());
+            row.status = "draft".into();
+            assert_eq!(apply(&mut row, "submit", &owner, 4).unwrap_err().1, 400);
+            row.status = "pending".into();
+            let review = command(&row, true);
+            assert_eq!(apply(&mut row, "approve", &review, 4).unwrap_err().1, 400);
+            apply(&mut row, "withdraw", &owner, 4).unwrap();
+            owner.revision = Some(4);
+            owner.product = Some(full_product);
+            apply(&mut row, "save", &owner, 5).unwrap();
+            assert_eq!(row.live, old_snapshot);
+            owner.revision = Some(5);
+            apply(&mut row, "submit", &owner, 6).unwrap();
+            let review = command(&row, true);
+            apply(&mut row, "approve", &review, 7).unwrap();
+            assert_eq!(row.studio()["published"], true);
+            assert_eq!(row.studio()["publishedPriceCents"], price);
         }
     }
 
@@ -570,7 +668,7 @@ mod tests {
         edit.product.as_mut().unwrap()["priceCents"] = json!(0);
         edit.product.as_mut().unwrap()["seller"] = json!("Another byline");
         apply(&mut row, "save", &edit, 4).unwrap();
-        let studio = row.studio().unwrap();
+        let studio = row.studio();
         assert_eq!(studio["publishedPriceCents"], 500);
         assert_eq!(studio["product"]["priceCents"], 0);
         assert_eq!(studio["sellerId"], row.review().unwrap()["sellerId"]);
@@ -583,14 +681,11 @@ mod tests {
         let archive = command(&row, false);
         apply(&mut row, "archive", &archive, 6).unwrap();
         assert!(row.live.is_none());
-        assert_eq!(
-            row.studio().unwrap().get("publishedPriceCents"),
-            Some(&Value::Null)
-        );
+        assert_eq!(row.studio().get("publishedPriceCents"), Some(&Value::Null));
         assert_eq!(row.status, "pending");
         let approve = command(&row, true);
         apply(&mut row, "approve", &approve, 7).unwrap();
-        assert_eq!(row.studio().unwrap()["publishedPriceCents"], 0);
+        assert_eq!(row.studio()["publishedPriceCents"], 0);
         assert_eq!(row.review().unwrap()["product"]["priceCents"], 0);
     }
 
@@ -605,9 +700,14 @@ mod tests {
         let mut review = command(&row, true);
         review.note = Some("Check your title.".into());
         apply(&mut row, "return", &review, 6).unwrap();
-        assert_eq!(row.studio().unwrap()["note"], "Check your title.");
-        assert_eq!(row.review().unwrap()["product"]["title"], "Folio");
-        assert!(!row.live.as_ref().unwrap().contains("Check your title."));
+        assert_eq!(row.studio()["note"], "Check your title.");
+        assert_eq!(row.review().unwrap()["product"]["title"], "Field notes");
+        assert!(!row
+            .live
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains("Check your title."));
         edit.revision = Some(6);
         edit.product.as_mut().unwrap()["title"] = json!("New title");
         apply(&mut row, "save", &edit, 7).unwrap();
