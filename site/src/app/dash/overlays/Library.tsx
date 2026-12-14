@@ -10,7 +10,7 @@ import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { Playback } from '../Playback';
-import { Choice } from '../kit';
+import { BrowserSteps, Choice } from '../kit';
 import { Loading, Page } from '../page';
 import { useLinkFor, useOverlays } from './data';
 import { ImportDialog } from './ImportDialog';
@@ -129,7 +129,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
               {alerts && !isLive && (
                 <Button variant="secondary" className="min-h-11" onClick={() => {
                   store.showOnStream(current.id);
-                  showToast({ title: `Switching to ${current.name}`, description: 'Keep the same browser source in OBS.' });
+                  showToast({ title: `Switching to ${current.name}`, description: 'Keep the same browser source.' });
                 }}>
                   Use for alerts
                 </Button>
@@ -281,7 +281,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
   );
 }
 
-/** Adding the link to OBS, folded away once it's in. */
+/** Adding the browser source, folded away once it's in. */
 function Setup({ link, alerts, height }: { link: string; alerts: boolean; height: number }) {
   const store = useOverlays();
   const { can } = useChannel();
@@ -291,9 +291,7 @@ function Setup({ link, alerts, height }: { link: string; alerts: boolean; height
   const steps = (
     <div className="flex flex-col gap-4 pb-2">
       <ol className="flex list-decimal flex-col gap-2 pl-6 text-sm leading-6">
-        <li>Keep this link private. Anyone who has it can open this source.</li>
-        <li>Add a Browser source in OBS and paste the link into URL.</li>
-        <li>Set the source to {Math.round(height * 16 / 9)} × {height} and fit it to the scene.</li>
+        <BrowserSteps height={height}/>
         {alerts && <li>Every alert uses this one source. Choose “Use for alerts” to switch designs.</li>}
       </ol>
 
@@ -310,7 +308,7 @@ function Setup({ link, alerts, height }: { link: string; alerts: boolean; height
               setBusy(true);
               try {
                 await store.rotate();
-                showToast({ title: 'New links made', description: 'The old ones stop working. Paste the new ones into OBS.' });
+                showToast({ title: 'New links made', description: 'Replace the old URLs in your scenes.' });
               } catch (x) {
                 showToast({ title: 'Couldn’t make new links', description: (x as Error).message, status: 'error' });
               } finally {
@@ -327,7 +325,7 @@ function Setup({ link, alerts, height }: { link: string; alerts: boolean; height
   );
   return (
     <section className="obs-source">
-      <h2>Add to OBS</h2>
+      <h2>OBS &amp; Meld Studio</h2>
       <p>{alerts ? 'All alert designs share one browser source.' : 'This link is for the selected overlay.'}</p>
       <CopyButton value={link} showLabel labels={{copy:'Copy browser source', copied:'Copied'}}/>
       <details className="source-setup" onToggle={e => { if (!e.currentTarget.open) setConfirm(false); }}>

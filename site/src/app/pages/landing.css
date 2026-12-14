@@ -19,37 +19,11 @@
 .glass-mark {
   position:absolute; width:52%; right:-3%; top:48%; transform:translateY(-50%);
   aspect-ratio:1; pointer-events:none;
-  --mark:url('/assets/moomu-glass.webp');
 }
-.glass-mark::after { content:''; position:absolute; inset:84% -27% -7%; z-index:-1;
-  background:radial-gradient(ellipse 31% 9% at 50% 48%,#749cff4d,transparent),
-    radial-gradient(ellipse 39% 33% at 51% 53%,#153bf648,transparent),
-    radial-gradient(ellipse 47% 4% at 57% 48%,#386aff33,transparent);
-  transform:rotate(-2deg) }
-/* Paint the glow and artwork together once so floating doesn't blend the
-   entire moving layer against the page. The img prioritizes the same URL. */
-.glass-light {
-  position:relative; isolation:isolate; overflow:hidden;
-  background:radial-gradient(ellipse 50% 43% at 50% 47%,#0d2071,#070f2e 68%,#030407),
-    var(--mark) center/cover;
-  background-blend-mode:screen;
-  clip-path:inset(1px 1px 10%);
-}
-.glass-light img { display:block; width:100%; height:auto; opacity:0 }
-/* Move prepainted light layers over the glass. Animating gradient stops or
-   background-position would repaint the full image every frame. */
-.glass-light::after,.glass-spot { position:absolute; mix-blend-mode:overlay }
-.glass-light::after {
-  content:''; inset:0; transform:translate3d(-110%,0,0);
-  background:linear-gradient(124deg,transparent 28%,#a9d7ff45 40%,#fff9 50%,#94c6ff38 58%,transparent 68%);
-}
-.glass-spot {
-  left:0; top:0; width:350px; height:350px; margin:-175px;
-  background:radial-gradient(closest-side,#daeaffae,transparent); opacity:0;
-}
-.glass-mark[data-lit] .glass-spot { opacity:1; will-change:transform }
-.glass-reflection { mix-blend-mode:screen; position:absolute; top:91%; left:0; width:100%; height:22%; overflow:hidden; mask-image:linear-gradient(transparent,#000a 23%,transparent 75%) }
-.glass-reflection::before { content:''; position:absolute; inset:0; background:var(--mark) center/100% 100%; transform:scaleY(-1); filter:blur(6px) }
+.glass-mark img { width:100%; height:auto; display:block; mix-blend-mode:screen }
+.glass-mark canvas { position:absolute; top:0; left:0; width:100%; height:114%; opacity:0 }
+.glass-mark canvas[data-ready] { opacity:1 }
+.glass-mark:has(canvas[data-ready]) img { visibility:hidden }
 .masthead header { position:relative; z-index:2 }
 .masthead header .wrap,.masthead nav,.marketing footer,.hero-actions,.platform-line,.tour-head,.tour-head>div,.tour-caption,.app-options,.marketing summary,.closing { display:flex; align-items:center }
 .masthead header .wrap { height:88px; justify-content:space-between }
@@ -64,26 +38,10 @@
 .intro p { max-width:42ch; width:42vw; color:#b5bbcb; margin:28px 0 34px; letter-spacing:-.02em }
 @media(forced-colors:active){ .intro h1 span { -webkit-text-fill-color:currentColor } }
 .hero-actions { gap:30px }
-.platform-line { gap:24px; margin-top:52px; font-size:15px; font-weight:570; letter-spacing:-.025em; color:#d3d9e7 }
+.platform-line { gap:13px 18px; width:fit-content; max-width:45vw; flex-wrap:wrap; margin-top:52px; font-size:15px; font-weight:570; letter-spacing:-.025em; color:#d3d9e7 }
+.platform-line .studio-apps { display:flex; gap:inherit; align-items:center }
 .platform-line svg path[fill] { fill:#0d152c }
 .platform-line svg { height:19px; width:19px; color:inherit }
-@media(prefers-reduced-motion:no-preference){
-  .glass-spot { transition:opacity .3s }
-  .glass-mark[data-visible] .glass-light::after { animation:glass-sweep 11s ease-in-out infinite }
-  @keyframes glass-sweep {
-    0%,12% { transform:translate3d(-110%,0,0) }
-    54%,100% { transform:translate3d(110%,0,0) }
-  }
-  .glass-mark { --lift:-15px }
-  .glass-mark[data-visible] .glass-light {
-    animation:glass-float 6.8s cubic-bezier(.37,0,.63,1) infinite;
-    will-change:transform;
-  }
-  @keyframes glass-float {
-    0%,100% { transform:translate3d(0,0,0) }
-    50% { transform:translate3d(0,var(--lift),0) }
-  }
-}
 .marketing main { overflow:clip }
 .tour { padding:36px 0 clamp(72px,8vw,130px) }
 .tour-head,.tour-caption,.closing { justify-content:space-between; gap:24px }
@@ -149,7 +107,7 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .intro { min-height:548px }
   .intro h1 { font-size:7.4vw }
   .hero-copy { padding:48px 0 62px }
-  .platform-line { gap:13px; font-size:13px }
+  .platform-line { gap:10px 16px; font-size:13px }
   .platform-line span { gap:6px }
   .tour-head>div { gap:18px }
   .tour-head button { font-size:14px; gap:6px }
@@ -166,14 +124,13 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .masthead nav a { font-size:16px; padding:14px 0 }
   .marketing a[aria-label] svg { width:103px }
   .intro { min-height:0; flex-direction:column; padding:0 0 35px }
-  .glass-mark { --lift:-10px; position:relative; width:min(80vw,360px); top:auto; right:auto; transform:none; margin:0 auto 24px }
-  .glass-reflection { height:20%; opacity:.72 }
+  .glass-mark { position:relative; width:min(80vw,360px); top:auto; right:auto; transform:none; margin:0 auto 24px }
   .hero-copy { width:100%; padding:0; text-align:center }
   .hero-actions { justify-content:center }
   .platform-line { margin-inline:auto }
   .intro h1 { font-size:clamp(45px,13.5vw,78px); line-height:1 }
   .intro p { margin:20px auto 23px; width:100%; font-size:17px; max-width:39ch }
-  .platform-line { margin-top:28px; gap:12px; font-size:13px; justify-content:space-between; max-width:370px }
+  .platform-line { margin-top:28px; gap:12px 20px; font-size:13px; justify-content:center; max-width:320px }
   .platform-line span { gap:6px }
   .platform-line svg { width:16px; height:16px }
   .tour { padding-top:18px }
@@ -200,7 +157,7 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .hero-actions { gap:13px }
   .hero-actions :is(.start,.text-link) { font-size:13px; gap:6px }
   .hero-actions .start { padding-inline:11px }
-  .platform-line { font-size:11px; gap:5px }
+  .platform-line { font-size:12px; gap:10px 16px; max-width:270px }
   .platform-line span { gap:4px }
   .tour-head button { font-size:13px }
   .marketing footer { gap:11px }

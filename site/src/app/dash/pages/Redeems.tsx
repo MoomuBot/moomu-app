@@ -19,7 +19,7 @@ import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { Choice, NumberBox, num, ObsLink, SaveState, Setting, Settings, Slide, ToggleSetting, useAutosave, useView } from '../kit';
+import { Choice, NumberBox, num, BrowserLink, SaveState, Setting, Settings, Slide, ToggleSetting, useAutosave, useView } from '../kit';
 import { type AlertQueue, useLive } from '../live';
 import { Loading, Page, Section } from '../page';
 import { Panel } from '../commands/parts';
@@ -366,9 +366,9 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
           <Button variant="secondary" className="min-h-11" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
         </div>
       </section>
-      <ObsLink widget="redeems" title="Add the redeems overlay to OBS" open={open === 0}
+      <BrowserLink widget="redeems" title="Add the redeems overlay to OBS or Meld Studio" open={open === 0}
         steps={<li>Put it above your game. It stays empty until someone redeems.</li>} />
-      <Section title="On stream" lead={open === undefined ? undefined : open === 0 ? 'Not open in OBS yet.' : `Open in OBS ${open === 1 ? 'in one place' : `in ${open} places`}.`}>
+      <Section title="On stream" lead={open === undefined ? undefined : open === 0 ? 'Waiting for the overlay to connect.' : `Connected ${open === 1 ? 'in one place' : `in ${open} places`}.`}>
         <Settings>
           <ToggleSetting title="Show on stream" desc={o.enabled ? 'Every redemption shows, and text to speech is read aloud.' : 'Off. Nothing shows, and viewers who redeem text to speech get their points back.'}
             on={o.enabled} disabled={ro} onChange={(enabled) => put({ enabled })} />
@@ -463,7 +463,7 @@ function Speech({ s, set }: { s: RedeemSettings; set: (s: RedeemSettings) => voi
       const r = await api.post<{ text: string; tts?: string; overlays?: number; muted?: boolean }>('redeems/test', { message: m });
       const silent = !r.overlays || r.muted;
       let note = r.muted ? 'Alerts are muted, so your overlay showed it silently. It played here instead.'
-        : !r.overlays ? 'Your redeems overlay isn’t open in OBS, so it played here.'
+        : !r.overlays ? 'Your redeems overlay isn’t connected, so it played here.'
           : `Playing on your redeems overlay${r.overlays > 1 ? `, open in ${r.overlays} places` : ''}.`;
       if (silent && r.tts) {
         try { await playHere(channel.key, r.tts, t.volume); } catch { note = 'Your browser blocked the sound here. Press Play again.'; }

@@ -1,5 +1,5 @@
 // /app/media: YouTube videos viewers ask for, and short clips they play with
-// points or a tip. Both play on the media overlay, its own OBS source.
+// points or a tip. Both play on the media overlay, its own browser source.
 // Server side: workers/edge/src/viewer_media.rs.
 import { useEffect, useState } from 'react';
 import { Pause, Play, Plus, SkipForward, X } from 'lucide-react';
@@ -14,7 +14,7 @@ import { Mark } from '@/app/brand/platforms';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { ago } from '../format';
-import { Choice, money, NumberBox, ObsLink, Setting, Settings, seconds, ToggleSetting, useView, WHO, type Who } from '../kit';
+import { Choice, money, NumberBox, BrowserLink, Setting, Settings, seconds, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { MediaPick, useMedia } from '../overlays/Media';
 import { Loading, Page, Section } from '../page';
 
@@ -109,7 +109,7 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
             {view.paused
               ? 'Paused. Nothing new starts until you resume.'
               : view.overlays === 0
-                ? 'The media overlay isn’t open in OBS, so nothing plays yet.'
+                ? 'The media overlay isn’t connected, so nothing plays yet.'
                 : `Playing in ${view.overlays === 1 ? 'one place' : `${view.overlays} places`}.`}
           </p>
           {can.moderate && (
@@ -124,8 +124,7 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
           onSkip={can.moderate && clip ? () => act('skip-clip', 'Clip stopped') : undefined} />
       </section>
 
-      <ObsLink widget="media" title={view.overlays ? 'Media overlay in OBS' : 'Add the media overlay to OBS'} open={view.overlays === 0}
-        steps={<li>Tick “Control audio via OBS” so you can set its volume in the mixer.</li>} />
+      <BrowserLink widget="media" title={view.overlays ? 'Media overlay setup' : 'Add the media overlay to OBS or Meld Studio'} open={view.overlays === 0} />
 
       <Section
         title="Videos waiting"

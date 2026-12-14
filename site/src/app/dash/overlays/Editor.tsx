@@ -15,7 +15,7 @@ import { A, go } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
-import { Choice } from '../kit';
+import { BrowserSteps, Choice } from '../kit';
 import { ago } from '../format';
 import { CodeEditor } from './CodeEditor';
 import { useLinkFor, useOverlays } from './data';
@@ -127,7 +127,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
     { id: 'design', label: 'Design' },
     ...(alerts ? [] : [{ id: 'sounds' as const, label: 'Sounds' }]),
     { id: 'code', label: 'Code' },
-    { id: 'source', label: 'OBS setup' },
+    { id: 'source', label: 'Setup' },
   ];
 
   return (
@@ -270,7 +270,7 @@ function Events({ media }: { media: Media }) {
     try {
       const r = await api.post<{ alert: boolean }>('test-event', { kind: t.kind, name: t.name, amount: t.amount, message: t.message });
       showToast(r.alert
-        ? { title: `Test ${t.label.toLowerCase()} requested`, description: 'Check the active scene in OBS. The event is marked Test in Activity.' }
+        ? { title: `Test ${t.label.toLowerCase()} requested`, description: 'Check your active scene. The event is marked Test in Activity.' }
         : { title: 'The test went in, but no alert plays', description: 'This event is off, or under its minimum.' });
     } catch (x) {
       showToast({ title: 'The test didn’t send', description: (x as Error).message, status: 'error' });
@@ -357,7 +357,7 @@ function Kind({ k, unit, message, media, disabled, set, test }: {
             </div>
           )}
           <MediaPick media={media} kind="image" label="Picture or video" value={k.image} onChange={(v) => set({ image: v }, true)} />
-          {test && <Button variant="secondary" className="min-h-11 self-start" onClick={test}>Send test to OBS · visible on stream</Button>}
+          {test && <Button variant="secondary" className="min-h-11 self-start" onClick={test}>Send test · visible on stream</Button>}
         </>
       )}
     </div>
@@ -380,7 +380,7 @@ function Sounds({ sounds, media, onChange }: { sounds: Sound[]; media: Media; on
   const at = (i: number, patch: Partial<Sound>) => onChange(sounds.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm leading-6 text-muted-foreground">Sounds this overlay plays in OBS when something happens. Alerts have their own on the Alerts page.</p>
+      <p className="text-sm leading-6 text-muted-foreground">Sounds this overlay plays when something happens. Alerts have their own on the Alerts page.</p>
       {sounds.map((s, i) => (
         <div key={i} className="flex flex-col gap-4 rounded-2xl bg-muted p-4">
           <div className="flex items-end gap-2">
@@ -437,9 +437,12 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
     <div className="flex flex-col gap-6">
       {link && (
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-semibold">{alerts ? 'Alert link, shared by every alert' : 'Link for OBS'}</span>
+          <span className="text-sm font-semibold">{alerts ? 'Alert link, shared by every alert' : 'Overlay link'}</span>
           <CopyButton value={link} showLabel labels={{ copy: 'Copy browser source', copied: 'Copied' }} className="min-h-11" />
-          <p className="text-sm leading-6 text-muted-foreground">Paste it into an OBS Browser source. Anyone with it can show this on their screen, so keep it private.</p>
+          <details className="text-sm leading-6 text-muted-foreground">
+            <summary className="cursor-pointer">Set up in OBS or Meld Studio</summary>
+            <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5"><BrowserSteps height={Number(size)}/></ol>
+          </details>
         </div>
       )}
       <div className="flex flex-col gap-2">
@@ -448,7 +451,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
           <SelectTrigger className="min-h-11" aria-label="Browser source size"><SelectValue /></SelectTrigger>
           <SelectContent>{SIZES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
         </Select>
-        <p className="text-sm leading-6 text-muted-foreground">Set the same width and height on the source in OBS. The design scales to fit.</p>
+        <p className="text-sm leading-6 text-muted-foreground">Match these dimensions in OBS or Meld Studio. The design scales to fit.</p>
       </div>
       {can.edit && isMoomus(o) && (
         <div className="flex flex-col items-start gap-2">
@@ -462,7 +465,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
       {can.edit && !pinned && (
         <div className="flex flex-col items-start gap-2">
           <span className="text-sm font-semibold">Delete</span>
-          <p className="text-sm leading-6 text-muted-foreground">{alerts ? 'If it’s on stream, moomu’s own alert takes over.' : 'Its OBS source goes blank.'}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{alerts ? 'If it’s on stream, moomu’s own alert takes over.' : 'Its browser source goes blank.'}</p>
           <DeleteButton
             className="min-h-11"
             labels={{ delete: `Delete ${o.name}`, confirm: 'Delete it for good?' }}

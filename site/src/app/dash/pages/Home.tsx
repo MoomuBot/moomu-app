@@ -32,7 +32,7 @@ export function Home() {
   const issue = relink?.length
     ? { title: 'Reconnect ' + relink.map(p => p.label).join(', '), detail: can.own ? 'Renew access to keep receiving events.' : 'Ask the channel owner to renew access.', url: '/app/platforms' }
     : connected && queue && queue.queued > 0 && !queue.overlaysConnected
-    ? { title: 'Alerts are waiting', detail: 'Open the scene with your alert source in OBS.', url: '/app/alerts' }
+    ? { title: 'Alerts are waiting', detail: 'Open the scene with your alert source.', url: '/app/alerts' }
     : null;
   const days = new Map<string, typeof events>();
   for (const e of events.slice(0, 7)) {
@@ -71,7 +71,7 @@ export function Home() {
           {loaded && !connected && <p role="status">Reconnecting to live activity…</p>}
           {setup ? <div className="start-tools">
             {can.own && !linked?.length && <A href="/app/platforms"><Settings2/><div>Connect a channel<p>Choose where moomu receives events.</p></div><ArrowRight/></A>}
-            <A href="/app/alerts"><Bell/><div>Preview an alert<p>Try a sample event and add the browser source to OBS.</p></div><ArrowRight/></A>
+            <A href="/app/alerts"><Bell/><div>Preview an alert<p>Try a sample event and add it to OBS or Meld Studio.</p></div><ArrowRight/></A>
             <A href="/app/commands"><MessageSquare/><div>Set up a chat command<p>Give viewers a shortcut to your schedule or socials.</p></div><ArrowRight/></A>
             {can.own && <A href="/app/settings?section=import"><Import/><div>Import from another bot<p>Bring existing commands, timers or points with you.</p></div><ArrowRight/></A>}
           </div> : [...days].map(([day, rows]) => (

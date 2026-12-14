@@ -15,7 +15,7 @@ export function useReplay() {
       live.setQueue(queue);
       const connected = e.kind === 'redemption' ? queue.redeemOverlaysConnected : queue.overlaysConnected;
       const description = queue.paused ? 'The queue is paused. Resume it in Alerts.' :
-        connected === 0 ? 'Waiting for the overlay to connect.' : 'Check the active scene in OBS for playback.';
+        connected === 0 ? 'Waiting for the overlay to connect.' : 'Check your active scene for playback.';
       showToast({ title: 'Replay requested', description, status: 'success' });
     } catch (x) {
       showToast({ title: "That alert can't play right now", description: (x as Error).message, status: 'error' });
@@ -48,7 +48,7 @@ export function Playback({ compact = false }: { compact?: boolean }) {
   const where = queue.overlaysConnected;
   const line = queue.paused
     ? 'Alerts paused'
-    : !where ? 'Open the alert source in OBS to start playback'
+    : !where ? 'Open your alert source in OBS or Meld Studio to start playback'
     : queue.playing !== null ? 'Playing an alert' : 'Alert playback';
 
   return (

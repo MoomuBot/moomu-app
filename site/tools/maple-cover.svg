@@ -1,0 +1,16 @@
+<svg viewBox="0 0 1800 400" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="blue" x2="1" y2=".25">
+      <stop stop-color="#10143e"/><stop offset=".6" stop-color="#324cfa"/><stop offset="1" stop-color="#121c82"/>
+    </linearGradient>
+    <path id="moomu" fill-rule="evenodd" d="M181 510 C85 510 10 438 10 344 C10 278 48 219 107 193 Q112 191 111 185 C103 116 70 68 14 43 C-12 32 0 -6 27 1 C107 20 160 76 188 164 Q190 171 198 171 H402 Q410 171 412 164 C440 76 493 20 573 1 C600 -6 612 32 586 43 C530 68 497 116 489 185 Q488 191 493 193 C552 219 590 278 590 344 C590 438 515 510 419 510 Z M211 328 C222 362 213 393 190 401 C166 409 139 388 128 354 C117 320 126 289 149 281 C173 273 200 294 211 328 Z M389 328 C378 362 387 393 410 401 C434 409 461 388 472 354 C483 320 474 289 451 281 C427 273 400 294 389 328 Z"/>
+    <pattern id="repeat" width="380" height="320" patternTransform="rotate(-16)" patternUnits="userSpaceOnUse">
+      <use href="#moomu" transform="translate(20 16) scale(.247)" fill="#99ceff" opacity=".34"/>
+      <use href="#moomu" transform="translate(210 16) scale(.247)" fill="#02065e" opacity=".37"/>
+      <use href="#moomu" transform="translate(20 176) scale(.247)" fill="#02065e" opacity=".37"/>
+      <use href="#moomu" transform="translate(210 176) scale(.247)" fill="#99ceff" opacity=".34"/>
+    </pattern>
+  </defs>
+  <path fill="url(#blue)" d="M0 0h1800v400H0z"/>
+  <path fill="url(#repeat)" d="M0 0h1800v400H0z"/>
+</svg>

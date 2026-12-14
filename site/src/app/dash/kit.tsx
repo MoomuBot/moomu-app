@@ -1,6 +1,6 @@
 // Small pieces the settings pages share: a setting row, number and money
 // fields that save when left, a labelled select, the page's data with
-// save-and-toast, and an OBS link block.
+// save-and-toast, and a browser source link block.
 import { marked } from '@/app/brand/platforms';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
@@ -133,8 +133,19 @@ export const WHO: { value: Who; label: string }[] = [
 
 export const seconds = (n: number) => (n < 60 ? `${n} seconds` : n % 60 === 0 ? `${n / 60} minute${n === 60 ? '' : 's'}` : `${Math.floor(n / 60)}m ${n % 60}s`);
 
-/** The OBS link for one of moomu's own sources, with how to add it. */
-export function ObsLink({ widget, title, steps, open }: { widget: string; title: string; steps?: ReactNode; open?: boolean }) {
+/** Both broadcasters open the same private URL. */
+export function BrowserSteps({ height = 1080 }: { height?: number }) {
+  return <>
+    <li>Copy the link and keep it private. Anyone with the link can open this source.</li>
+    <li>
+      <p><strong>OBS Studio</strong> · Add a Browser source and paste the URL. For mixer controls, select “Control audio via OBS”.</p>
+      <p className="mt-2"><strong>Meld Studio</strong> · Add a Browser layer and paste the URL. For sound, enable “Add an audio track for the source” and check the Audio Mixer.</p>
+    </li>
+    <li>Set the browser size to {Math.round(height * 16 / 9)} × {height} and fit the layer to your scene.</li>
+  </>;
+}
+
+export function BrowserLink({ widget, title, steps, open }: { widget: string; title: string; steps?: ReactNode; open?: boolean }) {
   const { api, can } = useChannel();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -145,8 +156,7 @@ export function ObsLink({ widget, title, steps, open }: { widget: string; title:
   const body = (
     <div className="flex flex-col gap-4 pb-2">
       <ol className="flex list-decimal flex-col gap-2 pl-6 text-sm leading-6">
-        <li>Copy the link. It works without signing in, so keep it to yourself.</li>
-        <li>In OBS, add a Browser source, paste the link, and make it 1920 by 1080.</li>
+        <BrowserSteps/>
         {steps}
       </ol>
       <div className="flex flex-wrap items-center gap-2">

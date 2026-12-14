@@ -3,11 +3,12 @@ import { ArrowRight, ArrowDown, ArrowUpRight, Bell, ChartNoAxesCombined, Chevron
 import { Wordmark } from '../brand/logo';
 import { Mark } from '../brand/platforms';
 import { A } from '../router';
+import { createGlass } from './glass';
 import './landing.css';
 
 const views = [
   { name: 'Home', id: 'overview', icon: House, href: '/app', copy: 'See recent activity across channels, replay a missed alert or review a reward request.' },
-  { name: 'Alerts', id: 'alerts', icon: Bell, href: '/app/alerts', copy: 'Try a follow or raid before it goes live. Change designs without replacing your OBS browser source.' },
+  { name: 'Alerts', id: 'alerts', icon: Bell, href: '/app/alerts', copy: 'Try a follow or raid before it goes live. Change designs without replacing your browser source.' },
   { name: 'Chat bot', id: 'commands', icon: MessageSquare, href: '/app/commands', copy: 'Set up replies to common questions, schedule reminders and choose who can run each command.' },
   { name: 'Analytics', id: 'analytics', icon: ChartNoAxesCombined, href: '/app/analytics', copy: 'Compare chat activity and new followers with the previous week or month. Find the days when chat was busiest.' },
 ];
@@ -55,7 +56,7 @@ const apps = [
   { name: 'Control', id: 'control', text: 'Manage your alert queue, replay an event and update your title and category across connected platforms.' },
 ];
 const imports = [
-  ['streamelements', 'StreamElements', 'Choose which commands, timers, counters, points, store items, chat stats and stream history to bring over. Keep your existing overlays in OBS.'],
+  ['streamelements', 'StreamElements', 'Choose which commands, timers, counters, points, store items, chat stats and stream history to bring over. Keep your existing overlays in OBS or Meld Studio.'],
   ['streamlabs', 'Streamlabs', 'Import commands, past tips, points and watch time from exported files. You’ll need to recreate Cloudbot timers.'],
   ['nightbot', 'Nightbot', 'Bring over public commands using your channel name. Set up timers and spam filters separately.'],
   ['fossabot', 'Fossabot', 'Import custom commands from your public list. Cooldowns, timers and counters need to be set up again.'],
@@ -104,72 +105,94 @@ function Desktop() {
 }
 
 function GlassMark() {
-  const stage = useRef<HTMLDivElement>(null);
-  const highlight = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const surface = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const glass = stage.current!;
-    const hero = glass.closest<HTMLElement>('.masthead')!;
-    const spot = highlight.current!;
+    const image = picture.current!;
+    const canvas = surface.current!;
+    const stage = canvas.parentElement!;
+    const hero = stage.closest<HTMLElement>('.masthead')!;
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    let frame = 0, previous = 0;
+    let renderer: ReturnType<typeof createGlass>;
+    let visible = false, ready = false, stopped = false;
+    let frame = 0, last = 0, angle = 0;
     let x = 0, y = 0, targetX = 0, targetY = 0;
-    let pending: PointerEvent | undefined;
-
-    const follow = (now: number) => {
-      frame = 0;
-      if (pending) {
-        const box = glass.getBoundingClientRect();
-        targetX = Math.min(box.width, Math.max(0, pending.clientX - box.left));
-        targetY = Math.min(box.height, Math.max(0, pending.clientY - box.top));
-        pending = undefined;
-      }
-      // Keep the same settling time on 60 Hz and high-refresh displays.
-      const amount = previous ? 1 - Math.exp(-Math.max(0, now - previous) / 75) : 1;
-      previous = now;
+    const draw = (now: number) => {
+      if (!renderer) return;
+      const delta = last ? Math.min(48, now - last) : 0;
+      last = now;
+      angle = (angle + delta * Math.PI / 2700) % (2 * Math.PI);
+      const amount = 1 - Math.exp(-delta / 115);
       x += (targetX - x) * amount;
       y += (targetY - y) * amount;
-      spot.style.transform = `translate3d(${x}px,${y}px,0)`;
-      if (Math.abs(targetX - x) + Math.abs(targetY - y) > 0.1) frame = requestAnimationFrame(follow);
+      renderer.draw(angle, x, y);
+      if (!canvas.hasAttribute('data-ready')) canvas.setAttribute('data-ready', '');
+      frame = requestAnimationFrame(draw);
     };
-    const move = (event: PointerEvent) => {
-      if (motion.matches || event.pointerType !== 'mouse') return;
-      pending = event;
-      if (!frame) {
-        if (previous) previous = performance.now();
-        frame = requestAnimationFrame(follow);
-      }
-      if (!glass.hasAttribute('data-lit')) glass.setAttribute('data-lit', '');
-    };
-    const dim = () => {
+    const pause = () => {
       cancelAnimationFrame(frame);
-      frame = previous = 0;
-      pending = undefined;
-      glass.removeAttribute('data-lit');
+      frame = last = 0;
     };
-    const visibility = new IntersectionObserver(([entry]) => {
-      glass.toggleAttribute('data-visible', entry.isIntersecting);
-      if (!entry.isIntersecting) dim();
-    });
-    visibility.observe(glass);
-    const onMotion = () => { if (motion.matches) dim(); };
+    const sync = () => {
+      if (!visible || document.hidden || motion.matches || !ready) {
+        pause();
+        if (motion.matches) canvas.removeAttribute('data-ready');
+        return;
+      }
+      if (!renderer) {
+        renderer = createGlass(canvas, image);
+        if (!renderer) return;
+        renderer.resize(stage.clientWidth);
+      }
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    const loaded = () => {
+      if (stopped) return;
+      ready = true;
+      sync();
+    };
+    const lost = (e: Event) => {
+      e.preventDefault();
+      pause();
+      renderer = undefined;
+      ready = false;
+      canvas.removeAttribute('data-ready');
+    };
+    const move = (e: PointerEvent) => {
+      if (!frame || e.pointerType !== 'mouse') return;
+      targetX = 2 * e.clientX / window.innerWidth - 1;
+      targetY = 2 * e.clientY / window.innerHeight - 1;
+    };
+    const reset = () => { targetX = targetY = 0; };
+    const visibility = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); });
+    const size = new ResizeObserver(([entry]) => renderer?.resize(entry.contentRect.width));
+    visibility.observe(stage);
+    size.observe(stage);
+    image.decode().then(loaded, () => {});
+    canvas.addEventListener('webglcontextlost', lost);
+    canvas.addEventListener('webglcontextrestored', loaded);
     hero.addEventListener('pointermove', move);
-    hero.addEventListener('pointerleave', dim);
-    motion.addEventListener('change', onMotion);
+    hero.addEventListener('pointerleave', reset);
+    document.addEventListener('visibilitychange', sync);
+    motion.addEventListener('change', sync);
     return () => {
+      stopped = true;
+      pause();
       visibility.disconnect();
-      dim();
+      size.disconnect();
+      renderer?.dispose();
+      canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('webglcontextrestored', loaded);
       hero.removeEventListener('pointermove', move);
-      hero.removeEventListener('pointerleave', dim);
-      motion.removeEventListener('change', onMotion);
+      hero.removeEventListener('pointerleave', reset);
+      document.removeEventListener('visibilitychange', sync);
+      motion.removeEventListener('change', sync);
     };
   }, []);
   return (
-    <div className="glass-mark" aria-hidden="true" ref={stage}>
-      <div className="glass-light">
-        <img src="/assets/moomu-glass.webp" width="1254" height="1254" alt="" fetchPriority="high" />
-        <div ref={highlight} className="glass-spot" />
-      </div>
-      <div className="glass-reflection" />
+    <div className="glass-mark" aria-hidden="true">
+      <img ref={picture} src="/assets/moomu-glass.webp" width="1254" height="1254" alt="" fetchPriority="high" />
+      <canvas ref={surface} />
     </div>
   );
 }
@@ -214,7 +237,10 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             </div>
             <div className="platform-line" aria-label="Works with">
               <span><Mark brand="kick"/>Kick</span><span><Mark brand="twitch"/>Twitch</span>
-              <span><Mark brand="youtube"/>YouTube</span><span><Mark brand="obsstudio"/>OBS Studio</span>
+              <span><Mark brand="youtube"/>YouTube</span>
+              <div className="studio-apps">
+                <span><Mark brand="obsstudio"/>OBS Studio</span><span><Mark brand="meld"/>Meld Studio</span>
+              </div>
             </div>
           </div>
         </div>
@@ -227,7 +253,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <div><div className="folio">FAQ</div><h2>Before you start</h2></div>
           <div>
           {[
-            ['Does Moomu replace OBS?', 'Keep using OBS to broadcast. Add a browser source in OBS and paste the private link from Alerts or Overlays. A single alert source plays your active alert design. Each separate overlay gets its own link.'],
+            ['How do I use Moomu with OBS or Meld Studio?', 'Copy your private link from Alerts or Overlays. Paste it into a Browser source in OBS Studio or a Browser layer in Meld Studio. In Meld, add an audio track for the layer to hear alerts. You can switch alert designs without changing the link. Each overlay has its own link.'],
             ['Do I need to install both apps?', 'No. Set up alerts, overlays and commands in the browser. Chat and Control are optional. Sign in to Moomu and approve each app when prompted.'],
             ['Can I keep my current bot?', 'Yes. Leave the Moomu bot off until you want it to answer. If you run both, check for duplicate commands and timers.'],
             ['How much does it cost?', 'Moomu is free to use. Payment processing fees apply to tips, and song requests require Spotify Premium.'],

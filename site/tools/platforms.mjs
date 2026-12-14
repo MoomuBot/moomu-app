@@ -115,6 +115,8 @@ try {
   await page.getByRole('button', { name: 'Cycle samples' }).click();
   await page.getByRole('button', { name: 'Stop cycle' }).click();
   await page.getByText('Setup instructions').click();
+  await page.getByText(/Add an audio track for the source/).waitFor();
+  await page.getByText(/Control audio via OBS/).waitFor();
   await page.getByRole('button', { name: 'Reset private links' }).click();
   await page.getByRole('button', { name: 'Replace all links' }).waitFor();
   await page.getByRole('button', { name: 'Cancel' }).click();
@@ -145,14 +147,25 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
   const glass = page.locator('.glass-mark');
-  await glass.locator('img').evaluate(img => img.decode());
-  assert.equal(await glass.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  const art = glass.locator('img');
+  const rendered = glass.locator('canvas[data-ready]');
+  await art.evaluate(img => img.decode());
+  await art.waitFor();
+  assert.equal(await rendered.count(), 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.mouse.move(190, 200);
-  await page.locator('.glass-mark[data-lit][data-visible]').waitFor();
-  assert.ok(await glass.evaluate(el => el.getAnimations({ subtree: true }).length > 0));
+  if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) {
+    await rendered.waitFor();
+    await page.mouse.move(190, 200);
+    const frames = await Promise.all([0, 500].map(async delay => {
+      await page.waitForTimeout(delay);
+      return glass.screenshot();
+    }));
+    assert.ok(!frames[0].equals(frames[1]), 'Glass should move');
+  }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.locator('.glass-mark[data-lit]').waitFor({ state: 'detached' });
+  await art.waitFor();
+  assert.equal(await rendered.count(), 0);
+  await page.getByText('Meld Studio', { exact: true }).first().waitFor();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('link', { name: 'Product', exact: true }).click();
   await page.waitForURL('**/#tools');
