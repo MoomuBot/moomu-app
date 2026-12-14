@@ -333,7 +333,14 @@ fn create(sql: &SqlStorage, cmd: &Command, now: i64) -> Result<Response> {
 
 const CONFLICT: &str = "This listing changed. Refresh the studio and try again.";
 
-fn mutate(sql: &SqlStorage, op: &str, cmd: Command, now: i64) -> Result<Response> {
+fn mutate(
+    sql: &SqlStorage,
+    state: &State,
+    env: &Env,
+    op: &str,
+    cmd: Command,
+    now: i64,
+) -> Result<Response> {
     if !allowed(sql, &cmd.actor, now)? {
         return Response::error("Too many listing changes. Try again in a minute.", 429);
     }
@@ -355,6 +362,14 @@ fn mutate(sql: &SqlStorage, op: &str, cmd: Command, now: i64) -> Result<Response
         .pop()
     else {
         return Response::error("Listing not found.", 404);
+    };
+    let may_drop_files = match op {
+        "save" | "delete" => row.product["gallery"].is_array(),
+        "approve" | "archive" | "remove" => row
+            .live
+            .as_ref()
+            .is_some_and(|old| old["product"]["gallery"].is_array()),
+        _ => false,
     };
     if let Err((message, status)) = apply(&mut row, op, &cmd, now) {
         return Response::error(message, status);
@@ -383,6 +398,9 @@ fn mutate(sql: &SqlStorage, op: &str, cmd: Command, now: i64) -> Result<Response
     };
     if result.rows_written() == 0 {
         return Response::error(CONFLICT, 409);
+    }
+    if may_drop_files {
+        crate::market_gallery::changed(state, env, &row.owner);
     }
     Response::from_json(&json!({"id":id}))
 }
@@ -479,8 +497,18 @@ fn apply(
     Ok(())
 }
 
-pub(crate) async fn directory(sql: &SqlStorage, op: &str, mut req: Request) -> Result<Response> {
-    let cmd: Command = serde_json::from_slice(&req.bytes().await?)?;
+pub(crate) async fn directory(
+    sql: &SqlStorage,
+    state: &State,
+    env: &Env,
+    op: &str,
+    mut req: Request,
+) -> Result<Response> {
+    let bytes = req.bytes().await?;
+    if op == "media" {
+        return crate::market_gallery::authorize(sql, env, &bytes);
+    }
+    let cmd: Command = serde_json::from_slice(&bytes)?;
     // No further awaits. Approval, deletion and publication all use the
     // revision the caller actually saw, in a single DirectoryDo turn.
     match op {
@@ -488,8 +516,9 @@ pub(crate) async fn directory(sql: &SqlStorage, op: &str, mut req: Request) -> R
         "offer" | "design" => offer(sql, &cmd, op == "design"),
         _ if cmd.actor.is_empty() => Response::error("Sign in to Moomu first.", 401),
         "studio" => studio(sql, &cmd),
+        "gallery-refs" => crate::market_gallery::references(sql, &cmd.actor),
         "save" | "submit" | "withdraw" | "archive" | "approve" | "return" | "remove" | "delete" => {
-            mutate(sql, op, cmd, Date::now().as_millis() as i64)
+            mutate(sql, state, env, op, cmd, Date::now().as_millis() as i64)
         }
         _ => Response::error("Not found", 404),
     }

@@ -31,7 +31,8 @@ fn content_security_policy(tip_page: bool) -> String {
     }
     format!(
         "default-src 'self'; script-src 'self' {SCRIPT_HASHES}; style-src 'self' 'unsafe-inline'; \
-         img-src 'self' data: https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com {PLATFORM_IMAGES}; font-src 'self'; connect-src 'self'; \
+         img-src 'self' blob: data: https://static-cdn.jtvnw.net https://cdn.7tv.app https://cdn.betterttv.net https://cdn.frankerfacez.com {PLATFORM_IMAGES}; \
+         media-src 'self' blob:; font-src 'self'; connect-src 'self'; \
          object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 }

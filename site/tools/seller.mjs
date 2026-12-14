@@ -33,6 +33,12 @@ try {
     }:{}});
     if(path.startsWith('/v1/marketplace/')){
       const action=path.split('/').at(-1);
+      if(action==='media') {
+        assert.equal(url.searchParams.get('id'),paid.id);
+        assert.equal(url.searchParams.get('revision'),String(paid.revision));
+        assert.equal(url.searchParams.get('file'),paid.product.gallery[0].id);
+        return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAABAAAAAQBPJcTWAAAAI0lEQVR4nGNkYPjHQApgIUk1w6gG4gALkergYFQDMYDkUAIAaRMBPMpWW/QAAAAASUVORK5CYII=','base64')});
+      }
       if(action==='catalog') {
         const card=structuredClone(live);
         if(card?.product.sources) {
@@ -189,7 +195,13 @@ try {
   paid=structuredClone(receipt);
   delete paid.product.sources;
   paid.product.codedParts=['alert'];
+  paid.product.gallery=[{id:'a'.repeat(16)+'.png',alt:'Paid design photo'}];
   await visit('/marketplace?item='+id,'buyer');
+  await page.getByText('Paid design photo',{exact:true}).waitFor();
+  await page.locator('dialog.market-payment .gallery-frame>img').evaluate(img=>img.decode());
+  assert.equal(await page.locator('iframe').count(),0);
+  await resize(320);
+  await resize(1440);
   await click('Test purchase · $20.00 USD');
   await page.getByText('Checkout unavailable in this test.').waitFor();
   await visit('/app/marketplace?type=purchases&checkout=return','buyer');

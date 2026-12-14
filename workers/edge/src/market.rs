@@ -1,6 +1,6 @@
 //! The seller is a browser account, independent of channel membership,
 //! app tokens and the account that receives a channel's tips.
-use crate::{auth, market_billing as billing};
+use crate::{auth, market_billing as billing, market_gallery as gallery};
 use moomu_core::marketplace::{valid_text, Product};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -20,7 +20,7 @@ struct Edit {
     code_reviewed: bool,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     id.strip_prefix('m')
         .is_some_and(|hex| hex.len() == 24 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -41,13 +41,24 @@ fn design_query(url: &Url) -> Option<Value> {
     Some(json!({"id":id?, "revision":revision?}))
 }
 
-async fn send(env: &Env, op: &str, data: Value) -> Result<Response> {
+pub(crate) async fn send(env: &Env, op: &str, data: Value) -> Result<Response> {
     let stub = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
     auth::post(&stub, &format!("/market/{op}"), &data).await
 }
 
+pub(crate) fn is_operator(env: &Env, session: &auth::Session) -> bool {
+    session
+        .me
+        .identities
+        .iter()
+        .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id))
+}
+
 pub(crate) async fn handle(mut req: Request, env: &Env, op: &str) -> Result<Response> {
     let method = req.method();
+    if matches!(method, Method::Get | Method::Head) && op == "media" {
+        return gallery::read(req, env).await;
+    }
     if method == Method::Get && op == "design" {
         let Some(query) = design_query(&req.url()?) else {
             return Response::error("Choose a listing and its published revision.", 400);
@@ -80,12 +91,9 @@ pub(crate) async fn handle(mut req: Request, env: &Env, op: &str) -> Result<Resp
         return Response::error("Forbidden", 403);
     }
     let actor = &session.token.account_id;
-    let operator = session
-        .me
-        .identities
-        .iter()
-        .any(|i| i.platform == "twitch" && crate::grants::is_operator_id(env, &i.id));
+    let operator = is_operator(env, &session);
     match (method, op) {
+        (Method::Post, "upload") => gallery::upload(req, env, actor).await,
         (Method::Get, "studio") => {
             let mut res = send(env, op, json!({"actor":actor,"operator":operator})).await?;
             if res.status_code() != 200 {
@@ -158,6 +166,18 @@ pub(crate) async fn handle(mut req: Request, env: &Env, op: &str) -> Result<Resp
                 };
                 if let Err(msg) = product.validate() {
                     return Response::error(msg, 400);
+                }
+                if !product.gallery.is_empty() {
+                    let ids = product
+                        .gallery
+                        .iter()
+                        .map(|item| &item.id)
+                        .collect::<Vec<_>>();
+                    let check =
+                        auth::post(&auth::account(env, actor)?, "/gallery/claim", &ids).await?;
+                    if check.status_code() != 204 {
+                        return Ok(check);
+                    }
                 }
                 body["product"] = json!(product);
             }

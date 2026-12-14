@@ -5,6 +5,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
 import { Miniflare, Response as WorkerResponse, convertV4MiniflareOptions } from 'miniflare';
 import { startFakeTwitch, CLIENT_ID, CLIENT_SECRET } from './fake-twitch.mjs';
+import { checkGallery, testCover } from './market-gallery.mjs';
 
 const shop = 's' + createHash('sha256').update('moomu:market:seller:shop').digest('hex').slice(0, 24);
 const base = 'http://127.0.0.1:8793';
@@ -57,6 +58,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
       MOOMU_TOKEN_KEY: '01'.repeat(32), TWITCH_AUTH_URL: twitch + '/oauth2', TWITCH_API_URL: twitch + '/helix',
       MOOMU_MARKET_STRIPE_KEY: 'sk_test_fixture', MOOMU_MARKET_WEBHOOK_SECRET: signingSecret,
       MOOMU_MARKET_TEST_ACCOUNTS: JSON.stringify({ [shop]: account }),
+      MOOMU_OPERATOR_IDS: '919191',
     },
     outboundService,
   }],
@@ -99,6 +101,7 @@ try {
   };
   const product = {
     title: 'Sale test', seller: 'Example', description: 'A fixture for test orders.', priceCents: 2000, parts: ['alert'],
+    gallery: [await testCover(mf)],
     sources: { alert: { format: 'moomu', html: '<h1>Paid version</h1>', js: '', css: '', fields: '{}' } },
   };
   const { id } = await post('save', { actor: 'shop', product });
@@ -110,6 +113,9 @@ try {
   assert.ok(card && !card.product.sources && !card.product.creative);
   assert.deepEqual(card.product.codedParts, ['alert']);
   assert.deepEqual(card.product.formats, { alert: 'moomu' });
+  assert.deepEqual(card.product.gallery, product.gallery);
+  const cover = api + 'media?id=' + id + '&revision=3&file=' + card.product.gallery[0].id;
+  assert.equal((await get(cover)).headers.get('Content-Type'), 'image/png');
   assert.equal((await get(api + 'design?id=' + id + '&revision=3')).status, 404);
 
   const buy = () => fetch(base + api + 'checkout', {
@@ -128,12 +134,14 @@ try {
   assert.equal((await purchases()).length, 1);
   assert.equal((await buy()).status, 409);
   await post('archive', { id, actor: 'shop', revision: 3 });
+  assert.equal((await get(cover)).status, 404);
   assert.deepEqual((await purchases())[0].product, product);
   const sales = await post('billing/sales', { actor: 'shop' });
   assert.equal(sales.sales[0].feeCents, 200);
   await hook('charge.refunded', { object: 'charge', livemode: false, payment_intent: 'pi_demo', refunded: true });
   assert.equal((await purchases()).length, 0);
   console.log('Mock checkout, account isolation, duplicate prevention, delivery after unpublishing, fees and refund passed.');
+  await checkGallery({base,twitch,buyerSession,buyer:cookie});
 } finally {
   await mf.dispose();
   await fake.close();

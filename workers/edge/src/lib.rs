@@ -67,6 +67,7 @@ mod login_store;
 mod loyalty;
 mod market;
 mod market_billing;
+mod market_gallery;
 mod market_store;
 mod media;
 mod migrate;

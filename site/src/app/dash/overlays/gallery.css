@@ -1,0 +1,72 @@
+.listing-cover,.gallery-frame,.gallery-strip button { position:relative; isolation:isolate; overflow:hidden; background:#101115; aspect-ratio:16/9 }
+.listing-cover { width:100%; border-radius:10px }
+.listing-cover img,.gallery-frame :is(img,video),.gallery-strip img { display:block; width:100%; height:100%; object-fit:contain }
+.listing-cover svg,.gallery-strip svg { position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); color:white; filter:drop-shadow(0 1px 5px #000c) }
+.market-list:has(.listing-cover) { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr)); gap:32px 24px }
+.market-list article:not(:has(.listing-cover)) { grid-column:1/-1 }
+.market-list article:has(.listing-cover) { position:relative; align-items:start; container-type:inline-size; border-bottom:0 }
+.market .market-card:has(.listing-cover) { grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:2px 12px; padding:0 }
+.market-card .listing-cover { grid-column:1/-1; margin-bottom:11px }
+.market-card:has(.listing-cover)>span:first-of-type { grid-row:3; grid-column:1/-1; margin:0 }
+.market-card:has(.listing-cover)>span:last-of-type { margin:2px 38px 0 0; font-weight:550; color:var(--foreground) }
+.market-card:has(.listing-cover)+.market-save { position:absolute; top:calc(56.25cqw + 5px); right:-6px }
+.seller .seller-item:has(.listing-cover) { grid-template-columns:clamp(108px,14vw,174px) minmax(0,1fr); align-items:center }
+.market .listing-cover svg { width:22px; height:22px }
+dialog.market-payment[data-gallery=true] { width:min(680px,94vw) }
+.market-payment .listing-gallery { margin-bottom:18px }
+.gallery-modes { display:flex; flex-wrap:wrap; gap:18px; margin:-6px 0 14px }
+.gallery-modes button { color:var(--muted-foreground); font-size:14px; font-weight:550; min-height:40px }
+.gallery-modes button:hover,.gallery-modes button[aria-pressed=true] { color:var(--foreground) }
+.gallery-modes button[aria-pressed=true] { box-shadow:0 1.5px var(--foreground) }
+.listing-gallery { container-type:inline-size; min-width:0 }
+.gallery-frame { border-radius:12px; width:100%; display:grid; place-items:center }
+.gallery-frame>:is(img,video) { position:absolute; inset:0 }
+.gallery-frame .gallery-expand { display:flex; position:absolute; inset:0; width:100%; height:100%; padding:10px; background:none; cursor:zoom-in; justify-content:flex-end; align-items:flex-start }
+.gallery-frame .gallery-expand svg,.gallery-frame .gallery-dismiss { padding:8px; color:white; width:32px; height:32px; border-radius:8px; background:#090a0c99 }
+.gallery-frame .gallery-expand:focus-visible { outline-offset:-3px }
+body:has(.gallery-viewer[open]) { overflow:hidden }
+dialog.gallery-viewer { background:transparent; border:none; padding:0; margin:auto; width:100%; height:100%; max-width:none; max-height:none; overflow:hidden }
+.gallery-viewer::backdrop { background:#06070af5 }
+.gallery-frame .gallery-dismiss { display:grid; place-items:center; padding:0; margin-left:auto; width:54px; height:54px; background:none }
+.gallery-frame .gallery-dismiss svg { width:20px; height:20px }
+.gallery-pan { display:flex; width:100%; height:calc(100% - 74px); overflow:auto; overscroll-behavior:contain }
+.gallery-pan button.gallery-zoom { margin:auto; padding:0; min-height:0; max-width:none; width:auto; cursor:zoom-in; flex:none; background:none }
+.gallery-pan button.gallery-zoom[aria-pressed=true] { cursor:zoom-out }
+.gallery-pan .gallery-zoom img { height:auto; width:auto; max-width:96vw; max-height:calc(100dvh - 76px) }
+.gallery-pan .gallery-zoom[aria-pressed=true] img { max-width:none; max-height:none }
+.gallery-frame [role=alert] { color:#f5f5fa; text-align:center; padding:12px }
+.gallery-frame [role=alert] button { display:inline-flex; text-decoration:underline; padding-inline:5px; color:inherit; background:transparent }
+.gallery-strip { display:flex; gap:9px; flex-wrap:wrap; margin:13px 2px 4px }
+.listing-gallery .gallery-strip button { display:block; min-height:0; padding:0; width:clamp(58px,calc((100% - 63px)/8),90px); border-radius:6px; opacity:.68; background:#101115; transition:opacity 120ms }
+.gallery-strip button:is(:hover,[aria-pressed=true],:focus-visible) { opacity:1 }
+.gallery-strip button[aria-pressed=true] { box-shadow:0 0 0 2px var(--background),0 0 0 3.5px var(--brand-ink) }
+.gallery-strip button:focus-visible { outline:2px solid var(--foreground); outline-offset:3px }
+.gallery-strip button svg { width:14px; height:14px }
+.listing-gallery .gallery-caption { margin:12px 0 0; font-size:13px; color:var(--muted-foreground); overflow-wrap:anywhere }
+.seller-gallery { margin-top:28px; padding:18px 0 0; border-top:1px solid var(--border) }
+.seller-gallery[data-dragging=true] { outline:2px solid var(--brand-ink); outline-offset:9px }
+.seller-gallery-head,.gallery-edit>div { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.seller-gallery-head { justify-content:space-between; margin-bottom:12px }
+.seller-gallery-head button,.gallery-edit button { padding:0 10px; font-size:13px }
+.seller .gallery-drop { width:100%; background:var(--muted); flex-direction:column; gap:5px; padding:25px 12px; border-radius:12px; text-align:center }
+.seller .gallery-drop svg { width:22px; height:22px; margin-bottom:4px }
+.gallery-drop small,.gallery-edit label span,.seller-gallery p { color:var(--muted-foreground); font-weight:450; font-size:13px }
+.gallery-edit { min-width:0; margin-top:14px }
+.gallery-edit>div { margin-bottom:12px }
+.gallery-edit>div>:first-child { margin-right:auto; font-size:13px; font-weight:560 }
+.gallery-edit>div button:last-child:hover { color:var(--destructive) }
+.gallery-edit label { font-size:13px; font-weight:550 }
+.gallery-edit label span { margin-left:6px }
+.gallery-edit input { display:block; margin-top:7px; width:100%; padding:10px 12px; min-height:42px; font-size:14px; font-weight:450; color:var(--foreground); border-radius:7px; background:var(--muted) }
+.seller .seller-editor>div:has(.listing-gallery) { position:static }
+@container (max-width:540px) {
+  .listing-gallery .gallery-strip button { width:calc((100% - 27px)/4); max-width:90px; min-height:40px }
+}
+@media(max-width:540px) {
+  .gallery-edit input { font-size:16px }
+  .seller .seller-item:has(.listing-cover) { grid-template-columns:94px minmax(0,1fr) }
+  .gallery-edit button,.seller-gallery-head button { min-height:44px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .listing-gallery .gallery-strip button { transition:none }
+}

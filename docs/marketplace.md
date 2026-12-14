@@ -22,7 +22,7 @@ Verify each archive in a real broadcast setup before advertising compatibility a
 ## What to try
 
 1. Browse /marketplace without signing in. Until a seller publishes a set, there are no items or filters. Once a set is available, search, filter by type or bookmark it in this browser.
-2. Open an alert. Try a raid or a sub. Use **Try my scene** with a screenshot. That image stays in the page, behind the sandboxed widget. Installed size shows placement on a 16:9 canvas. The screenshot is discarded when the preview closes.
+2. Open a free listing. If the seller supplied a gallery, enlarge an image or play a demo, then choose **Interactive preview**. Try a raid or a sub on an alert. Use **Try my scene** with a screenshot. That image stays in the page, behind the sandboxed widget. Installed size shows placement on a 16:9 canvas. The screenshot is discarded when the preview closes.
 3. Download the selected pieces or continue to /app/marketplace. Sign-in carries the collection and piece selection. Adding designs requires owner or editor access and available library slots.
 4. Open **Edit** after the server confirms the save. Alerts use the channel’s event settings. Choose **Use for alerts** to switch the live design. An overlay gets its own browser source for OBS or Meld Studio.
 5. In either editor, use **Events** for sounds. A specific event sound wins over an overlay default. Imported widget audio is a fallback. Choose **Listen on replay** to hear the local preview.
@@ -30,5 +30,7 @@ Verify each archive in a real broadcast setup before advertising compatibility a
 ## Validation
 
 After building the site, run `node site/tools/marketplace.mjs`, `node site/tools/seller.mjs` and `node site/tools/sounds.mjs` with Playwright Core and a browser installed. For Edge, set BROWSER_CHANNEL to msedge. These use simulated channels and orders.
+
+After rebuilding the Worker, `node tools/market-orders.mjs` checks gallery ownership, approval, byte ranges, editing, visibility and removal with isolated local storage. Set `MARKET_GALLERY_BROWSER=1` for the full browser flow with a WebM clip. Set `GALLERY_MP4` to a short local MP4 file to exercise both video formats. Set `MARKET_GALLERY_SWEEP=1` to verify storage cleanup after the two-minute hold for concurrent saves.
 
 For the first creator sessions, observe whether people can select only one component, recognize the installed position, and set it up in their broadcast software without help. Record any accidental activation or confusion over the active alert. Ask what they paid for their last design before testing prices. A bookmark alone does not indicate willingness to pay.

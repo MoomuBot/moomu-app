@@ -4,6 +4,9 @@ import { Wordmark } from '@/app/brand/logo';
 import { A, go } from '@/app/router';
 import { Demo } from './Marketplace';
 import { SellerCode, sourceIssue, emptySource } from './SellerCode';
+import { Cover } from './ListingGallery';
+import { SellerGallery } from './SellerGallery';
+import { uploadGallery, type DraftItem } from './galleryUpload';
 import { parts, type Part } from './catalog';
 import { asCollection, market, money, usage, type Listing, type Product, type Sale, type Source, type Studio } from './marketClient';
 import './seller.css';
@@ -63,7 +66,7 @@ function Pricing() {
 
 function Invitation({start}:{start?:()=>void}) {
   return <section className="seller-invitation">
-    <p>Publish your own alerts and overlays. Import HTML, CSS, JavaScript and field settings or write them in the studio.</p>
+    <p>Publish your own alerts and overlays. Bring your widget code, choose a cover and show the set in action with screenshots and video.</p>
     {start ? <button className="seller-primary" onClick={start}><Plus/> New set</button>
       : <A className="seller-primary" href={studioPath}>Open seller studio <ArrowRight/></A>}
   </section>;
@@ -82,15 +85,19 @@ function draft(row?:Listing,byline=''):Product {
     sources:Object.fromEntries(ids.map(id=>[id,sources?.[id] ?? {...emptySource}]))};
 }
 
-function Editor({studio,row,review,close,finish,dirty}:{
-  studio:Studio;row?:Listing;review:boolean;close:()=>void;finish:(msg:string)=>void;dirty:(on:boolean)=>void;
+function Editor({studio,row,review,close,finish,modified,dirty}:{
+  studio:Studio;row?:Listing;review:boolean;close:()=>void;finish:(msg:string)=>void;modified:boolean;dirty:(on:boolean)=>void;
 }) {
   const [product,setProduct] = useState<Product>(()=>draft(row,studio.listings[0]?.product.seller));
+  const [gallery,setGallery] = useState<DraftItem[]>(row?.product.gallery ?? []);
+  const [preparing,prepare] = useState(false);
+  const [progress,reportProgress] = useState('');
   const [paid,charge] = useState(product.priceCents>0);
   const [price,setPrice] = useState(product.priceCents ? (product.priceCents/100).toFixed(2) : '20');
   const [rights,acknowledge] = useState(false);
   const [note,setNote] = useState('');
-  const [busy,wait] = useState(false);
+  const [saving,wait] = useState(false);
+  const busy=saving || preparing;
   const [error,fail] = useState('');
   const [saved,remember] = useState(row && reference(row));
   const [selected,pick] = useState<Part>();
@@ -122,7 +129,7 @@ function Editor({studio,row,review,close,finish,dirty}:{
   const editable = !review && !pending;
   function change(p:Product) { setProduct(p); dirty(true); }
   async function action(op:string,message:string) {
-    wait(true); fail('');
+    wait(true); fail(''); reportProgress('');
     try {
       if (op==='save' || op==='submit') {
         for (const p of parts) {
@@ -131,14 +138,20 @@ function Editor({studio,row,review,close,finish,dirty}:{
         }
         if (paid && !cents(price)) throw Error('Choose a price between $5 and $150 USD.');
         if (op==='submit' && product.description.trim().length<20) throw Error('Describe this set in at least 20 characters.');
-        const next = {...product,priceCents:paid?cents(price):0};
+        if (!product.title.trim() || !product.seller.trim()) throw Error('Add a set name and public designer name.');
         let draft = saved;
-        if (!draft || row?.status!=='draft' || JSON.stringify(next)!==JSON.stringify(row.product)) {
+        if (!draft || row?.status!=='draft' || modified) {
+          const next:Product = {...product,priceCents:paid?cents(price):0};
+          if (gallery.length) next.gallery=await uploadGallery(gallery,reportProgress);
           const {id} = await market<{id:string}>('save',{...draft,product:next});
           draft = {id,revision:(draft?.revision ?? 0)+1};
-          remember(draft);
         }
-        if (op==='submit') await market('submit',{...draft,rights});
+        if (op==='submit') {
+          // The intermediate draft is superseded immediately on success.
+          // Only point the gallery at that revision if submission fails.
+          try { await market('submit',{...draft,rights}); }
+          catch (e) { remember(draft); throw e; }
+        }
       } else {
         await market(op,{...saved,...(note ? {note}: {}),...(op==='approve' ? {codeReviewed} : {})});
       }
@@ -165,6 +178,8 @@ function Editor({studio,row,review,close,finish,dirty}:{
           <button aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</button>
         </div>}
         {runtime && <p role="alert">{runtime}</p>}
+        <SellerGallery items={gallery} listing={saved} busy={busy} preparing={preparing} prepare={prepare}
+          change={editable ? items=>{setGallery(items);dirty(true);fail('');} : undefined}/>
         {row?.published && !review && <p>The approved version stays available while you edit. Unpublish it from My designs to take it down.</p>}
       </div>
       <fieldset disabled={busy} className="seller-fields">
@@ -185,7 +200,7 @@ function Editor({studio,row,review,close,finish,dirty}:{
             <p>{studio.checkout==='test' ? 'Test checkout only. No real money changes hands.' : 'You can submit a paid set for review. It stays private while checkout is closed.'}</p></>}
           <p>{usage}</p>
           <label className="seller-rights"><input type="checkbox" checked={rights} onChange={e=>acknowledge(e.target.checked)}/>
-            I have the rights to distribute this set and authorize Moomu to offer it under these terms.</label>
+            <span>I have the rights to distribute this set under these terms{gallery.length>0?' and to show its gallery files publicly on Moomu':''}.</span></label>
           <div className="seller-actions">
             <button disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</button>
             <button className="seller-primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</button>
@@ -198,7 +213,7 @@ function Editor({studio,row,review,close,finish,dirty}:{
             <p>Check each piece for readability, accurate descriptions and brand misuse. Approved free sets are public immediately.</p>
             {pending && <label className="seller-rights">
               <input type="checkbox" checked={codeReviewed} onChange={e=>confirmReview(e.target.checked)}/>
-              I inspected the source for every custom piece, checked for hidden behavior and tested the previews.
+              <span>I inspected the source for every custom piece, checked for hidden behavior and tested the previews.{gallery.length>0?' I checked that the gallery accurately shows the set.':''}</span>
             </label>}
             <label>Feedback for the designer<textarea rows={4} value={note} maxLength={300} onChange={e=>setNote(e.target.value)}/></label>
             <div className="seller-actions">
@@ -211,7 +226,7 @@ function Editor({studio,row,review,close,finish,dirty}:{
             <button onClick={()=>action('withdraw','Returned to drafts.')}>Withdraw submission</button>
           </>}
         </>}
-        {busy && <p role="status">Saving…</p>}
+        {saving && <p role="status">{progress || 'Saving…'}</p>}
         {error && <p role="alert">{error}</p>}
       </fieldset>
     </div>
@@ -289,7 +304,7 @@ export function SellerStudio() {
     {error && <p role="alert">{error} <button onClick={()=>finish('')}>Refresh studio</button></p>}
     {!studio ? !error && <p role="status">Opening seller studio…</p> :
       editing ? <Editor studio={studio} row={editing==='new'?undefined:editing} review={review}
-        close={()=>{if (leave()) switchView();}} finish={finish} dirty={mark}/> :
+        close={()=>{if (leave()) switchView();}} finish={finish} modified={dirty} dirty={mark}/> :
       <>
         <div className="seller-head">
           <h1>Seller studio</h1>
@@ -309,6 +324,7 @@ export function SellerStudio() {
               const status = row.status==='live' && p.priceCents ? review ? 'Approved' : visible(row) ? 'Test checkout' : 'Approved · Checkout closed' : labels[row.status];
               return <article key={row.id}>
                 <button className="seller-item" onClick={()=>switchView(row)}>
+                  <Cover listing={row} studio/>
                   <div>
                     <h3>{p.title}</h3>
                     <p>{p.seller} · {p.priceCents?money(p.priceCents):'Free'}</p>
@@ -317,7 +333,7 @@ export function SellerStudio() {
                   </div>
                 </button>
                 <div className="seller-actions">
-                  {!review && visible(row) && <A href={'/marketplace?set='+row.id}>View listing <ArrowUpRight/></A>}
+                  {!review && visible(row) && <A href={'/marketplace?'+(row.publishedPriceCents?'item=':'set=')+row.id}>View listing <ArrowUpRight/></A>}
                   {!review && (row.published || row.status!=='pending') && <button disabled={busy} onClick={()=>remove(row)}>{row.published?'Unpublish':'Delete'}</button>}
                   <button onClick={()=>switchView(row)}>{review?'Review set':row.status==='pending'?'View submission':'Edit set'}</button>
                 </div>

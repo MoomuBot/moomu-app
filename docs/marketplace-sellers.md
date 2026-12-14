@@ -12,6 +12,16 @@ Anyone can [see how selling works](https://moomu.live/marketplace/sell) and esti
 
 Paid designs are private by default even after approval. Only test sellers with explicit sandbox configuration have public test offers. Buyers sign in for test checkout. Real charges and payouts are disabled in code.
 
+## Listing gallery
+
+Open **Seller studio → New set → Listing gallery** or edit a draft. Drop files into the gallery or choose **Add images or videos**. A gallery is optional. A listing without one shows its name, designer, pieces and price.
+
+- Add up to eight files per set, including up to two videos. Use JPG, PNG or still WebP images up to 3 MB each, and MP4 or WebM clips up to 10 MB each. Choose a video format that plays in the browser. Each seller has 120 MB for original files and generated thumbnails across drafts and published versions.
+- Select an item and use **Make cover** to move it to the front. Arrow buttons change the order. A video cover uses a still frame. For precise control, put a separate cover image first and the demo second. The catalog fits the whole image into a 16:9 area.
+- Add a short caption to explain what each image or clip shows. It also serves as the accessible description. Remove private data and location metadata from the original files before sharing. Anyone who can see a public listing can access its gallery files.
+- The browser prepares thumbnails locally. **Save draft** and **Submit for review** upload new files. A reviewer should compare the cover, screenshots, captions and video with the actual widgets, including any sound in demos. Return a misleading or unrelated presentation to the seller. Editing a published gallery keeps the previous gallery visible until the new version passes review.
+- Gallery files are for the listing. They stay out of widgets, installed designs and ZIP downloads. Keep the widget code self-contained. Buyers can enlarge images or play videos on demand. **Interactive preview** opens the actual approved free widget with sample events. Before a test purchase, a paid listing shows only its approved gallery and details.
+
 ## Custom code
 
 Choose **New set**, add a piece, then paste your source or choose **Import files**. Use up to 95,000 UTF-8 bytes per piece across the four tabs. A submission can be up to 800,000 bytes of JSON.
@@ -51,7 +61,7 @@ Verify a successful purchase, failed payment, retry, duplicate event, expiration
 
 ## Before real sales
 
-- Validate whether the editor gives independent designers enough creative freedom. Add a useful protected paid preview and buyer support path. Plan catalog and review pagination before scaling.
+- Validate whether the editor gives independent designers enough creative freedom and whether demo clips help buyers evaluate paid listings. Add a buyer support path. Plan catalog and review pagination before scaling.
 - Confirm the business selling to the buyer, supported regions, [merchant of record](https://docs.stripe.com/connect/merchant-of-record), fee responsibility and [tax obligations](https://docs.stripe.com/tax/connect) with the relevant advisers. Establish seller and buyer terms, intellectual property reporting, customer service, refund and dispute processes.
 - Implement verified seller onboarding, account capability checks, payout status and reporting, reconciliation, partial refunds, application fee refunds and dispute resolution. Verify receipts and margins using the chosen account configuration.
 - Require a deliberate production implementation and approval before taking money. No secret change can enable live payments in this pilot.

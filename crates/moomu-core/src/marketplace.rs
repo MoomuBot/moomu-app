@@ -16,6 +16,21 @@ pub struct Product {
     pub price_cents: u32,
     #[serde(default)]
     pub sources: BTreeMap<String, Source>,
+    /// The first item supplies the catalog cover. Bytes stay in the seller's account.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gallery: Vec<GalleryItem>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GalleryItem {
+    pub id: String,
+    #[serde(default)]
+    pub alt: String,
+}
+
+pub fn gallery_id(id: &str) -> bool {
+    crate::media::valid_id(id) && !crate::media::is_sound(id) && !id.ends_with(".gif")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,6 +160,26 @@ impl Product {
         if !valid_text(&self.description, 0, 320) {
             return Err("Use up to 320 characters of plain text in the description.");
         }
+        if self.gallery.len() > 8
+            || self
+                .gallery
+                .iter()
+                .filter(|item| crate::media::is_video(&item.id))
+                .count()
+                > 2
+        {
+            return Err("Add up to 8 gallery items, including at most 2 videos.");
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for item in &mut self.gallery {
+            if !gallery_id(&item.id) || !seen.insert(&item.id) {
+                return Err("Choose different images or videos uploaded to your gallery.");
+            }
+            item.alt = item.alt.trim().to_string();
+            if !valid_text(&item.alt, 0, 160) {
+                return Err("Describe each gallery item in up to 160 characters of plain text.");
+            }
+        }
         if self.parts.is_empty()
             || self.parts.len() > 4
             || self.parts.iter().enumerate().any(|(i, part)| {
@@ -186,6 +221,34 @@ mod tests {
 
     fn valid(p: Value) -> bool {
         serde_json::from_value::<Product>(p).is_ok_and(|mut p| p.validate().is_ok())
+    }
+
+    #[test]
+    fn gallery_is_optional_bounded_and_never_contains_arbitrary_urls() {
+        let mut p = product();
+        assert!(valid(p.clone()));
+        let still = json!({"id":"abcdef0123456789.png","alt":"Chat on a dark scene"});
+        let video = json!({"id":"0123456789abcdef.webm"});
+        p["gallery"] = json!([still, video]);
+        assert!(valid(p.clone()));
+        for invalid in [
+            json!([still, still]),
+            json!([video, {"id":"abcabcabcabcabca.mp4"}, {"id":"1234123412341234.webm"}]),
+            json!([{"id":"https://example.org/test.jpg"}]),
+            json!([{"id":"abcdef0123456789.mp3"}]),
+            json!([{"id":"abcdef0123456789.gif"}]),
+            json!([{"id":"abcdef0123456789.jpg","alt":"<script>"}]),
+            json!([{"id":"abcdef0123456789.jpg","alt":"x".repeat(161)}]),
+            json!([{"id":"abcdef0123456789.jpg","url":"other"}]),
+            Value::Array(
+                (0..9)
+                    .map(|i| json!({"id":format!("{i:016x}.jpg")}))
+                    .collect(),
+            ),
+        ] {
+            p["gallery"] = invalid;
+            assert!(!valid(p.clone()));
+        }
     }
 
     #[test]

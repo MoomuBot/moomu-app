@@ -10,6 +10,7 @@ import { EVENTS, freeName, MAX_ITEMS, newId, type Overlay } from './model';
 import { Stage, type StageHandle } from './Stage';
 import { downloadPack } from './download';
 import { asCollection, market, money, usage, type Listing } from './marketClient';
+import { Cover, ListingGallery, slides } from './ListingGallery';
 import './marketplace.css';
 
 type Library = { store: Store; editable: boolean; channel: string };
@@ -124,6 +125,7 @@ function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boo
       const test = product.priceCents>0 && !purchases;
       return <article key={id}>
         <button className="market-card" onClick={()=>go(detail+(test?'item=':'set=')+id)} aria-label={(test?'Test order ':'Preview ')+product.title}>
+          {!purchases && <Cover listing={row}/>}
           <div><strong>{product.title}</strong><span>{product.seller}</span></div>
           <span>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</span>
           <span>{test?'Test checkout · '+money(product.priceCents):installed?'In library':purchases?'Purchased':'Free'}</span>
@@ -162,9 +164,10 @@ function Checkout({listing,member,close}:{listing:Listing;member:boolean;close:(
       location.assign(url);
     } catch(e) { fail((e as Error).message); wait(false); }
   }
-  return <dialog className="market-details market-payment" ref={dialog} onCancel={close} aria-label="Test order">
+  return <dialog className="market-details market-payment" data-gallery={!!product.gallery?.length} ref={dialog} onCancel={close} aria-label="Test order">
     <div>
       <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><button aria-label="Close" onClick={close}><X/></button></header>
+      <ListingGallery items={slides(listing,product.gallery)}/>
       <p>{product.description}</p>
       <p>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</p>
       <p>{usage}</p>
@@ -201,6 +204,11 @@ function Details({set,item,library,signedIn,close,standalone}:{
   const dialog = useRef<HTMLDialogElement>(null);
   const available = parts.filter(p=>set.creator.parts.includes(p.id));
   const [part,pick] = useState(item ?? available[0]);
+  // Purchased snapshots can outlive the listing. Their preview runs from
+  // the files in the order and never requests a retired gallery.
+  const gallery=set.creator.priceCents ? [] : slides({id:set.id,revision:set.creator.revision},set.creator.gallery);
+  const [interactive,showPreview] = useState(!gallery.length || !!item);
+  const [view,selectMedia]=useState(0);
   const custom = set.creator.sources?.[part.id];
   const [event,sample] = useState('follow');
   const [bg,background] = useState('dark');
@@ -271,6 +279,11 @@ function Details({set,item,library,signedIn,close,standalone}:{
         <button onClick={close} aria-label="Close preview"><X/></button></header>
       <div className="market-body">
         <div>
+          {gallery.length>0 && <div className="gallery-modes" role="group" aria-label="View design">
+            <button aria-pressed={!interactive} onClick={()=>showPreview(false)}>Gallery</button>
+            <button aria-pressed={interactive} onClick={()=>showPreview(true)}>Interactive preview</button>
+          </div>}
+          {!interactive ? <ListingGallery items={gallery} selected={view} select={selectMedia}/> : <>
           <div className="market-stage">
             {sceneVisible && <img src={scene} alt="" />}
             <Demo key={part.id+seq+event} set={set} part={part} event={event} background={bg}/>
@@ -285,7 +298,6 @@ function Details({set,item,library,signedIn,close,standalone}:{
               {scene && <option value="scene">My scene</option>}
             </select>
           </div>}
-          <p className="market-description">{set.description}</p>
           {custom && <p>Custom {custom.format==='moomu'?'Moomu':'StreamElements'} code by {set.creator.seller}. Preview uses sample events in a restricted frame.</p>}
           {part.id!=='screen' && <>
             <div className="market-fit">
@@ -297,17 +309,19 @@ function Details({set,item,library,signedIn,close,standalone}:{
             <p>Scene screenshots stay in this browser.</p>
             {problem && <p role="alert">{problem}</p>}
           </>}
+          </>}
+          <p className="market-description">{set.description}</p>
         </div>
         <section>
           <h3>In this collection</h3>
           <p className="mb-2">Choose a name to preview. Check the pieces you want to add.</p>
           {available.map(p=>{
             const existing = owned(p);
-            return <div key={p.id} className="market-part" data-current={p===part}>
+            return <div key={p.id} className="market-part" data-current={interactive && p===part}>
               {existing && store?.status==='saved' ? <Check/> :
                 <input type="checkbox" aria-label={'Include '+p.name} checked={selected.has(p.id)} disabled={store?.status==='saving'}
                   onChange={()=>{const n = new Set(selected); if(!n.delete(p.id)) n.add(p.id); select(n);submit(false);}}/>}
-              <button onClick={()=>pick(p)} aria-pressed={p===part}>{p.name}</button>
+              <button onClick={()=>{pick(p);showPreview(true);}} aria-pressed={interactive && p===part}>{p.name}</button>
               {existing && store?.status==='saved' && <A href={'/app/'+(p.id==='alert'?'alerts':'overlays')+'/'+existing.id}>Edit <ArrowUpRight/></A>}
             </div>;
           })}

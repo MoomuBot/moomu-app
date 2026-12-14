@@ -363,20 +363,30 @@ struct TextRow {
 #[durable_object]
 pub struct AccountDo {
     sql: SqlStorage,
+    state: State,
+    env: Env,
 }
 
 impl DurableObject for AccountDo {
-    fn new(state: State, _env: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, ACCOUNT_SCHEMA);
         apply_schema(&sql, crate::login_store::ACCOUNT_SCHEMA);
-        Self { sql }
+        apply_schema(&sql, crate::market_gallery::ACCOUNT_SCHEMA);
+        Self { sql, state, env }
+    }
+
+    async fn alarm(&self) -> Result<Response> {
+        crate::market_gallery::sweep(&self.sql, &self.state, &self.env).await
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         let path = req.path();
         if let Some(op) = path.strip_prefix("/login/") {
             return crate::login_store::account(&self.sql, op, req).await;
+        }
+        if path == "/v1/marketplace/upload" || path.starts_with("/gallery/") {
+            return crate::market_gallery::account(&self.sql, &self.state, req).await;
         }
         match (req.method(), path.as_str()) {
             (Method::Post, "/link") => {
@@ -554,6 +564,8 @@ impl DurableObject for AccountDo {
                     "api_tokens",
                     "channels",
                     "memberships",
+                    "market_gallery_chunks",
+                    "market_gallery",
                     "meta",
                 ]
                 .into_iter()
@@ -826,16 +838,18 @@ struct PlatformLink {
 #[durable_object]
 pub struct DirectoryDo {
     sql: SqlStorage,
+    state: State,
+    env: Env,
 }
 
 impl DurableObject for DirectoryDo {
-    fn new(state: State, _env: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::login_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_billing::SCHEMA);
-        Self { sql }
+        Self { sql, state, env }
     }
 
     async fn fetch(&self, mut req: Request) -> Result<Response> {
@@ -849,7 +863,8 @@ impl DurableObject for DirectoryDo {
             return crate::market_billing::directory(&self.sql, op, req).await;
         }
         if let Some(op) = req.path().strip_prefix("/market/") {
-            return crate::market_store::directory(&self.sql, op, req).await;
+            return crate::market_store::directory(&self.sql, &self.state, &self.env, op, req)
+                .await;
         }
         match req.path().as_str() {
             "/resolve" => self.resolve(req.json().await?),

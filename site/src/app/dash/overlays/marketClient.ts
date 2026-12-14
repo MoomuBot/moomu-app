@@ -4,6 +4,7 @@ import type { Code } from './model';
 
 export type Source = Pick<Code,'html'|'css'|'js'|'fields'> & {format:'moomu'|'streamelements'};
 export type Sources = Partial<Record<Part['id'],Source>>;
+export type GalleryItem = { id:string; alt:string };
 
 export interface Product {
   title:string;
@@ -11,6 +12,7 @@ export interface Product {
   description:string;
   parts:Part['id'][];
   priceCents:number;
+  gallery?:GalleryItem[];
   sources?:Sources;
   // Public cards contain metadata only. Source is fetched on opening a set.
   codedParts?:Part['id'][];
