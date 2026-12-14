@@ -5,17 +5,24 @@ import { A, go, useQuery } from '@/app/router';
 import { useChannel } from '../channel';
 import { Page } from '../page';
 import { useOverlays, type Store } from './data';
-import { artwork, collections, latestEvents, makeDesign, parts, type Collection, type Part } from './catalog';
+import { artwork, collections, installId, latestEvents, makeDesign, parts, type Collection, type Part } from './catalog';
 import { EVENTS, freeName, MAX_ITEMS, newId, type Overlay } from './model';
 import { Stage, type StageHandle } from './Stage';
 import { downloadPack } from './download';
+import { asCollection, market, money, usage, type Offer, type Listing } from './marketClient';
 import './marketplace.css';
 
 type Library = { store: Store; editable: boolean; channel: string };
 const filters = [['all','All designs'],['alert','Alerts'],['overlay','Overlays'],['saved','Saved']];
 const items = parts.flatMap(part => collections.map(set => ({part,set,id:set.id+'-'+part.id})));
 const key = 'moomu.market.bookmarks';
-const art = (set:Collection) => ({'--art':artwork[set.id]} as CSSProperties);
+export const art = (set:Collection) => {
+  const c = set.creator?.creative.accent;
+  const gradient = c && /^#[a-f0-9]{6}$/i.test(c) ?
+    'radial-gradient(ellipse 85% 130% at 15% 145%,#0c0d16 48%,'+c+'80 61%,'+c+' 62%,transparent 63%),'+
+    'radial-gradient(ellipse 80% 140% at 106% -44%,#14151e 42%,'+c+'99 55%,transparent 68%),linear-gradient(136deg,#10121d,'+c+'32),#12121b' : artwork[set.id];
+  return {'--art':gradient} as CSSProperties;
+};
 function bookmarks(): string[] {
   try {
     const ids = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -29,43 +36,90 @@ export function Marketplace() {
   return <Page title="Marketplace"><Catalog key={channel.key} library={{store,editable:can.edit,channel:channel.name || channel.login}} /></Page>;
 }
 
-export function PublicMarketplace({signedIn}: {signedIn:boolean}) {
+export function PublicMarketplace({signedIn,standalone}: {signedIn:boolean;standalone?:boolean}) {
   useEffect(() => { document.title = 'Stream alerts and overlays · Moomu Marketplace'; }, []);
   return <main className="public-market">
     <header><A href="/" aria-label="Moomu home"><Wordmark/></A>
-      <A href="/app/marketplace">{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight/></A>
+      <A href={standalone?'/app/marketplace/sell':'/app/marketplace'}>{standalone?'Seller studio':signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight/></A>
     </header>
     <h1>Marketplace</h1>
-    <p>Free stream designs for Moomu, StreamElements and OBS. Download without an account.</p>
-    <Catalog signedIn={signedIn}/>
+    <p>Stream designs for Moomu, StreamElements and OBS. Download free sets without an account.</p>
+    <Catalog signedIn={signedIn} standalone={standalone}/>
   </main>;
 }
 
-function Catalog({library,signedIn}: {library?:Library; signedIn?:boolean}) {
+function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boolean;standalone?:boolean}) {
   const q = useQuery();
   const base = library ? '/app/marketplace' : '/marketplace';
-  const filter = filters.find(([id])=>q.get('type')===id)?.[0] ?? 'all';
+  const member = !!library || !!signedIn;
+  const purchases = member && q.get('type')==='purchases';
+  const shop = !purchases && /^s[0-9a-f]{24}$/.test(q.get('shop') ?? '') ? q.get('shop') : null;
+  const filter = purchases ? 'purchases' : filters.find(([id])=>q.get('type')===id)?.[0] ?? 'all';
   const [search,setSearch] = useState('');
   const [saved,setSaved] = useState(bookmarks);
   const [featured,feature] = useState(0);
   const pick = collections[featured];
-  const set = collections.find(s=>s.id===q.get('set'));
-  const item = parts.find(p=>p.id===q.get('part'));
+  const [remote,update] = useState<{purchases:boolean;rows:Offer[];error?:string}>();
+  const [refresh,reload] = useState(0);
+  useEffect(()=>{
+    let active = true;
+    update(undefined);
+    market<{listings:Offer[]}>(purchases?'purchases':'catalog')
+      .then(data=>{if(active) update({purchases,rows:data.listings ?? []});})
+      .catch(e=>{if(active) update({purchases,rows:[],error:e.message});});
+    return ()=>{active=false;};
+  },[purchases,member,refresh]);
+  const ready = remote?.purchases===purchases;
+  const rows = useMemo(()=>ready ? remote.rows.filter(row=>!shop || row.sellerId===shop) : [],[ready,remote,shop]);
+  const designs = useMemo(()=>rows.filter((row):row is Listing=>!!row.product.creative).map(asCollection),[rows]);
+  const card:Collection|undefined = designs.find(s=>s.id===q.get('set')) ?? (!shop && !purchases ? collections.find(s=>s.id===q.get('set')) : undefined);
+  const needsSource = !!card?.creator?.codedParts?.length && !card.creator.sources;
+  const [downloaded,receive] = useState<{card:Collection;set?:Collection;error?:string}>();
+  useEffect(()=>{
+    if (!card || !needsSource) return;
+    let active=true;
+    market<{listing:Listing}>('design?id='+card.id+'&revision='+card.creator!.revision)
+      .then(({listing})=>{
+        if (listing.id!==card.id || listing.revision!==card.creator!.revision ||
+            !card.creator!.codedParts!.every(id=>listing.product.sources?.[id])) throw Error('The listing changed.');
+        if (active) receive({card,set:asCollection(listing)});
+      }).catch(e=>{ if (active) receive({card,error:e.message}); });
+    return ()=>{ active=false; };
+  },[card,needsSource]);
+  const set = needsSource ? downloaded?.card===card ? downloaded?.set : undefined : card;
+  const item = parts.find(p=>p.id===q.get('part') && (!set?.creator || set.creator.parts.includes(p.id)));
+  const testOffer = rows.find(row=>row.id===q.get('item') && !row.product.creative);
   const color = Number(q.get('color'));
-  const visible = items.filter(({part,set,id}) => {
+  const matches = (p:Part)=>filter==='alert' ? p.id==='alert' : filter==='overlay' ? p.id!=='alert' : true;
+  const creatorItems = designs.flatMap(set=>{
+    const part = parts.find(p=>set.creator!.parts.includes(p.id) && matches(p));
+    return part ? [{part,set,id:set.id}] : [];
+  });
+  const tests = rows.filter(r=>!r.product.creative && r.product.parts.some(id=>parts.some(p=>p.id===id && matches(p))) &&
+    (filter!=='saved' || saved.includes(r.id)) && [r.product.title,r.product.description,r.product.seller,r.product.parts.join(' ')].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
+  const visible = [...creatorItems,...(shop || purchases ? [] : items)].filter(({part,set,id}:{part:Part;set:Collection;id:string}) => {
     if (filter==='saved' && !saved.includes(id)) return false;
     if (filter==='alert' && part.id!=='alert' || filter==='overlay' && part.id==='alert') return false;
-    return [part.name,set.name,part.description,set.description,part.id==='alert'?'':'overlay'].join(' ').toLowerCase().includes(search.toLowerCase().trim());
+    return [part.name,set.name,part.description,set.description,set.creator?.seller,set.creator?.parts.join(' '),part.id==='alert'?'':'overlay'].join(' ').toLowerCase().includes(search.toLowerCase().trim());
   });
   const toggle = (id:string) => {
     const next = saved.includes(id) ? saved.filter(v=>v!==id) : [...saved,id];
     setSaved(next);
     try { localStorage.setItem(key,JSON.stringify(next)); } catch { /* private browsing */ }
   };
-  const back = base + (filter==='all' ? '' : '?type='+filter);
-  const open = (s:Collection,p?:Part) => go(back+(filter==='all'?'?':'&')+'set='+s.id+(p?'&part='+p.id:''));
+  const url = (id:string) => base+(shop?'?shop='+shop:'')+(id==='all'?'':(shop?'&':'?')+'type='+id);
+  const back = url(filter);
+  const detail = back+(back.includes('?')?'&':'?');
+  const open = (s:Collection,p?:Part) => go(detail+'set='+s.id+(p?'&part='+p.id:''));
   return <div className="market">
-    {filter==='all' && !search && <section className="market-feature" data-art={pick.id} style={art(pick)} aria-label="Featured collection">
+    <nav className="market-links" aria-label="Marketplace account">
+      {shop || purchases ? <A href={base}>← All designs</A> : null}
+      {member && !purchases && <A href={base+'?type=purchases'}>Purchases</A>}
+      <A href={member?'/app/marketplace/sell':'/marketplace/sell'}>{member?'Seller studio':'Sell designs'} <ArrowUpRight/></A>
+    </nav>
+    {shop && rows.length>0 && <h2 className="market-shop">{rows[0].product.seller}</h2>}
+    {purchases && <h2 className="market-shop">Purchases</h2>}
+    {filter==='all' && !shop && !search && <section className="market-feature" data-art={pick.id} style={art(pick)} aria-label="Featured collection">
       <div className="feature-text">
         <small>Moomu originals</small>
         <h2>{pick.name}</h2><p>{pick.description}</p>
@@ -80,44 +134,97 @@ function Catalog({library,signedIn}: {library?:Library; signedIn?:boolean}) {
       </div>
     </section>}
     <div className="market-tools">
-      <div role="group" aria-label="Filter designs">{filters.map(([id,label])=>
-        <button key={id} aria-pressed={filter===id} onClick={()=>go(base+(id==='all'?'':'?type='+id),{replace:true})}>{label}</button>)}</div>
+      {purchases ? <button onClick={()=>reload(refresh+1)}>Refresh purchases</button> :
+        <div role="group" aria-label="Filter designs">{filters.map(([id,label])=>
+          <button key={id} aria-pressed={filter===id} onClick={()=>go(url(id),{replace:true})}>{label}</button>)}</div>}
       <label><Search/><input type="search" aria-label="Search designs" placeholder="Search designs" value={search} onChange={e=>setSearch(e.target.value)}/></label>
     </div>
     {filter==='saved' && <p className="market-note">Bookmarks are saved in this browser.</p>}
-    <div className="market-grid">{visible.map(({set,part,id}) => {
-      const name = set.name+' '+part.name;
-      const installed = library?.store.status==='saved' && library.store.list?.some(o=>o.code?.marketId===id);
+    {purchases && q.get('checkout')==='return' && <p className="market-note">Test orders appear after payment confirmation. Refresh if yours is missing.</p>}
+    {ready && remote.error && <p className="market-note">Couldn’t load {purchases?'purchases':'creator designs'}. <button onClick={()=>reload(refresh+1)}>Retry</button></p>}
+    {ready && (q.has('set') || q.has('item')) && !card && !testOffer && <p className="market-note">This design is unavailable.</p>}
+    {needsSource && !set && <p className="market-note" role="status">{downloaded?.card===card && downloaded?.error ?
+      <>Couldn’t load this version. <button onClick={()=>reload(refresh+1)}>Refresh listing</button></> : 'Loading design…'}</p>}
+    <div className="market-grid">{visible.map(({set,part,id}:{part:Part;set:Collection;id:string}) => {
+      const name = set.name+(set.creator?'':' '+part.name);
+      const installed = library?.store.status==='saved' && parts.filter(p=>set.creator ? set.creator.parts.includes(p.id) : part===p)
+        .every(p=>library.store.list?.some(o=>o.code?.marketId===installId(set,p)));
       return <article key={id}>
-        <button className="market-card" onClick={()=>open(set,part)} aria-label={'Preview '+name}>
-          <div data-art={set.id} data-piece={part.id} style={art(set)}><Demo set={set} part={part}/></div>
+        <button className="market-card" onClick={()=>open(set,set.creator?undefined:part)} aria-label={'Preview '+name}>
+          <div data-art={set.id} data-piece={part.id} style={art(set)}><Cover set={set} part={part}/></div>
           <strong>{name}</strong>
-          <span>{part.id==='alert'?'Alert':'Overlay'} · {installed ? 'In library' : 'Free'}</span>
+          <span>{set.creator ? set.creator.seller+' · '+set.creator.parts.length+(set.creator.parts.length===1?' piece':' pieces') : part.id==='alert'?'Alert':'Overlay'} · {purchases?'Purchased' : installed ? 'In library' : 'Free'}</span>
         </button>
         <button className="market-save" aria-label={'Save '+name} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}>
           <Bookmark fill={saved.includes(id)?'currentColor':'none'}/>
         </button>
       </article>;
-    })}</div>
-    {!visible.length && <div className="market-empty">
-      <p>{filter==='saved' && !saved.length ? 'Bookmark designs to find them here.' : 'No designs match your search.'}</p>
+    })}{tests.map(({id,product})=><article key={id}>
+      <button className="market-card" onClick={()=>go(detail+'item='+id)}>
+        <div className="market-test">Test checkout · {money(product.priceCents)}</div>
+        <strong>{product.title}</strong><span>{product.seller} · {product.parts.join(' / ')}</span>
+      </button>
+      <button className="market-save" aria-label={'Save '+product.title} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}><Bookmark/></button>
+    </article>)}</div>
+    {!ready && !visible.length && <p role="status">Loading designs…</p>}
+    {ready && !remote.error && !visible.length && !tests.length && <div className="market-empty">
+      <p>{purchases && !search ? 'Your purchases will be available here.' : filter==='saved' && !saved.length ? 'Bookmark designs to find them here.' : shop && !rows.length ? 'This shop has no published designs.' : 'No designs match your search.'}</p>
       <button onClick={()=>{setSearch(''); go(base,{replace:true});}}>Show all designs</button>
     </div>}
-    {set && <Details key={set.id} set={set} item={item} library={library} signedIn={signedIn}
+    {testOffer && <Checkout listing={testOffer} member={member} close={()=>go(back,{replace:true})}/>}
+    {set && <Details key={set.id} set={set} item={item} library={library} signedIn={signedIn} standalone={standalone}
       initialColor={set.colors[color] ?? set.colors[0]} close={()=>go(back,{replace:true})}/>}
   </div>;
 }
 
+function Checkout({listing,member,close}:{listing:Offer;member:boolean;close:()=>void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error,fail] = useState('');
+  const [busy,wait] = useState(false);
+  const {id,revision,product} = listing;
+  useEffect(()=>{
+    const node=dialog.current!;
+    node.showModal();
+    return ()=>node.close();
+  },[]);
+  async function checkout() {
+    wait(true);
+    try {
+      const {url} = await market<{url:string}>('checkout',{id,revision});
+      if (new URL(url).origin!=='https://checkout.stripe.com') throw Error('Checkout unavailable.');
+      location.assign(url);
+    } catch(e) { fail((e as Error).message); wait(false); }
+  }
+  return <dialog className="market-details market-payment" ref={dialog} onCancel={close} aria-label="Test order">
+    <div>
+      <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><button aria-label="Close" onClick={close}><X/></button></header>
+      <p>{product.description}</p>
+      <p>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</p>
+      <p>{usage}</p>
+      <p>Stripe test mode only. Use test card details. No real money changes hands.</p>
+      {error && <p role="alert">{error}</p>}
+      {member ? <button className="market-action" disabled={busy} onClick={checkout}>{busy?'Opening Stripe…':'Test purchase · '+money(product.priceCents)+' USD'}</button>
+        : <A className="market-action" href={'/signin?next='+encodeURIComponent('/marketplace?item='+id)}>Sign in for test checkout</A>}
+    </div>
+  </dialog>;
+}
+
+// Never execute third-party code while scrolling a catalog or review queue.
+export function Cover({set,part}:{set:Collection;part:Part}) {
+  if (!set.creator?.sources?.[part.id] && !set.creator?.codedParts?.includes(part.id)) return <Demo set={set} part={part}/>;
+  return <div className="market-cover"><div>{set.name}</div><small>{part.name} · Custom code</small></div>;
+}
+
 // Static gallery tiles use the actual widget at a readable scale. Only frames
 // near the viewport load, and no preview connects to the stream.
-function Demo({set,part,color=set.colors[0],event='follow',detail=false,background='art',actual=false}:{
-  set:Collection;part:Part;color?:string;event?:string;detail?:boolean;background?:string;actual?:boolean;
+export function Demo({set,part,color=set.colors[0],event='follow',detail=false,background='art',actual=false,onProblem}:{
+  set:Collection;part:Part;color?:string;event?:string;detail?:boolean;background?:string;actual?:boolean;onProblem?:(message:string)=>void;
 }) {
   const ref = useRef<StageHandle>(null);
   const box = useRef<HTMLDivElement>(null);
   const [show,setShow] = useState(detail);
   const code = useMemo(()=>makeDesign(set,part,color),[set,part,color]);
-  const values = useMemo(()=>({...code.values,...(!actual?{anchor:'center',size:detail ? 122 : part.id==='chat'?155:165}:{}),
+  const values = useMemo(()=>code.marketSource ? code.values : ({...code.values,...(!actual?{anchor:'center',size:detail ? 122 : part.id==='chat'?155:165}:{}),
     ...(!detail && part.id==='screen'?{motion:false}:{}),
     ...(part.id==='latest'?{track:event}:{})}),[code,detail,part,event,actual]);
   useEffect(()=>{
@@ -134,16 +241,18 @@ function Demo({set,part,color=set.colors[0],event='follow',detail=false,backgrou
     } else if (part.id!=='screen') stage.play(event,{durationMs:600000});
   }
   return <div ref={box} className="market-demo" aria-hidden="true">
-    {show && <Stage ref={ref} title={code.name} code={code} values={values} onLoaded={replay}
+    {show && <Stage ref={ref} title={code.name} code={code} values={values} onLoaded={replay} onProblem={onProblem}
       backdrop={background==='light'?'light':background==='dark'?'dark':'clear'}/>}
   </div>;
 }
 
-function Details({set,item,library,signedIn,initialColor,close}:{
-  set:Collection;item?:Part;library?:Library;signedIn?:boolean;initialColor:string;close:()=>void;
+function Details({set,item,library,signedIn,initialColor,close,standalone}:{
+  set:Collection;item?:Part;library?:Library;signedIn?:boolean;initialColor:string;close:()=>void;standalone?:boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [part,pick] = useState(item ?? parts[0]);
+  const available = parts.filter(p=>!set.creator || set.creator.parts.includes(p.id));
+  const [part,pick] = useState(item ?? available[0]);
+  const custom = set.creator?.sources?.[part.id];
   const [event,sample] = useState('follow');
   const [color,tint] = useState(initialColor);
   const [bg,background] = useState('art');
@@ -176,22 +285,22 @@ function Details({set,item,library,signedIn,initialColor,close}:{
   const q = useQuery();
   const [seq,replay] = useState(0);
   const { store } = library ?? {};
-  const owned = (p:Part) => store?.list?.find(o=>o.code?.marketId===set.id+'-'+p.id);
+  const owned = (p:Part) => store?.list?.find(o=>o.code?.marketId===installId(set,p));
   const [selected,select] = useState(() => {
     const include = q.get('include')?.split('-');
-    return new Set(parts.filter(p=>include ? include.includes(p.id) : !item || item===p).map(p=>p.id));
+    return new Set(available.filter(p=>include ? include.includes(p.id) : !item || item===p).map(p=>p.id));
   });
-  const pieces = parts.filter(p=>selected.has(p.id));
+  const pieces = available.filter(p=>selected.has(p.id));
   const formats = [pieces.some(p=>p.id!=='screen') && 'StreamElements custom widgets',
     selected.has('screen') && 'a local OBS screen'].filter(Boolean).join(' and ');
-  const adding = parts.filter(p=>selected.has(p.id) && !owned(p));
+  const adding = pieces.filter(p=>!owned(p));
   const [submitted,submit] = useState(false);
   const [track,setTrack] = useState(Object.keys(latestEvents).find(id=>id===q.get('track')) ?? 'follow');
   const done = submitted && store?.status==='saved' && adding.length===0;
   const full = (store?.list?.length ?? 0)+adding.length>MAX_ITEMS;
   const choice = part.id==='latest' ? track : event;
   const next = '/app/marketplace?set='+set.id+'&color='+set.colors.indexOf(color)+'&part='+part.id+
-    '&include='+parts.filter(p=>selected.has(p.id)).map(p=>p.id).join('-')+'&track='+track;
+    '&include='+pieces.map(p=>p.id).join('-')+'&track='+track+(set.creator?.priceCents?'&type=purchases':'');
   useEffect(()=>{
     const node = dialog.current!;
     node.showModal();
@@ -203,7 +312,7 @@ function Details({set,item,library,signedIn,initialColor,close}:{
       const next = [...list];
       for (const p of adding) {
         const code = makeDesign(set,p,color);
-        if (p.id==='latest') code.values.track = track;
+        if (p.id==='latest' && !code.marketSource) code.values.track = track;
         const copy:Overlay = {id:newId(),name:freeName(next,code.name),code,sounds:[]};
         next.push(copy);
       }
@@ -214,7 +323,7 @@ function Details({set,item,library,signedIn,initialColor,close}:{
   return <dialog className="market-details" ref={dialog} aria-labelledby="collection-title" onCancel={close}
     onClick={e=>{if(e.target===e.currentTarget) close();}}>
     <div>
-      <header><div><h2 id="collection-title">{set.name}</h2><p>By Moomu · Free collection</p></div>
+      <header><div><h2 id="collection-title">{set.name}</h2><p>By {set.creator ? <A href={'/marketplace?shop='+set.creator.sellerId}>{set.creator.seller}</A> : 'Moomu'} · {set.creator?.priceCents?'Test purchase':'Free collection'}</p></div>
         <button onClick={close} aria-label="Close preview"><X/></button></header>
       <div className="market-body">
         <div>
@@ -234,23 +343,24 @@ function Details({set,item,library,signedIn,initialColor,close}:{
               {scene && <option value="scene">My scene</option>}
             </select>
           </div>}
-          <p>{part.description}</p>
-          {part.id==='screen' ? <p>Countdown starts when the source loads.</p> : <>
+          {set.creator && <p className="market-description">{set.description}</p>}
+          {custom ? <p>Custom {custom.format==='moomu'?'Moomu':'StreamElements'} code by {set.creator?.seller}. Preview uses sample events in a restricted frame.</p> : <p>{part.description}</p>}
+          {part.id==='screen' ? !custom && <p>Countdown starts when the source loads.</p> : <>
             <div className="market-fit">
-              <button aria-pressed={actual} onClick={()=>trueSize(!actual)}>{actual ? 'Enlarge preview' : 'Show at installed size'}</button>
+              {!custom && <button aria-pressed={actual} onClick={()=>trueSize(!actual)}>{actual ? 'Enlarge preview' : 'Show at installed size'}</button>}
               <button onClick={()=>local.current?.click()}>{scene ? 'Change screenshot' : 'Try my scene'}</button>
               {scene && <button onClick={()=>{setScene(''); background('art'); setProblem('');}}>Remove screenshot</button>}
               <input ref={local} type="file" hidden aria-label="Scene screenshot" accept="image/png,image/jpeg,image/webp"
                 onChange={e=>{previewScene(e.target.files?.[0]); e.target.value='';}}/>
             </div>
-            <p>{actual ? 'Installed size and position.' : 'Enlarged for preview.'} Scene screenshots stay in this browser.</p>
+            <p>{actual || custom ? 'Installed size and position.' : 'Enlarged for preview.'} Scene screenshots stay in this browser.</p>
             {problem && <p role="alert">{problem}</p>}
           </>}
         </div>
         <section>
           <h3>In this collection</h3>
           <p className="mb-2">Choose a name to preview. Check the pieces you want to add.</p>
-          {parts.map(p=>{
+          {available.map(p=>{
             const existing = owned(p);
             return <div key={p.id} className="market-part" data-current={p===part}>
               {existing && store?.status==='saved' ? <Check/> :
@@ -260,13 +370,13 @@ function Details({set,item,library,signedIn,initialColor,close}:{
               {existing && store?.status==='saved' && <A href={'/app/'+(p.id==='alert'?'alerts':'overlays')+'/'+existing.id}>Edit <ArrowUpRight/></A>}
             </div>;
           })}
-          <h3>Accent</h3>
+          {set.creator ? <p>{usage}</p> : <><h3>Accent</h3>
           <div className="market-colors">{set.colors.map(c=><button key={c} aria-pressed={color===c} style={{'--swatch':c} as CSSProperties}
-            aria-label={'Accent '+c} onClick={()=>tint(c)}>{color===c && <Check/>}</button>)}</div>
+            aria-label={'Accent '+c} onClick={()=>tint(c)}>{color===c && <Check/>}</button>)}</div></>}
           {!library ? <>
             <p>{formats ? 'Includes '+formats+'. Setup guide inside.' : 'Choose at least one piece to download.'}</p>
-            <button className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces,color,track)}><Download/> Download free ZIP</button>
-            {selected.size>0 && <A className="market-alt" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
+            <button className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces,color,track)}><Download/> {set.creator?.priceCents?'Download ZIP':'Download free ZIP'}</button>
+            {selected.size>0 && !standalone && <A className="market-alt" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
               {signedIn ? 'Continue in dashboard' : 'Sign in to add to Moomu'} <ArrowRight/></A>}
           </>
           : !library.editable ? <p>Only owners and editors can add designs.</p>
@@ -279,7 +389,7 @@ function Details({set,item,library,signedIn,initialColor,close}:{
             {full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}
             <button className="market-action" disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
               {!store?.list ? 'Loading library…' : store.status==='saving' ? 'Saving…' : !adding.length ?
-                (parts.every(owned) ? 'In your library' : 'Select designs to add') :
+                (available.every(owned) ? 'In your library' : 'Select designs to add') :
                 'Add '+adding.length+(adding.length===1?' design':' designs')+' to library'}
             </button></>}
           {library && <A className="market-alt" href={next.replace('/app/marketplace','/marketplace')}>Get standalone files <ArrowUpRight/></A>}

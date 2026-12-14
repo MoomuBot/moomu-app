@@ -833,6 +833,8 @@ impl DurableObject for DirectoryDo {
         let sql = state.storage().sql();
         apply_schema(&sql, DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::login_store::DIRECTORY_SCHEMA);
+        apply_schema(&sql, crate::market_store::DIRECTORY_SCHEMA);
+        apply_schema(&sql, crate::market_billing::SCHEMA);
         Self { sql }
     }
 
@@ -842,6 +844,12 @@ impl DurableObject for DirectoryDo {
         }
         if let Some(op) = req.path().strip_prefix("/login/") {
             return crate::login_store::directory(&self.sql, op, req).await;
+        }
+        if let Some(op) = req.path().strip_prefix("/market/billing/") {
+            return crate::market_billing::directory(&self.sql, op, req).await;
+        }
+        if let Some(op) = req.path().strip_prefix("/market/") {
+            return crate::market_store::directory(&self.sql, op, req).await;
         }
         match req.path().as_str() {
             "/resolve" => self.resolve(req.json().await?),
@@ -1380,6 +1388,8 @@ impl DirectoryDo {
     /// channels it owned are removed. Answers which other accounts lost a
     /// channel, so the Worker can update them.
     fn forget(&self, f: Forget) -> Result<Response> {
+        crate::market_billing::forget(&self.sql, &f.account_id)?;
+        crate::market_store::forget(&self.sql, &f.account_id)?;
         for channel in &f.channels {
             for table in ["chat_board", "platform_links", "handles"] {
                 self.sql.exec(

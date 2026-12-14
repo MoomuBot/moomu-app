@@ -1,7 +1,7 @@
 // The live preview: the real overlay runtime (/overlay-frame), laid out at
 // 1920 by 1080 and scaled to fit, fed made-up events. Nothing here reaches
 // OBS or the channel's queue.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { type Code, sample, SAMPLE_DATA, SAMPLE_VIEW } from './model';
 
@@ -39,6 +39,8 @@ interface Props {
   onDone?: () => void;
   /** The frame has the code and is ready for events. */
   onLoaded?: () => void;
+  /** A short script error from this marketplace preview. */
+  onProblem?: (msg: string) => void;
   className?: string;
   title: string;
 }
@@ -49,19 +51,23 @@ const H = 1080;
 /** What makes the frame start over: anything but the values. */
 const shape = (c: Code) => [c.html, c.css, c.js, c.fields, c.alerts].join('\u0000');
 
-export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, values, backdrop = 'dark', sound = false, onDone, onLoaded, className, title }, ref) {
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, values, backdrop = 'dark', sound = false, onDone, onLoaded, onProblem, className, title }, ref) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const market = code.marketSource === true;
+  const port = useRef<MessagePort | null>(null);
   const [scale, setScale] = useState(0);
   const [generation, setGeneration] = useState(0);
   const loaded = useRef(false);
   const current = useRef<{ id: number; view?: AlertView } | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const latest = useRef({ code, values, sound, onDone, onLoaded });
-  latest.current = { code, values, sound, onDone, onLoaded };
+  const latest = useRef({ code, values, sound, onDone, onLoaded, onProblem });
+  latest.current = { code, values, sound, onDone, onLoaded, onProblem };
 
   const send = useCallback((m: Record<string, unknown>) => {
-    frame.current?.contentWindow?.postMessage({ moomu: true, ...m }, '*');
+    const msg = { moomu: true, ...m };
+    if (latest.current.code.marketSource) port.current?.postMessage(msg);
+    else frame.current?.contentWindow?.postMessage(msg, '*');
   }, []);
   const playAudio = useCallback((view?: Partial<AlertView>) => {
     audio.current?.pause();
@@ -91,14 +97,24 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
     setGeneration((g) => g + 1);
   }, [codeShape]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onMessage = (m: MessageEvent) => {
-      if (m.source !== frame.current?.contentWindow) return;
-      const f = m.data as { moomuFrame?: boolean; type?: string; id?: number; ok?: boolean };
-      if (!f || !f.moomuFrame) return;
+      const target = frame.current?.contentWindow;
+      if (!target || (port.current ? m.target !== port.current : m.source !== target)) return;
+      const f = m.data as { moomuFrame?: boolean; type?: string; id?: number; ok?: boolean; message?: unknown };
+      if (!f || f.moomuFrame !== true) return;
+      if (market && !port.current) {
+        if (m.origin !== 'null' || f.type !== 'ready' || m.ports.length !== 1) return;
+        port.current = m.ports[0];
+        port.current.onmessage = onMessage;
+      } else if (market && f.type === 'ready') return;
       const { code: c, values: v } = latest.current;
       if (f.type === 'ready') {
-        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: location.origin, preview: true, muted: !latest.current.sound });
+        send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: market ? '' : location.origin, preview: true, muted: !latest.current.sound });
+      } else if (market && f.type === 'problem') {
+        if (typeof f.message === 'string' && f.message.length <= 500 && f.message.trim()) {
+          latest.current.onProblem?.(f.message.trim());
+        }
       } else if (f.type === 'loaded') {
         loaded.current = true;
         latest.current.onLoaded?.();
@@ -117,8 +133,14 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
       }
     };
     addEventListener('message', onMessage);
-    return () => removeEventListener('message', onMessage);
-  }, [send, playAudio]);
+    return () => {
+      removeEventListener('message', onMessage);
+      port.current?.close();
+      port.current = null;
+      loaded.current = false;
+      current.current = null;
+    };
+  }, [send, playAudio, generation, market]);
 
   // Settings change in place when the design allows it.
   useEffect(() => {
@@ -140,7 +162,9 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
         const base = SAMPLE_VIEW[kind] ?? { label: kind, name: 'Pebble', detail: '' };
         const full: AlertView = { ...base, message: (event.message as string | undefined) ?? undefined, durationMs: 5000, ...view };
         current.current = { id, view: full };
-        send({ type: 'alert', id, event, view: full });
+        const { label, name, detail, message, durationMs, volume } = full;
+        const display = { label, name, detail, message, durationMs, volume };
+        send({ type: 'alert', id, event, view: latest.current.code.marketSource ? display : full, eventSound: !!full.soundUrl });
       } else {
         playAudio(view);
         send({ type: 'event', event, eventSound: !!view?.soundUrl });
@@ -174,11 +198,12 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
     >
       {scale > 0 && (
         <iframe
-          key={generation}
+          key={market ? `market-${generation}` : generation}
           ref={frame}
           title={title}
-          src="/overlay-frame"
+          src={market ? '/overlay-frame?market=1' : '/overlay-frame'}
           sandbox="allow-scripts"
+          referrerPolicy={market ? 'no-referrer' : undefined}
           tabIndex={-1}
           className="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
           // A frame whose color scheme differs from the page's gets painted white.

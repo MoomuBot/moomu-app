@@ -23,6 +23,7 @@ jobs:
       - run: cargo clippy -p moomu-core --all-targets -- -D warnings
       - run: cargo clippy -p moomu-edge --target wasm32-unknown-unknown -- -D warnings
       - run: cargo test -p moomu-core
+      - run: cargo test -p moomu-edge
 
   edge:
     name: Worker build, size and end to end checks

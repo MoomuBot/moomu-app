@@ -180,5 +180,7 @@ function One({ id, f, value, set, press, media }: {
 /** Media fields hold a link to the file; the picker wants its id. */
 function mediaId(v: unknown) {
   const m = String(v ?? '').match(/\/media\/[^/]+\/([^/?#]+)/);
-  return m ? decodeURIComponent(m[1]) : undefined;
+  if (!m) return undefined;
+  try { return decodeURIComponent(m[1]); }
+  catch { return undefined; }
 }

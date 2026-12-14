@@ -17,6 +17,8 @@ import type { Kind } from '../live';
 /** Code in StreamElements' five parts. It runs in the sandboxed /overlay-frame. */
 export interface Code {
   marketId?: string;
+  /** Keep third-party source isolated even after installation and edits. */
+  marketSource?: boolean;
   name: string;
   html: string;
   css: string;

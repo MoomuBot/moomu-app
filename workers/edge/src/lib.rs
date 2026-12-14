@@ -65,6 +65,9 @@ mod live;
 mod login;
 mod login_store;
 mod loyalty;
+mod market;
+mod market_billing;
+mod market_store;
 mod media;
 mod migrate;
 mod moderation;
@@ -203,6 +206,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         }
         (Method::Post, ["kick", "webhook"]) => kick_webhook(req, &env).await,
         (Method::Post, ["auth", "sign-out"]) => auth::sign_out(&req, &env).await,
+        (_, ["v1", "marketplace", op]) => no_store(market::handle(req, &env, op).await?),
         (_, ["v1", "login", rest @ ..]) => {
             let rest: Vec<&str> = rest.to_vec();
             login::public(req, &env, &rest).await
@@ -353,13 +357,35 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         (Method::Get, ["overlay-frame"]) => {
             // A custom widget's frame. The sandbox keeps its code in an
             // origin of its own even when the page is opened directly.
+            let market = req
+                .url()?
+                .query_pairs()
+                .any(|(k, v)| k == "market" && v == "1");
             let mut res = Response::from_html(OVERLAY_FRAME_HTML)?;
             let h = res.headers_mut();
-            h.set(
-                "Content-Security-Policy",
-                "sandbox allow-scripts; frame-ancestors 'self'",
-            )?;
-            h.set("Cache-Control", "public, max-age=300")?;
+            if market {
+                // Seller code is self-contained. The host handles alert audio.
+                // The runtime creates inline script nodes, never eval or imports.
+                h.set("Content-Security-Policy", concat!(
+                    "sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; ",
+                    "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; ",
+                    "connect-src 'none'; media-src 'none'; frame-src 'none'; child-src 'none'; ",
+                    "worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+                ))?;
+                h.set(
+                    "Permissions-Policy",
+                    "camera=(), microphone=(), geolocation=(), payment=(), display-capture=(), \
+                     fullscreen=(), clipboard-read=(), clipboard-write=(), autoplay=()",
+                )?;
+                h.set("X-DNS-Prefetch-Control", "off")?;
+                h.set("Cache-Control", "no-store")?;
+            } else {
+                h.set(
+                    "Content-Security-Policy",
+                    "sandbox allow-scripts; frame-ancestors 'self'",
+                )?;
+                h.set("Cache-Control", "public, max-age=300")?;
+            }
             h.set("Referrer-Policy", "no-referrer")?;
             Ok(res)
         }
@@ -630,9 +656,11 @@ pub(crate) async fn own_grant_states(
     }))
 }
 
-fn no_store(mut res: Response) -> Result<Response> {
-    res.headers_mut().set("Cache-Control", "no-store")?;
-    Ok(res)
+fn no_store(res: Response) -> Result<Response> {
+    // Responses forwarded from a Durable Object can have immutable headers.
+    let headers = res.headers().clone();
+    headers.set("Cache-Control", "no-store")?;
+    Ok(res.with_headers(headers))
 }
 
 /// Channel keys are the platform a channel was made with and its id there:

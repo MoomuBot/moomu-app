@@ -11,7 +11,8 @@ import { LiveProvider } from './live';
 import { Activity } from './pages/Activity';
 import { Alerts, Overlays } from './pages/Alerts';
 import { OverlaysProvider } from './overlays/data';
-import { Marketplace } from './overlays/Marketplace';
+import { Marketplace, PublicMarketplace } from './overlays/Marketplace';
+import { SellerStudio } from './overlays/SellerStudio';
 import { Editor } from './overlays/Editor';
 import { Media } from './pages/Media';
 import { Songs } from './pages/Songs';
@@ -77,6 +78,8 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
     );
   }
 
+  if (path === '/app/marketplace/sell') return <SellerStudio key={me.accountId}/>;
+  if (me.channels.length === 0 && path === '/app/marketplace') return <PublicMarketplace signedIn standalone/>;
   if (me.channels.length === 0) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">

@@ -88,7 +88,30 @@
   }, true);
   let resumes = false;
   const waiting = [];
-  const send = (m) => parent.postMessage(Object.assign({ moomuFrame: true }, m), '*');
+  // Keep marketplace messages bound to this document. A replacement page
+  // after a navigation does not inherit the port or receive subsequent events.
+  const market = new URLSearchParams(location.search).getAll('market').includes('1');
+  const channel = market ? new MessageChannel() : null;
+  const send = (m) => {
+    const msg = Object.assign({ moomuFrame: true }, m);
+    if (channel) channel.port1.postMessage(msg);
+    else parent.postMessage(msg, '*');
+  };
+  if (market) {
+    // Peer connections need no fetch and are not covered by connect-src.
+    for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) {
+      if (key in window) Object.defineProperty(window, key, { value: undefined, configurable: false, writable: false });
+    }
+    let problems = 0;
+    const report = (text) => {
+      if (!preview || problems >= 3) return;
+      problems++;
+      const message = typeof text === 'string' && text.trim() ? text.trim() : 'Widget script failed.';
+      send({ type: 'problem', message: message.slice(0, 500) });
+    };
+    addEventListener('error', (e) => report(e.message));
+    addEventListener('unhandledrejection', (e) => report(e.reason?.message || e.reason));
+  }
   const emit = (type, arg) => (handlers[type] || []).slice().forEach((fn) => {
     try { fn(arg); } catch (e) { console.error(e); }
   });
@@ -309,7 +332,7 @@
       emit('top', f.top);
     } else if (f.type === 'alert') {
       current = f.id;
-      eventSound = !!(f.view && f.view.soundUrl);
+      eventSound = !!(f.eventSound || (f.view && f.view.soundUrl));
       emit('alert', { id: f.id, event: f.event, view: f.view });
       const s = seEvent(f.event);
       if (s) dispatch('onEventReceived', s);
@@ -397,8 +420,7 @@
     send({ type: 'loaded' });
   };
 
-  addEventListener('message', (m) => {
-    if (m.source !== parent) return;
+  const receive = (m) => {
     const f = m.data;
     if (!f || f.moomu !== true) return;
     if (f.type === 'assets') {
@@ -407,8 +429,14 @@
       if (!document.getElementById('widget')) load(f);
     } else if (loaded) live(f);
     else waiting.push(f);
-  });
-  send({ type: 'ready' });
+  };
+  if (channel) {
+    channel.port1.onmessage = receive;
+    parent.postMessage({ moomuFrame: true, type: 'ready' }, location.origin, [channel.port2]);
+  } else {
+    addEventListener('message', (m) => { if (m.source === parent) receive(m); });
+    send({ type: 'ready' });
+  }
 })();
 </script>
 </body>

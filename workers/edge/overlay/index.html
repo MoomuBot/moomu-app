@@ -515,42 +515,86 @@
     };
   }
 
+  // Marketplace widgets get display data only. Widget snapshots also contain
+  // the whole scene, other overlays' source and raw provider payloads.
+  const displayEvent = (e) => {
+    const { seq, receivedAt, createdAt, platform, kind, amount, currency, tier,
+      gifted, sender, redemption, message } = e;
+    const actor = e.actor && { displayName: e.actor.displayName, login: e.actor.login };
+    const chat = e.chat && { color: e.chat.color };
+    return { seq, receivedAt, createdAt, platform, kind, amount, currency, tier,
+      gifted, sender, redemption, message, actor, chat };
+  };
+  const displayTop = (list) => (list || []).map(({ kind, name, amount }) => ({ kind, name, amount }));
+  const displayData = (d) => {
+    if (!d) return null;
+    const g = d.goal;
+    return {
+      recent: (d.recent || []).map(displayEvent), latest: (d.latest || []).map(displayEvent),
+      chat: (d.chat || []).map(displayEvent), top: displayTop(d.top),
+      goal: g && { title: g.title, kind: g.kind, target: g.target, current: g.current, since: g.since },
+    };
+  };
+
   // The streamer's own code, in a sandboxed frame (see /overlay-frame). In
   // alert mode it plays alerts from the queue and says when each is done.
   function customWidget(host, it, ack, soundRule) {
     const code = it.code || {};
+    const market = code.marketSource === true;
+    if (market && !document.getElementById('market-frames')) {
+      // A sandbox still lets a document navigate its own frame. Restrict the
+      // embedding page's frame destinations before loading any seller code.
+      const policy = document.createElement('meta');
+      policy.id = 'market-frames';
+      policy.httpEquiv = 'Content-Security-Policy';
+      policy.content = `frame-src ${location.origin}/overlay-frame`;
+      document.head.appendChild(policy);
+    }
     const frame = el('iframe', 'custom');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('scrolling', 'no');
     frame.title = code.name || 'Custom widget';
-    frame.src = '/overlay-frame';
+    if (market) frame.referrerPolicy = 'no-referrer';
+    frame.src = market ? '/overlay-frame?market=1' : '/overlay-frame';
     host.appendChild(frame);
     let ready = false, current = null, timer = null;
+    let port = null;
+    const send = (msg) => {
+      if (market) port.postMessage(msg);
+      else frame.contentWindow?.postMessage(msg, '*');
+    };
     // The alert sent to the widget whose sound waits for it to show.
     let pending = null;
     const queue = [];
     const post = (m) => {
       const msg = Object.assign({ moomu: true }, m);
-      if (ready) frame.contentWindow.postMessage(msg, '*'); else queue.push(msg);
+      if (ready) send(msg); else queue.push(msg);
     };
     const finish = (id) => {
-      if (id !== current) return;
+      if (current === null || id !== current) return;
       clearTimeout(timer);
       current = null;
       pending = null;
       ack(id);
     };
     const onMessage = (m) => {
-      if (m.source !== frame.contentWindow || !m.data || m.data.moomuFrame !== true) return;
+      if (!frame.contentWindow || (port ? m.target !== port : m.source !== frame.contentWindow)) return;
+      if (!m.data || m.data.moomuFrame !== true) return;
+      if (market && !port) {
+        if (m.origin !== 'null' || m.data.type !== 'ready' || m.ports.length !== 1) return;
+        port = m.ports[0];
+        port.onmessage = onMessage;
+      }
       if (m.data.type === 'ready' && !ready) {
         ready = true;
-        frame.contentWindow.postMessage({
+        send({
           moomu: true, type: 'load', html: code.html, css: code.css, js: code.js,
           fields: code.fields, values: code.values, alerts: !!code.alerts, muted: soundOff,
-          data: window.moomu.data, channel: '', site: location.origin,
-        }, '*');
-        queue.splice(0).forEach((q) => frame.contentWindow.postMessage(q, '*'));
-        assetsReady.then((a) => { if (a) frame.contentWindow.postMessage({ moomu: true, type: 'assets', assets: a }, '*'); });
+          data: market ? displayData(window.moomu.data) : window.moomu.data,
+          channel: '', site: market ? '' : location.origin,
+        });
+        queue.splice(0).forEach(send);
+        if (!market) assetsReady.then((a) => { if (a) send({ moomu: true, type: 'assets', assets: a }); });
       } else if (m.data.type === 'shown') {
         if (!pending || pending.f.alertId !== m.data.id || m.data.id !== current) return;
         const p = pending;
@@ -569,9 +613,9 @@
     };
     addEventListener('message', onMessage);
     return {
-      data(d) { post({ type: 'data', data: d }); },
-      event(e, eventSound = false) { post({ type: 'event', event: e, eventSound }); },
-      top(list) { post({ type: 'top', top: list }); },
+      data(d) { post({ type: 'data', data: market ? displayData(d) : d }); },
+      event(e, eventSound = false) { post({ type: 'event', event: market ? displayEvent(e) : e, eventSound }); },
+      top(list) { post({ type: 'top', top: market ? displayTop(list) : list }); },
       play(f) {
         // A reconnect sends the alert on screen again: it is already showing.
         if (f.alertId === current) return;
@@ -583,7 +627,7 @@
         // when no channel sound was chosen, with the same timing as usual.
         const rule = !base.sound && soundRule && soundRule(f.event && f.event.kind);
         const sound = rule ? rule.media : base.sound;
-        // The page plays the alert's sound; the widget gets links to both.
+        // The host plays the sound. Marketplace frames never need its URL.
         const view = Object.assign({}, base, {
           sound, volume: rule ? rule.volume * 100 : base.volume,
           soundUrl: sound ? mediaUrl(sound) : '',
@@ -592,14 +636,18 @@
         // The sound starts when the widget says the alert is on screen.
         preloadSound(view);
         pending = { f, view };
-        post({ type: 'alert', id: f.alertId, event: f.event, view });
+        if (market) {
+          const { label, name, detail, message, durationMs, volume } = view;
+          post({ type: 'alert', id: f.alertId, event: displayEvent(f.event), eventSound: !!view.soundUrl,
+            view: { label, name, detail, message, durationMs, volume } });
+        } else post({ type: 'alert', id: f.alertId, event: f.event, view });
         // A widget that never says done must not hold up the queue.
         const ms = (linkMs || view.durationMs || 5000) + 15000;
         timer = setTimeout(() => finish(f.alertId), ms);
       },
       stop(id) { if (id === current) { clearTimeout(timer); current = null; pending = null; stopSound(); post({ type: 'stop', id }); } },
       mute(muted) { post({ type: 'mute', muted }); },
-      remove() { removeEventListener('message', onMessage); clearTimeout(timer); pending = null; frame.remove(); },
+      remove() { removeEventListener('message', onMessage); port?.close(); clearTimeout(timer); pending = null; frame.remove(); },
     };
   }
 

@@ -21,6 +21,7 @@ pub mod kick;
 pub mod live;
 pub mod login;
 pub mod loyalty;
+pub mod marketplace;
 pub mod media;
 pub mod migrate;
 pub mod moderation;

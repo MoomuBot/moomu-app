@@ -8,7 +8,7 @@ The first release tests one question. Can someone find a design that fits their 
 - [Streamlabs’ theme library](https://streamlabs.com/themes) lets a streamer choose matching widgets during installation. A Moomu collection opens with all four pieces selected. Opening one design selects only that piece. Existing copies stay untouched when adding the rest.
 - [Elgato’s Valor Essentials listing](https://marketplace.elgato.com/product/valor-essentials-0b2129f8-1991-48fd-a409-17066047e4b7) shows how much can go into a matching package. Moomu starts with one alert design, a stream screen, a chat stack and a supporter label per collection. Each can be edited independently.
 
-These examples give us design patterns. They do not establish demand for paid products or third-party listings. All launch items are free Moomu designs. There is no checkout or seller upload path.
+These examples suggest design patterns. Demand for paid products remains unproven. Moomu originals are free. The [seller pilot](marketplace-sellers.md) adds reviewed creator collections, account-free downloads and an optional test checkout.
 
 ## Standalone downloads
 
@@ -29,6 +29,6 @@ Verify each archive in a real broadcast setup before advertising compatibility a
 
 ## Validation
 
-After building the site, run `node site/tools/marketplace.mjs` and `node site/tools/sounds.mjs` with Playwright Core and a browser installed. For Edge, set BROWSER_CHANNEL to msedge. Both use simulated channels.
+After building the site, run `node site/tools/marketplace.mjs`, `node site/tools/seller.mjs` and `node site/tools/sounds.mjs` with Playwright Core and a browser installed. For Edge, set BROWSER_CHANNEL to msedge. These use simulated channels and orders.
 
 For the first creator sessions, observe whether people can select only one component, recognize the installed position, and set it up in their broadcast software without help. Record any accidental activation or confusion over the active alert. Ask what they paid for their last design before testing prices. A bookmark alone does not indicate willingness to pay.

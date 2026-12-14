@@ -1,13 +1,15 @@
 // First-party designs. Each install is an editable, self-contained widget.
 // The gallery, editor and browser source execute the same HTML/CSS/JS.
 import type { Code, Field } from './model';
+import { creatorDesign } from './creatorDesign';
+import type { Product } from './marketClient';
 
 export const collections = [
   { id:'prism', name:'Prism', colors:['#91caff','#b2a0ff','#86f4dc'], description:'Polished glass, luminous edges and a slow orbital entrance.' },
   { id:'apex', name:'Apex', colors:['#d1ff49','#ff885c','#72e8ff'], description:'A racing stripe, tight type and a quick cut into the action.' },
   { id:'bloom', name:'Bloom', colors:['#ff96b1','#ffb575','#afa1ff'], description:'Soft paper, ink lettering and a flower that opens as you stream.' },
 ];
-export type Collection = typeof collections[number];
+export type Collection = typeof collections[number] & {creator?:Product & {sellerId:string;revision:number}};
 export const parts = [
   { id:'alert', name:'Alerts', description:'Animated alerts for follows, subs, gifts, cheers, raids, tips, charity and hype trains.' },
   { id:'screen', name:'Stream screen', description:'A full-screen intro or intermission. Edit the headline and subtitle, or set a countdown in Design.' },
@@ -15,6 +17,8 @@ export const parts = [
   { id:'latest', name:'Latest supporter', description:'A live label for your latest follower, subscriber, tipper or raider.' },
 ] as const;
 export type Part = typeof parts[number];
+export const installId = (set:Collection,part:Part) =>
+  set.id+(set.creator?'-v'+set.creator.revision:'')+'-'+part.id;
 export const latestEvents = { follow:'Latest follower', subscriber:'Latest sub', tip:'Latest tip', raid:'Latest raid' };
 
 // The same art direction is used for the gallery backdrops and scene art.
@@ -178,6 +182,16 @@ Moomu.on('event',e=>{
 `;
 
 export function makeDesign(set: Collection, part: Part, color: string): Code {
+  if (set.creator) {
+    const source = set.creator.sources?.[part.id];
+    if (source) {
+      const {html,css,js,fields} = source;
+      return {html,css,js,fields,values:{},name:set.name+' '+part.name,
+        marketSource:true,marketId:installId(set,part),alerts:part.id==='alert'};
+    }
+    if (set.creator.codedParts?.includes(part.id)) throw Error('Open the listing to load this piece.');
+    return creatorDesign({...set.creator.creative,accent:color},part,set.name+' '+part.name,installId(set,part));
+  }
   const alert = part.id === 'alert', chat = part.id === 'chat';
   const fields: Record<string,Field> = {
     accent:{ type:'colorpicker', label:'Accent', value:set.colors[0] },

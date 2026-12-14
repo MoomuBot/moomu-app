@@ -62,7 +62,7 @@ const mail = <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
 export function Privacy({ signedIn }: { signedIn: boolean }) {
   return (
     <Legal signedIn={signedIn} title="Privacy"
-      lead="What moomu keeps, why it keeps it, and how you delete it. moomu keeps only what your alerts and dashboard need, never sells it or shares it for advertising, and deletes it the moment you delete your account."
+      lead="What moomu keeps, why it keeps it, and how to delete it. moomu never sells your data or shares it for advertising."
       parts={[
         { id: 'keeps', title: 'What moomu keeps', body: (
           <Facts items={[
@@ -82,6 +82,8 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
             ['Spotify, if you connect it for song requests', <>The tokens Spotify gives moomu, encrypted the same way, used to find requested songs, add them to your Spotify queue, read what’s playing, skip a removed request, and save a song to your library when you use <code>!songlike</code>. moomu keeps waiting and recent requests with each requester’s name, and the songs you ban.</>],
             ['Your linked accounts, in your own apps', 'moomu Chat and moomu Control, signed in as you, can ask moomu for your Kick or YouTube access so they can show and send your chat. Nobody else can.'],
             ['Uploads', 'The sounds and images you upload for alerts and overlays, kept with your channel until you delete them or your account.'],
+            ['Marketplace designs', 'Your drafts, source code, design settings, designer name, listing details and review feedback belong to your account. Reviewers see submissions and published sets. Published listings show your designer name, a shop ID and details about the set. Anyone can download a published free set, including its code. Keep secrets and private links out of your files. Bookmarks stay in your browser.'],
+            ['Marketplace test orders', 'For sandbox checkout, Stripe receives the design title, price, order reference, fee and connected test account. moomu stores the order, design version, payment references and status to provide access and show sales. The seller sees the order details without the buyer’s account information. Only use test payment details.'],
             ['Your channel’s activity', 'Follows, subs, gifted subs, cheers, raids, chat messages, and when your stream starts, ends or changes title, with the viewer names Twitch sends. This is your Activity feed and history.'],
             ['Your settings', 'Alert settings, your goal, your overlay layouts, whether alerts are paused or muted, and your overlay link.'],
             ['Your chat bot', 'Its commands, timers, counters and quotes, how often each command ran, and when each last ran, for cooldowns.'],
@@ -116,7 +118,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
           <p>moomu runs on Cloudflare Workers. Your data is stored in Cloudflare Durable Objects and encrypted in transit and at rest by Cloudflare. moomu also encrypts every sign-in token (Twitch, Kick, YouTube, TikTok and Spotify) itself.</p>
         ) },
         { id: 'how-long', title: 'How long it’s kept', body: (
-          <p>Until you delete your account. Sign-in sessions end after 30 days, and unused connection codes for apps after 10 minutes.</p>
+          <p>Sign-in sessions end after 30 days and unused connection codes for apps after 10 minutes. Account deletion removes your marketplace listings and unlinks your account from test orders. The other party keeps their order record, including the design and public designer name. Copies that people already downloaded or installed stay with them.</p>
         ) },
         { id: 'delete', title: 'Deleting your data', body: (
           <>

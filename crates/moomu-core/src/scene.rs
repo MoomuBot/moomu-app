@@ -66,6 +66,9 @@ pub struct SceneItem {
 #[serde(rename_all = "camelCase", default)]
 pub struct CustomCode {
     pub name: String,
+    /// Retain the restricted marketplace frame across scene publication.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub market_source: bool,
     pub html: String,
     pub css: String,
     pub js: String,
@@ -90,6 +93,17 @@ impl CustomCode {
             + self.fields.len()
             + serde_json::to_string(&self.values).map_or(0, |v| v.len())
     }
+}
+
+#[test]
+fn custom_source_keeps_marketplace_frame() {
+    let code: CustomCode = serde_json::from_str(r#"{"marketSource":true}"#).unwrap();
+    assert!(code.market_source);
+    assert_eq!(serde_json::to_value(code).unwrap()["marketSource"], true);
+    assert!(serde_json::to_value(CustomCode::default())
+        .unwrap()
+        .get("marketSource")
+        .is_none());
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

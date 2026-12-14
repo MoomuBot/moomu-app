@@ -457,7 +457,22 @@ await check('the overlay editor saves drafts, publishes versions and pushes the 
   const frame = await fetch(`${BASE}/overlay-frame`);
   assert.equal(frame.status, 200);
   assert.match(frame.headers.get('content-security-policy'), /sandbox allow-scripts/);
+  assert.doesNotMatch(frame.headers.get('content-security-policy'), /connect-src 'none'/);
   assert.match(await frame.text(), /window\.Moomu = /);
+  const sellerFrame = await fetch(`${BASE}/overlay-frame?market=1`);
+  assert.equal(sellerFrame.status, 200);
+  assert.equal(sellerFrame.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(sellerFrame.headers.get('cache-control'), 'no-store');
+  assert.equal(sellerFrame.headers.get('x-dns-prefetch-control'), 'off');
+  const isolation = sellerFrame.headers.get('content-security-policy').split(';').map(s => s.trim());
+  assert.ok(isolation.includes('sandbox allow-scripts'));
+  assert.ok(isolation.includes("frame-ancestors 'self'"));
+  assert.ok(isolation.includes("script-src 'unsafe-inline'"));
+  for (const directive of ['default-src', 'connect-src', 'media-src', 'worker-src',
+    'frame-src', 'child-src', 'object-src', 'base-uri', 'form-action']) {
+    assert.ok(isolation.includes(`${directive} 'none'`), `seller frame blocks ${directive}`);
+  }
+  assert.match(await sellerFrame.text(), /new MessageChannel\(\)/);
   await post('', { items: [] });
 
   // A draft is tidied and kept, but overlays do not see it yet.
@@ -613,6 +628,14 @@ if (!fake || !usesFake) {
     const approve = await fetch(start.headers.get('location'), { redirect: 'manual' });
     return fetch(approve.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${state}` } });
   }
+
+  const signInAs = async (user) => {
+    fake.state.as = user;
+    try { return cookieOf(await signIn(), 'moomu_session'); } finally { fake.state.as = null; }
+  };
+  // MOOMU_OPERATOR_IDS in wrangler.toml.
+  const runner = { id: '122720786', login: 'runner', display_name: 'Runner', profile_image_url: '' };
+  fake.state.users.set(runner.login, runner);
 
   let session;
   const asOwner = (extra = {}) => ({ Cookie: `moomu_session=${session}`, ...extra });
@@ -1414,10 +1437,6 @@ if (!fake || !usesFake) {
       ? { headers: { Cookie: `moomu_session=${cookie}` } }
       : { method: 'POST', headers: { Cookie: `moomu_session=${cookie}`, Origin: BASE, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const owner = as(session);
-    const signInAs = async (user) => {
-      fake.state.as = user;
-      try { return cookieOf(await signIn(), 'moomu_session'); } finally { fake.state.as = null; }
-    };
     const me = async (cookie) => (await fetch(`${BASE}/v1/me`, { headers: { Cookie: `moomu_session=${cookie}` } })).json();
 
     // Start from no team, whatever an earlier run left.
@@ -2208,6 +2227,7 @@ if (!fake || !usesFake) {
     await feed.ready();
     await feed.close();
     assert.equal((await fetch(`${BASE}/v1/apps`, { headers: bearer })).status, 401, 'apps cannot list apps');
+    assert.equal((await fetch(`${BASE}/v1/marketplace/studio`, { headers: bearer })).status, 401, 'apps cannot read seller drafts');
     const other = await startDevice();
     const byApp = await fetch(`${BASE}/v1/device`, {
       method: 'POST', headers: { ...bearer, 'Content-Type': 'application/json', Origin: BASE },
@@ -2638,6 +2658,202 @@ if (!fake || !usesFake) {
     assert.equal((await getJson(`/v1/channels/${kickKey}/events?after=0&limit=1000`)).length, count);
   });
 
+  // Exercise the browser API and the real Directory, including its stored
+  // snapshots. This fixture never needs a Stripe account or a payment key.
+  const market = async (cookie, op, body, expected = 200, origin = BASE) => {
+    const headers = cookie ? { Cookie: `moomu_session=${cookie}` } : {};
+    const res = await fetch(`${BASE}/v1/marketplace/${op}`, body === undefined ? { headers } : {
+      method: 'POST', headers: json({ ...headers, Origin: origin }), body: JSON.stringify(body),
+    });
+    const text = await res.text();
+    assert.equal(res.status, expected, `marketplace/${op} returned ${res.status}: ${text}`);
+    return res.ok ? JSON.parse(text) : text;
+  };
+  const product = {
+    seller: 'Paper Studio', title: 'Daybreak', parts: ['alert', 'chat'], priceCents: 0,
+    description: 'A two-piece set for morning streams.',
+    creative: { layout: 'folio', font: 'serif', motion: 'rise', motif: 'star',
+      accent: '#faa712', ink: '#222233', surface: '#fff8ea' },
+  };
+  const publicListing = async (id) => (await market(null, 'catalog')).listings.find((l) => l.id === id);
+  const design = (id, revision, expected = 200) => market(null, `design?id=${id}&revision=${revision}`, undefined, expected);
+  const customSource = {
+    html: '<section>Good morning</section>', js: 'Moomu.on("alert", () => {});', css: 'section{color:gold}',
+    format: 'moomu', fields: JSON.stringify({ text: { type: 'text', value: 'Morning' } }),
+  };
+
+  await check('marketplace accepts only browser-owned, same-origin designs and validates custom sources', async () => {
+    for (const op of ['studio', 'sales', 'purchases']) await market(null, op, undefined, 401);
+    await market(null, 'save', { product }, 401);
+    await market(session, 'save', { product }, 403, 'https://elsewhere.example');
+    await market(session, 'save', { product, actor: 'other', operator: true }, 400);
+    await market(session, 'save', { product, padding: 'x'.repeat(800000) }, 413);
+    await market(null, 'design', undefined, 400);
+    await design('not-a-listing', 1, 400);
+    for (const invalid of [
+      { title: '../escape' }, { seller: 'Moomu Support' }, { description: '<script>bad()</script>' },
+      { parts: ['alert', 'alert'] }, { parts: ['script'] }, { priceCents: 499 }, { priceCents: 15001 },
+      { code: 'alert(1)' }, { creative: { ...product.creative, css: 'body{}' } },
+      { creative: { ...product.creative, accent: 'url(https://elsewhere.example)' } },
+      { sources: { alert: { ...customSource, a: true } } },
+      { sources: { latest: customSource } },
+      { sources: { alert: { ...customSource, format: 'other' } } },
+      { parts: ['screen'], sources: { screen: { ...customSource, format: 'streamelements' } } },
+      { sources: { alert: { ...customSource, html: '', js: '   ' } } },
+      { sources: { alert: { ...customSource, html: 'é'.repeat(47500) } } },
+      { sources: { alert: { ...customSource, fields: '{"__proto__":{"type":"text"}}' } } },
+      { sources: { alert: { ...customSource, fields: '{"test":{"label":{}}}' } } },
+      { sources: { alert: { ...customSource, fields: '{"test":{"options":{"k":[]}}}' } } },
+    ]) await market(session, 'save', { product: { ...product, ...invalid } }, 400);
+  });
+
+  await check('custom sources need explicit review and ship only with the published free revision', async () => {
+    const operator = await signInAs(runner);
+    const sources = {
+      alert: customSource,
+      chat: { ...customSource, format: 'streamelements', html: '<div>Chat</div>', js: '', css: ' '.repeat(10000) },
+    };
+    const custom = { ...product, parts: ['chat', 'screen', 'alert'], sources };
+    const { id } = await market(session, 'save', { product: custom });
+    await design(id, 1, 404);
+    await design(id, 0, 400);
+    await market(null, `design?id=${id}`, undefined, 400);
+    await market(session, 'submit', { id, revision: 1, rights: true, codeReviewed: true });
+    const review = (await market(operator, 'studio')).review.find((l) => l.id === id);
+    assert.deepEqual(review.product, custom);
+    await design(id, 2, 404);
+    await market(operator, 'approve', { id, revision: 2 }, 400);
+    await market(operator, 'approve', { id, revision: 2, codeReviewed: false }, 400);
+    await market(operator, 'approve', { id, revision: 2, codeReviewed: true });
+    const card = await publicListing(id);
+    assert.ok(!('sources' in card.product));
+    assert.deepEqual(card.product.codedParts, ['chat', 'alert']);
+    assert.deepEqual(card.product.formats, { chat: 'streamelements', alert: 'moomu' });
+    assert.deepEqual(card.product.creative, product.creative);
+    const published = await design(id, 3);
+    assert.deepEqual(published, { listing: { ...card, product: custom } });
+    await design(id, 2, 404);
+    const edit = { ...custom, sources: { alert: { ...customSource, html: 'Another revision' } } };
+    await market(session, 'save', { id, revision: 3, product: edit });
+    await market(session, 'submit', { id, revision: 4, rights: true });
+    assert.deepEqual(await design(id, 3), published);
+    await design(id, 5, 404);
+    await market(operator, 'approve', { id, revision: 5 }, 400);
+    await market(operator, 'approve', { id, revision: 5, codeReviewed: true });
+    await design(id, 3, 404);
+    assert.deepEqual((await design(id, 6)).listing.product, edit);
+    await market(session, 'archive', { id, revision: 6 });
+    await design(id, 6, 404);
+    await market(session, 'delete', { id, revision: 7 });
+  });
+
+  await check('marketplace review keeps drafts private, even from operators, and protects approved versions', async () => {
+    const operator = await signInAs(runner);
+    assert.ok(operator && watcherSession);
+    const studio = await market(session, 'studio');
+    assert.equal(studio.operator, false);
+    assert.match(studio.sellerId, /^s[0-9a-f]{24}$/);
+    assert.equal((await market(operator, 'studio')).operator, true);
+    const review = async (id) => (await market(operator, 'studio')).review.find((l) => l.id === id);
+
+    const own = await market(operator, 'save', { product });
+    await market(operator, 'submit', { ...own, revision: 1, rights: true });
+    assert.equal(await review(own.id), undefined);
+    await market(operator, 'approve', { ...own, revision: 2 }, 403);
+    await market(operator, 'withdraw', { ...own, revision: 2 });
+    await market(operator, 'delete', { ...own, revision: 3 });
+
+    const { id } = await market(session, 'save', { product });
+    const listing = async () => (await market(session, 'studio')).listings.find((l) => l.id === id);
+    const draft = await listing();
+    assert.deepEqual([draft.status, draft.revision, draft.published], ['draft', 1, false]);
+    assert.equal(await review(id), undefined);
+    assert.equal(await publicListing(id), undefined);
+    // A channel teammate and a site operator both lack ownership of the listing.
+    for (const other of [watcherSession, operator]) {
+      assert.ok(!(await market(other, 'studio')).listings.some((l) => l.id === id));
+      await market(other, 'save', { id, revision: 1, product }, 404);
+      await market(other, 'delete', { id, revision: 1 }, 404);
+    }
+    await market(session, 'submit', { id }, 400);
+    await market(session, 'submit', { id, revision: 1 }, 400);
+    await market(session, 'submit', { id, revision: 1, rights: false }, 400);
+    await market(session, 'submit', { id, revision: 1, rights: true });
+    assert.equal((await review(id)).status, 'pending');
+    assert.deepEqual((await market(watcherSession, 'studio')).review, []);
+    await market(session, 'save', { id, revision: 2, product }, 409);
+    await market(session, 'delete', { id, revision: 2 }, 409);
+    await market(watcherSession, 'approve', { id, revision: 2 }, 403);
+    await market(operator, 'approve', { id, revision: 1 }, 409);
+    assert.equal(await publicListing(id), undefined);
+    await market(operator, 'approve', { id, revision: 2 });
+    const live = await publicListing(id);
+    assert.ok(live?.updatedAt > 0);
+    assert.deepEqual(live, { id, sellerId: studio.sellerId, revision: 3, status: 'live', published: true,
+      updatedAt: live.updatedAt, product });
+    await market(session, 'delete', { id, revision: 3 }, 409);
+
+    const edit = { ...product, title: 'Unreleased revision' };
+    await market(session, 'save', { id, revision: 3, product: edit });
+    await market(session, 'save', { id, revision: 3, product }, 409);
+    assert.deepEqual((await listing()).product, edit);
+    assert.deepEqual((await review(id)).product, product);
+    assert.deepEqual(await publicListing(id), live);
+    await market(session, 'submit', { id, revision: 4, rights: true });
+    assert.deepEqual((await review(id)).product, edit);
+    assert.deepEqual(await publicListing(id), live);
+    await market(operator, 'return', { id, revision: 5 }, 400);
+    const note = 'Explain the changes in the description.';
+    await market(operator, 'return', { id, revision: 5, note });
+    assert.equal((await listing()).note, note);
+    assert.deepEqual(await publicListing(id), live);
+    await market(session, 'save', { id, revision: 6, product: edit }, 409);
+    await market(session, 'archive', { id, revision: 6 });
+    assert.equal(await publicListing(id), undefined);
+    assert.equal(await review(id), undefined);
+    assert.equal((await listing()).published, false);
+    await market(session, 'delete', { id, revision: 7 });
+    assert.equal(await listing(), undefined);
+  });
+
+  await check('closed checkout keeps paid designs private and account deletion removes listings', async () => {
+    const seller = { id: randomChannelId(), login: 'paperstudio', display_name: 'PaperStudio', profile_image_url: '' };
+    fake.state.users.set(seller.login, seller);
+    const owner = await signInAs(seller);
+    const operator = await signInAs(runner);
+    assert.equal((await market(owner, 'studio')).checkout, 'closed');
+    const publish = async (design) => {
+      const { id } = await market(owner, 'save', { product: design });
+      await market(owner, 'submit', { id, revision: 1, rights: true });
+      await market(operator, 'approve', { id, revision: 2, codeReviewed: !!design.sources });
+      return { id, revision: 3 };
+    };
+    const paid = await publish({ ...product, title: 'Nightfall', priceCents: 1200, sources: { alert: customSource } });
+    const free = await publish(product);
+    assert.equal(await publicListing(paid.id), undefined);
+    await design(paid.id, paid.revision, 404);
+    assert.ok(await publicListing(free.id));
+    await market(null, 'checkout', paid, 401);
+    await market(owner, 'checkout', paid, 403);
+    await market(session, 'checkout', free, 409);
+    await market(session, 'checkout', { ...paid, revision: 2 }, 409);
+    assert.doesNotMatch(await market(session, 'checkout', paid, 503), /Nightfall|creative|#faa712/);
+    await market(session, 'offer', paid, 404);
+    assert.deepEqual((await market(session, 'purchases')).listings, []);
+    assert.deepEqual((await market(owner, 'sales')).sales, []);
+    assert.ok(!(await market(session, 'studio')).listings.some((l) => l.id === paid.id));
+
+    const deleted = await fetch(`${BASE}/v1/account/delete`, {
+      method: 'POST', headers: json({ Origin: BASE, Cookie: `moomu_session=${owner}` }),
+      body: JSON.stringify({ confirm: seller.login }),
+    });
+    assert.equal(deleted.status, 200);
+    await market(owner, 'studio', undefined, 401);
+    assert.equal(await publicListing(free.id), undefined);
+    await market(session, 'checkout', paid, 404);
+    assert.ok(!(await market(operator, 'studio')).review.some((l) => [free.id, paid.id].includes(l.id)));
+  });
+
   await check('signing out ends the session', async () => {
     assert.equal((await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner() })).status, 403);
     const res = await fetch(`${BASE}/auth/sign-out`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
@@ -2725,12 +2941,7 @@ if (!fake || !usesFake) {
     assert.match(await approveBot(newBot, session), /is not Moomu's bot/, 'a streamer who does not run Moomu cannot');
     assert.equal((await getJson(somewhere)).sender.kind, 'streamer');
 
-    // MOOMU_OPERATOR_IDS in wrangler.toml.
-    const runner = { id: '122720786', login: 'runner', display_name: 'Runner', profile_image_url: '' };
-    fake.state.users.set(runner.login, runner);
-    fake.state.as = runner;
-    const runnerSession = cookieOf(await signIn(), 'moomu_session');
-    fake.state.as = null;
+    const runnerSession = await signInAs(runner);
     assert.ok(runnerSession);
     assert.match(await approveBot(runner, runnerSession), /runner is your own account/);
     // Not even whoever runs Moomu changes the bot from the web.
