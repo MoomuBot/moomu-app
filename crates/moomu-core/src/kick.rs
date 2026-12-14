@@ -512,7 +512,7 @@ pub fn parse(
             }
         }
         "livestream.status.updated" => {
-            let live = body["is_live"].as_bool().unwrap_or(false);
+            let live = body["is_live"].as_bool()?;
             ev.raw_type = if live {
                 "kick.stream.online".into()
             } else {

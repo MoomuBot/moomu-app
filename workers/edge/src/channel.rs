@@ -410,6 +410,7 @@ pub struct ChannelDo {
     pub(crate) last_notice: Cell<i64>,
     /// Highest seq in the log. Kept in memory so assigning the next one needs no read.
     head: Cell<u64>,
+    pub(crate) discord_sending: Cell<bool>,
     /// The alert settings, read once and kept while the object is awake.
     alert_settings: RefCell<Option<AlertSettings>>,
     /// Whether old test events were cleared since the object woke.
@@ -468,6 +469,7 @@ impl DurableObject for ChannelDo {
             state,
             sql,
             head: Cell::new(head),
+            discord_sending: Cell::new(false),
             alert_settings: RefCell::new(None),
             tests_cleared: Cell::new(false),
             tip_modes_checked: Cell::new(false),
@@ -1610,6 +1612,11 @@ impl ChannelDo {
             if let crate::stream_info::Outcome::Joined(seq) =
                 self.stream_info_update(&mut event).await?
             {
+                if !event.id.starts_with("moomu:test:") {
+                    if let Err(e) = self.discord_refresh(event.platform, &event.raw).await {
+                        console_error!("Discord metadata refresh failed: {e}");
+                    }
+                }
                 return Ok(IngestResult {
                     seq,
                     duplicate: true,

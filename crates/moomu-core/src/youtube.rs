@@ -133,6 +133,27 @@ pub fn concurrent_viewers(list: &Value) -> Option<f64> {
         .or_else(|| v.as_f64())
 }
 
+/// Resolve a public stream for this linked channel independently of chat.
+/// Keep the current broadcast when YouTube returns several in a new order.
+pub fn public_broadcast<'a>(list: &'a Value, channel: &str, current: &str) -> Option<&'a Value> {
+    list["items"]
+        .as_array()?
+        .iter()
+        .filter(|b| {
+            b["status"]["lifeCycleStatus"] == "live"
+                && b["status"]["privacyStatus"] == "public"
+                && b["snippet"]["channelId"] == channel
+                && b["id"].as_str().is_some_and(|id| !id.is_empty())
+        })
+        .max_by_key(|b| {
+            (
+                b["id"] == current,
+                b["snippet"]["actualStartTime"].as_str(),
+                b["id"].as_str(),
+            )
+        })
+}
+
 /// The live broadcast in a `liveBroadcasts.list?mine=true` answer:
 /// `(broadcast id, live chat id)`.
 pub fn live_chat(list: &Value) -> Option<(String, String)> {
@@ -420,6 +441,36 @@ mod tests {
 
         let gone = json!({ "id": "t", "snippet": { "type": "tombstone" } });
         assert!(parse(&gone, "twitch:1").is_none());
+    }
+
+    #[test]
+    fn public_broadcast_is_independent_of_chat_and_bound_to_the_owner() {
+        let make = |id: &str, owner: &str, privacy: &str, status: &str| {
+            json!({
+            "id":id,"snippet":{"channelId":owner,"title":id},
+            "status":{"lifeCycleStatus":status,"privacyStatus":privacy}})
+        };
+        let mut response = json!({"items":[
+            make("other","them","public","live"),make("scheduled","me","public","ready"),
+            make("secret","me","private","live"),make("hidden","me","unlisted","live")
+        ]});
+        assert!(public_broadcast(&response, "me", "").is_none());
+        response["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(make("visible", "me", "public", "live"));
+        assert_eq!(
+            public_broadcast(&response, "me", "").unwrap()["id"],
+            "visible"
+        );
+        response["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(make("z", "me", "public", "live"));
+        assert_eq!(
+            public_broadcast(&response, "me", "visible").unwrap()["id"],
+            "visible"
+        );
     }
 
     #[test]

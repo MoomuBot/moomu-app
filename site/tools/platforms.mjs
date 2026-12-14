@@ -14,6 +14,7 @@ try {
   let cover = 'auto';
   const designs = [], streamTests = [];
   let delaySave = false;
+  const discordRequests = [];
   let scenario, platform, queued = 0, fault, checks = 0, repairs = 0;
   page.on('pageerror', e => errors.push(e.message));
   await page.routeWebSocket(/.*/, ws => ws.onMessage(msg => {
@@ -28,6 +29,17 @@ try {
     if (path === '/overlay-frame') return route.fulfill({ path: 'workers/edge/overlay/frame.html' });
     if (path.startsWith('/v1/')) {
       let json = structuredClone(answer(path + url.search));
+      if (path.includes('/discord/')) {
+        const base = path.slice(0, path.indexOf('/discord/') + 8);
+        json = structuredClone(answer(base));
+        if (path.endsWith('/discord/settings')) json.settings = route.request().postDataJSON();
+        else {
+          discordRequests.push(path.slice(base.length));
+          json.settings.videos = true;
+          json.latestVideo = { id: 'example1234', title: 'Baking with Maple', published: Date.now() };
+          json.videoCheckedAt = Date.now();
+        }
+      }
       if (path.endsWith('/overlays')) {
         if (route.request().method() === 'POST') {
           designs.push(route.request().postDataJSON());
@@ -188,6 +200,23 @@ try {
   await click('Copy browser source');
   assert.equal(new URL(await page.evaluate(() => window.copied)).searchParams.get('overlay'), chat.id);
   console.log('Design previews, autosave, stream test confirmation and separate chat sources passed');
+  await visit('/app/discord');
+  const card = page.getByLabel('Preview of the Discord post');
+  assert.match(await card.innerText(), /Maple on Kick/);
+  assert.match(await card.innerText(), /Cozy mornings/);
+  assert.doesNotMatch(await card.innerText(), /Twitch|YouTube/);
+  await page.getByRole('tab', {name:'YouTube videos'}).click();
+  assert.equal(await page.getByRole('button',{name:'Send live test'}).count(),0);
+  await page.getByRole('switch',{name:'Post each new YouTube video'}).click();
+  const testVideo = page.getByRole('button',{name:'Send a test video post'});
+  assert.equal(await testVideo.isDisabled(),true);
+  await testVideo.click();
+  await page.getByRole('region',{name:'Notifications'}).getByText('Test post sent',{exact:true}).waitFor();
+  assert.deepEqual(discordRequests,['/videos/test']);
+  assert.equal(await card.getByRole('link', {name:'Baking with Maple'}).getAttribute('href'), 'https://www.youtube.com/watch?v=example1234');
+  await visit('/app/discord?discord=connected&tab=video');
+  assert.equal(new URL(page.url()).search,'?tab=video');
+  console.log('Discord platform preview, video tests and callback passed');
   fault = 'network';
   await visit('/app/platforms');
   fault = 'subscription';

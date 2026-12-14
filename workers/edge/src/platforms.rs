@@ -94,6 +94,12 @@ pub(crate) struct YoutubeState {
     live_chat_id: String,
     #[serde(default)]
     pub(crate) broadcast_id: String,
+    #[serde(default)]
+    pub(crate) title: String,
+    #[serde(default)]
+    check_broadcast_at: i64,
+    #[serde(default)]
+    retry_chat_at: i64,
     /// Empty until the first read of a chat, whose backlog is skipped.
     #[serde(default)]
     page_token: String,
@@ -610,6 +616,7 @@ impl ChannelDo {
             // Look for a live stream again straight away.
             let mut s = self.youtube_state()?;
             s.next_at = 0;
+            s.check_broadcast_at = 0;
             self.save_youtube_state(&s)?;
         }
         if p == Platform::Youtube {
@@ -621,6 +628,9 @@ impl ChannelDo {
             self.linked(p)?.is_some()
         };
         self.platforms_changed(p, linked && on);
+        if !on {
+            self.discord_reconcile().await?;
+        }
         Ok(())
     }
 
@@ -1197,6 +1207,7 @@ impl ChannelDo {
         if p == Platform::Youtube {
             let mut s = self.youtube_state()?;
             s.next_at = now();
+            s.check_broadcast_at = 0;
             self.save_youtube_state(&s)?;
             self.schedule().await?;
         }
@@ -1284,6 +1295,7 @@ impl ChannelDo {
         self.set_config(&link_key(p), "")?;
         self.set_config(&tokens_key(p), "")?;
         self.platforms_changed(p, false);
+        self.discord_reconcile().await?;
         if p == Platform::Youtube {
             self.set_config("link_youtube_state", "")?;
             self.schedule().await?;
@@ -1535,27 +1547,100 @@ impl ChannelDo {
         }
         let mut s = self.youtube_state()?;
         let api = self.youtube_api();
-        if s.live_chat_id.is_empty() {
-            // One unit a check.
+        let Some(owner) = self.linked(Platform::Youtube)? else {
+            return Ok(());
+        };
+        let still_linked = || -> Result<bool> {
+            Ok(self.platform_on(Platform::Youtube)?
+                && self
+                    .linked(Platform::Youtube)?
+                    .is_some_and(|a| a.id == owner.id && a.linked_at == owner.linked_at))
+        };
+        if s.live_chat_id.is_empty() || s.check_broadcast_at <= now {
+            // Chat may be disabled, or return an error while the broadcast
+            // is still live. Only the broadcast endpoint decides visibility.
             let url = format!(
-                "{api}/liveBroadcasts?part=id,snippet,status&broadcastStatus=active&broadcastType=all&maxResults=5"
+                "{api}/liveBroadcasts?part=id,snippet,status&broadcastStatus=active&broadcastType=all&maxResults=50"
             );
             let got = self
                 .platform_api(Platform::Youtube, Method::Get, &url, None)
                 .await?;
-            s.next_at = now + youtube::OFFLINE_CHECK_MS;
+            if !still_linked()? {
+                return Ok(());
+            }
+            s.check_broadcast_at = now + youtube::OFFLINE_CHECK_MS;
+            s.next_at = if s.live_chat_id.is_empty() {
+                s.check_broadcast_at
+            } else {
+                now
+            };
             match got {
-                Some((200, v)) => {
-                    if let Some((broadcast, chat)) = youtube::live_chat(&v) {
-                        s.broadcast_id = broadcast;
-                        s.live_chat_id = chat;
-                        s.page_token.clear();
-                        s.next_at = now;
+                Some((200, v)) if v["items"].is_array() => {
+                    if let Some(b) = youtube::public_broadcast(&v, &owner.id, &s.broadcast_id) {
+                        let id = b["id"].as_str().unwrap_or_default();
+                        let changed = s.broadcast_id != id;
+                        let title = b["snippet"]["title"].as_str().unwrap_or_default();
+                        let renamed = s.title != title;
+                        if changed {
+                            s.retry_chat_at = 0;
+                        }
+                        let chat = if now >= s.retry_chat_at {
+                            b["snippet"]["liveChatId"].as_str().unwrap_or_default()
+                        } else {
+                            ""
+                        };
+                        if changed || s.live_chat_id != chat {
+                            s.page_token.clear();
+                        }
+                        s.broadcast_id = id.into();
+                        s.title = title.into();
+                        s.live_chat_id = chat.into();
+                        s.next_at = if chat.is_empty() {
+                            s.check_broadcast_at
+                        } else {
+                            now
+                        };
                         self.save_youtube_state(&s)?;
-                        self.youtube_lifecycle(true).await?;
+                        self.youtube_lifecycle(true, changed).await?;
+                        if renamed && !changed {
+                            self.discord_refresh(
+                                Platform::Youtube,
+                                &json!({"title":title,"broadcastId":id}),
+                            )
+                            .await?;
+                        }
                     } else {
+                        // Keep the owner's chat usable on a private or unlisted
+                        // broadcast without exposing its watch URL or firing
+                        // a public go-live event.
+                        let chat = v["items"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|b| {
+                                b["snippet"]["channelId"] == owner.id
+                                    && b["status"]["lifeCycleStatus"] == "live"
+                                    && matches!(
+                                        b["status"]["privacyStatus"].as_str(),
+                                        Some("private" | "unlisted")
+                                    )
+                                    && now >= s.retry_chat_at
+                            })
+                            .and_then(|b| b["snippet"]["liveChatId"].as_str())
+                            .unwrap_or_default();
+                        if chat != s.live_chat_id || chat.is_empty() {
+                            s.page_token.clear();
+                        }
+                        s.broadcast_id.clear();
+                        s.title.clear();
+                        s.live_chat_id = chat.to_owned();
+                        s.next_at = if chat.is_empty() {
+                            s.check_broadcast_at
+                        } else {
+                            now
+                        };
                         self.save_youtube_state(&s)?;
-                        self.youtube_lifecycle(false).await?;
+                        self.youtube_lifecycle(false, false).await?;
                     }
                 }
                 Some((403, v)) if quota_spent(&v) => {
@@ -1585,6 +1670,9 @@ impl ChannelDo {
         let got = self
             .platform_api(Platform::Youtube, Method::Get, &url, None)
             .await?;
+        if !still_linked()? {
+            return Ok(());
+        }
         match got {
             Some((200, v)) => {
                 s.page_token = v["nextPageToken"].as_str().unwrap_or_default().into();
@@ -1595,10 +1683,10 @@ impl ChannelDo {
                     );
                 let ended = v["offlineAt"].as_str().is_some_and(|o| !o.is_empty());
                 if ended {
+                    s.retry_chat_at = now + youtube::OFFLINE_CHECK_MS;
                     s.live_chat_id.clear();
-                    s.broadcast_id.clear();
                     s.page_token.clear();
-                    s.next_at = now + youtube::OFFLINE_CHECK_MS;
+                    s.next_at = now;
                 }
                 self.save_youtube_state(&s)?;
                 // The first read only finds where chat is now: what was said
@@ -1614,22 +1702,19 @@ impl ChannelDo {
                         }
                     }
                 }
-                if ended {
-                    self.youtube_lifecycle(false).await?;
-                }
             }
             Some((403, v)) if quota_spent(&v) => {
                 s.next_at = now + QUOTA_PAUSE_MS;
                 self.save_youtube_state(&s)?;
             }
-            // The chat ended or went away.
+            // Recheck the broadcast immediately. Don't turn a chat-only
+            // permission error into an offline event or a tight retry loop.
             Some((403 | 404, _)) => {
-                s = YoutubeState {
-                    next_at: now + youtube::OFFLINE_CHECK_MS,
-                    ..Default::default()
-                };
+                s.live_chat_id.clear();
+                s.page_token.clear();
+                s.retry_chat_at = now + youtube::OFFLINE_CHECK_MS * 3;
+                s.next_at = now;
                 self.save_youtube_state(&s)?;
-                self.youtube_lifecycle(false).await?;
             }
             Some((status, v)) => {
                 console_error!("YouTube chat read failed ({status}): {v}");
@@ -1646,11 +1731,11 @@ impl ChannelDo {
 
     /// Note that the streamer went live or offline on YouTube, with an event
     /// for the feed when it changed.
-    async fn youtube_lifecycle(&self, live: bool) -> Result<()> {
+    async fn youtube_lifecycle(&self, live: bool, changed: bool) -> Result<()> {
         let Some(a) = self.linked(Platform::Youtube)? else {
             return Ok(());
         };
-        if a.live == live {
+        if a.live == live && !changed {
             return Ok(());
         }
         let Some(key) = self.key() else {
@@ -1674,7 +1759,7 @@ impl ChannelDo {
             sender: None,
             redemption: None,
             chat: None,
-            raw: json!({ "broadcastId": s.broadcast_id }),
+            raw: json!({ "broadcastId": s.broadcast_id, "title": s.title }),
         };
         self.ingest(ev).await?;
         Ok(())

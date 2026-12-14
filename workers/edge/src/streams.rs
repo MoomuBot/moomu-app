@@ -75,6 +75,24 @@ struct BodyRow {
 impl ChannelDo {
     /// Work out a stream's summary from the event log.
     pub(crate) fn recap(&self, from: i64, to: Option<i64>) -> Result<Recap> {
+        self.recap_for(from, to, None)
+    }
+
+    /// Discord can follow fewer sources than the dashboard. Keep native tips
+    /// and rewards, but scope stream activity and leaders to the posted links.
+    pub(crate) fn recap_for(
+        &self,
+        from: i64,
+        to: Option<i64>,
+        platforms: Option<&[moomu_core::Platform]>,
+    ) -> Result<Recap> {
+        let mut source = REAL_EVENTS.to_string();
+        if let Some(platforms) = platforms {
+            // as_str() returns only fixed platform enum names.
+            let mut names = vec!["'moomu'".to_string(), "'stripe'".to_string()];
+            names.extend(platforms.iter().map(|p| format!("'{}'", p.as_str())));
+            source = format!("(SELECT * FROM {REAL_EVENTS} WHERE json_extract(body, '$.platform') IN ({})) AS scoped",names.join(","));
+        }
         let end = to.unwrap_or(i64::MAX / 2);
         let range = || vec![(from as f64).into(), (end as f64).into()];
         let rows: Vec<KindRow> = self
@@ -82,7 +100,7 @@ impl ChannelDo {
             .exec(
                 &format!(
                     "SELECT kind, COUNT(*) AS n, COALESCE({EVENT_SUM}, 0) AS amount
-                 FROM {REAL_EVENTS} WHERE received_at >= ? AND received_at <= ? GROUP BY kind"
+                 FROM {source} WHERE received_at >= ? AND received_at <= ? GROUP BY kind"
                 ),
                 range(),
             )?
@@ -112,8 +130,10 @@ impl ChannelDo {
         r.chatters = self
             .sql
             .exec(
-                &format!("SELECT COUNT(DISTINCT json_extract(body, '$.actor.id')) AS n FROM {REAL_EVENTS}
-                 WHERE kind = 'chat' AND received_at >= ? AND received_at <= ?"),
+                &format!(
+                    "SELECT COUNT(DISTINCT json_extract(body, '$.actor.id')) AS n FROM {source}
+                 WHERE kind = 'chat' AND received_at >= ? AND received_at <= ?"
+                ),
                 range(),
             )?
             .to_array::<CountRow>()?
@@ -126,7 +146,7 @@ impl ChannelDo {
                 .exec(
                     &format!(
                         "SELECT json_extract(body, '$.actor.displayName') AS name, {what} AS amount
-                         FROM {REAL_EVENTS} WHERE kind = ? AND received_at >= ? AND received_at <= ?
+                         FROM {source} WHERE kind = ? AND received_at >= ? AND received_at <= ?
                            AND json_extract(body, '$.actor.id') IS NOT NULL
                          GROUP BY json_extract(body, '$.actor.id') ORDER BY amount DESC LIMIT 1"
                     ),
@@ -147,7 +167,7 @@ impl ChannelDo {
         r.top_chatter = leader("chat", false)?;
         r.top_cheerer = leader("cheer", true)?;
         r.top_gifter = leader("communityGift", true)?;
-        self.add_viewers(&mut r)?;
+        self.add_viewers(&mut r, platforms)?;
         Ok(r)
     }
 

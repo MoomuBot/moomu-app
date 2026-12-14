@@ -397,6 +397,7 @@ pub fn fill_ended(template: &str, live: &Live, duration: &str) -> String {
     let link = live
         .spots
         .first()
+        .filter(|s| !s.url.is_empty())
         .map(|s| format!("<{}>", s.url))
         .unwrap_or_default();
     let out = template
@@ -474,7 +475,7 @@ pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
     });
     if let Some(h) = headline(s, live) {
         embed["title"] = json!(h);
-        if let Some(first) = live.spots.first() {
+        if let Some(first) = live.spots.first().filter(|s| !s.url.is_empty()) {
             embed["url"] = json!(first.url);
         }
     }
@@ -768,23 +769,49 @@ pub struct VideoWatch {
     /// Videos already seen, newest last, at most 50.
     pub seen: Vec<String>,
     pub next_at: i64,
+    pub checked_at: i64,
+    pub retry_preview: bool,
+    pub latest: Option<Video>,
 }
 
 impl VideoWatch {
+    /// Only a fresh candidate can trigger a post or be retried. Baseline
+    /// videos can supply a preview but must never be sent automatically.
+    pub fn confirm(
+        &mut self,
+        candidates: &[Video],
+        verified: &[Video],
+        pending: &[String],
+    ) -> Vec<Video> {
+        let eligible = |id: &str| candidates.iter().any(|c| c.id == id);
+        self.seen
+            .retain(|id| !eligible(id) || !pending.contains(id));
+        candidates
+            .iter()
+            .filter_map(|c| verified.iter().find(|v| v.id == c.id).cloned())
+            .collect()
+    }
+
     /// The new videos in `feed` worth a post, oldest first, and remember all
     /// of them. A video already posted, older than a day, or seen on the
     /// first check is skipped.
     pub fn take_new(&mut self, feed: &[Video], now: i64) -> Vec<Video> {
+        // A scheduled release may appear in the feed before it is public.
+        let mut ids = std::collections::HashSet::new();
         let mut out: Vec<Video> = feed
             .iter()
             .filter(|v| {
-                self.primed && !self.seen.contains(&v.id) && now - v.published < VIDEO_FRESH_MS
+                self.primed
+                    && v.published <= now
+                    && !self.seen.contains(&v.id)
+                    && now.saturating_sub(v.published) < VIDEO_FRESH_MS
+                    && ids.insert(&v.id)
             })
             .cloned()
             .collect();
         out.sort_by_key(|v| v.published);
         for v in feed.iter().rev() {
-            if !self.seen.contains(&v.id) {
+            if v.published <= now && !self.seen.contains(&v.id) {
                 self.seen.push(v.id.clone());
             }
         }
@@ -793,6 +820,52 @@ impl VideoWatch {
         self.primed = true;
         out
     }
+}
+
+/// A feed entry is only a candidate. Missing items, incomplete processing,
+/// and missing status fields are inconclusive and must be checked again.
+#[derive(Debug, PartialEq)]
+pub enum Upload {
+    Verified(Video),
+    Skip,
+    Pending,
+}
+
+pub fn classify_video(candidate: &Video, items: &[Value], channel: &str) -> Upload {
+    let Some(item) = items
+        .iter()
+        .find(|v| v["id"].as_str() == Some(candidate.id.as_str()))
+    else {
+        return Upload::Pending;
+    };
+    let snippet = &item["snippet"];
+    if item["liveStreamingDetails"].is_object()
+        || matches!(
+            snippet["liveBroadcastContent"].as_str(),
+            Some("live" | "upcoming")
+        )
+        || snippet["channelId"]
+            .as_str()
+            .is_some_and(|id| id != channel)
+        || matches!(
+            item["status"]["privacyStatus"].as_str(),
+            Some("private" | "unlisted")
+        )
+    {
+        return Upload::Skip;
+    }
+    if snippet["channelId"].as_str() != Some(channel)
+        || snippet["liveBroadcastContent"].as_str() != Some("none")
+        || item["status"]["privacyStatus"].as_str() != Some("public")
+        || item["status"]["uploadStatus"].as_str() != Some("processed")
+    {
+        return Upload::Pending;
+    }
+    let mut video = candidate.clone();
+    if let Some(title) = snippet["title"].as_str().filter(|t| !t.trim().is_empty()) {
+        video.title = title.to_string();
+    }
+    Upload::Verified(video)
 }
 
 /// The post for a new video.
@@ -837,6 +910,10 @@ pub fn video_post(s: &DiscordSettings, name: &str, avatar: &str, v: &Video) -> V
 pub struct Session {
     /// The post card's contents, kept current.
     pub live: Live,
+    /// Key metadata by source, so a departing or excluded platform cannot
+    /// lend its identity, title or category to a different watch link.
+    pub sources: Vec<(Platform, Live)>,
+    pub broadcasts: Vec<(Platform, String)>,
     /// Platforms live right now.
     pub on: Vec<Platform>,
     /// The go-live post, once posted.
@@ -855,6 +932,33 @@ pub enum Online {
 }
 
 impl Session {
+    /// If an offline webhook never arrived, a distinct broadcast on the
+    /// only remaining source must not silently edit yesterday's post.
+    pub fn broadcast(&mut self, spot: Spot, at: i64, fresh: Live, raw: &Value) -> Online {
+        let p = spot.platform;
+        let key = match p {
+            Platform::Twitch => "id",
+            Platform::Youtube => "broadcastId",
+            Platform::Kick => "started_at",
+            _ => "",
+        };
+        let id = raw[key].as_str().filter(|id| !id.is_empty());
+        if let Some(id) = id {
+            if self.on == [p]
+                && at - self.live.started_at > GRACE_MS
+                && self.broadcasts.iter().any(|(q, old)| *q == p && old != id)
+            {
+                *self = Self::default();
+            }
+        }
+        let change = self.online(spot, at, fresh);
+        if let Some(id) = id {
+            self.broadcasts.retain(|(q, _)| *q != p);
+            self.broadcasts.push((p, id.to_owned()));
+        }
+        change
+    }
+
     /// A platform went live. `fresh` is the session to start when this is a
     /// new stream.
     pub fn online(&mut self, spot: Spot, at: i64, fresh: Live) -> Online {
@@ -862,6 +966,8 @@ impl Session {
         let going = !self.on.is_empty() && at - self.live.started_at < STALE_MS;
         if !(going || back_in_time) {
             *self = Session {
+                sources: vec![(spot.platform, fresh.clone())],
+                broadcasts: Vec::new(),
                 live: Live {
                     spots: vec![spot.clone()],
                     started_at: at,
@@ -874,6 +980,8 @@ impl Session {
             return Online::Started;
         }
         self.ended_at = None;
+        self.sources.retain(|(p, _)| *p != spot.platform);
+        self.sources.push((spot.platform, fresh));
         if !self.on.contains(&spot.platform) {
             self.on.push(spot.platform);
         }
@@ -887,6 +995,43 @@ impl Session {
             None => self.live.spots.push(spot),
         }
         Online::Joined
+    }
+
+    /// Live cards show only active watch links. Ended cards can name all
+    /// participating sources, including ones that finished earlier.
+    pub fn card(&self, allowed: &[Platform], active: bool) -> Option<Live> {
+        let spots: Vec<_> = self
+            .live
+            .spots
+            .iter()
+            .filter(|s| allowed.contains(&s.platform) && (!active || self.on.contains(&s.platform)))
+            .cloned()
+            .collect();
+        let primary = spots.first()?.platform;
+        let mut card = self
+            .sources
+            .iter()
+            .find(|(p, _)| *p == primary)
+            .map(|(_, info)| info.clone())
+            .unwrap_or_else(|| {
+                // Sessions already open during deployment had a single snapshot.
+                if self
+                    .live
+                    .spots
+                    .first()
+                    .is_some_and(|s| s.platform == primary)
+                {
+                    self.live.clone()
+                } else {
+                    Live {
+                        name: primary.label().into(),
+                        ..Default::default()
+                    }
+                }
+            });
+        card.spots = spots;
+        card.started_at = self.live.started_at;
+        Some(card)
     }
 
     /// A platform ended. True when that was the last one live.
@@ -1148,6 +1293,139 @@ mod tests {
         );
         let thanks = post["embeds"][0]["fields"][3]["value"].as_str().unwrap();
         assert_eq!(thanks, "Most chat: **@\u{200b}x\\_y** (40 messages)");
+    }
+
+    #[test]
+    fn announcements_never_mix_sources_or_leave_offline_links() {
+        use Platform::{Kick, Twitch, Youtube};
+        let mut s = Session::default();
+        let fields = |p: Platform| Live {
+            name: p.label().into(),
+            avatar: format!("https://img.test/{}", p.as_str()),
+            title: format!("{} title", p.label()),
+            category: format!("{} category", p.label()),
+            ..Default::default()
+        };
+        s.online(spot(Twitch), 1, fields(Twitch));
+        assert!(s.card(&[Kick, Youtube], true).is_none());
+        assert!(s.card(&[Kick, Youtube], false).is_none());
+        s.online(spot(Kick), 2, fields(Kick));
+        let card = s.card(&[Kick], true).unwrap();
+        let post = live_post(
+            &DiscordSettings {
+                message: "{name} {category} {link}".into(),
+                ..Default::default()
+            },
+            &card,
+        );
+        assert_eq!(post["embeds"][0]["author"]["name"], "Kick");
+        assert_eq!(
+            post["embeds"][0]["author"]["icon_url"],
+            "https://img.test/kick"
+        );
+        assert_eq!(post["embeds"][0]["url"], spot(Kick).url);
+        assert_eq!(post["embeds"][0]["title"], "Kick title");
+        assert!(!post.to_string().to_lowercase().contains("twitch"));
+        s.offline(Twitch, 3);
+        assert_eq!(s.card(&PLATFORMS, true).unwrap(), card);
+        s.online(spot(Youtube), 4, fields(Youtube));
+        s.offline(Kick, 5);
+        let restored: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        let current = restored.card(&PLATFORMS, true).unwrap();
+        assert_eq!(current.name, "YouTube");
+        assert_eq!(current.spots, vec![spot(Youtube)]);
+        assert_eq!(current.started_at, 1);
+        assert_eq!(
+            restored.card(&[Kick, Youtube], false).unwrap().spots,
+            vec![spot(Kick), spot(Youtube)]
+        );
+        s.offline(Youtube, 6);
+        assert!(s.card(&PLATFORMS, true).is_none());
+        assert_eq!(s.card(&PLATFORMS, false).unwrap().spots.len(), 3);
+    }
+
+    #[test]
+    fn verification_failure_retries_only_fresh_candidates() {
+        let mut watch = VideoWatch::default();
+        let make = |id: &str| Video {
+            id: id.into(),
+            title: id.into(),
+            published: 100,
+        };
+        let old = make("baseline");
+        let new = make("upload");
+        let stream = make("stream");
+        let feed = vec![new.clone(), stream.clone(), old.clone()];
+        let first = watch.take_new(std::slice::from_ref(&old), 101);
+        assert!(watch
+            .confirm(&first, &[], std::slice::from_ref(&old.id))
+            .is_empty());
+        let candidates = watch.take_new(&feed, 102);
+        assert!(watch
+            .confirm(&candidates, &[], std::slice::from_ref(&new.id))
+            .is_empty());
+        let retry = watch.take_new(&feed, 103);
+        assert_eq!(retry, std::slice::from_ref(&new));
+        assert_eq!(watch.confirm(&retry, &[old, new.clone()], &[]), vec![new]);
+        assert!(watch.take_new(&feed, 104).is_empty());
+    }
+
+    #[test]
+    fn repeated_delivery_and_a_missed_end_are_different() {
+        let mut s = Session::default();
+        let twitch = spot(Platform::Twitch);
+        s.broadcast(twitch.clone(), 1, live(), &json!({"id":"first"}));
+        s.message_id = Some("123".into());
+        assert_eq!(
+            s.broadcast(twitch.clone(), GRACE_MS + 2, live(), &json!({"id":"first"})),
+            Online::Joined
+        );
+        assert_eq!(s.message_id.as_deref(), Some("123"));
+        assert_eq!(
+            s.broadcast(twitch, GRACE_MS + 3, live(), &json!({"id":"next"})),
+            Online::Started
+        );
+        assert!(s.message_id.is_none());
+    }
+
+    #[test]
+    fn uploads_require_positive_evidence_and_ignore_feed_duplicates() {
+        let v = Video {
+            id: "abc".into(),
+            title: "feed".into(),
+            published: 200,
+        };
+        let item = json!({"id":"abc","snippet":{"channelId":"owner","title":"Updated","liveBroadcastContent":"none"},
+            "status":{"privacyStatus":"public","uploadStatus":"processed"}});
+        let classify = |value| classify_video(&v, &[value], "owner");
+        assert!(matches!(classify(item.clone()),Upload::Verified(video) if video.title=="Updated"));
+        assert_eq!(classify_video(&v, &[], "owner"), Upload::Pending);
+        assert_eq!(
+            classify_video(&v, std::slice::from_ref(&item), "other"),
+            Upload::Skip
+        );
+        let mut stream = item.clone();
+        stream["liveStreamingDetails"] = json!({"actualEndTime":"yesterday"});
+        assert_eq!(classify(stream), Upload::Skip);
+        for state in ["live", "upcoming"] {
+            let mut b = item.clone();
+            b["snippet"]["liveBroadcastContent"] = json!(state);
+            assert_eq!(classify(b), Upload::Skip);
+        }
+        for privacy in ["private", "unlisted"] {
+            let mut b = item.clone();
+            b["status"]["privacyStatus"] = json!(privacy);
+            assert_eq!(classify(b), Upload::Skip);
+        }
+        let mut processing = item;
+        processing["status"]["uploadStatus"] = json!("uploaded");
+        assert_eq!(classify(processing), Upload::Pending);
+        let mut watch = VideoWatch::default();
+        let feed = vec![v.clone(), v.clone()];
+        assert!(watch.take_new(&feed, 100).is_empty());
+        assert!(watch.take_new(&feed, 199).is_empty());
+        assert_eq!(watch.take_new(&feed, 200), vec![v]);
+        assert!(watch.take_new(&feed, 201).is_empty());
     }
 
     #[test]

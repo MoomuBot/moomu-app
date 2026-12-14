@@ -18,7 +18,7 @@
 //! and pasting a link still works.
 
 use moomu_core::discord::{
-    self as dc, DiscordSettings, Live, Online, Session, Spot, Video, VideoWatch, Webhook,
+    self as dc, DiscordSettings, Live, Session, Spot, Video, VideoWatch, Webhook,
 };
 use moomu_core::platforms::profile_url;
 use moomu_core::{Event, Platform};
@@ -39,6 +39,7 @@ const K_HOOK: &str = "discord_webhook";
 /// The second channel, for new YouTube videos.
 const K_VIDEO_HOOK: &str = "discord_video_webhook";
 const K_VIDEOS: &str = "discord_videos";
+const K_VIDEO_CHECK_ERROR: &str = "discord_video_check_error";
 const K_VIDEO_ERROR: &str = "discord_video_error";
 const FEED: &str = "https://www.youtube.com/feeds/videos.xml?channel_id=";
 const K_SETTINGS: &str = "discord_settings";
@@ -113,6 +114,8 @@ pub(crate) struct DiscordView {
     last: Option<Value>,
     /// Live right now, as Moomu follows it.
     live: Vec<Platform>,
+    available: Vec<Platform>,
+    sources: Vec<Value>,
     message_max: usize,
     /// The server's roles, to pick one to ping. Empty when Moomu's bot is not
     /// in the server, or the bot is not set up.
@@ -128,6 +131,8 @@ pub(crate) struct DiscordView {
     youtube: Option<String>,
     /// Why the last video post did not go, when it did not.
     video_error: Option<String>,
+    latest_video: Option<Video>,
+    video_checked_at: Option<i64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -264,6 +269,9 @@ impl ChannelDo {
     fn save_hook(&self, slot: Slot, h: &Webhook) -> Result<()> {
         let sealed =
             crate::util::SealKeys::from_env(&self.env)?.seal(&serde_json::to_string(h)?)?;
+        if slot == Slot::Live && self.discord_hook()?.is_some_and(|old| old.id != h.id) {
+            self.set_config(K_SESSION, "")?;
+        }
         self.set_config(slot.key(), &sealed)?;
         self.set_config(
             match slot {
@@ -348,7 +356,35 @@ impl ChannelDo {
             (None, true) => Vec::new(),
             _ => roles.clone(),
         };
+        let available = self.discord_available()?;
+        let active = self.live_session()?;
+        let live: Vec<_> = active
+            .into_iter()
+            .flat_map(|s| s.live)
+            .map(|(p, _)| p)
+            .filter(|p| available.contains(p))
+            .collect();
+        let mut sources = Vec::new();
+        let session = self.selected_session(&settings)?;
+        for &p in &available {
+            let (spot, fallback) = self.discord_live_of(p, &Value::Null)?;
+            let info = session
+                .sources
+                .iter()
+                .find(|(q, _)| *q == p && live.contains(q))
+                .map_or(&fallback, |(_, v)| v);
+            sources.push(json!({"platform":p, "name":info.name, "avatar":info.avatar,
+                "title":info.title,"category":info.category,"url":spot.url}));
+        }
+        let watch = self.video_watch()?;
+        let watching = settings.videos
+            && available.contains(&Platform::Youtube)
+            && self
+                .linked(Platform::Youtube)?
+                .is_some_and(|a| a.id == watch.channel);
         Ok(DiscordView {
+            latest_video: if watching { watch.latest } else { None },
+            video_checked_at: (watching && watch.checked_at > 0).then_some(watch.checked_at),
             video_hook: video_hook.as_ref().map(HookView::of),
             video_roles,
             youtube: self.linked(Platform::Youtube)?.map(|a| {
@@ -358,7 +394,10 @@ impl ChannelDo {
                     a.name
                 }
             }),
-            video_error: self.config(K_VIDEO_ERROR)?.filter(|e| !e.is_empty()),
+            video_error: self
+                .config(K_VIDEO_ERROR)?
+                .filter(|e| !e.is_empty())
+                .or(self.config(K_VIDEO_CHECK_ERROR)?.filter(|e| !e.is_empty())),
             roles,
             add_bot_url,
             ready: self.discord_ready(),
@@ -381,7 +420,9 @@ impl ChannelDo {
             last: self
                 .config(K_LAST)?
                 .and_then(|v| serde_json::from_str(&v).ok()),
-            live: self.discord_session()?.on,
+            live,
+            available,
+            sources,
             message_max: dc::MESSAGE_MAX,
         })
     }
@@ -422,120 +463,290 @@ impl ChannelDo {
         })
     }
 
-    /// The stream as the post shows it, from what Moomu knows of the channel.
-    fn discord_live_of(&self, p: Platform, raw: &Value) -> Result<(Spot, Live)> {
-        let linked = self.linked(p)?;
-        let mut url = linked.as_ref().map(|a| a.url.clone()).unwrap_or_default();
-        if p == Platform::Twitch && url.is_empty() {
-            url = profile_url(p, "", &self.channel_login()?.unwrap_or_default());
-        }
-        if let Some(b) = raw["broadcastId"].as_str().filter(|b| !b.is_empty()) {
-            url = format!("https://www.youtube.com/watch?v={b}");
-        }
-        let info = self.current_info(p)?.unwrap_or_default();
-        let title = raw["title"]
-            .as_str()
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned)
-            .unwrap_or(info.title);
-        let mut name = linked
-            .as_ref()
-            .map(|a| a.name.clone())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_default();
-        if name.is_empty() || p == Platform::Twitch {
-            let n = self.channel_name()?;
-            if n != "This channel" || name.is_empty() {
-                name = n;
+    /// Only a linked, enabled account can contribute to an announcement.
+    fn discord_available(&self) -> Result<Vec<Platform>> {
+        let mut out = Vec::new();
+        for p in dc::PLATFORMS {
+            if self.platform_on(p)? && self.linked(p)?.is_some_and(|a| !a.needs_relink) {
+                out.push(p);
             }
         }
-        let mut avatar = linked.map(|a| a.avatar).unwrap_or_default();
-        if avatar.is_empty() {
-            for q in dc::PLATFORMS {
-                if let Some(a) = self.linked(q)?.filter(|a| !a.avatar.is_empty()) {
-                    avatar = a.avatar;
-                    break;
+        Ok(out)
+    }
+
+    fn discord_live_of(&self, p: Platform, raw: &Value) -> Result<(Spot, Live)> {
+        let account = self
+            .linked(p)?
+            .ok_or_else(|| Error::RustError("Platform not linked".into()))?;
+        let mut url = account.url;
+        let mut name = account.name;
+        let mut title = raw["title"].as_str().unwrap_or_default().trim().to_string();
+        if p == Platform::Twitch {
+            if url.is_empty() {
+                url = profile_url(p, &account.id, &self.channel_login()?.unwrap_or_default());
+            }
+            if let Some(n) = raw["broadcaster_user_name"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+            {
+                name = n.to_string();
+            }
+        }
+        if p == Platform::Youtube {
+            let state = self.youtube_state()?;
+            let id = raw["broadcastId"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .unwrap_or(&state.broadcast_id);
+            if !id.is_empty() {
+                url = format!("https://www.youtube.com/watch?v={id}");
+                if title.is_empty() && id == state.broadcast_id {
+                    title = state.title;
                 }
             }
+        }
+        let info = self.current_info(p)?.unwrap_or_default();
+        if title.is_empty() {
+            title = info.title;
+        }
+        if name.is_empty() {
+            name = account.login;
+        }
+        if name.is_empty() {
+            name = p.label().to_string();
         }
         Ok((
             Spot { platform: p, url },
             Live {
                 name,
-                avatar,
+                avatar: account.avatar,
                 title,
                 category: info.category,
-                spots: Vec::new(),
-                started_at: 0,
+                ..Default::default()
             },
         ))
     }
 
-    /// Follow a platform going live or ending. Called from ingest.
-    pub(crate) async fn discord_stream(&self, e: &Event, at: i64) -> Result<()> {
-        let live = match e.raw_type.as_str() {
-            "stream.online" | "kick.stream.online" | "youtube.stream.online" => true,
-            "stream.offline" | "kick.stream.offline" | "youtube.stream.offline" => false,
-            _ => return Ok(()),
-        };
-        if e.id.starts_with("moomu:test:") || !dc::PLATFORMS.contains(&e.platform) {
-            return Ok(());
-        }
+    /// Drop excluded platforms before timing the session or rendering a post.
+    /// This also migrates sessions saved before we tracked per-source details.
+    fn selected_session(&self, settings: &DiscordSettings) -> Result<Session> {
         let mut session = self.discord_session()?;
-        if !live {
-            if session.offline(e.platform, at) {
-                self.save_session(&session)?;
-                self.schedule().await?;
-            } else {
-                self.save_session(&session)?;
-            }
-            return Ok(());
+        if session.live.spots.is_empty() {
+            return Ok(Session::default());
         }
-        let (spot, fresh) = self.discord_live_of(e.platform, &e.raw)?;
-        let started = session.online(spot, at, fresh.clone()) == Online::Started;
-        if !started {
-            // Keep the title and category current when another platform joins.
-            if session.live.title.is_empty() {
-                session.live.title = fresh.title;
-            }
-            if session.live.category.is_empty() {
-                session.live.category = fresh.category;
+        let available = self.discord_available()?;
+        let keep = |p: &Platform| settings.platforms.contains(p) && available.contains(p);
+        session.on.retain(keep);
+        session.live.spots.retain(|s| keep(&s.platform));
+        session.sources.retain(|(p, _)| keep(p));
+        session.broadcasts.retain(|(p, _)| keep(p));
+        if session.live.spots.is_empty() || (session.on.is_empty() && session.ended_at.is_none()) {
+            return Ok(Session::default());
+        }
+        for spot in &session.live.spots {
+            if !session.sources.iter().any(|(p, _)| *p == spot.platform) {
+                let (_, source) = self.discord_live_of(spot.platform, &Value::Null)?;
+                session.sources.push((spot.platform, source));
             }
         }
-        self.save_session(&session)?;
-        if self.discord_hook()?.is_none() {
-            return Ok(());
-        }
+        Ok(session)
+    }
+
+    pub(crate) async fn discord_reconcile(&self) -> Result<()> {
         let settings = self.discord_settings()?;
-        if !settings.live {
-            return Ok(());
-        }
-        // Only the platforms the streamer chose are on the post.
-        let mut shown = session.live.clone();
-        shown
-            .spots
-            .retain(|s| settings.platforms.contains(&s.platform));
-        if shown.spots.is_empty() {
-            return Ok(());
-        }
-        match session.message_id.clone() {
-            Some(id) => {
-                let edit = dc::live_edit(&settings, &shown);
-                let r = self.discord_send(&edit, Some(&id)).await?.map(|_| ());
-                self.note_post("live", &r)?;
-            }
-            None => {
-                let body = dc::live_post(&settings, &shown);
-                let r = self.discord_send(&body, None).await?;
-                if let Ok(id) = &r {
-                    let mut s = self.discord_session()?;
-                    s.message_id = Some(id.clone()).filter(|i| !i.is_empty());
-                    self.save_session(&s)?;
-                }
-                self.note_post("live", &r.map(|_| ()))?;
+        let session = self.selected_session(&settings)?;
+        if session != self.discord_session()? {
+            self.save_session(&session)?;
+            if session.message_id.is_some() {
+                self.publish_live().await?;
             }
         }
         Ok(())
+    }
+
+    /// Metadata updates may have been merged into a single activity item.
+    /// Keep the source snapshot even when it isn't currently the lead link.
+    pub(crate) async fn discord_refresh(&self, p: Platform, raw: &Value) -> Result<()> {
+        let settings = self.discord_settings()?;
+        let mut session = self.selected_session(&settings)?;
+        if !session.on.contains(&p) {
+            return Ok(());
+        }
+        let before = session.card(&settings.platforms, true);
+        let (_, mut info) = self.discord_live_of(p, raw)?;
+        if let Some((_, prior)) = session.sources.iter_mut().find(|(q, _)| *q == p) {
+            if p == Platform::Youtube && raw["title"].as_str().is_none() {
+                info.title.clone_from(&prior.title);
+            }
+            *prior = info;
+        }
+        self.save_session(&session)?;
+        if session.message_id.is_some() && before != session.card(&settings.platforms, true) {
+            self.publish_live().await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn discord_stream(&self, e: &Event, at: i64) -> Result<()> {
+        if e.id.starts_with("moomu:test:") {
+            return Ok(());
+        }
+        let Some((p, online)) = moomu_core::live::lifecycle(&e.raw_type) else {
+            if moomu_core::stream_info::is_update(&e.raw_type) {
+                self.discord_refresh(e.platform, &e.raw).await?;
+            }
+            return Ok(());
+        };
+        let settings = self.discord_settings()?;
+        if e.platform != p
+            || !settings.platforms.contains(&p)
+            || !self.discord_available()?.contains(&p)
+        {
+            return Ok(());
+        }
+        // Ingest may have awaited another service before getting here.
+        if online != self.live_session()?.is_some_and(|s| s.has(p)) {
+            return Ok(());
+        }
+        let mut session = self.selected_session(&settings)?;
+        let before = session.card(&settings.platforms, true);
+        if online {
+            let (spot, info) = self.discord_live_of(p, &e.raw)?;
+            session.broadcast(spot, at, info, &e.raw);
+        } else if session.on.contains(&p) {
+            session.offline(p, at);
+        } else {
+            return Ok(());
+        }
+        self.save_session(&session)?;
+        if session.on.is_empty() {
+            self.schedule().await?;
+        } else if (online || session.message_id.is_some())
+            && (before != session.card(&settings.platforms, true) || session.message_id.is_none())
+        {
+            if online && settings.live && self.discord_hook()?.is_some() {
+                if let Err(e) = self.refresh_start_info(p, &session).await {
+                    console_warn!("Discord could not refresh stream metadata: {e}");
+                }
+            }
+            self.publish_live().await?;
+        }
+        Ok(())
+    }
+
+    /// An online webhook often lacks a title or game. Look up only the
+    /// account that produced it and never overwrite a newer metadata event.
+    async fn refresh_start_info(&self, p: Platform, expected: &Session) -> Result<()> {
+        let Some(account) = self.linked(p)? else {
+            return Ok(());
+        };
+        let (title, category) = match p {
+            Platform::Twitch => {
+                let app = crate::twitch_api::App::new(&self.env).await?;
+                let (status, v) = app
+                    .helix(
+                        Method::Get,
+                        &format!("/channels?broadcaster_id={}", account.id),
+                        None,
+                    )
+                    .await?;
+                let c = &v["data"][0];
+                if status != 200 || c["broadcaster_id"] != account.id {
+                    return Ok(());
+                }
+                (c["title"].clone(), c["game_name"].clone())
+            }
+            Platform::Kick => {
+                let url = format!(
+                    "{}/channels?broadcaster_user_id={}",
+                    self.kick_api(),
+                    moomu_core::auth::encode(&account.id)
+                );
+                let Some((200, v)) = self.platform_api(p, Method::Get, &url, None).await? else {
+                    return Ok(());
+                };
+                let c = &v["data"][0];
+                let id = &c["broadcaster_user_id"];
+                if id.as_str() != Some(&account.id)
+                    && id.as_u64().map(|n| n.to_string()).as_ref() != Some(&account.id)
+                {
+                    return Ok(());
+                }
+                (c["stream_title"].clone(), c["category"]["name"].clone())
+            }
+            _ => return Ok(()),
+        };
+        let mut latest = self.discord_session()?;
+        if latest.live.started_at != expected.live.started_at || !latest.on.contains(&p) {
+            return Ok(());
+        }
+        if let Some((_, current)) = latest.sources.iter_mut().find(|(q, _)| *q == p) {
+            if !expected
+                .sources
+                .iter()
+                .any(|(q, old)| *q == p && old == current)
+            {
+                return Ok(());
+            }
+            if let Some(t) = title.as_str().filter(|t| !t.trim().is_empty()) {
+                current.title = t.to_owned();
+            }
+            if let Some(c) = category.as_str() {
+                current.category = c.to_owned();
+            }
+            self.save_session(&latest)?;
+        }
+        Ok(())
+    }
+
+    /// One webhook request at a time. Other events can update the session
+    /// while Discord is answering. Re-read it and patch the same message.
+    async fn publish_live(&self) -> Result<()> {
+        if self.discord_sending.replace(true) {
+            return Ok(());
+        }
+        let result = self.publish_pending().await;
+        self.discord_sending.set(false);
+        result
+    }
+
+    async fn publish_pending(&self) -> Result<()> {
+        loop {
+            let settings = self.discord_settings()?;
+            let Some(hook) = self.discord_hook()?.filter(|_| settings.live) else {
+                return Ok(());
+            };
+            let session = self.selected_session(&settings)?;
+            let Some(shown) = session.card(&settings.platforms, true) else {
+                return Ok(());
+            };
+            let body = if session.message_id.is_some() {
+                dc::live_edit(&settings, &shown)
+            } else {
+                dc::live_post(&settings, &shown)
+            };
+            let r = self
+                .discord_send(&body, session.message_id.as_deref())
+                .await?;
+            if !self.discord_hook()?.is_some_and(|h| h.id == hook.id) {
+                return Ok(());
+            }
+            let mut latest = self.discord_session()?;
+            self.note_post("live", &r.as_ref().map(|_| ()).map_err(Clone::clone))?;
+            let Ok(id) = r else { return Ok(()) };
+            if latest.live.started_at == session.live.started_at {
+                if session.message_id.is_none() {
+                    if id.is_empty() {
+                        return Ok(());
+                    }
+                    latest.message_id = Some(id);
+                    self.save_session(&latest)?;
+                }
+                if latest.card(&settings.platforms, true).as_ref() == Some(&shown) {
+                    return Ok(());
+                }
+            }
+        }
     }
 
     /// When the stream's end has to be posted.
@@ -555,11 +766,7 @@ impl ChannelDo {
     /// When to look for new videos: only while posting them is on, a YouTube
     /// channel is linked and there is somewhere to post.
     fn next_videos_at(&self) -> Result<Option<i64>> {
-        let s = self.discord_settings()?;
-        if !s.videos
-            || self.linked(Platform::Youtube)?.is_none()
-            || self.hook_in(self.video_slot(&s))?.is_none()
-        {
+        if self.video_route()?.is_none() {
             return Ok(None);
         }
         Ok(Some(self.video_watch()?.next_at))
@@ -575,76 +782,150 @@ impl ChannelDo {
         if res.status_code() != 200 {
             return None;
         }
-        Some(dc::parse_feed(&res.text().await.ok()?))
+        let xml = res.text().await.ok()?;
+        if !xml.contains("<feed") || !xml.contains("</feed>") {
+            return None;
+        }
+        let videos = dc::parse_feed(&xml);
+        if videos.is_empty() && xml.contains("<entry") {
+            return None;
+        }
+        Some(videos)
     }
 
-    /// Of `ids`, the ones that are live streams or premieres rather than
-    /// uploads, as YouTube's API says. Empty when it cannot be asked.
-    async fn youtube_streams(&self, ids: &[String]) -> Result<Vec<String>> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
+    /// Return only confirmed public uploads. Keep unresolved IDs eligible for
+    /// the next poll if YouTube is still processing or omits an item.
+    async fn verified_videos(
+        &self,
+        channel: &str,
+        candidates: &[Video],
+    ) -> Result<(Vec<Video>, Vec<String>)> {
+        if candidates.is_empty() {
+            return Ok((vec![], vec![]));
         }
+        let ids: Vec<_> = candidates.iter().map(|v| v.id.clone()).collect();
         let api = crate::platforms::youtube_api(&self.env);
         let url = format!(
-            "{api}/videos?part=liveStreamingDetails&id={}",
+            "{api}/videos?part=snippet,status,liveStreamingDetails&id={}",
             ids.join(",")
         );
         let Some((200, v)) = self
             .platform_api(Platform::Youtube, Method::Get, &url, None)
             .await?
         else {
-            return Ok(Vec::new());
+            return Ok((vec![], ids));
         };
-        Ok(v["items"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter(|i| i["liveStreamingDetails"].is_object())
-                    .filter_map(|i| i["id"].as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default())
+        let Some(items) = v["items"].as_array() else {
+            return Ok((vec![], ids));
+        };
+        let broadcast = self.youtube_state()?.broadcast_id;
+        let mut confirmed = Vec::new();
+        let mut pending = Vec::new();
+        for video in candidates {
+            if video.id == broadcast {
+                continue;
+            }
+            match dc::classify_video(video, items, channel) {
+                dc::Upload::Verified(upload) => confirmed.push(upload),
+                dc::Upload::Pending => pending.push(video.id.clone()),
+                dc::Upload::Skip => {}
+            }
+        }
+        Ok((confirmed, pending))
     }
 
-    /// Post the videos uploaded since the last look. Called from the alarm.
+    // Recheck routing after network calls. Never deliver an earlier channel's
+    // uploads or test to a newly connected account or webhook.
+    fn video_route(&self) -> Result<Option<(String, Slot, String)>> {
+        let s = self.discord_settings()?;
+        if !s.videos || !self.platform_on(Platform::Youtube)? || self.discord_hook()?.is_none() {
+            return Ok(None);
+        }
+        let Some(a) = self.linked(Platform::Youtube)?.filter(|a| !a.needs_relink) else {
+            return Ok(None);
+        };
+        let slot = self.video_slot(&s);
+        Ok(self.hook_in(slot)?.map(|h| (a.id, slot, h.id)))
+    }
+
     async fn run_videos(&self, now: i64) -> Result<()> {
         let mut watch = self.video_watch()?;
-        if watch.next_at > now || self.next_videos_at()?.is_none() {
+        if watch.next_at > now {
             return Ok(());
         }
-        watch.next_at = now + dc::VIDEO_CHECK_MS;
-        let Some(account) = self.linked(Platform::Youtube)? else {
+        let Some(route) = self.video_route()? else {
             return Ok(());
         };
-        if watch.channel != account.id {
+        let (channel, slot, _) = &route;
+        if watch.channel != *channel {
             watch = VideoWatch {
-                channel: account.id.clone(),
-                next_at: watch.next_at,
-                ..VideoWatch::default()
+                channel: channel.clone(),
+                ..Default::default()
             };
         }
-        let Some(feed) = self.youtube_feed(&account.id).await else {
-            self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
+        watch.next_at = now + dc::VIDEO_CHECK_MS;
+        self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
+        let Some(feed) = self.youtube_feed(channel).await else {
+            self.set_config(
+                K_VIDEO_CHECK_ERROR,
+                "Couldn’t read the YouTube feed. Moomu will check again in 15 minutes.",
+            )?;
             return Ok(());
         };
-        let mut new = watch.take_new(&feed, now);
-        // Remember first, so a failed post is not repeated every check.
+        let candidates = watch.take_new(&feed, now);
+        // Preview the baseline without posting it. Refresh the cached card
+        // only when new candidates arrive or the last upload leaves the feed.
+        let refresh = watch.checked_at == 0
+            || watch.retry_preview
+            || !candidates.is_empty()
+            || watch
+                .latest
+                .as_ref()
+                .is_some_and(|old| !feed.iter().any(|v| v.id == old.id && v.title == old.title));
+        let (verified, pending) = if refresh {
+            self.verified_videos(channel, &feed).await?
+        } else {
+            (vec![], vec![])
+        };
+        if self.video_route()?.as_ref() != Some(&route)
+            || self.video_watch()?.next_at != watch.next_at
+        {
+            return Ok(());
+        }
+        if refresh {
+            watch.latest = verified
+                .iter()
+                .filter(|v| v.published <= now)
+                .max_by_key(|v| v.published)
+                .cloned();
+        }
+        watch.checked_at = now;
+        watch.retry_preview = !feed.is_empty() && pending.len() == feed.len();
+        let new = watch.confirm(&candidates, &verified, &pending);
+        self.set_config(
+            K_VIDEO_CHECK_ERROR,
+            if !watch.retry_preview
+                && !pending
+                    .iter()
+                    .any(|id| candidates.iter().any(|v| v.id == *id))
+            {
+                ""
+            } else {
+                "YouTube hasn’t confirmed all new uploads. Unverified videos will be checked again."
+            },
+        )?;
+        // Record before sending so a timeout cannot cause repeated pings.
         self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
         if new.is_empty() {
             return Ok(());
         }
-        let ids: Vec<String> = new.iter().map(|v| v.id.clone()).collect();
-        let mut streams = self.youtube_streams(&ids).await?;
-        streams.push(self.youtube_state()?.broadcast_id);
-        new.retain(|v| !streams.contains(&v.id));
-        let settings = self.discord_settings()?;
-        let slot = self.video_slot(&settings);
         let (_, who) = self.discord_live_of(Platform::Youtube, &Value::Null)?;
-        // A burst of uploads is posted, but not flooded.
         for v in new.iter().rev().take(3).rev() {
-            let body = dc::video_post(&settings, &who.name, &who.avatar, v);
-            let r = self.send_in(slot, &body, None).await?.map(|_| ());
+            if self.video_route()?.as_ref() != Some(&route) {
+                break;
+            }
+            let body = dc::video_post(&self.discord_settings()?, &who.name, &who.avatar, v);
+            let r = self.send_in(*slot, &body, None).await?.map(|_| ());
             self.note_video(&r)?;
         }
         Ok(())
@@ -662,22 +943,36 @@ impl ChannelDo {
 
     /// A test video post, with the channel's newest video when there is one.
     async fn video_test(&self) -> Result<std::result::Result<(), String>> {
-        let settings = self.discord_settings()?;
-        let mut video = Video {
-            id: "dQw4w9WgXcQ".into(),
-            title: "Your newest video".into(),
-            published: now(),
+        let Some(route) = self.video_route()? else {
+            return Ok(Err(
+                "Enable video posts and connect YouTube and the destination channel first.".into(),
+            ));
         };
-        if let Some(a) = self.linked(Platform::Youtube)? {
-            if let Some(v) = self
-                .youtube_feed(&a.id)
-                .await
-                .and_then(|f| f.into_iter().next())
-            {
-                video = v;
-            }
+        let Some(feed) = self.youtube_feed(&route.0).await else {
+            return Ok(Err(
+                "YouTube’s feed is unavailable. No test was sent.".into()
+            ));
+        };
+        let (uploads, _) = self.verified_videos(&route.0, &feed).await?;
+        let Some(video) = uploads
+            .into_iter()
+            .filter(|v| v.published <= now())
+            .max_by_key(|v| v.published)
+        else {
+            return Ok(Err(
+                "No public upload could be verified. No test was sent.".into()
+            ));
+        };
+        if self.video_route()?.as_ref() != Some(&route) {
+            return Ok(Err("The destination changed. Try the test again.".into()));
         }
+        let settings = self.discord_settings()?;
         let (_, who) = self.discord_live_of(Platform::Youtube, &Value::Null)?;
+        let mut watch = self.video_watch()?;
+        if watch.channel == route.0 {
+            watch.latest = Some(video.clone());
+            self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
+        }
         // A test pings nobody.
         let quiet = DiscordSettings {
             video_mention: dc::Mention::None,
@@ -689,13 +984,20 @@ impl ChannelDo {
             .send_in(self.video_slot(&settings), &body, None)
             .await?
             .map(|_| ());
-        self.note_video(&r)?;
+        self.note_post("test", &r)?;
         Ok(r)
     }
 
     /// Post the end of a stream once its grace has passed. Called from the alarm.
     pub(crate) async fn run_discord(&self, now: i64) -> Result<()> {
-        self.run_videos(now).await?;
+        if let Err(e) = self.run_videos(now).await {
+            console_error!("YouTube upload check failed: {e}");
+            self.set_config(
+                K_VIDEO_CHECK_ERROR,
+                "Couldn’t verify new uploads on YouTube. Moomu will retry.",
+            )?;
+        }
+        let settings = self.discord_settings()?;
         let session = self.discord_session()?;
         let Some(ended_at) = session.ended_at.filter(|_| session.on.is_empty()) else {
             return Ok(());
@@ -704,20 +1006,14 @@ impl ChannelDo {
             return Ok(());
         }
         // Done with this stream whatever happens to the posts.
-        self.save_session(&Session {
-            live: session.live.clone(),
-            ..Session::default()
-        })?;
+        let filtered = self.selected_session(&settings)?;
+        self.save_session(&Session::default())?;
         if self.discord_hook()?.is_none() {
             return Ok(());
         }
-        let settings = self.discord_settings()?;
-        let mut live = session.live.clone();
-        live.spots
-            .retain(|s| settings.platforms.contains(&s.platform));
-        if live.spots.is_empty() {
-            live.spots = session.live.spots.clone();
-        }
+        let Some(live) = filtered.card(&settings.platforms, false) else {
+            return Ok(());
+        };
         if let Some(id) = session.message_id.as_ref().filter(|_| settings.ended) {
             let r = self
                 .discord_send(&dc::ended_post(&settings, &live, ended_at), Some(id))
@@ -729,7 +1025,8 @@ impl ChannelDo {
         }
         let long_enough = ended_at - live.started_at >= settings.recap_min_minutes as i64 * 60_000;
         if settings.recap && long_enough {
-            let numbers = self.discord_numbers(live.started_at, ended_at)?;
+            let platforms: Vec<_> = live.spots.iter().map(|spot| spot.platform).collect();
+            let numbers = self.discord_numbers(live.started_at, ended_at, &platforms)?;
             let r = self
                 .discord_send(&dc::recap_post(&settings, &live, ended_at, &numbers), None)
                 .await?
@@ -739,8 +1036,13 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn discord_numbers(&self, from: i64, to: i64) -> Result<dc::RecapNumbers> {
-        let r = self.recap(from, Some(to))?;
+    fn discord_numbers(
+        &self,
+        from: i64,
+        to: i64,
+        platforms: &[Platform],
+    ) -> Result<dc::RecapNumbers> {
+        let r = self.recap_for(from, Some(to), Some(platforms))?;
         let top = |l: Option<crate::streams::Leader>| {
             l.filter(|l| l.amount > 0.0).map(|l| dc::Top {
                 name: l.name,
@@ -770,15 +1072,39 @@ impl ChannelDo {
     /// A test post, so the streamer sees what their server will see.
     async fn discord_test(&self) -> Result<std::result::Result<(), String>> {
         let settings = self.discord_settings()?;
-        let mut platform = Platform::Twitch;
-        for p in settings.platforms.iter().copied() {
-            if self.linked(p)?.is_some() {
-                platform = p;
-                break;
-            }
+        let available = self.discord_available()?;
+        let active = self.live_session()?;
+        let mut chosen: Vec<_> = active
+            .into_iter()
+            .flat_map(|s| s.live)
+            .map(|(p, _)| p)
+            .filter(|p| available.contains(p) && settings.platforms.contains(p))
+            .collect();
+        if chosen.is_empty() {
+            chosen = settings
+                .platforms
+                .iter()
+                .copied()
+                .filter(|p| available.contains(p))
+                .collect();
         }
-        let (spot, mut live) = self.discord_live_of(platform, &Value::Null)?;
-        live.spots = vec![spot];
+        if chosen.is_empty() {
+            return Ok(Err("Select a connected platform for the test.".into()));
+        }
+        let session = self.selected_session(&settings)?;
+        let mut live = Live::default();
+        for p in chosen {
+            let (spot, info) = self.discord_live_of(p, &Value::Null)?;
+            if live.spots.is_empty() {
+                live = session
+                    .sources
+                    .iter()
+                    .find(|(q, _)| *q == p && session.on.contains(q))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or(info);
+            }
+            live.spots.push(spot);
+        }
         live.started_at = now();
         let mut body = dc::live_edit(&settings, &live);
         body["embeds"][0]["footer"] = json!({ "text": "A test post from Moomu" });
@@ -881,7 +1207,11 @@ impl ChannelDo {
                 name: w["name"].as_str().unwrap_or_default().into(),
             },
         )?;
-        Ok(format!("{BACK}connected"))
+        self.schedule().await?;
+        Ok(format!(
+            "{BACK}connected{}",
+            if p.videos { "&tab=video" } else { "" }
+        ))
     }
 
     /// Use a webhook link the streamer pasted, once Discord confirms it.
@@ -921,7 +1251,16 @@ impl ChannelDo {
 
     fn discord_disconnect(&self, slot: Slot) -> Result<()> {
         let keys: &[&str] = match slot {
-            Slot::Live => &[K_HOOK, K_PENDING, K_ERROR, K_LAST],
+            Slot::Live => &[
+                K_HOOK,
+                K_PENDING,
+                K_ERROR,
+                K_LAST,
+                K_SESSION,
+                K_VIDEOS,
+                K_VIDEO_ERROR,
+                K_VIDEO_CHECK_ERROR,
+            ],
             Slot::Videos => &[K_VIDEO_HOOK, K_VIDEO_ERROR],
         };
         for k in keys {
@@ -971,8 +1310,10 @@ impl ChannelDo {
                 // Turning videos on starts fresh, so nothing old is posted.
                 if s.videos && !self.discord_settings()?.videos {
                     self.set_config(K_VIDEOS, "")?;
+                    self.set_config(K_VIDEO_CHECK_ERROR, "")?;
                 }
                 self.set_config(K_SETTINGS, &serde_json::to_string(&s.clean())?)?;
+                self.discord_reconcile().await?;
                 self.schedule().await?;
             }
             (true, ["connect"]) => {
@@ -991,6 +1332,7 @@ impl ChannelDo {
                 if let Err(m) = self.discord_paste(Slot::Live, &b.url).await? {
                     return Response::error(m, 400);
                 }
+                self.schedule().await?;
             }
             (true, ["videos", "connect"]) => {
                 let origin = crate::auth::origin(&req)?;

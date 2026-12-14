@@ -397,7 +397,7 @@ impl ChannelDo {
             streams.insert(0, self.recap(now - ms, None)?);
         }
         for s in streams.iter_mut().filter(|s| s.peak_viewers.is_none()) {
-            self.add_viewers(s)?;
+            self.add_viewers(s, None)?;
         }
 
         Ok(serde_json::json!({
@@ -428,13 +428,38 @@ impl ChannelDo {
     }
 
     /// Peak and average viewers for a stream, from the samples.
-    pub(crate) fn add_viewers(&self, r: &mut Recap) -> Result<()> {
+    pub(crate) fn add_viewers(&self, r: &mut Recap, platforms: Option<&[Platform]>) -> Result<()> {
+        let viewers = if let Some(platforms) = platforms {
+            let cols: Vec<_> = Platform::SWITCHABLE
+                .into_iter()
+                .filter(|p| platforms.contains(p))
+                .map(Platform::as_str)
+                .collect();
+            if cols.is_empty() {
+                return Ok(());
+            }
+            let sum = cols
+                .iter()
+                .map(|c| format!("COALESCE({c},0)"))
+                .collect::<Vec<_>>()
+                .join("+");
+            let have = cols
+                .iter()
+                .map(|c| format!("{c} IS NOT NULL"))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            format!("CASE WHEN {have} THEN {sum} END")
+        } else {
+            "viewers".to_string()
+        };
         let end = r.ended_at.unwrap_or(i64::MAX / 2);
         let row = self
             .sql
             .exec(
-                "SELECT MAX(viewers) AS peak, AVG(viewers) AS avg FROM viewer_samples
-                 WHERE at >= ? AND at <= ?",
+                &format!(
+                    "SELECT MAX({viewers}) AS peak, AVG({viewers}) AS avg FROM viewer_samples
+                 WHERE at >= ? AND at <= ?"
+                ),
                 vec![(r.started_at as f64).into(), (end as f64).into()],
             )?
             .to_array::<PeakRow>()?;

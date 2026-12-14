@@ -169,7 +169,9 @@ export function answer(path) {
   ] };
   if (rest === 'discord') return {
     ready: false, connected: true, name: 'Maple’s Den', channelUrl: 'https://discord.com/channels/1/2', error: null,
-    last: { kind: 'live', at: now - 26 * 3600000 }, live: [], messageMax: 2000,
+    last: { kind: 'live', at: now - 26 * 3600000 }, live: ['kick'], messageMax: 500,
+    available: ['kick','youtube','twitch'],
+    sources: [{platform:'kick', name:'Maple on Kick', avatar:'', title:'Cozy mornings', category:'Minecraft', url:'https://kick.com/maplestream'}, {platform:'youtube',name:'Maple',avatar:'',title:'',category:'',url:'https://youtube.com/@maplestream'}],
     roles: [{ id: '11', name: 'Stream pings', color: 0 }, { id: '12', name: 'Mods', color: 0 }], addBotUrl: null,
     videoHook: null, videoRoles: [], youtube: 'Maple', videoError: null,
     settings: {

@@ -37,9 +37,13 @@ interface DiscordView {
   ready: boolean; connected: boolean; name: string | null; channelUrl: string | null;
   settings: DiscordSettings; error: string | null;
   last: { kind: 'live' | 'recap' | 'test' | 'video'; at: number } | null;
+  available: DP[];
+  sources: { platform: DP; name: string; avatar: string; title: string; category: string; url: string }[];
   live: DP[]; messageMax: number; roles: Role[]; addBotUrl: string | null;
   videoHook: { name: string | null; channelUrl: string | null } | null; videoRoles: Role[];
   youtube: string | null; videoError: string | null;
+  latestVideo: { id: string; title: string; published: number } | null;
+  videoCheckedAt: number | null;
 }
 
 const ORDER: DP[] = ['kick', 'twitch', 'youtube'];
@@ -79,17 +83,18 @@ export function Discord() {
     if (r === 'connected') showToast({ title: 'Discord connected', status: 'success' });
     else if (r === 'expired') showToast({ title: 'That Discord sign-in took too long', description: 'Try again.', status: 'error' });
     else if (r !== 'cancelled') showToast({ title: 'Discord didn’t connect', description: 'Try again.', status: 'error' });
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', location.pathname + (stage === 'live' ? '' : '?tab=' + stage));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Page title="discord" lead="Tell your server when you go live, wrap the stream up with a recap, and share new YouTube videos." actions={<SaveState state={auto.state} />}>
       <Loading data={v.view && auto.draft ? { view: v.view, s: auto.draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
+          const saving = auto.state === 'saving' || (auto.state === null && JSON.stringify(s) !== JSON.stringify(view.settings));
           const set = (p: Partial<DiscordSettings>) => auto.setDraft((d) => d && { ...d, ...p });
           return (
             <div className="flex flex-col gap-8">
-              <Connection view={view} setView={(n) => v.set(n)} />
+              <Connection view={view} liveTest={stage === 'live'} saving={saving} setView={(n) => v.set(n)} />
               {view.connected && <>
                 <Tabs value={stage} onValueChange={(t) => go(t === 'live' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
                   <TabsList aria-label="Which post">
@@ -101,7 +106,7 @@ export function Discord() {
                     {stage === 'live' && <Live view={view} s={s} set={set} />}
                     {stage === 'ended' && <Ended view={view} s={s} set={set} />}
                     {stage === 'recap' && <Recap view={view} s={s} set={set} />}
-                    {stage === 'video' && <Videos view={view} s={s} set={set} setView={(n) => v.set(n)} />}
+                    {stage === 'video' && <Videos view={view} s={s} set={set} saving={saving} setView={(n) => v.set(n)} />}
                   </div>
                   <Preview stage={stage} view={view} s={s} />
                 </div>
@@ -145,7 +150,7 @@ function useRun(setView: (v: DiscordView) => void) {
   return { busy, run, open };
 }
 
-function Connection({ view, setView }: { view: DiscordView; setView: (v: DiscordView) => void }) {
+function Connection({ view, liveTest, saving, setView }: { view: DiscordView; liveTest: boolean; saving: boolean; setView: (v: DiscordView) => void }) {
   const { can, channel } = useChannel();
   const { busy, run, open } = useRun(setView);
   const [pasting, setPasting] = useState(!view.ready);
@@ -165,7 +170,7 @@ function Connection({ view, setView }: { view: DiscordView; setView: (v: Discord
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {can.edit && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void run('discord/test', 'Test post sent')}>Send a test post</Button>}
+          {can.edit && liveTest && <Button variant="secondary" className="min-h-11" disabled={busy || saving || !view.settings.platforms.some(p => view.available.includes(p))} onClick={() => void run('discord/test', 'Test post sent')}>Send live test</Button>}
           {can.own && <DeleteButton showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Discord?' }} onDelete={() => void run('discord/disconnect', 'Discord disconnected')} className="min-h-11" />}
         </div>
         {view.error && <Notice tone="error" className="sm:basis-full">{view.error}</Notice>}
@@ -236,7 +241,7 @@ function Live({ view, s, set }: Part) {
     <>
       <OnSwitch title="Post when you go live" on={on} onChange={(live) => set({ live })} />
       <fieldset disabled={!on} className={cn('flex flex-col gap-8', !on && 'opacity-60')}>
-        <Section title="Announce going live on" lead="Going live on a second platform during the same stream adds it to the post instead of posting again.">
+        <Section title="Announce going live on" lead="The first selected platform to go live supplies the title and channel name. Watch links update as platforms join or leave.">
           <div role="group" aria-label="Platforms that get a post" className="flex flex-wrap gap-2">
             {ORDER.map((p) => {
               const pressed = s.platforms.includes(p);
@@ -244,7 +249,7 @@ function Live({ view, s, set }: Part) {
                 <button key={p} type="button" aria-pressed={pressed} onClick={() => toggle(p)}
                   className={cn('inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     pressed ? 'bg-foreground text-background' : 'bg-muted hover:bg-foreground/10')}>
-                  <Mark brand={p} className={cn('size-4', pressed && 'text-current')} />{BRANDS[p].name}
+                  <Mark brand={p} className={cn('size-4', pressed && 'text-current')} />{BRANDS[p].name}{!view.available.includes(p) && <span className="text-xs font-normal">Unavailable</span>}
                 </button>
               );
             })}
@@ -355,17 +360,21 @@ function Recap({ view, s, set }: Part) {
   );
 }
 
-function Videos({ view, s, set, setView }: Part & { setView: (v: DiscordView) => void }) {
+function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; setView: (v: DiscordView) => void }) {
   const { can, channel } = useChannel();
   const { busy, run, open } = useRun(setView);
   const [pasting, setPasting] = useState(!view.ready);
   const on = s.videos;
   const own = s.videoOwnChannel;
   const hook = view.videoHook;
-  const canPost = !!view.youtube && (!own || !!hook);
+  const enabled = view.available.includes('youtube');
+  const canPost = can.edit && enabled && !!view.youtube && (own ? !!hook : view.connected);
   return (
     <>
-      <OnSwitch title="Post each new YouTube video" desc="moomu looks for new uploads every 15 minutes. Older videos are never posted, and live streams stay with the go-live post." on={on} onChange={(videos) => set({ videos })} />
+      <OnSwitch title="Post each new YouTube video" desc="Moomu checks every 15 minutes. The first check skips existing videos. Only verified public uploads are posted. Livestreams and replays are excluded." on={on} onChange={(videos) => set({ videos })} />
+      {view.youtube && enabled && <p className="flex items-center gap-2 text-sm"><Mark brand="youtube" className="size-4" />YouTube channel · {view.youtube}</p>}
+      {on && enabled && view.videoCheckedAt && <p className="-mt-6 text-sm text-muted-foreground">Last checked {new Date(view.videoCheckedAt).toLocaleString()}.</p>}
+      {view.youtube && !enabled && <Notice>Video posts are paused. Enable or reconnect YouTube in <A href="/app/platforms" className="underline">Connections</A>.</Notice>}
       {!view.youtube && <Notice>Link YouTube on <A href="/app/platforms" className="font-semibold underline underline-offset-4">Connections</A> first, then new videos can be posted here.</Notice>}
       <fieldset disabled={!on} className={cn('flex flex-col gap-8', !on && 'opacity-60')}>
         <Section title="Where it goes">
@@ -387,7 +396,7 @@ function Videos({ view, s, set, setView }: Part & { setView: (v: DiscordView) =>
             <div className="flex flex-col items-start gap-4">
               {view.ready && (
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{busy && !pasting ? 'Opening Discord' : 'Pick a channel on Discord'}</Button>
+                  <Button variant="secondary" className="min-h-11" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{busy && !pasting ? 'Opening Discord' : 'Pick a channel on Discord'}</Button>
                   {!pasting && <Button variant="ghost" className="min-h-11" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
                 </div>
               )}
@@ -400,7 +409,8 @@ function Videos({ view, s, set, setView }: Part & { setView: (v: DiscordView) =>
           <Ping roles={view.videoRoles} addBotUrl={own ? null : view.addBotUrl} mention={s.videoMention} role={s.videoMentionRole} custom={s.videoMentionCustom} disabled={!on}
             onChange={(p) => set({ ...(p.mention && { videoMention: p.mention }), ...(p.role !== undefined && { videoMentionRole: p.role }), ...(p.custom !== undefined && { videoMentionCustom: p.custom }) })} />
           <Line label="Footer" value={s.videoFooter} placeholder="New on YouTube" disabled={!on} onChange={(videoFooter) => set({ videoFooter })} />
-          <Button variant="secondary" className="min-h-11 self-start" disabled={busy || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
+          <Button variant="secondary" className="min-h-11 self-start" disabled={busy || saving || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
+          <p className="text-sm text-muted-foreground">A test sends your latest verified upload to the selected Discord channel without pinging anyone.</p>
           {view.videoError && on && <Notice tone="error">{view.videoError}</Notice>}
         </Section>
       </fieldset>
@@ -416,9 +426,9 @@ function listOf(names: string[]) {
   if (names.length < 3) return names.join(' and ');
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
-function fill(t: string, name: string, platforms: string[], duration = '') {
-  return t.replaceAll('{name}', name).replaceAll('{title}', EXAMPLE.title).replaceAll('{category}', EXAMPLE.category)
-    .replaceAll('{platforms}', listOf(platforms)).replaceAll('{link}', platforms.length === 1 ? ({ Kick: 'kick.com/…', Twitch: 'twitch.tv/…', YouTube: 'youtube.com/…' } as Record<string,string>)[platforms[0]] ?? 'Stream link' : 'Stream link').replaceAll('{duration}', duration)
+function fill(t: string, name: string, platforms: string[], duration = '', source?: DiscordView['sources'][number]) {
+  return t.replaceAll('{name}', name).replaceAll('{title}', source?.title ?? EXAMPLE.title).replaceAll('{category}', source?.category ?? EXAMPLE.category)
+    .replaceAll('{platforms}', listOf(platforms)).replaceAll('{link}', source?.url || (platforms.length === 1 ? ({ Kick: 'kick.com/…', Twitch: 'twitch.tv/…', YouTube: 'youtube.com/…' } as Record<string,string>)[platforms[0]] ?? 'Stream link' : 'Stream link')).replaceAll('{duration}', duration)
     .split(/\s+/).filter(Boolean).join(' ');
 }
 function pingOf(roles: Role[], mention: Mention, role: string, custom: string) {
@@ -433,25 +443,37 @@ function pingOf(roles: Role[], mention: Mention, role: string, custom: string) {
 /** The post as Discord shows it, in Discord's own dark theme. */
 function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: DiscordSettings }) {
   const { channel } = useChannel();
-  const names = ORDER.filter((p) => s.platforms.includes(p));
+  const selected = s.platforms.filter(p => view.available.includes(p));
+  const active = view.live.filter(p => selected.includes(p));
+  const names = active.length ? active : selected;
+  const source = view.sources.find(info => info.platform === (stage === 'video' ? 'youtube' : names[0]));
+  const current = active.length ? source : undefined;
+  const author = stage === 'video' ? view.youtube || 'YouTube channel' : source?.name || channel.name;
+  const avatar = source?.avatar;
+  const video = view.latestVideo;
+  const videoLink = video ? 'https://www.youtube.com/watch?v=' + video.id : 'youtube.com/watch?v=…';
+  const sender = stage === 'video' && s.videoOwnChannel ? view.videoHook?.name : view.name;
   const labels = names.map((p) => BRANDS[p].name);
   const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const off = stage === 'recap' ? !s.recap : stage === 'video' ? !s.videos : !s.live;
   const ended = stage === 'ended' && s.ended;
-  const headline = s.headline === 'none' ? '' : s.headline === 'custom' && s.headlineText.trim() ? fill(s.headlineText, channel.name, labels) : EXAMPLE.title;
+  const headline = s.headline === 'none' ? '' : s.headline === 'custom' && s.headlineText.trim() ? fill(s.headlineText, author, labels, '', current) : current?.title || EXAMPLE.title;
   const ping = stage === 'video' ? pingOf(view.videoRoles, s.videoMention, s.videoMentionRole, s.videoMentionCustom) : pingOf(view.roles, s.mention, s.mentionRole, s.mentionCustom);
 
   let content = '';
-  if (stage === 'video') content = s.videoMessage.replaceAll('{name}', view.youtube || channel.name).replaceAll('{title}', EXAMPLE.video).replaceAll('{link}', 'youtube.com/watch?v=…');
-  else if (stage === 'recap') content = fill(s.recapMessage, channel.name, labels, EXAMPLE.took);
-  else if (ended) content = fill(s.endedMessage, channel.name, labels, EXAMPLE.took);
-  else content = fill(s.message, channel.name, labels);
+  if (stage === 'video') content = s.videoMessage.replaceAll('{name}', author).replaceAll('{title}', video?.title || EXAMPLE.video).replaceAll('{link}', videoLink);
+  else if (stage === 'recap') content = fill(s.recapMessage, author, labels, EXAMPLE.took, current);
+  else if (ended) content = fill(s.endedMessage, author, labels, EXAMPLE.took, current);
+  else content = fill(s.message, author, labels, '', current);
   const showPing = (stage === 'live' || stage === 'video' || (stage === 'ended' && !s.ended)) && ping;
 
   return (
-    <figure className="flex flex-col gap-2 lg:sticky lg:top-20">
-      <div className="rounded-3xl bg-[#313338] p-4 text-[15px] leading-[1.375] text-[#dbdee1]" aria-label="Preview of the Discord post">
-        {off ? (
+    <figure className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-20">
+      {stage !== 'video' && !off && <p className="text-sm text-muted-foreground">
+        {active.length ? 'Live on ' + listOf(labels) : names.length ? 'Example for ' + listOf(labels) : 'Select an enabled account in Connections to preview a post.'}
+      </p>}
+      <div className="rounded-3xl [overflow-wrap:anywhere] bg-[#313338] p-4 text-[15px] leading-[1.375] text-[#dbdee1]" aria-label="Preview of the Discord post">
+        {!off && stage !== 'video' && !names.length ? <p>No connected platform selected.</p> : off ? (
           <p className="p-4 text-center text-[#b5bac1]">
             {stage === 'recap' ? 'Recaps are off, so nothing is posted after the stream.' : stage === 'video' ? 'Video posts are off.' : 'Go-live posts are off, so nothing is posted when you go live.'}
           </p>
@@ -460,7 +482,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
             <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-blue text-white"><Symbol className="w-6" /></span>
             <div className="min-w-0 flex-1">
               <p className="flex flex-wrap items-baseline gap-2">
-                <b className="font-semibold text-white">{view.name || 'moomu'}</b>
+                <b className="font-semibold text-white">{sender || 'moomu'}</b>
                 <span className="rounded bg-[#5865f2] px-1 text-[10px] font-semibold leading-4 text-white">APP</span>
                 <span className="text-xs text-[#949ba4]">Today at {time}</span>
               </p>
@@ -472,14 +494,19 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
               <div className={cn('mt-1 max-w-[26rem] rounded border-l-4 bg-[#2b2d31] p-4', ended ? 'border-[#4e5058]' : stage === 'video' ? 'border-[#ff0033]' : 'border-blue')}>
                 <p className="flex items-center gap-2 text-sm font-semibold text-white">
                   <span aria-hidden className="grid size-6 place-items-center overflow-hidden rounded-full bg-[#4e5058] text-xs">
-                    {channel.avatar ? <img src={channel.avatar} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : channel.name.charAt(0)}
+                    {avatar ? <img src={avatar} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : author.charAt(0)}
                   </span>
-                  {stage === 'video' ? view.youtube || channel.name : channel.name}
+                  {author}
                 </p>
                 {stage === 'video' ? <>
-                  <p className="mt-2 font-semibold text-[#00a8fc]">{EXAMPLE.video}</p>
-                  <div aria-hidden className="mt-4 grid aspect-video place-items-center rounded bg-[#1e1f22]"><Mark brand="youtube" className="size-10" /></div>
-                  <p className="mt-2 text-xs text-[#949ba4]">{s.videoFooter || 'New on YouTube'} · Today at {time}</p>
+                  {video ? <a href={videoLink} target="_blank" rel="noreferrer" className="mt-2 block font-semibold text-[#00a8fc] hover:underline">
+                    {video.title}
+                    <img className="mt-3 aspect-video w-full rounded object-cover" src={'https://i.ytimg.com/vi/' + video.id + '/hqdefault.jpg'} referrerPolicy="no-referrer" alt="" />
+                  </a> : <>
+                    <p className="mt-2 font-semibold text-[#00a8fc]">{EXAMPLE.video}</p>
+                    <div aria-hidden className="mt-4 grid aspect-video place-items-center rounded bg-[#1e1f22]"><Mark brand="youtube" className="size-10" /></div>
+                  </>}
+                  <p className="mt-2 text-xs text-[#949ba4]">{s.videoFooter || 'New on YouTube'} · {video ? new Date(video.published).toLocaleString() : 'Today at ' + time}</p>
                 </> : stage === 'recap' ? <>
                   <p className="mt-2 font-semibold text-white">{s.recapTitle || 'Stream recap'}</p>
                   <p className="text-sm">{EXAMPLE.took} on {listOf(labels) || 'your channel'} · {EXAMPLE.category}</p>
@@ -494,9 +521,9 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
                 </> : <>
                   {headline && <p className={cn('mt-2 font-semibold', ended ? 'text-white' : 'text-[#00a8fc]')}>{headline}</p>}
                   {ended
-                    ? <p className="text-sm">{fill(s.endedDescription || 'Streamed for {duration} on {platforms}', channel.name, labels.length ? labels : ['your channel'], EXAMPLE.took)}</p>
+                    ? <p className="text-sm">{fill(s.endedDescription || 'Streamed for {duration} on {platforms}', author, labels.length ? labels : ['your channel'], EXAMPLE.took, current)}</p>
                     : <>
-                      <p className="text-sm">{EXAMPLE.category}</p>
+                      <p className="text-sm">{current?.category ?? EXAMPLE.category}</p>
                       <p className="mt-2 text-sm font-semibold text-white">{s.watchLabel || 'Watch on'}</p>
                       <p className="flex flex-wrap gap-x-4 text-sm text-[#00a8fc]">{names.map((p) => <span key={p} className="inline-flex items-center gap-1"><Mark brand={p} className="size-3" />{BRANDS[p].name}</span>)}</p>
                     </>}
@@ -509,7 +536,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
       </div>
       <figcaption className="px-2 text-sm text-muted-foreground">
         {stage === 'ended' && !s.ended && s.live ? 'The update is off, so the go-live post stays like this. ' : ''}
-        {stage === 'video' ? 'The title and picture come from the real video.' : 'Your title and numbers fill in from the real stream.'}
+        {stage === 'video' ? video && s.videos ? 'Preview using the last verified upload. Tests check YouTube again before posting.' : 'Example only. The title and thumbnail come from the verified upload.' : stage === 'live' ? 'A live test sends a message to Discord without pinging anyone.' : 'Duration and recap numbers are examples.'}
       </figcaption>
     </figure>
   );
