@@ -1,10 +1,10 @@
 .marketing {
-  --night:#080b13; --ink:#b4bbca; --apricot:#ffb08b;
+  --night:#06070c; --ink:#b4bbca; --accent-light:#a2b7ff;
   background:var(--night); color:#f9faff; font:500 15px/1.5 Inter,Arial,sans-serif;
   letter-spacing:-.015em; color-scheme:dark;
 }
 .marketing .wrap { width:min(1200px,84%); margin-inline:auto }
-.marketing :focus-visible { outline:2px solid var(--apricot); outline-offset:4px }
+.marketing :focus-visible { outline:2px solid var(--accent-light); outline-offset:4px }
 .marketing :is(button,a,summary) { transition:color .18s,background .18s; cursor:pointer }
 .marketing :is(a,button) svg { flex:none }
 .marketing p { color:var(--ink); font-size:clamp(17px,1.38vw,20px); line-height:1.56; text-wrap:pretty; font-weight:400 }
@@ -12,13 +12,34 @@
 .marketing .text-link,.marketing .start,.platform-line span,.marketing .account,.tour-head button { display:inline-flex; align-items:center; gap:9px }
 .marketing .text-link,.marketing .start { min-height:49px; width:fit-content; font-size:15px }
 .marketing .start { padding:0 21px; border-radius:9px; color:#121623; background:#fff; font-weight:610; gap:18px }
-.marketing .start:hover { background:#ffe2d1 }
+.marketing .start:hover { background:#d9e3ff }
 .marketing .start svg,.marketing .text-link svg { width:17px }
-.marketing .text-link:hover,.marketing .account:hover,.marketing nav a:hover,.marketing footer a:hover,.marketing summary:hover { color:var(--apricot) }
-.masthead { isolation:isolate; position:relative; overflow:hidden; background:#071331 }
-.airwaves { width:max(100%,1340px); position:absolute; left:74%; transform:translateX(-74%); height:100%; inset-block:0; z-index:-2 }
-.airwaves img { width:100%; height:100% }
-.masthead::after { content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(0deg,var(--night),transparent 22%),linear-gradient(90deg,#050d22a8,transparent 66%) }
+.marketing .text-link:hover,.marketing .account:hover,.marketing nav a:hover,.marketing footer a:hover,.marketing summary:hover { color:var(--accent-light) }
+.masthead { isolation:isolate; position:relative; overflow:hidden; background:linear-gradient(#030407 72%,var(--night)) }
+.glass-mark {
+  position:absolute; width:52%; right:-3%; top:48%; transform:translateY(-50%);
+  aspect-ratio:1; pointer-events:none; mix-blend-mode:screen;
+  --mark:url('/assets/moomu-glass.webp');
+}
+.glass-mark::before,.glass-mark::after { content:''; position:absolute; z-index:-1; pointer-events:none }
+.glass-mark::before { inset:-27%; background:radial-gradient(ellipse 46% 39% at 50% 53%,#1b3bdf69,#0a23b421 65%,transparent) }
+.glass-mark::after { inset:84% -27% -7%;
+  background:radial-gradient(ellipse 31% 9% at 50% 48%,#749cff4d,transparent),
+    radial-gradient(ellipse 39% 33% at 51% 53%,#153bf648,transparent),
+    radial-gradient(ellipse 47% 4% at 57% 48%,#386aff33,transparent);
+  transform:rotate(-2deg) }
+.glass-light { isolation:isolate; mix-blend-mode:screen }
+.glass-light img { width:100%; height:auto }
+.glass-specular,.glass-specular::after { position:absolute; inset:0; mix-blend-mode:overlay }
+.glass-specular {
+  pointer-events:none;
+  background:linear-gradient(124deg,transparent 39%,#a9d7ff45 45%,#fff9 50%,#94c6ff38 54%,transparent 58%);
+  background-size:360% 100%; background-position:100% 50%;
+}
+.glass-specular::after { content:''; background:radial-gradient(circle 175px at var(--spot-x,50%) var(--spot-y,50%),#daeaffae,transparent); opacity:0; transition:opacity .45s }
+.glass-mark[data-lit] .glass-specular::after { opacity:1 }
+.glass-reflection { mix-blend-mode:screen; position:absolute; top:91%; left:0; width:100%; height:22%; overflow:hidden; mask-image:linear-gradient(transparent,#000a 23%,transparent 75%) }
+.glass-reflection::before { content:''; position:absolute; inset:0; background:var(--mark) center/100% 100%; transform:scaleY(-1); filter:blur(6px); mix-blend-mode:screen }
 .masthead header { position:relative; z-index:2 }
 .masthead header .wrap,.masthead nav,.marketing footer,.hero-actions,.platform-line,.tour-head,.tour-head>div,.tour-caption,.app-options,.marketing summary,.closing { display:flex; align-items:center }
 .masthead header .wrap { height:88px; justify-content:space-between }
@@ -26,17 +47,21 @@
 .masthead nav { gap:34px; font-size:14px; color:#e2e6f2 }
 .marketing .account { font-size:14px; gap:6px; padding:10px 0 }
 .mobile-nav { display:none }
-.intro { display:flex; align-items:center; min-height:clamp(590px,49vw,790px) }
-.hero-copy { padding:54px 0 84px }
-.intro h1 { font-size:clamp(70px,7.44vw,112px); letter-spacing:-.079em; line-height:.986; font-weight:550 }
-.intro p { max-width:43ch; width:46vw; color:#d2d9e8; margin:28px 0 34px; letter-spacing:-.02em }
+.intro { position:relative; display:flex; align-items:center; min-height:clamp(590px,49vw,790px) }
+.hero-copy { position:relative; padding:54px 0 84px }
+.intro h1 span { color:#bbcaff; background:linear-gradient(105deg,#e1eaff,#9fb5fc 60%,#849cff); background-clip:text; -webkit-text-fill-color:transparent }
+.intro h1 { font-size:clamp(70px,7.07vw,102px); letter-spacing:-.079em; line-height:.986; font-weight:550 }
+.intro p { max-width:42ch; width:42vw; color:#b5bbcb; margin:28px 0 34px; letter-spacing:-.02em }
+@media(forced-colors:active){ .intro h1 span { -webkit-text-fill-color:currentColor } }
 .hero-actions { gap:30px }
 .platform-line { gap:24px; margin-top:52px; font-size:15px; font-weight:570; letter-spacing:-.025em; color:#d3d9e7 }
 .platform-line svg path[fill] { fill:#0d152c }
 .platform-line svg { height:19px; width:19px; color:inherit }
 @media(prefers-reduced-motion:no-preference){
-  .airwaves::after { content:''; position:absolute; left:75.2%; top:21.15%; transform:translate(-50%,-50%); width:5px; height:5px; border-radius:100%; background:#fff6e3; box-shadow:0 0 6px 3px #ff4b35,0 0 23px 10px #ff301788; animation:beacon 4.5s ease infinite }
-  @keyframes beacon { 0%,28%,100% { opacity:0 } 8% { opacity:1 } }
+  .glass-mark[data-visible] .glass-specular { animation:glass-sweep 11s ease-in-out infinite }
+  @keyframes glass-sweep { 0%,12% { background-position:100% 50% } 54%,100% { background-position:0 50% } }
+  .glass-mark[data-visible] .glass-light { animation:glass-float 8s ease-in-out infinite }
+  @keyframes glass-float { 50% { transform:translateY(-1.6%) } }
 }
 .marketing main { overflow:clip }
 .tour { padding:36px 0 clamp(72px,8vw,130px) }
@@ -47,8 +72,8 @@
 .tour-head button,.app-options button { padding:11px 0; color:#aab2c3; font-size:15px }
 .tour-head button svg { width:16px }
 .tour-head button:hover,.app-options button:hover { color:white }
-.marketing button[aria-pressed=true] { color:white; box-shadow:0 2px var(--apricot) }
-.marketing button[aria-pressed=true] svg { color:var(--apricot) }
+.marketing button[aria-pressed=true] { color:white; box-shadow:0 2px var(--accent-light) }
+.marketing button[aria-pressed=true] svg { color:var(--accent-light) }
 .marketing .capture { display:block; position:relative; cursor:zoom-in; overflow:hidden; border-radius:15px; box-shadow:0 25px 65px #0005,0 0 0 1px #ffffff16 }
 .tour .capture { width:100%; aspect-ratio:1.6; background:#111317 }
 .capture img { width:100%; height:100%; object-fit:contain }
@@ -61,9 +86,9 @@
 .marketing dialog::backdrop { background:#030307ed }
 .marketing dialog button { position:fixed; right:14px; top:14px; background:#242732; padding:10px; border-radius:8px; z-index:1 }
 .marketing dialog img { max-height:94dvh; margin:auto; border-radius:10px }
-.desktop-story { padding-block:clamp(72px,8vw,130px); background:radial-gradient(ellipse at 80% 90%,#623b48 0%,#212e58 30%,#101729 59%,#0e1320 85%) }
+.desktop-story { padding-block:clamp(72px,8vw,130px); background:radial-gradient(ellipse at 80% 90%,#24297c 0%,#212e58 30%,#101729 59%,#0e1320 85%) }
 .desktop-story .wrap,.editorial { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:6vw }
-.folio { color:var(--apricot); font-size:14px; margin-bottom:20px }
+.folio { color:var(--accent-light); font-size:14px; margin-bottom:20px }
 .desktop-copy p { max-width:37ch; min-height:5em }
 .app-options { gap:25px; margin:36px 0 20px }
 .desktop-copy .text-link,#switch .text-link { margin-top:20px }
@@ -90,22 +115,21 @@ html:has(.marketing dialog[open]) { overflow:hidden }
 .marketing footer a:first-child { margin-right:auto; color:white }
 
 @media(min-width:1670px){
-  .intro { min-height:48vw }
+  .intro { min-height:790px }
 }
 @media(max-width:1180px){
   .marketing .wrap { width:88% }
-  .airwaves { width:max(100%,1160px); left:77% }
-  .intro p { width:48vw }
-  .masthead::after { background:linear-gradient(0deg,var(--night),transparent 22%),linear-gradient(90deg,#030b20bb 8%,#030b2055 48%,transparent 71%) }
+  .intro p { width:43vw }
   .app-photo { width:32vw }
 }
 @media(max-width:900px){
   .masthead header .wrap { height:70px }
   .masthead nav { font-size:13px; gap:18px }
   .intro { min-height:548px }
-  .intro h1 { font-size:7.8vw }
+  .intro h1 { font-size:7.4vw }
   .hero-copy { padding:48px 0 62px }
-  .platform-line { gap:18px; font-size:14px }
+  .platform-line { gap:13px; font-size:13px }
+  .platform-line span { gap:6px }
   .tour-head>div { gap:18px }
   .tour-head button { font-size:14px; gap:6px }
   .hero-actions { gap:20px }
@@ -113,7 +137,6 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .marketing .start { gap:10px; padding-inline:16px }
 }
 @media(max-width:740px){
-  .masthead { background:linear-gradient(#06112b,#0c1a46) }
   .masthead header .wrap { gap:12px; height:66px }
   .masthead header .account { margin-left:auto }
   .mobile-nav { order:3; display:grid; place-items:center; margin-right:-9px; height:44px; width:44px }
@@ -121,12 +144,14 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .masthead nav[data-open=true] { display:grid; gap:0 }
   .masthead nav a { font-size:16px; padding:14px 0 }
   .marketing a[aria-label] svg { width:103px }
-  .intro { min-height:0; padding-bottom:clamp(303px,67vw,430px) }
-  .hero-copy { width:100%; padding:42px 0 0 }
+  .intro { min-height:0; flex-direction:column; padding:0 0 35px }
+  .glass-mark { position:relative; width:min(80vw,360px); top:auto; right:auto; transform:none; margin:0 auto 24px }
+  .glass-reflection { height:20%; opacity:.72 }
+  .hero-copy { width:100%; padding:0; text-align:center }
+  .hero-actions { justify-content:center }
+  .platform-line { margin-inline:auto }
   .intro h1 { font-size:clamp(45px,13.5vw,78px); line-height:1 }
-  .intro p { margin:21px 0 24px; width:100%; font-size:17px; max-width:39ch }
-  .airwaves { top:auto; width:clamp(690px,152vw,960px); height:auto; aspect-ratio:2; left:66%; bottom:0; mask-image:linear-gradient(transparent,#000 29%) }
-  .masthead::after { background:linear-gradient(0deg,var(--night),transparent 17%) }
+  .intro p { margin:20px auto 23px; width:100%; font-size:17px; max-width:39ch }
   .platform-line { margin-top:28px; gap:12px; font-size:13px; justify-content:space-between; max-width:370px }
   .platform-line span { gap:6px }
   .platform-line svg { width:16px; height:16px }

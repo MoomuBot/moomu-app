@@ -103,6 +103,46 @@ function Desktop() {
   );
 }
 
+function GlassMark() {
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const glass = stage.current!;
+    const hero = glass.closest<HTMLElement>('.masthead')!;
+    const visibility = new IntersectionObserver(([entry]) => glass.toggleAttribute('data-visible', entry.isIntersecting));
+    visibility.observe(glass);
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const move = (event: PointerEvent) => {
+      if (motion.matches || event.pointerType !== 'mouse') return;
+      const bounds = glass.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) / bounds.width;
+      const y = (event.clientY - bounds.top) / bounds.height;
+      glass.style.setProperty('--spot-x', `${Math.min(100, Math.max(0, x * 100))}%`);
+      glass.style.setProperty('--spot-y', `${Math.min(100, Math.max(0, y * 100))}%`);
+      glass.toggleAttribute('data-lit', true);
+    };
+    const dim = () => glass.removeAttribute('data-lit');
+    const onMotion = () => { if (motion.matches) dim(); };
+    hero.addEventListener('pointermove', move);
+    hero.addEventListener('pointerleave', dim);
+    motion.addEventListener('change', onMotion);
+    return () => {
+      visibility.disconnect();
+      hero.removeEventListener('pointermove', move);
+      hero.removeEventListener('pointerleave', dim);
+      motion.removeEventListener('change', onMotion);
+    };
+  }, []);
+  return (
+    <div className="glass-mark" aria-hidden="true" ref={stage}>
+      <div className="glass-light">
+        <img src="/assets/moomu-glass.webp" width="1254" height="1254" alt="" fetchPriority="high" />
+        <div className="glass-specular" />
+      </div>
+      <div className="glass-reflection" />
+    </div>
+  );
+}
+
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const [menu, setMenu] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -121,9 +161,6 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
   return (
     <div className="marketing">
       <div className="masthead">
-        <div className="airwaves" aria-hidden="true">
-          <img src="/assets/broadcast.webp" alt="" width="1774" height="887" fetchPriority="high"/>
-        </div>
         <header onKeyDown={e => { if (e.key === 'Escape' && menu) { setMenu(false); toggle.current?.focus(); } }}
           onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
           <div className="wrap">
@@ -136,8 +173,9 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           </div>
         </header>
         <div className="intro wrap">
+          <GlassMark/>
           <div className="hero-copy">
-            <h1>Your stream, <br/>in one place.</h1>
+            <h1>Your stream, <br/><span>in one place.</span></h1>
             <p>Bring your chats into one window. Manage alerts, overlays and viewer rewards from one dashboard.</p>
             <div className="hero-actions">
               <A className="start" href={start}>{signedIn ? 'Open dashboard' : 'Get started free'} <ArrowRight/></A>

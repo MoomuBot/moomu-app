@@ -144,6 +144,15 @@ try {
   await page.getByRole('heading', { name: 'Analytics', exact: true }).waitFor();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
+  const glass = page.locator('.glass-mark');
+  await glass.locator('img').evaluate(img => img.decode());
+  assert.equal(await glass.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.mouse.move(190, 200);
+  await page.locator('.glass-mark[data-lit][data-visible]').waitFor();
+  assert.ok(await glass.evaluate(el => el.getAnimations({ subtree: true }).length > 0));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('.glass-mark[data-lit]').waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('link', { name: 'Product', exact: true }).click();
   await page.waitForURL('**/#tools');
