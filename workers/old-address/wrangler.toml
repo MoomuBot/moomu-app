@@ -1,0 +1,16 @@
+# Keeps Moomu's old address, https://sylva-edge.haruxe.workers.dev, answering
+# after the main Worker was renamed to moomu-edge. Overlays already pasted into
+# OBS, Stripe's tip webhook, Twitch's event delivery and older copies of Moomu
+# Chat and Control still use that address. This Worker owns the old name and
+# hands every request, unchanged, to moomu-edge through a service binding, so
+# they all keep working. moomu-edge still sends page visits on to moomu.live.
+# Deployed by .github/workflows/deploy.yml right after moomu-edge.
+name = "sylva-edge"
+main = "index.js"
+compatibility_date = "2026-11-01"
+account_id = "4fe7b7aea8ef5f7e1246f21c717d56dd"
+workers_dev = true
+
+[[services]]
+binding = "MOOMU"
+service = "moomu-edge"

@@ -32,6 +32,8 @@
 //!   and hands each event to the channel the Kick account is linked to.
 //! * `GET  /overlay/{key}?token=` serves the alert overlay for OBS.
 //! * `/admin/twitch/*` sets up the Twitch conduit (see `twitch_admin`).
+//! * `GET  /v1/status/twitch` says whether Twitch is delivering events (the
+//!   cron keeps it so, see `twitch_admin::keep_conduit`).
 //!
 //! `{key}` is the channel's Durable Object name, such as `twitch:12826`.
 //!
@@ -149,6 +151,17 @@ enum Caller {
     Anonymous,
 }
 
+/// The Worker's cron (see wrangler.toml): keeps Twitch's event delivery
+/// pointed at this Worker, so chat and Twitch alerts never go quiet for long.
+#[event(scheduled)]
+async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    match twitch_admin::keep_conduit(&env).await {
+        Ok(status) if status != "enabled" => console_warn!("Twitch conduit shard: {status}"),
+        Ok(_) => {}
+        Err(e) => console_error!("Twitch conduit check failed: {e}"),
+    }
+}
+
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     // Clients may percent-encode the `:` in channel keys.
@@ -243,6 +256,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 _ => Response::error("Not found", 404),
             }
         }
+        (Method::Get, ["v1", "status", "twitch"]) => twitch_admin::public_status(&env).await,
         (Method::Get, ["v1", "public", login]) => public_store(&req, &env, login).await,
         (Method::Get, ["v1", "public", login, "tip"]) => match public_channel(&env, login).await? {
             Ok(ch) => tips::public_config(&req, &env, ch).await,

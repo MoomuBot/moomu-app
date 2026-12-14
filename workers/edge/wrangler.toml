@@ -9,6 +9,11 @@ workers_dev = true
 # account (its nameservers pointed at Cloudflare) before this deploys.
 routes = [{ pattern = "moomu.live", custom_domain = true }]
 
+# Every 10 minutes: make sure Twitch sends its events (chat, follows, subs)
+# to moomu.live, and repair the conduit shard if it points anywhere else.
+[triggers]
+crons = ["*/10 * * * *"]
+
 [build]
 # The site is embedded in the Worker (see build.rs), so build it first.
 command = "cd ../.. && npm run build:site && cd workers/edge && worker-build --release"
