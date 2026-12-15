@@ -264,13 +264,14 @@ impl ChannelDo {
         }
         self.set_config("bot", &serde_json::to_string(s)?)?;
         self.bot.replace(Some(s.clone()));
-        if previous.enabled != s.enabled
-            || previous.commands != s.commands
-            || previous.builtins != s.builtins
-        {
-            self.notify_feed(serde_json::json!({"type":"settings","section":"commands"}));
+        if !previous.same_command_list(s) {
+            self.commands_changed();
         }
         Ok(())
+    }
+
+    pub(crate) fn commands_changed(&self) {
+        self.notify_feed(serde_json::json!({"type":"settings","section":"commands"}));
     }
 
     pub(crate) async fn bot_view(&self) -> Result<BotView> {

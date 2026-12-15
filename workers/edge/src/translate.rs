@@ -52,7 +52,11 @@ impl ChannelDo {
                         "!{a} already runs !ask, so !translate can't use it."
                     )));
                 }
+                let changed = self.translate_settings()?.aliases != s.aliases;
                 self.set_config(SETTINGS, &serde_json::to_string(&s)?)?;
+                if changed {
+                    self.commands_changed();
+                }
                 Ok(Ok(()))
             }
             Err(m) => Ok(Err(m)),

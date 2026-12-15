@@ -73,7 +73,13 @@ impl ChannelDo {
         let ask_on = self.ask_switch()?;
         match s.validated(&self.translate_settings()?.aliases) {
             Ok(s) => {
+                let previous = self.chatbot_settings()?;
+                let changed = previous.aliases != s.aliases
+                    || previous.mentions_on(ask_on) != s.mentions_on(ask_on);
                 self.set_config(CHATBOT, &serde_json::to_string(&s.pinned(ask_on))?)?;
+                if changed {
+                    self.commands_changed();
+                }
                 Ok(Ok(()))
             }
             Err(m) => Ok(Err(m)),
@@ -113,12 +119,15 @@ impl ChannelDo {
             Err(m) => return Ok(Err(m)),
         };
         self.set_config(SETTINGS, &serde_json::to_string(&settings)?)?;
-        if let Some(k) = key {
-            self.set_config(KEY, &SealKeys::from_env(&self.env)?.seal(&k)?)?;
-            self.set_config(HINT, &key_hint(&k))?;
+        if let Some(ref k) = key {
+            self.set_config(KEY, &SealKeys::from_env(&self.env)?.seal(k)?)?;
+            self.set_config(HINT, &key_hint(k))?;
         } else if clear {
             self.set_config(KEY, "")?;
             self.set_config(HINT, "")?;
+        }
+        if clear || key.is_some() {
+            self.commands_changed();
         }
         Ok(Ok(self.ask_view()?))
     }

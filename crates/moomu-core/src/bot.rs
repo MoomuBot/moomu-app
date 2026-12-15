@@ -264,6 +264,36 @@ fn variables(reply: &str) -> Result<Vec<&str>, Invalid> {
 }
 
 impl BotSettings {
+    /// Fields used by the public command list and desktop autocomplete.
+    /// A viewer using a command must not make every reader fetch the list again.
+    pub fn same_command_list(&self, other: &Self) -> bool {
+        fn commands(
+            s: &BotSettings,
+        ) -> impl Iterator<Item = (&str, &[String], &str, UserLevel, u32)> {
+            s.commands.iter().filter(|c| c.enabled).map(|c| {
+                (
+                    c.name.as_str(),
+                    c.aliases.as_slice(),
+                    c.reply.as_str(),
+                    c.level,
+                    c.cooldown,
+                )
+            })
+        }
+        fn counters(s: &BotSettings) -> impl Iterator<Item = (&str, &str)> {
+            s.counters
+                .iter()
+                .filter(|c| c.enabled)
+                .map(|c| (c.name.as_str(), c.label.as_str()))
+        }
+        self.enabled == other.enabled
+            && (!self.enabled
+                || (self.builtins == other.builtins
+                    && self.quotes.enabled == other.quotes.enabled
+                    && commands(self).eq(commands(other))
+                    && counters(self).eq(counters(other))))
+    }
+
     /// Check settings from the dashboard and tidy them. `stored` gives each
     /// command's use count back, so a save never resets or forges counts.
     pub fn validated(mut self, stored: &BotSettings) -> Result<BotSettings, Invalid> {
@@ -762,6 +792,35 @@ mod tests {
         assert_eq!(parse("hello !lurk"), None);
         assert_eq!(parse("!"), None);
         assert_eq!(parse("! lurk"), None);
+    }
+
+    #[test]
+    fn suggestions_follow_edits_but_ignore_usage_and_score_changes() {
+        let mut original = BotSettings {
+            enabled: true,
+            ..BotSettings::default()
+        };
+        original.counters.push(Counter {
+            name: "wins".into(),
+            label: "Wins".into(),
+            value: 1,
+            enabled: true,
+        });
+        let mut edited = original.clone();
+        edited.commands[0].count += 1;
+        edited.counters[0].value += 1;
+        assert!(original.same_command_list(&edited));
+        edited.counters[0].label.push('!');
+        assert!(!original.same_command_list(&edited));
+        edited = original.clone();
+        edited.quotes.enabled = !edited.quotes.enabled;
+        assert!(!original.same_command_list(&edited));
+        edited = original.clone();
+        edited.commands[0].aliases.push("brb".into());
+        assert!(!original.same_command_list(&edited));
+        edited = original.clone();
+        edited.counters[0].enabled = false;
+        assert!(!original.same_command_list(&edited));
     }
 
     #[test]

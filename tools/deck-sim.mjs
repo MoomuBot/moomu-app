@@ -13,8 +13,8 @@ import { fileURLToPath } from 'node:url';
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(APP + '/package.json');
 const { WebSocketServer } = require('ws');
-const { BASE } = await import(APP + '/tools/lib.mjs');
-const { FAKE_USER, startFakeTwitch } = await import(APP + '/tools/fake-twitch.mjs');
+import { BASE } from './lib.mjs';
+import { FAKE_USER, startFakeTwitch } from './fake-twitch.mjs';
 
 const fake = await startFakeTwitch();
 const cookieOf = (res, name) => {
@@ -118,9 +118,23 @@ const approve = await fetch(`${BASE}/v1/device`, { method: 'POST', headers: { Co
 assert.equal(approve.status, 200);
 const decided = await approve.json();
 {
-  // The page goes on to Twitch for the apps' permission when Moomu lacks it.
-  // Go anyway: a token kept from an earlier fake Twitch would not work here.
-  const go = await fetch(BASE + (decided.allowTwitch ?? '/auth/twitch/start?scopes=apps&next=%2Fapp'), { redirect: 'manual', headers: { Cookie: `moomu_session=${session}` } });
+  // Approval finishes before the optional Twitch step. Choose it here, then
+  // follow the scoped dashboard redirect with the same browser session.
+  assert.equal(decided.approved, true);
+  const browser = { redirect: 'manual', headers: { Cookie: `moomu_session=${session}` } };
+  let startPath = '/auth/twitch/start?scopes=apps&next=%2Fapp';
+  if (decided.allowTwitch) {
+    assert.equal(decided.allowTwitch, '/app/reconnect?for=apps&channel=' + encodeURIComponent(ownKey));
+    const reconnect = await fetch(BASE + decided.allowTwitch, browser);
+    assert.equal(reconnect.status, 302);
+    startPath = reconnect.headers.get('location');
+    assert.match(startPath, /^\/auth\/twitch\/start\?/);
+    const q = new URL(startPath, BASE).searchParams;
+    assert.ok(q.get('scopes').split(',').includes('apps'));
+    assert.equal(new URL(q.get('next'), BASE).searchParams.get('channel'), ownKey);
+  }
+  // Always renew because an earlier fake Twitch process may have stopped.
+  const go = await fetch(BASE + startPath, browser);
   const st2 = cookieOf(go, 'moomu_oauth');
   const tw = await fetch(go.headers.get('location'), { redirect: 'manual' });
   const back = await fetch(tw.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_oauth=${st2}; moomu_session=${session}` } });

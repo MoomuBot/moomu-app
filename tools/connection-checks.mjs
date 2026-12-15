@@ -179,6 +179,7 @@ try {
   assert.equal((await check('kick')).action, 'refresh');
   listing = 'broken';
   await refresh(409);
+  assert.equal((await check('kick')).pauseScope, 'events', 'webhook errors leave broadcast controls available');
   assert.equal(writes.length, 0, 'malformed subscription data is not an empty list');
   listing = 'ok';
   at += 30_001;
@@ -205,6 +206,7 @@ try {
   await adopt({ exp: at - 1 });
   await token(503);
   assert.equal((await check('kick')).retryAt, at + 120_000);
+  assert.equal((await check('kick')).pauseScope, 'provider');
   const throttled = calls.length;
   await token(503);
   assert.equal(calls.length, throttled);
@@ -253,6 +255,7 @@ try {
   youtube = 'limited';
   await call('platforms/youtube/refresh', {}, 409);
   assert.equal((await check('youtube')).retryAt, at + 120_000);
+  assert.equal((await check('youtube')).pauseScope, 'provider');
   assert.equal((await check('kick')).state, 'connected');
   assert.equal((await check('twitch')).state, 'connected');
   const paused = calls.length;

@@ -14,6 +14,7 @@ struct Check {
     state: &'static str,
     detail: String,
     retry_at: Option<i64>,
+    pause_scope: Option<&'static str>,
     action: Option<&'static str>,
 }
 
@@ -23,13 +24,15 @@ impl Check {
             state,
             detail: detail.into(),
             retry_at: None,
+            pause_scope: None,
             action,
         }
     }
 
-    fn paused(detail: &'static str, until: i64) -> Self {
+    fn paused(scope: &'static str, detail: &'static str, until: i64) -> Self {
         Self {
             retry_at: Some(until),
+            pause_scope: Some(scope),
             ..Self::new("paused", detail, None)
         }
     }
@@ -243,7 +246,7 @@ impl ChannelDo {
                 "id": a.id, "linkedAt": a.linked_at,
                 "enabled": enabled, "live": enabled && self.link_live(&a)?,
                 "state": check.state, "detail": check.detail,
-                "retryAt": check.retry_at, "action": check.action,
+                "retryAt": check.retry_at, "action": check.action, "pauseScope": check.pause_scope,
             }));
         }
         Ok(checks)
@@ -278,7 +281,7 @@ impl ChannelDo {
                     Some("relink"),
                 )
             } else if renewal > at {
-                Check::paused("Twitch sign-in is temporarily paused. Moomu will retry on the next request after the pause.", renewal)
+                Check::paused("provider", "Twitch sign-in is temporarily paused. Moomu will retry on the next request after the pause.", renewal)
             } else {
                 Check::new(
                     "connected",
@@ -320,12 +323,13 @@ impl ChannelDo {
         }
         let renewal = self.retry_at(&renewal_key(p))?;
         if renewal > at {
-            return Ok(Check::paused("Sign-in refresh is temporarily paused. Moomu will retry on the next request after the pause.", renewal));
+            return Ok(Check::paused("provider", "Sign-in refresh is temporarily paused. Moomu will retry on the next request after the pause.", renewal));
         }
         if p == Platform::Youtube {
             let s = self.youtube_state()?;
             if s.limited_until > at {
                 return Ok(Check::paused(
+                    "provider",
                     if s.daily {
                         "YouTube’s daily quota is used up. Moomu will check again after the reset."
                     } else {
@@ -342,20 +346,26 @@ impl ChannelDo {
                 ));
             }
             if s.retry_chat_at > at && a.live && s.live_chat_id.is_empty() {
-                return Ok(Check::paused("Live chat is unavailable. Check that chat is enabled on YouTube. Moomu will check again.", s.retry_chat_at));
+                return Ok(Check::paused("chat", "Live chat is unavailable. Check that chat is enabled on YouTube. Moomu will check again.", s.retry_chat_at));
             }
         }
         if p == Platform::Kick {
             let events = self.retry_at(KICK_EVENTS)?;
             let api = self.retry_at(KICK_API)?;
-            if events.max(api) > at {
+            // A webhook failure must not suppress working broadcast controls.
+            // When both are paused, recheck at the provider's own deadline.
+            if api > at {
                 return Ok(Check::paused(
-                    if events > 0 {
-                        "Kick event delivery is unconfirmed. Choose Check again in Connections after the pause."
-                    } else {
-                        "Kick asked Moomu to wait. New requests can resume after the pause."
-                    },
-                    events.max(api),
+                    "provider",
+                    "Kick asked Moomu to wait. New requests can resume after the pause.",
+                    api,
+                ));
+            }
+            if events > at {
+                return Ok(Check::paused(
+                    "events",
+                    "Kick event delivery is unconfirmed. Choose Check again in Connections after the pause.",
+                    events,
                 ));
             }
             if !t.scope.is_empty()

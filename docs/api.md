@@ -156,7 +156,7 @@ A channel keeps the key of the account it was created with. Link other platforms
 
 `GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
 
-The `connections` list from `/checks` includes `id` and `linkedAt` so apps can detect a different account or a replacement link after reconnecting.
+The `connections` list from `/checks` includes `id` and `linkedAt` so apps can detect a different account or a replacement link after reconnecting. For a paused connection, `pauseScope` identifies whether the deadline applies to the whole provider (`provider`), YouTube live chat (`chat`) or Kick event delivery (`events`). A chat or event pause leaves unrelated broadcast controls available.
 
 Each entry's `capabilities` and the Platforms page describe the features each platform supports. Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards. Chat and the bot share the same reader. Private and unlisted chats stay in the owner's apps. TikTok can no longer be linked because its API offers apps no LIVE access.
 

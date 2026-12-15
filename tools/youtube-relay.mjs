@@ -12,6 +12,7 @@ const pageToken = 'opaque+/=next&1';
 const scope = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const owner = 'UC' + 'A'.repeat(22);
 const limited = 'UC' + 'B'.repeat(22);
+const noChat = 'UC' + 'C'.repeat(22);
 const channel = id => '/v1/channels/youtube:' + id;
 const endpoint = id => channel(id) + '/platforms/youtube';
 const codes = new Map();
@@ -81,7 +82,7 @@ async function youtube(req) {
     });
   }
   const authorization = req.headers.get('authorization');
-  const id = authorization === 'Bearer initial-' + limited ? limited : owner;
+  const id = [limited, noChat].find(key => authorization === 'Bearer initial-' + key) ?? owner;
   const route = req.method + ' ' + pathname;
   calls.push({ id, route });
   if (route === 'GET /channels') {
@@ -98,9 +99,12 @@ async function youtube(req) {
       ] } }, { status: 429, headers: { 'Retry-After': '120' } });
     }
     return Reply.json({ items: live ? [{
-      id: 'video', snippet: { title: 'Live fixture', channelId: owner, liveChatId: room },
+      id: 'video', snippet: { title: 'Live fixture', channelId: id, liveChatId: room },
       status: { lifeCycleStatus: 'live', privacyStatus: 'public' },
     }] : [] });
+  }
+  if (id === noChat && route === 'GET /liveChat/messages') {
+    return Reply.json({error:{errors:[{reason:'liveChatDisabled'}]}}, {status:403});
   }
   assert.equal(id, owner);
   if (route === 'POST /liveChat/messages') {
@@ -319,6 +323,19 @@ try {
   assert.equal(calls.length, before, 'no upstream requests while paused');
   if (outboundError) throw outboundError;
   console.log('Daily quota on a bot write suppressed subsequent commands, reads and profile refreshes.');
+
+  const chatOff = await signIn(noChat);
+  const app = await device(chatOff);
+  await json(endpoint(noChat) + '/on', chatOff, {});
+  const pausedChat = await eventually(async () => {
+    const {connections} = await json(channel(noChat) + '/checks', app);
+    return connections.find(c => c.platform === 'youtube' && c.state === 'paused');
+  }, 'Chat disabled should report a pause');
+  assert.equal(pausedChat.pauseScope, 'chat');
+  assert.ok(pausedChat.live && pausedChat.retryAt > Date.now());
+  assert.equal((await request(endpoint(noChat) + '/token', app)).status, 200);
+  if (outboundError) throw outboundError;
+  console.log('Disabled YouTube chat keeps the live broadcast accessible.');
 } finally {
   completeStream?.();
   await mf.dispose();
