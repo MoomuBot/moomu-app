@@ -259,23 +259,23 @@ impl ChannelDo {
         let channel = ask.channel;
         let platform = who.platform;
         Ok(match name {
-            "tip" => match (self.site()?, self.channel_login()?) {
+            "tip" => match (self.site()?, self.page_address()?) {
                 (Some(site), Some(login)) if self.tips_open()? => {
                     format!("Tip {channel} at {site}/tip/{login}")
                 }
                 _ => String::new(),
             },
-            "profile" => match (self.site()?, self.channel_login()?) {
+            "profile" => match (self.site()?, self.page_address()?) {
                 (Some(site), Some(login)) => format!("{channel} on Moomu: {site}/{login}"),
                 _ => String::new(),
             },
-            "chatstats" => match (self.site()?, self.channel_login()?) {
+            "chatstats" => match (self.site()?, self.page_address()?) {
                 (Some(site), Some(login)) => {
                     format!("Chat stats for {channel}: {site}/c/{login}")
                 }
                 _ => "Chat stats show up once the streamer opens their Moomu dashboard.".into(),
             },
-            "commands" => match (self.site()?, self.channel_login()?) {
+            "commands" => match (self.site()?, self.page_address()?) {
                 (Some(site), Some(login)) => {
                     format!("The commands for {channel} are at {site}/{login}/commands")
                 }

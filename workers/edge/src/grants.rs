@@ -149,7 +149,21 @@ impl ChannelDo {
             Token::Ok(t) => t,
             Token::No(p) => return Ok(Err(p)),
         };
-        if !fresh || twitch_api::validate(&self.env, &token).await.is_ok() {
+        if !fresh {
+            return Ok(Ok((token, expiry(self))));
+        }
+        self.twitch_auth_available()?;
+        if let Some(validated) =
+            self.twitch_auth_result(twitch_api::check_token(&self.env, &token).await)?
+        {
+            if validated.user_id != key.platform_user_id
+                || self.broadcaster_id().as_deref() != Some(&validated.user_id)
+                || validated.client_id != self.var("TWITCH_CLIENT_ID").unwrap_or_default()
+                || !enough(&validated.scopes)
+            {
+                self.forget_token(PURPOSE);
+                return Ok(Err(Permission::Missing));
+            }
             return Ok(Ok((token, expiry(self))));
         }
         self.forget_token(PURPOSE);
@@ -313,7 +327,37 @@ impl ChannelDo {
         missing: Permission,
         force: bool,
     ) -> Result<Token> {
+        let owner = (missing != Permission::BotMissing).then(|| key.platform_user_id.clone());
+        let result = self
+            .read_grant(cache, account, key, enough, missing, force)
+            .await?;
+        if let Some(id) = owner {
+            if self.broadcaster_id().as_deref() != Some(&id) {
+                self.forget_token(cache);
+                return Ok(Token::No(Permission::Missing));
+            }
+            if matches!(result, Token::Ok(_)) {
+                self.observe_twitch_grant(cache, None)?;
+            }
+        }
+        Ok(result)
+    }
+
+    async fn read_grant(
+        &self,
+        cache: &str,
+        account: &Stub,
+        key: Grant,
+        enough: impl Fn(&[String]) -> bool,
+        missing: Permission,
+        force: bool,
+    ) -> Result<Token> {
         let waited = crate::util::wait_turn(&self.refreshing, cache).await;
+        if self.refreshing.borrow().contains(cache) {
+            return Err(Error::RustError(
+                "Twitch sign-in refresh is still in progress".into(),
+            ));
+        }
         if waited && !force {
             if let Some(t) = self.cached_token(cache) {
                 return Ok(Token::Ok(t));
@@ -322,12 +366,25 @@ impl ChannelDo {
         let _turn = crate::util::Turn::take(&self.refreshing, cache);
         let now = Date::now().as_millis() as i64;
         let mut res = crate::auth::post(account, "/grant", &key).await?;
-        if res.status_code() != 200 {
+        if res.status_code() == 404 {
             return Ok(Token::No(missing));
+        }
+        if res.status_code() != 200 {
+            return Err(Error::RustError(
+                "Could not check Twitch permissions".into(),
+            ));
         }
         let grant: Grant = res.json().await?;
         if !enough(&grant.scopes) {
             return Ok(Token::No(missing));
+        }
+        // Twitch can revoke a grant before its stated expiry. Remember only a
+        // fingerprint of that sealed grant, so subsequent calls cannot serve
+        // the rejected token or repeatedly attempt to rotate it. A new grant
+        // is immediately eligible without another API probe.
+        let fingerprint = moomu_core::auth::hash_secret(&grant.refresh_token);
+        if missing != Permission::BotMissing && self.rejected_grant(cache, &fingerprint)? {
+            return Ok(Token::No(Permission::Expired));
         }
         let keys = crate::util::SealKeys::from_env(&self.env)?;
         // A minute of margin, so a call never starts with a token about to lapse.
@@ -345,16 +402,46 @@ impl ChannelDo {
         } else {
             Permission::Expired
         };
-        let Some(refresh) = keys.open(&grant.refresh_token) else {
-            return Ok(Token::No(expired));
+        let refused = || -> Result<Token> {
+            if expired == Permission::Expired
+                && self.broadcaster_id().as_deref() == Some(&key.platform_user_id)
+            {
+                self.observe_twitch_grant(cache, Some(fingerprint))?;
+            }
+            Ok(Token::No(expired))
         };
-        let Some(fresh) = twitch_api::refresh(&self.env, &refresh).await? else {
+        let Some(refresh) = keys.open(&grant.refresh_token) else {
+            if grant.refresh_token.is_empty() {
+                return refused();
+            }
+            return Err(Error::RustError(
+                "Could not read the saved Twitch grant".into(),
+            ));
+        };
+        let answer = if missing == Permission::BotMissing {
+            match twitch_api::refresh(&self.env, &refresh).await? {
+                twitch_api::AuthReply::Accepted(tokens) => Some(tokens),
+                twitch_api::AuthReply::Refused => None,
+                twitch_api::AuthReply::Unavailable(_) => {
+                    return Err(Error::RustError(
+                        "Twitch bot sign-in is temporarily unavailable".into(),
+                    ))
+                }
+            }
+        } else {
+            self.twitch_auth_available()?;
+            self.twitch_auth_result(twitch_api::refresh(&self.env, &refresh).await)?
+        };
+        let Some(fresh) = answer else {
             // Twitch refused. A request running at the same time may have just
             // swapped in a new pair, so look again before calling it revoked.
             if let Ok(mut again) = crate::auth::post(account, "/grant", &key).await {
                 if again.status_code() == 200 {
                     if let Ok(g) = again.json::<Grant>().await {
-                        if g.refresh_token != grant.refresh_token && g.expires_at > now + 60_000 {
+                        if g.refresh_token != grant.refresh_token
+                            && enough(&g.scopes)
+                            && g.expires_at > now + 60_000
+                        {
                             if let Some(token) = keys.open(&g.access_token) {
                                 self.tokens.borrow_mut().insert(
                                     cache.to_string(),
@@ -366,7 +453,7 @@ impl ChannelDo {
                     }
                 }
             }
-            return Ok(Token::No(expired));
+            return refused();
         };
         let expires_at = now + fresh.expires_in * 1000;
         let refresh_token = if fresh.refresh_token.is_empty() {
@@ -374,7 +461,7 @@ impl ChannelDo {
         } else {
             fresh.refresh_token
         };
-        crate::auth::post(
+        let saved = crate::auth::post(
             account,
             "/grant/save",
             &Grant {
@@ -386,6 +473,11 @@ impl ChannelDo {
             },
         )
         .await?;
+        if !(200..300).contains(&saved.status_code()) {
+            return Err(Error::RustError(
+                "Could not save the refreshed Twitch permission".into(),
+            ));
+        }
         self.tokens.borrow_mut().insert(
             cache.to_string(),
             (fresh.access_token.clone(), expires_at - 60_000),

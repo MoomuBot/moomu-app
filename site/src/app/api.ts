@@ -44,7 +44,10 @@ export type Role = 'owner' | 'editor' | 'moderator' | 'viewer';
 export interface Identity { platform: string; id: string; login: string; displayName: string; avatar: string; scopes: string[] }
 
 /** A channel this account can open: its own, or one it helps run. */
-export interface ChannelRef { key: string; role: Role; name: string; login: string; avatar: string }
+export interface ChannelRef { key: string; role: Role; name: string; login: string; avatar: string; profile?: PublicProfile }
+export interface PublicProfile { handle: string; name: string; about: string; revision: number; renameAt: number }
+export type ProfileUpdate = (key: string, profile: PublicProfile) => void;
+export const channelAddress = (channel: ChannelRef) => channel.profile ? '@' + channel.profile.handle : '';
 
 export interface Me { accountId: string; identities: Identity[]; channels: ChannelRef[] }
 

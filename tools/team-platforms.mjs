@@ -71,6 +71,17 @@ try {
   const kick = await signedIn('kick', '443');
   const twitch = await signedIn('twitch', '443');
   const youtube = await signedIn('youtube', 'UC' + 'A'.repeat(22));
+  const claim = async (owner,platform,platformUserId,expected) => {
+    const r = await dir.fetch('https://internal.invalid/platform/put', {
+      method:'POST', body:JSON.stringify({platform,platformUserId,channel:owner.key}),
+    });
+    assert.equal(r.status,expected);
+  };
+  await claim(twitch,'kick','443',409);
+  await claim(kick,'kick','501',409);
+  await claim(kick,'youtube','UC'+'B'.repeat(22),200);
+  await claim(twitch,'youtube','UC'+'B'.repeat(22),409);
+  await claim(kick,'youtube','UC'+'B'.repeat(22),200);
   for (const [owner, member] of [[kick, youtube], [youtube, twitch], [twitch, kick]]) {
     const { team, call } = owner;
     const { teamId } = member;
@@ -107,8 +118,54 @@ try {
   }
   console.log('Every provider can own or join teams. Exact ID lookup, role changes, revocation and owner checks passed.');
 
+  // Moomu names do not depend on the provider or hit a provider on read.
+  const endpoint = '/v1/account/profile';
+  async function profile(user) {
+    const channel = (await user.call('/v1/me')).channels.find(c => c.key === user.key);
+    assert.equal(channel.login, 'same-name');
+    assert.ok(channel.profile?.handle);
+    return channel.profile;
+  }
+  const names = await Promise.all([kick,twitch,youtube].map(profile));
+  assert.equal(new Set(names.map(p => p.handle)).size,3);
+  const previous = names[0].handle;
+  const changes = { revision:names[0].revision, channel:kick.key, handle:'Maple', name:'楓', about:'Quiet evenings' };
+  const saved = await kick.call(endpoint, changes);
+  assert.equal(saved.handle,'maple');
+  assert.ok(saved.renameAt > Date.now());
+  assert.deepEqual(await profile(kick), saved);
+  await kick.call(endpoint, changes, 409);
+  await kick.call(endpoint, { ...changes, handle:'another', revision:saved.revision },429);
+  await twitch.call(endpoint, { ...changes, channel:twitch.key, revision:names[1].revision },409);
+  await kick.call(endpoint, { ...changes, handle:'MoomuSupport', revision:saved.revision },400);
+  const read = async (path, status = 200) => {
+    const res = await fetch(base + '/v1/public/' + path);
+    assert.equal(res.status,status,path);
+    if (res.ok) return res.json();
+  };
+  for (const address of ['@MAPLE','%40Maple','@' + previous]) {
+    const p = await read(address + '/profile');
+    assert.equal(p.name,changes.name);
+    assert.equal(p.login,'@maple');
+    assert.equal(p.description,changes.about);
+    assert.equal((await read(address + '/tip')).key,kick.key);
+  }
+  for (const [i,owner] of [kick,twitch,youtube].entries()) {
+    assert.equal((await read('@' + names[i].handle + '/tip')).key,owner.key);
+    const route = '/v1/channels/' + encodeURIComponent(owner.key);
+    await owner.call(route + '/public-address', ['fake',300],404);
+    const snap = await owner.call(route + '/checks');
+    assert.ok(Array.isArray(snap.connections));
+    assert.equal(snap.hasActivity,false);
+    await owner.call(route + '/diagnostics');
+  }
+  await read('@missing/profile',404);
+  assert.equal((await fetch(base + endpoint,{method:'POST',headers:{ Origin:base }})).status,401);
+  console.log('Public profile, tip ownership, stable aliases and independent channel checks passed.');
+
   // A second login identity cannot replace existing memberships on sign-in.
   const grant = await kick.call(kick.team, { teamId: youtube.teamId, role:'viewer' });
+  await youtube.call(endpoint, { ...changes, revision:saved.revision },403);
   const legacyInvite = {
     channel: kick.key, platform: 'twitch', teamId: null,
     owner: { id: '443', login: 'same-name', name: 'Same Name', avatar: '' },
@@ -130,6 +187,9 @@ try {
   await internal(dir, 'forget', { accountId: youtube.accountId, channels: [youtube.key] });
   const recreated = await signedIn('youtube', youtube.key.split(':')[1]);
   assert.notEqual(recreated.teamId, youtube.teamId);
+  await read('@' + names[2].handle + '/tip',404);
+  const replacement = await profile(recreated);
+  await recreated.call(endpoint,{revision:replacement.revision, name:replacement.name, about:replacement.about, channel:recreated.key, handle:names[2].handle},409);
   await kick.call(kick.team, { teamId: youtube.teamId, role: 'editor' }, 404);
   assert.equal(await recreated.role(kick.key), undefined);
   console.log('Linked sign-ins preserved memberships. Deletion invalidated the old team ID.');

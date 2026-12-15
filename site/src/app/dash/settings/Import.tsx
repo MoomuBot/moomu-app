@@ -1,70 +1,56 @@
-// Settings > Import: move to moomu from StreamElements (with its JWT, used once
-// and not kept), Nightbot or Fossabot (public command lists, so just the
-// channel name), or any bot that exports CSV files, read here in the browser.
-import { type ChangeEvent, useRef, useState } from 'react';
+import { type ChangeEvent, type ComponentProps, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, Download, FileUp } from 'lucide-react';
+import type { Platform } from '@/app/api';
+import { A, go, useQuery } from '@/app/router';
+import { Notice } from '@/app/ui/notice';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
-import { useToast } from '@/app/toasts';
-import { cn } from '@/lib/utils';
+import type { BotCounter, BotTimer } from '../commands/types';
 import { useChannel } from '../channel';
+import { Choice, useView } from '../kit';
 import { Section } from '../page';
+import type { PlatformView } from '../pages/Platforms';
+import { commandTemplate, readExports, type Found, type ImportedCommand, type Parsed, type Skipped } from './importFiles';
+import './import.css';
 
 type Service = 'streamelements' | 'streamlabs' | 'nightbot' | 'fossabot' | 'other';
-type Level = 'everyone' | 'subscriber' | 'vip' | 'moderator' | 'broadcaster';
-interface Found {
-  commands: { name: string; reply: string; level: Level; cooldown: number; userCooldown: number; aliases: string[]; enabled: boolean }[];
-  points: { login: string; n: number }[];
-  watchtime: { login: string; n: number }[];
-  tips: { name: string; amount: number; at: number }[];
-}
-interface Skipped { what: string; why: string }
-interface OtherResult { commands: number; points: number; watchtime: number; tips: number; skipped: Skipped[] }
+type Busy = { busy: boolean; setBusy: (busy: boolean) => void };
+interface OtherResult { commands: number; points: number; watchtime: number; tips: number; skipped: Skipped[]; prepared?: ImportedCommand[] }
 interface SeResult { counters: number; rewards: number; loyalty: boolean; chatMessages: number; commands: number; timers: number; points: number; watchtime: number; streams: number; activities: number; skipped: Skipped[] }
 
-const SERVICES: { id: Service; name: string; how: string }[] = [
-  { id: 'streamelements', name: 'StreamElements', how: 'Commands, timers, counters, points, the store, chat stats and past streams.' },
-  { id: 'streamlabs', name: 'Streamlabs', how: 'Past tips, points, watch time and commands, from files you download.' },
-  { id: 'nightbot', name: 'Nightbot', how: 'Every command. Just your channel name.' },
-  { id: 'fossabot', name: 'Fossabot', how: 'Every custom command. Just your channel name.' },
-  { id: 'other', name: 'Another bot', how: 'Anything it can save as a CSV file.' },
+const services: { id: Service; name: string; how: string }[] = [
+  { id: 'other', name: 'CSV or JSON file', how: 'Move commands from another bot. CSV files can also include points, watch time and past tips.' },
+  { id: 'streamelements', name: 'StreamElements', how: 'Connect once with a private token to import commands, timers, loyalty settings and stream history.' },
+  { id: 'streamlabs', name: 'Streamlabs', how: 'Use files from Streamlabs for tip history, points, watch time and commands. Recreate Cloudbot timers in Commands.' },
+  { id: 'nightbot', name: 'Nightbot', how: 'Review public commands by channel name. Timers, filters and song requests stay in Nightbot.' },
+  { id: 'fossabot', name: 'Fossabot', how: 'Review public commands by channel name. Cooldowns, timers and counters stay in Fossabot.' },
 ];
 
-const LEFT: Record<Exclude<Service, 'streamelements'>, string> = {
-  streamlabs: 'Streamlabs doesn’t let other apps read Cloudbot, and Cloudbot timers have no export, so add those by hand in Commands. Alerts and overlays stay with Streamlabs.',
-  nightbot: 'Timers, spam filters and song requests stay behind, since Nightbot only shows them after you sign in there.',
-  fossabot: 'Cooldowns, timers and counters stay behind, since Fossabot leaves them out of its public list.',
-  other: 'Most bots, like Moobot and Wizebot, can’t be read by other apps. If yours has no export, add commands by hand in Commands.',
-};
-
-const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
-const joined = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+const plural = (n: number, one: string) => n.toLocaleString() + ' ' + one + (n === 1 ? '' : 's');
+const joined = (parts: string[]) => parts.length < 2 ? parts.join('') : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+const counts = ({ commands, points, watchtime, tips }: Pick<OtherResult, 'commands' | 'points' | 'watchtime' | 'tips'>) => [
+  commands ? plural(commands, 'command') : '', points ? 'points for ' + plural(points, 'viewer') : '',
+  watchtime ? 'watch time for ' + plural(watchtime, 'viewer') : '', tips ? plural(tips, 'past tip') : '',
+].filter(Boolean);
 
 export function Import() {
-  const [service, setService] = useState<Service>(() => {
-    const from = new URLSearchParams(location.search).get('from');
-    return SERVICES.find(s => s.id === from)?.id ?? 'streamelements';
-  });
-  return (
-    <>
-      <Section title="Moving from" lead="Import as often as you like. Commands moomu already has are left alone, and viewers keep whichever balance is higher, so nothing doubles.">
-        <div role="radiogroup" aria-label="Moving from" className="grid gap-2 sm:grid-cols-2">
-          {SERVICES.map((s) => {
-            const on = s.id === service;
-            return (
-              <button key={s.id} type="button" role="radio" aria-checked={on} onClick={() => setService(s.id)}
-                className={cn('flex min-h-11 flex-col items-start gap-1 rounded-3xl p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                  on ? 'bg-foreground text-background' : 'bg-mist hover:bg-muted dark:bg-muted dark:hover:bg-border')}>
-                <span className="font-semibold">{s.name}</span>
-                <span className={cn('text-sm leading-5', on ? 'opacity-80' : 'text-muted-foreground')}>{s.how}</span>
-              </button>
-            );
-          })}
-        </div>
-      </Section>
-      {service === 'streamelements' ? <FromSe /> : <FromOther key={service} service={service} />}
-    </>
-  );
+  const query = useQuery();
+  const from = query.get('from');
+  const setup = query.get('return') === 'setup';
+  const [busy, setBusy] = useState(false);
+  const service = services.find(s => s.id === from) ?? services[0];
+  return <div className="import-tool">
+    <Section title="Source" actions={setup && !busy && <A className="flex items-center gap-1 py-2 font-medium text-brand-ink" href="/app/setup?step=chat"><ArrowLeft size={15}/>Back to setup</A>}>
+      <Choice label="Import from" disabled={busy} value={service.id} className="w-full max-w-sm"
+        onChange={s => go('/app/settings?section=import&from=' + s + (setup ? '&return=setup' : ''), { replace: true })}
+        options={services.map(s => ({ value: s.id, label: s.name }))}/>
+      <p>{service.how}</p>
+    </Section>
+    {service.id === 'streamelements'
+      ? <FromSe busy={busy} setBusy={setBusy}/>
+      : <FromOther key={service.id} service={service.id} busy={busy} setBusy={setBusy}/>}
+  </div>;
 }
 
 /* -------------------------------------------------------- StreamElements */
@@ -72,259 +58,320 @@ export function Import() {
 const SE_PARTS = {
   commands: ['Commands', 'Replies and cooldowns'],
   timers: ['Timers', 'Messages posted on a schedule'],
-  counters: ['Counters', 'Deaths, wins and the rest, at their current numbers'],
-  loyalty: ['Points settings', 'The name, earning rate and bonuses'],
-  points: ['Points balances', 'Each viewer keeps the higher balance'],
-  watchtime: ['Watch time', 'How long each viewer has watched'],
-  store: ['Store items', 'Cost, stock and cooldown'],
-  chatstats: ['Chat stats', 'Replaces moomu’s own count, since both counted the same chat'],
-  history: ['Past streams', 'Shown on Overview and in Activity'],
+  counters: ['Counters', 'Adds new counters at their current values'],
+  loyalty: ['Points settings', 'Replaces the name, earning rate and bonuses'],
+  points: ['Points balances', 'Matches up to 1,000 Twitch logins and keeps the higher balance'],
+  watchtime: ['Watch time', 'Matches up to 1,000 Twitch logins and keeps the longer time'],
+  store: ['Store items', 'Adds rewards with their costs, stock and cooldowns'],
+  chatstats: ['Chat stats', 'Replaces the channel’s chat totals'],
+  history: ['Past streams', 'Adds past streams and activity to this channel'],
 } as const;
 type SePart = keyof typeof SE_PARTS;
 
-function FromSe() {
+interface SePreview extends SeResult {
+  review: string;
+  proposal: { source: string; botEnabled: boolean; commands: ImportedCommand[]; timers: BotTimer[]; counters: BotCounter[] };
+}
+const sections = Object.keys(SE_PARTS) as SePart[];
+
+// Long selections can leave the viewport halfway down the new review.
+function ImportStep(props: ComponentProps<typeof Section>) {
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = group.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    const { top } = node.getBoundingClientRect();
+    if (top < 64 || top > window.innerHeight - 180) node.scrollIntoView({ block: 'start' });
+  }, []);
+  return <div ref={group} tabIndex={-1} role="group" aria-label={props.title} className="scroll-mt-20 outline-none">
+    <Section {...props}/>
+  </div>;
+}
+
+function CommandDetails({ command: c }: { command: ImportedCommand }) {
+  return <span>
+    <b>!{c.name}</b> {c.aliases.map(a => '!' + a).join(' ')}
+    <small>{[c.enabled ? 'Enabled' : 'Disabled', c.level, c.cooldown ? c.cooldown + 's cooldown' : '', c.userCooldown ? c.userCooldown + 's per viewer' : ''].filter(Boolean).join(' · ')}</small>
+    <span className="block whitespace-pre-wrap">{c.reply}</span>
+  </span>;
+}
+
+function FromSe({ busy, setBusy }: Busy) {
   const { api } = useChannel();
-  const showToast = useToast();
   const [token, setToken] = useState('');
-  const [pick, setPick] = useState<Record<SePart, boolean>>(() => Object.fromEntries(Object.keys(SE_PARTS).map((k) => [k, true])) as Record<SePart, boolean>);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<SeResult | null>(null);
-  const run = async () => {
+  const [pick, setPick] = useState(() => Object.fromEntries(sections.map(k => [k, k === 'commands'])) as Record<SePart, boolean>);
+  const [preview, setPreview] = useState<SePreview>();
+  const [done, setDone] = useState<SeResult>();
+  const [error, setError] = useState('');
+  const canReview = !!token.trim() && Object.values(pick).some(Boolean);
+  const review = async () => {
+    if (busy || !canReview) return;
     setBusy(true);
+    setDone(undefined);
+    setError('');
     try {
-      setDone(await api.post<SeResult>('import/streamelements', { token: token.trim(), ...pick }));
-      setToken('');
-      showToast({ title: 'Brought over from StreamElements', status: 'success' });
-    } catch (x) {
-      showToast({ title: 'The import didn’t finish', description: (x as Error).message, status: 'error' });
-    } finally {
-      setBusy(false);
-    }
+      // Older servers must reject this URL. Never fall back to a write.
+      const result = await api.post<SePreview>('import/streamelements/preview', { token: token.trim(), ...pick });
+      if (!result?.proposal || !result.review) throw new Error('The review couldn’t be loaded. Please refresh and try again.');
+      setPreview(result);
+    } catch (x) { setError((x as Error).message); }
+    finally { setBusy(false); }
   };
-  return (
-    <>
-      <Section title="What to bring over">
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {(Object.keys(SE_PARTS) as SePart[]).map((k) => (
-            <li key={k} className="flex items-start justify-between gap-4 rounded-2xl bg-mist p-4 dark:bg-muted">
-              <div>
-                <p className="font-medium">{SE_PARTS[k][0]}</p>
-                <p className="text-sm leading-5 text-muted-foreground">{SE_PARTS[k][1]}</p>
-              </div>
-              <Switch checked={pick[k]} ariaLabel={SE_PARTS[k][0]} onCheckedChange={(v) => setPick({ ...pick, [k]: v })} />
-            </li>
-          ))}
-        </ul>
-      </Section>
-      <Section title="Your StreamElements token" lead="In StreamElements, open Account, then Channels, then Show secrets, and copy the JWT token. moomu uses it for this import and doesn’t keep it.">
-        <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-          <Input label="JWT token" type="password" autoComplete="off" spellCheck={false} placeholder="Paste it here" value={token} onChange={setToken}
-            className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }} />
-          <Button type="submit" variant="primary" className="min-h-11" disabled={busy || !token.trim() || !Object.values(pick).some(Boolean)}>{busy ? 'Bringing it over' : 'Import'}</Button>
-        </form>
-      </Section>
-      {done && (
-        <Done lines={[
-          plural(done.commands, 'command'), plural(done.timers, 'timer'), plural(done.counters, 'counter'), plural(done.rewards, 'store item'),
-          ...(done.chatMessages ? [`${done.chatMessages.toLocaleString()} chat messages`] : []), ...(done.loyalty ? ['your points settings'] : []),
-          `points for ${plural(done.points, 'viewer')}`, `watch time for ${plural(done.watchtime, 'viewer')}`, plural(done.streams, 'past stream'), plural(done.activities, 'past alert'),
-        ]} note="Commands with a name moomu already uses were left alone. StreamElements doesn’t keep viewer counts or chat per stream, so past streams show a dash there." skipped={done.skipped} />
-      )}
-    </>
-  );
+  const apply = async () => {
+    if (busy || !preview?.review) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.post<SeResult>('import/streamelements', { token: token.trim(), ...pick, review: preview.review });
+      setDone(result);
+      setToken('');
+    } catch (x) { setError((x as Error).message + ' Review the latest changes before retrying.'); }
+    finally { setPreview(undefined); setBusy(false); }
+  };
+  if (preview) {
+    const { source, botEnabled, commands, timers, counters } = preview.proposal;
+    const later = sections.filter(k => pick[k] && k !== 'commands' && k !== 'timers' && k !== 'counters');
+    const additions = commands.length + timers.length + counters.length;
+    return <ImportStep title={'Review import from ' + source} actions={<Button variant="ghost" disabled={busy} onClick={() => setPreview(undefined)}>Change selection</Button>}>
+      {additions > 0 && <p>Only these bot items will be added. Existing items stay as they are. {botEnabled ? 'Enabled items can run as soon as you confirm.' : 'The bot will stay off.'}</p>}
+      {commands.length > 0 && <div className="import-preview">
+        <h3>{plural(commands.length, 'command')}</h3>
+        <ul>{commands.map(c => <li key={c.name}><CommandDetails command={c}/></li>)}</ul>
+      </div>}
+      {counters.length > 0 && <div className="import-preview">
+        <h3>{plural(counters.length, 'counter')}</h3>
+        <ul>{counters.map(c => <li key={c.name}><b>!{c.name}</b> · {c.label}
+          <small>{c.enabled ? 'Enabled' : 'Disabled'} · Starts at {c.value.toLocaleString()}</small>
+        </li>)}</ul>
+      </div>}
+      {timers.length > 0 && <div className="import-preview">
+        <h3>{plural(timers.length, 'timer')}</h3>
+        <ul>{timers.map(t => <li key={t.id}>
+          <b>{t.name}</b>
+          <small>{t.enabled ? 'Enabled' : 'Disabled'} · Every {plural(t.interval, 'minute')} · {t.lines ? 'After ' + plural(t.lines, 'chat message') : 'No chat minimum'}{t.liveOnly && ' · Live only'}</small>
+          <span className="block whitespace-pre-wrap">{t.message}</span>
+        </li>)}</ul>
+      </div>}
+      <Skips items={preview.skipped}/>
+      {later.length > 0 && <div className="import-preview">
+        <h3>Processed on confirmation</h3>
+        <p>These sections will be read and applied when you confirm. Individual records haven’t been checked yet.</p>
+        <ul>{later.map(k => <li key={k}>
+          <b>{SE_PARTS[k][0]}</b>
+          <p>{SE_PARTS[k][1]}</p>
+        </li>)}</ul>
+      </div>}
+      {additions || later.length ? <Button className="self-start" disabled={busy} onClick={() => void apply()}>{busy ? 'Importing…' : 'Confirm import'}</Button>
+        : <p role="status">Nothing new to import.</p>}
+    </ImportStep>;
+  }
+  return <>
+    {done && <Done lines={[
+      done.commands ? plural(done.commands,'command') : '', done.timers ? plural(done.timers,'timer') : '',
+      done.counters ? plural(done.counters,'counter') : '', done.rewards ? plural(done.rewards,'store item') : '',
+      done.chatMessages ? plural(done.chatMessages,'chat message') : '', done.loyalty ? 'your points settings' : '',
+      done.points ? 'points for ' + plural(done.points,'viewer') : '', done.watchtime ? 'watch time for ' + plural(done.watchtime,'viewer') : '',
+      done.streams ? plural(done.streams,'past stream') : '', done.activities ? plural(done.activities,'past alert') : '',
+    ]} skipped={done.skipped}/>}
+    <Section title="What to bring over" lead="Review new bot items before importing. History, rewards and points settings are processed only after you confirm.">
+      <ul className="divide-y divide-border">
+        {sections.map(k => <li key={k} className="flex items-center justify-between gap-4 py-3">
+          <div>
+            <p className="font-medium">{SE_PARTS[k][0]}</p>
+            <p className="text-sm leading-5 text-muted-foreground">{SE_PARTS[k][1]}</p>
+          </div>
+          <Switch disabled={busy} checked={pick[k]} ariaLabel={SE_PARTS[k][0]} onCheckedChange={v => setPick({ ...pick, [k]: v })}/>
+        </li>)}
+      </ul>
+    </Section>
+    <Section title="Your StreamElements token" lead="In StreamElements, open Account, then Channels and Show secrets. Copy the JWT token. Moomu uses it for review and confirmation without saving it.">
+      <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={e => { e.preventDefault(); void review(); }}>
+        <Input disabled={busy} label="JWT token" type="password" autoComplete="off" spellCheck={false} placeholder="Paste it here" value={token} onChange={setToken}
+          className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }}/>
+        <Button type="submit" disabled={busy || !canReview}>{busy ? 'Checking…' : 'Review import'}</Button>
+      </form>
+      {error && <Notice tone="error">{error}</Notice>}
+    </Section>
+  </>;
+}
+
+function Skips({ items }: {items: Skipped[]}) {
+  const [limit, setLimit] = useState(12);
+  if (!items.length) return null;
+  return <details className="import-skips">
+    <summary>Skipped · {items.length.toLocaleString()}</summary>
+    <ul>
+      {items.slice(0, limit).map((s,i) => <li key={i}><b>{s.what}</b><p>{s.why}</p></li>)}
+    </ul>
+    {items.length > limit && <Button variant="ghost" onClick={() => setLimit(limit + 50)}>Show more</Button>}
+  </details>;
 }
 
 function Done({ lines, note, skipped }: { lines: string[]; note?: string; skipped: Skipped[] }) {
   const text = joined(lines.filter(Boolean)) || 'Nothing new';
-  return (
-    <Section title="Brought over">
-      <div aria-live="polite" className="flex flex-col gap-2 rounded-3xl bg-mist p-4 dark:bg-muted">
-        <p className="font-semibold">{text[0].toUpperCase() + text.slice(1)}.</p>
-        {note && <p className="text-sm leading-5 text-muted-foreground">{note}</p>}
-      </div>
-      {skipped.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {skipped.map((s, i) => <li key={i} className="rounded-2xl bg-mist p-4 dark:bg-muted"><p className="font-medium">{s.what}</p><p className="text-sm text-muted-foreground">{s.why}</p></li>)}
-        </ul>
-      )}
-    </Section>
-  );
+  return <ImportStep title="Import complete">
+    <div role="status">
+      <p className="font-medium">{text[0].toUpperCase() + text.slice(1)}.</p>
+      {note && <p className="text-sm text-muted-foreground">{note}</p>}
+    </div>
+    <Skips items={skipped}/>
+    <A className="flex items-center gap-1 text-sm font-semibold" href="/app/commands">Open Commands <ArrowUpRight size={14}/></A>
+  </ImportStep>;
 }
 
-/* ------------------------------------------------------------- Others */
+function ViewerPicker({ value, choose, busy }: { value: Platform | ''; choose: (platform: Platform | '') => void; busy: boolean }) {
+  const { view, error, reload } = useView<PlatformView[]>('platforms');
+  const linked = view?.filter(p => p.account).sort((a,b) => a.label.localeCompare(b.label));
+  return <div className="import-viewers">
+    <label htmlFor="import-platform">Where do these viewers watch?</label>
+    <select id="import-platform" value={value} onChange={e => choose(e.target.value as Platform | '')} disabled={!linked?.length || busy}>
+      <option value="">Choose a linked platform</option>
+      {linked?.map(p => <option value={p.platform} key={p.platform}>{p.label} · {p.account?.name}</option>)}
+    </select>
+    {error && <Notice tone="error">{error} <button type="button" className="underline" onClick={() => void reload()}>Try again</button></Notice>}
+    {linked && !linked.length && <A className="underline" href="/app/platforms">Connect a platform</A>}
+    <p>Import one platform at a time. Kick and YouTube need a userId column with each viewer’s platform ID. Twitch matches viewers by login.</p>
+  </div>;
+}
 
-function FromOther({ service }: { service: Exclude<Service, 'streamelements'> }) {
+function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'streamelements'> } & Busy) {
   const { api, channel } = useChannel();
-  const showToast = useToast();
-  const name = SERVICES.find((s) => s.id === service)!.name;
+  const name = services.find(s => s.id === service)!.name;
   const byName = service === 'nightbot' || service === 'fossabot';
   const [login, setLogin] = useState(channel.login);
-  const [files, setFiles] = useState<{ name: string; found: Found }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<OtherResult | null>(null);
+  const [files, setFiles] = useState<Parsed>();
+  const [platform, setPlatform] = useState<Platform | ''>('');
+  const [preview, setPreview] = useState<OtherResult>();
+  const [selected, setSelected] = useState(new Set<string>());
+  const [done, setDone] = useState<OtherResult>();
+  const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
-
-  const all: Found = {
-    commands: files.flatMap((f) => f.found.commands), points: files.flatMap((f) => f.found.points),
-    watchtime: files.flatMap((f) => f.found.watchtime), tips: files.flatMap((f) => f.found.tips),
-  };
-  const nothing = (f: Found) => !(f.commands.length || f.points.length || f.watchtime.length || f.tips.length);
+  const data = files?.data;
+  const commands = preview?.prepared ?? [];
+  const history = { points: data?.points ?? [], watchtime: data?.watchtime ?? [], tips: data?.tips ?? [] };
+  const hasViewers = !!(history.points.length || history.watchtime.length);
+  const hasHistory = hasViewers || history.tips.length > 0;
+  const totals = (n: number) => joined(counts({ commands: n, points: history.points.length, watchtime: history.watchtime.length, tips: history.tips.length }));
+  const valid = byName ? !!login.trim() : !!(data?.commands.length || hasHistory) && (!hasViewers || !!platform);
+  const reset = () => { setError(''); setDone(undefined); setPreview(undefined); };
 
   const choose = async (e: ChangeEvent<HTMLInputElement>) => {
     const list = Array.from(e.target.files ?? []);
     e.target.value = '';
-    const read = await Promise.all(list.map(async (f) => ({ name: f.name, found: readRows(csv(await f.text())) })));
-    const bad = read.filter((r) => nothing(r.found));
-    if (bad.length) showToast({ title: `Nothing moomu knows in ${bad.map((b) => b.name).join(', ')}`, description: 'It looks for columns like Username and Points, Command and Response, or Name, Amount and Date.', status: 'error' });
-    setFiles((was) => [...was.filter((w) => !read.some((r) => r.name === w.name)), ...read.filter((r) => !nothing(r.found))]);
-    setDone(null);
-  };
-
-  const run = async () => {
+    if (!list.length) return;
     setBusy(true);
+    reset();
+    setFiles(undefined);
+    setPlatform('');
     try {
-      const body = byName
-        ? { source: service, label: name, login: login.trim(), commands: [], points: [], watchtime: [], tips: [] }
-        : { source: 'file', label: name, login: '', ...all };
-      setDone(await api.post<OtherResult>('import/other', body));
-      setFiles([]);
-      showToast({ title: `Brought over from ${name}`, status: 'success' });
-    } catch (x) {
-      showToast({ title: 'The import didn’t finish', description: (x as Error).message, status: 'error' });
-    } finally {
-      setBusy(false);
-    }
+      if (list.length > 20 || list.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024) throw new Error('Choose up to 20 files totaling 5 MB or less.');
+      const decoded = await Promise.all(list.map(async file => ({
+        name: file.name, text: new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()),
+      })));
+      setFiles(readExports(decoded));
+    } catch (e) {
+      setError(e instanceof TypeError ? 'Save these files as UTF-8 and try again.' : (e as Error).message);
+    } finally { setBusy(false); }
   };
 
-  const counts = (f: { commands: number; points: number; watchtime: number; tips: number }) => [
-    f.commands ? plural(f.commands, 'command') : '', f.points ? `points for ${plural(f.points, 'viewer')}` : '',
-    f.watchtime ? `watch time for ${plural(f.watchtime, 'viewer')}` : '', f.tips ? plural(f.tips, 'past tip') : '',
-  ];
-  const foundText = joined(counts({ commands: all.commands.length, points: all.points.length, watchtime: all.watchtime.length, tips: all.tips.length }).filter(Boolean));
-
-  return (
-    <>
-      <p className="max-w-[60ch] text-sm leading-6 text-muted-foreground">{LEFT[service]}</p>
-      {byName ? (
-        <Section title={`Your channel on ${name}`} lead="Usually the same as your channel name.">
-          <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-            <Input label="Channel name" autoComplete="off" spellCheck={false} value={login} onChange={setLogin} className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />
-            <Button type="submit" variant="primary" className="min-h-11" disabled={busy || !login.trim()}>{busy ? 'Bringing it over' : 'Import commands'}</Button>
-          </form>
-        </Section>
-      ) : (
-        <Section title="Your exported files" lead={service === 'streamlabs'
-          ? 'Download tip history as CSV from your Streamlabs dashboard, and save points and watch time from Streamlabs Chatbot as CSV. moomu reads the files here and sends only the rows it found.'
-          : 'Save each export as CSV. moomu reads the files here and sends only the rows it found.'}>
-          <div className="flex flex-col gap-4 rounded-3xl bg-mist p-4 dark:bg-muted sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">{files.length ? `Found ${foundText}` : 'No files yet'}</p>
-              <p className="truncate text-sm text-muted-foreground">{files.length ? files.map((f) => f.name).join(', ') : 'CSV files with a header row. Pick several at once.'}</p>
-            </div>
-            <input ref={input} className="sr-only" type="file" accept=".csv,.tsv,.txt,text/csv" multiple tabIndex={-1} aria-hidden onChange={(e) => void choose(e)} />
-            <div className="flex gap-2">
-              <Button variant="secondary" className="min-h-11" onClick={() => input.current?.click()}>Choose files</Button>
-              <Button variant="primary" className="min-h-11" disabled={busy || nothing(all)} onClick={() => void run()}>{busy ? 'Bringing it over' : 'Import'}</Button>
-            </div>
-          </div>
-        </Section>
-      )}
-      {done && <Done lines={counts(done)} note={done.tips > 0 ? 'Past tips show on Overview, with the amounts from the file.' : undefined} skipped={done.skipped} />}
-    </>
-  );
-}
-
-/* --------------------------------------------------------- Reading CSV */
-
-/** Rows of a CSV or TSV file, with quotes, picking the separator from the first line. */
-function csv(text: string): string[][] {
-  const first = text.split(/\r?\n/, 1)[0] ?? '';
-  const sep = [',', ';', '\t'].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a), ',');
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  const end = () => { row.push(cell); cell = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; };
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c;
-    } else if (c === '"' && cell === '') quoted = true;
-    else if (c === sep) { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; end(); }
-    else cell += c;
-  }
-  end();
-  return rows;
-}
-
-const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, '');
-function column(head: string[], names: string[]) {
-  const k = head.map(norm);
-  for (const n of names) { const i = k.indexOf(n); if (i >= 0) return i; }
-  for (const n of names) { const i = k.findIndex((h) => h.includes(n)); if (i >= 0) return i; }
-  return -1;
-}
-const amountOf = (s = '') => { const n = parseFloat(s.replace(/[^0-9.,-]/g, '').replace(/,(?=\d{3}\b)/g, '').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
-const timeOf = (s = '') => { const t = s.trim(); if (/^\d{9,13}$/.test(t)) { const n = Number(t); return n < 1e12 ? n * 1000 : n; } const ms = Date.parse(t); return Number.isFinite(ms) ? ms : NaN; };
-const levelOf = (s = ''): Level => {
-  const t = s.toLowerCase();
-  if (/owner|broadcaster|streamer|editor/.test(t)) return 'broadcaster';
-  if (t.includes('mod')) return 'moderator';
-  if (t.includes('vip')) return 'vip';
-  if (/sub|regular/.test(t)) return 'subscriber';
-  return 'everyone';
-};
-
-/** What a file holds, worked out from its column names. */
-function readRows(rows: string[][]): Found {
-  const out: Found = { commands: [], points: [], watchtime: [], tips: [] };
-  const [head, ...body] = rows;
-  if (!head) return out;
-  const who = column(head, ['username', 'login', 'user', 'viewer', 'donorname', 'donor', 'from', 'displayname', 'name']);
-  const amount = column(head, ['amount', 'donationamount', 'tipamount', 'total']);
-  const date = column(head, ['createdat', 'date', 'datetime', 'timestamp', 'time', 'created']);
-  const trigger = column(head, ['command', 'trigger', 'cmd']);
-  const reply = column(head, ['response', 'reply', 'output', 'message', 'text']);
-  const points = column(head, ['points', 'balance', 'loyalty', 'pts', 'currency']);
-  const hours = column(head, ['hours', 'watchhours', 'hourswatched']);
-  const minutes = column(head, ['minutes', 'watchtime', 'watchminutes']);
-  if (amount >= 0 && date >= 0) {
-    for (const r of body) {
-      const a = amountOf(r[amount]);
-      const at = timeOf(r[date]);
-      if (a > 0 && at > 0) out.tips.push({ name: who >= 0 ? (r[who] ?? '').trim() : '', amount: Math.round(a * 100) / 100, at });
-    }
-    return out;
-  }
-  const nameCol = trigger >= 0 ? trigger : reply >= 0 && points < 0 ? who : -1;
-  if (nameCol >= 0 && reply >= 0) {
-    const perm = column(head, ['permission', 'userlevel', 'level', 'access', 'role']);
-    const cd = column(head, ['cooldown', 'globalcooldown']);
-    const ucd = column(head, ['usercooldown']);
-    const alias = column(head, ['aliases', 'alias']);
-    for (const r of body) {
-      const n = (r[nameCol] ?? '').trim().replace(/^!/, '');
-      const text = (r[reply] ?? '').trim();
-      if (!n || !text) continue;
-      out.commands.push({
-        name: n, reply: text, level: levelOf(perm >= 0 ? r[perm] : ''),
-        cooldown: Math.max(0, Math.round(amountOf(cd >= 0 ? r[cd] : '0') || 0)),
-        userCooldown: Math.max(0, Math.round(amountOf(ucd >= 0 ? r[ucd] : '0') || 0)),
-        aliases: alias >= 0 ? (r[alias] ?? '').split(/[\s,|]+/).map((a) => a.replace(/^!/, '')).filter(Boolean) : [],
-        enabled: true,
+  const review = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    reset();
+    try {
+      const result = await api.post<OtherResult>('import/other', {
+        source: 'preview', preview: byName ? service : 'file', login: byName ? login.trim() : '', ...data,
+        viewerPlatform: platform || undefined,
       });
-    }
-    return out;
-  }
-  if (who < 0) return out;
-  for (const r of body) {
-    const login = (r[who] ?? '').trim().replace(/^@/, '').toLowerCase();
-    if (!/^[a-z0-9_]{1,25}$/.test(login)) continue;
-    const p = points >= 0 ? amountOf(r[points]) : NaN;
-    if (p > 0) out.points.push({ login, n: Math.round(p) });
-    const m = minutes >= 0 ? amountOf(r[minutes]) : hours >= 0 ? amountOf(r[hours]) * 60 : NaN;
-    if (m > 0) out.watchtime.push({ login, n: Math.round(m) });
-  }
-  return out;
+      setPreview(result);
+      setSelected(new Set(result.prepared?.map(c => c.name)));
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const apply = async () => {
+    if (!preview || busy || (!selected.size && !hasHistory)) return;
+    setBusy(true);
+    setError('');
+    try {
+      // Commit only what was shown, even if the public list changed meanwhile.
+      const result = await api.post<OtherResult>('import/other', {
+        source: 'apply', label: service === 'other' ? 'file' : name,
+        commands: commands.filter(c => selected.has(c.name)), ...history, viewerPlatform: platform || undefined,
+      });
+      setDone({ ...result, skipped: [...(files?.skipped ?? []), ...preview.skipped, ...result.skipped] });
+      setFiles(undefined);
+      setPreview(undefined);
+      setPlatform('');
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  return <>
+    {done && <Done lines={counts(done)} skipped={done.skipped}/>}
+    {!preview && (byName
+      ? <Section title={'Your channel on ' + name}>
+        <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={e => { e.preventDefault(); void review(); }}>
+          <Input label="Channel name" disabled={busy} autoComplete="off" spellCheck={false} value={login} onChange={s => { reset(); setLogin(s); }} className="min-w-0 flex-1"/>
+          <Button type="submit" disabled={!valid || busy}>{busy ? 'Checking…' : 'Review commands'}</Button>
+        </form>
+      </Section>
+      : <Section title="Your exported files">
+        <div className="import-file">
+          <input ref={input} type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" multiple hidden onChange={e => void choose(e)}/>
+          <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}><FileUp size={16}/> {files ? 'Change files' : 'Choose files'}</Button>
+          <a download="moomu-commands.csv" href={'data:text/csv;charset=utf-8,' + encodeURIComponent(commandTemplate)}><Download size={15}/> CSV template</a>
+        </div>
+        {files ? <>
+          <div role="status">
+            <strong>{totals(data?.commands.length ?? 0) || 'No supported rows found'}</strong>
+            <p>{files.names.join(', ')}</p>
+          </div>
+          <Skips items={files.skipped}/>
+          {hasViewers && <ViewerPicker value={platform} choose={p => { reset(); setPlatform(p); }} busy={busy}/>}
+          <p>Only the mapped fields go to moomu for review. Nothing changes until you confirm.</p>
+          <Button className="self-start" disabled={!valid || busy} onClick={() => void review()}>{busy ? 'Checking…' : 'Review import'}</Button>
+        </> : <p>Use UTF-8 files with up to 5,000 rows and 5 MB in total.</p>}
+        <details>
+          <summary>Supported columns and formats</summary>
+          <p>Commands need a name and a reply. Add aliases, level, enabled, cooldown and userCooldown to preserve your settings. Cooldowns are in seconds. Missing permissions default to everyone and missing enabled flags default to on.</p>
+          <p>JSON files can contain an array of commands or an object with a commands array. CSV and TSV files need a header row.</p>
+          <p>For viewer history use login, userId, points and minutes. For tips use name, amount and date. Save these as separate tables.</p>
+        </details>
+      </Section>)}
+    {preview && <ImportStep title="Review import" actions={<Button variant="ghost" disabled={busy} onClick={reset}>Back to source</Button>}>
+      {!!data?.commands.length || byName ? <p>Existing commands stay as they are. Check the replies and access levels before importing. Only the aliases shown will be added.</p> : null}
+      {commands.length > 0 && <fieldset disabled={busy}>
+        <div className="import-selection">
+          <b aria-live="polite">{selected.size} of {commands.length} selected</b>
+          <button type="button" onClick={() => setSelected(selected.size === commands.length ? new Set() : new Set(commands.map(c => c.name)))}>
+            {selected.size === commands.length ? 'Clear selection' : 'Select all'}
+          </button>
+        </div>
+        <ul>{commands.map(c => <li key={c.name}>
+          <label>
+            <input type="checkbox" checked={selected.has(c.name)} onChange={e => {
+              const next = new Set(selected);
+              if (e.target.checked) next.add(c.name); else next.delete(c.name);
+              setSelected(next);
+            }}/>
+            <CommandDetails command={c}/>
+          </label>
+        </li>)}</ul>
+      </fieldset>}
+      {hasHistory && <div>
+        <b>{totals(0)}</b>
+        {hasViewers && <p>For {platform === 'youtube' ? 'YouTube' : platform === 'kick' ? 'Kick' : 'Twitch'} viewers, moomu keeps the higher balance and the longer watch time.</p>}
+        {!!history.tips.length && <p>Only unique tips before your first moomu event will be added.</p>}
+      </div>}
+      <Skips items={[...(files?.skipped ?? []), ...preview.skipped]}/>
+      {commands.length || hasHistory
+        ? <Button className="self-start" disabled={busy || !selected.size && !hasHistory} onClick={() => void apply()}>
+          {busy ? 'Importing…' : hasHistory ? 'Confirm import' : 'Import ' + plural(selected.size, 'command')}
+        </Button>
+        : <p role="status">Nothing new to import.</p>}
+    </ImportStep>}
+    {error && <Notice tone="error">{error}</Notice>}
+  </>;
 }

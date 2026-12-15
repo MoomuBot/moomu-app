@@ -1,6 +1,7 @@
 // Public chat stats and asset lookup on the real worker. The channel, account
 // directory and every provider response are isolated to this process.
 import assert from 'node:assert/strict';
+import { seedOwner } from './fixture-owner.mjs';
 import { resolve } from 'node:path';
 import { Miniflare, Response as Reply, convertV4MiniflareOptions } from 'miniflare';
 
@@ -96,6 +97,7 @@ try {
   });
 
   channel = 'youtube:' + ids.youtube;
+  await seedOwner(mf, channel);
   await link('youtube');
   await chat('youtube', 'wow:yt::yt:! Wave #hello');
   const yt = await get('public/youtube-creator/chatstats');
@@ -105,7 +107,10 @@ try {
   assert.equal(yt.emotes.youtube[0].uses, 2);
   assert.equal(yt.emotes.bttv[0].id, 'youtube');
 
+  // The multistream creator has their own YouTube account.
+  ids.youtube = 'UC' + 'B'.repeat(22);
   channel = 'kick:' + ids.kick;
+  await seedOwner(mf, channel);
   await link('kick');
   await chat('kick', 'Fish Fish Wave', { content: '[emote:1:Fish] [emote:1:Fish] Wave' },
     [{ text: 'Fish', url: 'https://files.kick.com/emotes/1/fullsize' }]);

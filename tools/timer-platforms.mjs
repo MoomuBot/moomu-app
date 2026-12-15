@@ -1,6 +1,7 @@
 // Exercise the built ChannelDo, its durable timer state and all three chat
 // senders with fake accounts. No platform requests leave this process.
 import assert from 'node:assert/strict';
+import { seedOwner } from './fixture-owner.mjs';
 import { resolve } from 'node:path';
 import { Miniflare, Response as Reply, convertV4MiniflareOptions } from 'miniflare';
 
@@ -124,6 +125,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 try {
   const ns = await mf.getDurableObjectNamespace('CHANNEL');
   let channel = 'twitch:' + ids.twitch;
+  await seedOwner(mf, channel);
   let at = start;
   async function call(path, data, expectedStatus) {
     const stub = ns.get(ns.idFromName(channel));
@@ -276,7 +278,12 @@ try {
   sent();
   console.log('Existing timers kept their clock and discarded the ambiguous shared line count.');
 
+  // This is a separate creator. Keep the original channel's links intact.
+  const multi = { ...ids };
+  ids.youtube = 'UC' + 'B'.repeat(22);
+  ids.kick = '432';
   channel = 'youtube:' + ids.youtube;
+  await seedOwner(mf, channel);
   await link('youtube');
   await call('youtube-read', {});
   await call('bot', { enabled: true, timers: [timer] });
@@ -311,6 +318,7 @@ try {
   assert.deepEqual(sends.map(([p]) => p), ['youtube', 'youtube']);
   await call('giveaways/' + only.current.id + '/end', {});
 
+  Object.assign(ids, multi);
   channel = 'twitch:' + ids.twitch;
   at = start + 40 * 60_000;
   await call('bot', { enabled: true, timers: [] });

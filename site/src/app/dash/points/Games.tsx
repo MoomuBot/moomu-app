@@ -9,6 +9,7 @@ import { Switch } from '@/components/motion/switch';
 import { A } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
+import { channelAddress } from '@/app/api';
 import { useChannel } from '../channel';
 import { NumberBox, num, seconds, Setting, Settings } from '../kit';
 import { Section } from '../page';
@@ -113,7 +114,7 @@ export function Games({ l }: { l: Loyalty }) {
       {open === 'page' && (
         <Panel open title="Games page" onClose={() => setOpen(null)}>
           <p className="text-sm leading-6">
-            It’s at <A href={`/${channel.login}/games`} className="font-semibold underline underline-offset-4">moomu.live/{channel.login}/games</A>. A game shows there while its switch is on and everyone can play it. Who wins is decided by moomu, and {name} have no cash value.
+            {channel.profile && <>It’s at <A href={`/${channelAddress(channel)}/games`} className="font-semibold underline underline-offset-4">moomu.live/{channelAddress(channel)}/games</A>. </>}A game shows there while its switch is on and everyone can play it. Who wins is decided by moomu, and {name} have no cash value.
           </p>
           <Settings>
             <Setting title="Seconds between plays" desc="For each viewer.">

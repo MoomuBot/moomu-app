@@ -56,6 +56,7 @@ mod chat_stats;
 mod community;
 mod deck;
 mod delete;
+mod diagnostics;
 mod discord;
 mod games;
 mod giveaway;
@@ -77,6 +78,7 @@ mod overlays;
 mod page_games;
 mod platforms;
 mod polly;
+mod profiles;
 mod redeems;
 mod shoutout;
 mod site;
@@ -218,7 +220,14 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             let rest: Vec<&str> = rest.to_vec();
             login::settings(req, &env, &rest).await
         }
+        (Method::Post, ["v1", "account", "profile"]) => no_store(profiles::edit(req, &env).await?),
         (Method::Get, ["v1", "me"]) => match auth::caller(&req, &env).await? {
+            Some(s) if !s.via_token => {
+                let view = profiles::session_view(&env, &s.me)
+                    .await
+                    .unwrap_or_else(|_| json!(s.me));
+                no_store(Response::from_json(&view)?)
+            }
             Some(s) => no_store(Response::from_json(&s.me)?),
             None => Response::error("Not signed in", 401),
         },
@@ -515,7 +524,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 }
                 (Method::Post, ["team", id, "remove"]) => team::remove(&env, key, id).await,
                 (Method::Get, ["ws"])
-                | (Method::Get, ["state"])
+                | (Method::Get, ["state"] | ["checks"] | ["diagnostics"])
                 | (Method::Get, ["events"])
                 | (Method::Get, ["history"])
                 | (Method::Get, ["summary"])
@@ -547,6 +556,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 | (Method::Post, ["overlays"])
                 | (Method::Post, ["scene", ..])
                 | (Method::Post, ["import", "streamelements"])
+                | (Method::Post, ["import", "streamelements", "preview"])
                 | (Method::Post, ["import", "other"])
                 | (Method::Get, ["tips"])
                 | (Method::Get, ["tips", "held"])
@@ -817,6 +827,15 @@ async fn public_channel(
     env: &Env,
     login: &str,
 ) -> Result<std::result::Result<tips::PublicChannel, Response>> {
+    if let Some(handle) = login
+        .strip_prefix('@')
+        .or_else(|| login.strip_prefix("%40"))
+    {
+        return Ok(match profiles::resolve(env, handle).await? {
+            Some(ch) => Ok(ch),
+            None => Err(Response::error("No such channel", 404)?),
+        });
+    }
     let Some(login) = public_login(login) else {
         return Ok(Err(Response::error("No such channel", 404)?));
     };
@@ -871,29 +890,37 @@ async fn public_channel(
         if !valid_key(&h.channel) {
             return Ok(Err(Response::error("No such channel", 404)?));
         }
-        return Ok(Ok(tips::PublicChannel {
-            key: h.channel,
-            login: h.login,
-            name: h.name,
-            avatar: if h.avatar.starts_with("https://") {
-                h.avatar
-            } else {
-                String::new()
+        return Ok(Ok(profiles::canonical(
+            env,
+            tips::PublicChannel {
+                key: h.channel,
+                login: h.login,
+                name: h.name,
+                avatar: if h.avatar.starts_with("https://") {
+                    h.avatar
+                } else {
+                    String::new()
+                },
+                banner: String::new(),
+                description: String::new(),
             },
-            banner: String::new(),
-            description: String::new(),
-        }));
+        )
+        .await?));
     };
     let user = &user;
     let text = |k: &str| user[k].as_str().unwrap_or_default().to_string();
-    Ok(Ok(tips::PublicChannel {
-        key,
-        login: text("login"),
-        name: text("display_name"),
-        avatar: text("profile_image_url"),
-        banner: text("offline_image_url"),
-        description: text("description"),
-    }))
+    Ok(Ok(profiles::canonical(
+        env,
+        tips::PublicChannel {
+            key,
+            login: text("login"),
+            name: text("display_name"),
+            avatar: text("profile_image_url"),
+            banner: text("offline_image_url"),
+            description: text("description"),
+        },
+    )
+    .await?))
 }
 
 /// The public commands page's data, for anyone: what `!commands` links to.
@@ -1087,6 +1114,13 @@ async fn platform_callback(req: &Request, env: &Env) -> Result<Response> {
         };
         return go(&format!("/app/platforms?link={why}"));
     };
+    // The browser may have switched accounts since the authorization started.
+    if !auth::session(req, env)
+        .await?
+        .is_some_and(|s| s.me.role(key) == Some(moomu_core::team::Role::Owner))
+    {
+        return go("/app/platforms?link=expired");
+    }
     let mut url = Url::parse("https://channel/link-callback")?;
     url.query_pairs_mut()
         .append_pair("code", code)
@@ -1108,6 +1142,21 @@ pub(crate) async fn directory_platform(
     platform_user_id: &str,
     channel: &str,
 ) -> Result<()> {
+    if !try_directory_platform(env, action, p, platform_user_id, channel).await? {
+        return Err(Error::RustError(
+            "This platform is already linked to another channel".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) async fn try_directory_platform(
+    env: &Env,
+    action: &str,
+    p: Platform,
+    platform_user_id: &str,
+    channel: &str,
+) -> Result<bool> {
     let mut init = RequestInit::new();
     init.with_method(Method::Post).with_body(Some(
         json!({ "platform": p, "platformUserId": platform_user_id, "channel": channel })
@@ -1122,6 +1171,9 @@ pub(crate) async fn directory_platform(
             &init,
         )?)
         .await?;
+    if res.status_code() == 409 {
+        return Ok(false);
+    }
     if res.status_code() != 200 {
         return Err(Error::RustError(format!(
             "the directory refused to {action} a {} link: {}",
@@ -1129,7 +1181,7 @@ pub(crate) async fn directory_platform(
             res.text().await.unwrap_or_default()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The channel a linked platform account feeds.

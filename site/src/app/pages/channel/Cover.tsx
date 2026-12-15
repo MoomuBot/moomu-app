@@ -9,7 +9,7 @@ import { storeOf } from './Leaderboard';
 import { ready, useLoad } from './shared';
 import { useSongs } from './Songs';
 
-const enc = encodeURIComponent;
+const enc = (v: string) => encodeURIComponent(v).replace('%40', '@');
 
 function Share() {
   const toast = useToast();
@@ -51,7 +51,7 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
           <div className="channel-title">
             <div className="channel-byline">
               {p.avatar.startsWith('https://') && <img src={p.avatar} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
-              <A href={base}>@{p.login}</A>
+              <A href={base}>@{p.login.replace(/^@/, '')}</A>
               {live && <span>Live now</span>}
             </div>
             <h1 data-long={p.name.length > 12}><A href={base}>{p.name || p.login}</A></h1>

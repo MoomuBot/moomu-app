@@ -16,6 +16,7 @@ import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
+import { channelAddress } from '@/app/api';
 import { useChannel } from '../channel';
 import { Choice, NumberBox, num, SaveState, Setting, Settings, ToggleSetting, useAutosave, useView } from '../kit';
 import { Loading, Page, Section } from '../page';
@@ -100,7 +101,7 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
   const showToast = useToast();
   const [editing, setEditing] = useState<StoreItem | null>(null);
   const name = view.pointsName || 'points';
-  const login = view.login || channel.login;
+  const login = channelAddress(channel);
   const link = login ? `${location.origin}/s/${login}` : null;
   const shown = s.items.filter((i) => i.enabled);
   const known = (i: StoreItem) => s.items.some((x) => x.id === i.id);

@@ -119,7 +119,21 @@ A live response includes `ownerId`, `chatId`, `items`, `activePollItem`, `snapsh
 
 Only send while `state` is `live`. Other states are `waiting`, `offline`, `disabled`, `unavailable`, `rate` and `daily`. They carry no messages or send target. Honor `retryAfterMs` and keep the last live cursor during temporary pauses. Avoid starting another Google reader during recovery.
 
-## Kick and YouTube
+## Public addresses
+
+For browser sessions, `GET /v1/me` can include a `profile` on each channel with `handle`, `name`, `about`, `revision` and `renameAt` (Unix ms). Share `/@{handle}`, `/tip/@{handle}`, `/c/@{handle}` and `/s/@{handle}`. These resolve through the Moomu directory. A provider login alone cannot establish who owns a URL. Older bare addresses keep their existing resolution order.
+
+To edit a profile, the owner submits `channel` (the stable key), `handle` without the @, `name`, `about` and the current `revision` to `POST /v1/account/profile` from the dashboard. A conflict returns 409. Usernames can change once per 24 hours. Previous names continue to point to the same channel. Deletion removes the profile and leaves a hash of each reserved address so old tip links cannot pay a new owner.
+
+## Stream checks and import review
+
+Channel members can read `GET /v1/channels/{key}/checks` to inspect the last known connections, retry deadlines, bot settings, per-chat timer progress and alert playback state. A connected source is an open overlay connection. Visibility and audio still require checking the scene. This endpoint performs no provider requests or test sends.
+
+`GET /v1/channels/{key}/diagnostics` returns up to 100 recent action results from the last seven days, newest first. `at` uses Unix milliseconds. Repeated identical skips may be grouped. The log excludes viewer message bodies and provider credentials. Expired entries fall out of results automatically and are removed on the next write or channel deletion.
+
+The owner can open `/app/settings?section=import`. Use `POST /v1/channels/{key}/import/other` with `source: "preview"` and `preview` set to `file`, `nightbot` or `fossabot`. Submit only reviewed commands and selected data with `source: "apply"`. Kick and YouTube balances require provider user IDs. Twitch rows use a login lookup. For StreamElements, request a bot preview at `import/streamelements/preview`, then pass its `review` value with the same selections to `import/streamelements`. Review historical imports and settings replacements separately from the bot proposal.
+
+## Linked platforms
 
 A channel keeps the key of the account it was created with. Link other platforms from the dashboard's Platforms page. Their events arrive in the same feed, history and socket. Apps tell them apart by:
 

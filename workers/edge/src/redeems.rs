@@ -386,15 +386,22 @@ impl ChannelDo {
 
     /// Read a text to speech redemption aloud, or give the points back.
     pub(crate) async fn run_tts_redeem(&self, stored: &StoredEvent) {
+        use crate::diagnostics::Status;
         let event = &stored.event;
         let test = event.platform == Platform::Moomu;
         let ok = match self.speak_redemption(stored, test).await {
             Ok(Ok(())) => true,
             Ok(Err(why)) => {
+                self.diagnose_alert(event, Status::Skipped, why);
                 console_log!("Text to speech redemption {} given back: {why}", event.id);
                 false
             }
             Err(e) => {
+                self.diagnose_alert(
+                    event,
+                    Status::Failed,
+                    "Text to speech could not prepare this redemption.",
+                );
                 console_error!("Text to speech redemption {} failed: {e}", event.id);
                 false
             }
@@ -492,6 +499,7 @@ impl ChannelDo {
                 crate::channel::LANE_REDEEM.into(),
             ],
         )?;
+        self.diagnose_queued(event, crate::channel::LANE_REDEEM);
         if self.dispatch().await?.is_none() {
             self.broadcast_state()?;
         }

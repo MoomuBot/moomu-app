@@ -11,6 +11,7 @@ import { useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
+import type { Checks, ConnectionCheck } from '../checks';
 import { useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 
@@ -48,7 +49,8 @@ const FAIL: Record<string, string> = {
   events: 'is linked, but its events didn’t start. Review the connection below.',
   signin: 'didn’t finish signing in. Try again.',
   scopes: 'didn’t give every permission moomu needs. Link again and allow all of them.',
-  taken: 'account already has its own moomu account, so it can’t be linked here.',
+  taken: 'account belongs to another Moomu channel. Sign in to that channel to manage its connection.',
+  different: 'couldn’t reconnect. Choose the original account you used to create this channel.',
   yt_api_off: 'signed in, but YouTube isn’t answering moomu right now. Try again later.',
   yt_scope: 'signed in without letting moomu manage your YouTube. Link again and leave the YouTube box ticked on Google’s page.',
   yt_rate: 'is temporarily limiting requests. Wait a moment and try linking again.',
@@ -60,9 +62,21 @@ export function Platforms() {
   const q = useQuery();
   const showToast = useToast();
   const v = useView<PlatformView[]>('platforms');
+  const { view: checks, reload: reloadChecks, error: checksError } = useView<Checks>('checks');
   const ask = q.get('connect');
   const focus: P | null = ask === 'kick-edits' ? 'kick' : ask === 'kick' || ask === 'twitch' || ask === 'youtube' ? ask : null;
   const wantsEdits = ask === 'kick-edits';
+
+  // Re-read local state when a pause expires. This does not call a provider
+  // or retry a subscription, message or any other mutation.
+  useEffect(() => {
+    if (!checks || checksError) return;
+    const until = Math.min(...checks.connections.map(c => c.retryAt ?? Infinity));
+    if (!Number.isFinite(until)) return;
+    const delay = Math.min(86_400_000, Math.max(1_000, until - checks.at + 250));
+    const timer = window.setTimeout(() => void reloadChecks(), delay);
+    return () => window.clearTimeout(timer);
+  }, [checks, checksError, reloadChecks]);
 
   // The platform sends the streamer back here with how the link went.
   useEffect(() => {
@@ -87,8 +101,10 @@ export function Platforms() {
           const view = [...items].sort((a,b) => a.label.localeCompare(b.label));
           return (
           <div className="flex flex-col gap-8">
+            {checksError && <p role="status" className="text-sm">Couldn’t check connection details. <button type="button" className="underline underline-offset-4" onClick={() => void reloadChecks()}>Try again</button></p>}
             <ul className="flex flex-col gap-2">
-              {view.map((p) => <Row key={p.platform} p={p} focus={focus === p.platform} wantsEdits={focus === p.platform && wantsEdits} setView={(n) => v.set(() => n)} />)}
+              {view.map((p) => <Row key={p.platform} p={p} focus={focus === p.platform} wantsEdits={focus === p.platform && wantsEdits}
+                check={checks?.connections.find(c => c.platform === p.platform)} reloadChecks={reloadChecks} setView={(n) => v.set(() => n)} />)}
             </ul>
             {view.some(p=>p.platform === 'twitch' && p.account && !p.account.needsRelink && p.enabled) && <EventRepair />}
             <details className="feature-guide"><summary>Compare platform features</summary><Matrix view={view}/></details>
@@ -99,14 +115,19 @@ export function Platforms() {
   );
 }
 
-function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolean; wantsEdits: boolean; setView: (v: PlatformView[]) => void }) {
-  const { api, can, channel } = useChannel();
+function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
+  p: PlatformView; focus: boolean; wantsEdits: boolean; check?: ConnectionCheck;
+  reloadChecks: () => Promise<void>; setView: (v: PlatformView[]) => void;
+}) {
+  const { api, can } = useChannel();
   const showToast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const a = p.account;
   const off = !!a && !p.enabled;
-  const relink = !!a?.needsRelink && !off;
-  const canAllowEdits = p.platform === 'kick' && !!a && !a.needsRelink && p.ready && !p.canEditTitle && !off;
+  const issue = a && !off && check?.enabled && check.state !== 'connected' ? check : undefined;
+  const relink = !off && (!!a?.needsRelink || issue?.action === 'relink');
+  const paused = issue?.state === 'paused' || issue?.state === 'unavailable';
+  const canAllowEdits = p.platform === 'kick' && !!a && !relink && !paused && p.ready && !p.canEditTitle && !off;
 
   const link = async (edits = false) => {
     setBusy(edits ? 'edits' : 'link');
@@ -125,12 +146,17 @@ function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolea
     } catch (x) {
       showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
     } finally {
+      // A failed refresh can still have learned that sign-in expired or
+      // that the platform needs time before the next request.
+      await reloadChecks();
       setBusy(null);
     }
   };
 
   const status = off ? `Switched off. moomu ignores ${p.label} and posts nothing there until you switch it back on.`
-    : relink ? `${p.label} signed moomu out. Link it again to keep it working.`
+    : relink && !can.own ? 'Ask the owner to renew access.'
+    : issue ? issue.detail
+    : relink ? `Reconnect ${p.label} to restore access.`
     : wantsEdits && canAllowEdits ? 'Allow title edits so moomu Control can change your Kick title and category.'
     : focus && !a && p.ready ? `Link ${p.label} for Chat and Control.`
     : a ? (p.home && can.own ? 'You can disable this connection, but it cannot be unlinked.' : '')
@@ -151,14 +177,19 @@ function Row({ p, focus, wantsEdits, setView }: { p: PlatformView; focus: boolea
               </a>
             )}
           </p>
-          {status && <p className={cn('text-sm leading-5', relink ? 'text-danger' : 'opacity-75')}>{status}</p>}
+          {status && <p role={issue ? 'status' : undefined} className={cn('text-sm leading-5', relink ? 'text-danger' : 'opacity-75')}>
+            {status}
+            {!!issue?.retryAt && <> Try again after <time dateTime={new Date(issue.retryAt).toISOString()}>{new Date(issue.retryAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })}</time>.</>}
+          </p>}
         </div>
       </div>
       {can.own && (
         <div className="flex max-w-full flex-wrap items-center gap-2 sm:max-w-[56%] sm:justify-end">
           {canAllowEdits && <Button variant={wantsEdits ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link(true)}>{busy === 'edits' ? 'Opening Kick' : 'Allow title edits'}</Button>}
-          {a && !a.needsRelink && !off && p.platform !== 'twitch' && <Button variant="ghost" className="min-h-11" disabled={!!busy} onClick={() => void run('refresh', `${p.label} is up to date`)}>{busy === 'refresh' ? 'Checking' : 'Check again'}</Button>}
-          {relink && p.ready && <Button variant="primary" className="min-h-11" disabled={!!busy} onClick={() => void link()}>Link again</Button>}
+          {a && !relink && !off && p.platform !== 'twitch' && <Button variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} className="min-h-11" disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{busy === 'refresh' ? 'Checking' : 'Check again'}</Button>}
+          {relink && p.ready && (p.platform === 'twitch' && issue?.state === 'attention'
+            ? <ButtonLink href="/app/reconnect">Renew permission</ButtonLink>
+            : <Button variant="primary" className="min-h-11" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{busy === 'link' ? 'Opening' : 'Link again'}</Button>)}
           {a && !p.home && <Button variant="ghost" className="min-h-11" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
           {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}
           {a && <Switch checked={p.enabled} disabled={!!busy} label={`Use ${p.label}`} onCheckedChange={(on) => void run(on ? 'on' : 'off', `${p.label} switched ${on ? 'on' : 'off'}`)} />}

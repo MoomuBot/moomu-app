@@ -35,7 +35,12 @@ pub fn auth_base(env: &Env) -> Result<String> {
     var(env, "TWITCH_AUTH_URL")
 }
 
-async fn post_form(url: &str, pairs: &[(&str, &str)]) -> Result<(u16, Value)> {
+async fn send(req: Request) -> Result<Response> {
+    let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(8_000));
+    Fetch::Request(req).send_with_signal(&signal).await
+}
+
+async fn post_form(url: &str, pairs: &[(&str, &str)]) -> Result<(u16, Value, i64)> {
     let mut form = url::form_urlencoded::Serializer::new(String::new());
     for (k, v) in pairs {
         form.append_pair(k, v);
@@ -46,14 +51,14 @@ async fn post_form(url: &str, pairs: &[(&str, &str)]) -> Result<(u16, Value)> {
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_body(Some(form.finish().into()));
-    let mut res = Fetch::Request(Request::new_with_init(url, &init)?)
-        .send()
-        .await?;
+    let mut res = send(Request::new_with_init(url, &init)?).await?;
     let status = res.status_code();
+    let retry = crate::platforms::retry_after_ms(&res);
     let text = res.text().await?;
     Ok((
         status,
         serde_json::from_str(&text).unwrap_or(Value::String(text)),
+        retry,
     ))
 }
 
@@ -73,7 +78,7 @@ impl App {
             }
         }
         let secret = env.secret("TWITCH_CLIENT_SECRET")?.to_string();
-        let (status, v) = post_form(
+        let (status, v, _) = post_form(
             &format!("{}/token", auth_base(env)?),
             &[
                 ("client_id", &client_id),
@@ -126,7 +131,7 @@ impl App {
         }
         init.with_headers(headers);
         let req = Request::new_with_init(&format!("{}{path}", self.api), &init)?;
-        let mut res = Fetch::Request(req).send().await?;
+        let mut res = send(req).await?;
         let status = res.status_code();
         let text = res.text().await?;
         if status == 401 {
@@ -173,7 +178,7 @@ pub struct Validated {
 pub async fn exchange_code(env: &Env, code: &str, redirect_uri: &str) -> Result<UserTokens> {
     let client_id = env.var("TWITCH_CLIENT_ID")?.to_string();
     let secret = env.secret("TWITCH_CLIENT_SECRET")?.to_string();
-    let (status, v) = post_form(
+    let (status, v, _) = post_form(
         &format!("{}/token", auth_base(env)?),
         &[
             ("client_id", &client_id),
@@ -192,13 +197,18 @@ pub async fn exchange_code(env: &Env, code: &str, redirect_uri: &str) -> Result<
     Ok(serde_json::from_value(v)?)
 }
 
-/// A fresh user token from a refresh token. `Ok(None)` when Twitch no longer
-/// accepts the refresh token (the streamer disconnected Moomu or changed their
-/// password), which means they have to approve again.
-pub async fn refresh(env: &Env, refresh_token: &str) -> Result<Option<UserTokens>> {
+/// A transport error, throttle or client configuration problem must never
+/// be treated as a user revoking access.
+pub(crate) enum AuthReply<T> {
+    Accepted(T),
+    Refused,
+    Unavailable(i64),
+}
+
+pub(crate) async fn refresh(env: &Env, refresh_token: &str) -> Result<AuthReply<UserTokens>> {
     let client_id = env.var("TWITCH_CLIENT_ID")?.to_string();
     let secret = env.secret("TWITCH_CLIENT_SECRET")?.to_string();
-    let (status, v) = post_form(
+    let (status, v, retry) = post_form(
         &format!("{}/token", auth_base(env)?),
         &[
             ("client_id", &client_id),
@@ -208,29 +218,48 @@ pub async fn refresh(env: &Env, refresh_token: &str) -> Result<Option<UserTokens
         ],
     )
     .await?;
-    match status {
-        200 => Ok(Some(serde_json::from_value(v)?)),
-        400 | 401 => Ok(None),
-        _ => Err(Error::RustError(format!(
-            "Twitch could not refresh a token ({status}): {v}"
-        ))),
-    }
+    let message = v["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    Ok(match status {
+        200 => {
+            let t: UserTokens = serde_json::from_value(v)?;
+            if t.access_token.is_empty() || t.expires_in <= 0 {
+                AuthReply::Unavailable(retry)
+            } else {
+                AuthReply::Accepted(t)
+            }
+        }
+        400 | 401 if message.contains("invalid refresh token") || v["error"] == "invalid_grant" => {
+            AuthReply::Refused
+        }
+        401 if !message.contains("client") && v["error"] != "invalid_client" => AuthReply::Refused,
+        _ => AuthReply::Unavailable(retry),
+    })
 }
 
 pub async fn validate(env: &Env, user_token: &str) -> Result<Validated> {
+    match check_token(env, user_token).await? {
+        AuthReply::Accepted(user) => Ok(user),
+        _ => Err(Error::RustError(
+            "Twitch did not validate the new token".into(),
+        )),
+    }
+}
+
+pub(crate) async fn check_token(env: &Env, user_token: &str) -> Result<AuthReply<Validated>> {
     let headers = Headers::new();
     headers.set("Authorization", &format!("OAuth {user_token}"))?;
     let mut init = RequestInit::new();
     init.with_method(Method::Get).with_headers(headers);
     let req = Request::new_with_init(&format!("{}/validate", auth_base(env)?), &init)?;
-    let mut res = Fetch::Request(req).send().await?;
-    if res.status_code() != 200 {
-        return Err(Error::RustError(format!(
-            "Twitch did not validate the new token ({})",
-            res.status_code()
-        )));
-    }
-    res.json().await
+    let mut res = send(req).await?;
+    Ok(match res.status_code() {
+        200 => AuthReply::Accepted(res.json().await?),
+        401 => AuthReply::Refused,
+        _ => AuthReply::Unavailable(crate::platforms::retry_after_ms(&res)),
+    })
 }
 
 /// The result of one subscription request, for logs and the admin route.
@@ -407,7 +436,7 @@ pub async fn unsubscribe_user(app: &App, user_id: &str) -> Result<usize> {
 /// refused, and that is fine.
 pub async fn revoke_token(env: &Env, token: &str) -> Result<()> {
     let client_id = env.var("TWITCH_CLIENT_ID")?.to_string();
-    let (status, v) = post_form(
+    let (status, v, _) = post_form(
         &format!("{}/revoke", auth_base(env)?),
         &[("client_id", &client_id), ("token", token)],
     )

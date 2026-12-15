@@ -66,6 +66,7 @@ pub(crate) fn safe_next(next: &str) -> Option<&str> {
     let games_page = next
         .strip_prefix('/')
         .and_then(|r| r.strip_suffix("/games"))
+        .map(|n| n.strip_prefix('@').unwrap_or(n))
         .is_some_and(|n| {
             !n.is_empty()
                 && n.len() <= 30

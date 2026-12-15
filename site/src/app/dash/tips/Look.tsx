@@ -5,6 +5,7 @@ import { Button } from '@/components/motion/button/base';
 import { ColorPicker, ColorPickerArea, ColorPickerContent, ColorPickerHexInput, ColorPickerHue, ColorPickerTrigger } from '@/components/motion/color-picker';
 import { Input } from '@/components/motion/input';
 import { Amounts, backdrop, short, TipCard } from '@/app/tip/TipCard';
+import { channelAddress } from '@/app/api';
 import { useChannel } from '../channel';
 import { Choice, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../kit';
 import { Section } from '../page';
@@ -15,13 +16,14 @@ import type { TipsCtx } from './Tips';
 export function Look({ c }: { c: TipsCtx }) {
   const { s, set, view } = c;
   const { channel } = useChannel();
+  const address = channelAddress(channel);
   const media = useMedia();
   const [offline, setOffline] = useState('');
   useEffect(() => {
-    if (!channel.login) return;
-    fetch(`/v1/public/${encodeURIComponent(channel.login)}/tip`).then((r) => (r.ok ? r.json() : null))
+    if (!address) return;
+    fetch(`/v1/public/${encodeURIComponent(address)}/tip`).then((r) => (r.ok ? r.json() : null))
       .then((p: { banner?: string } | null) => setOffline(p?.banner || '')).catch(() => undefined);
-  }, [channel.login]);
+  }, [address]);
   const avatar = media.url(s.avatar || undefined) || channel.avatar;
   const banner = s.banner === 'none' ? '' : media.url(s.banner || undefined) || offline;
   const amounts = s.suggested.length ? s.suggested : [5];

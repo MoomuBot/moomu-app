@@ -2,6 +2,7 @@
 //! loyalty points over from StreamElements (see `moomu_core::import`). The
 //! owner's StreamElements JWT is used for this one request and never kept.
 
+use moomu_core::bot::BotSettings;
 use moomu_core::event::Actor;
 use moomu_core::import::{
     activities_query, add_commands, add_timers, created_ms, history_len, history_rows,
@@ -9,16 +10,22 @@ use moomu_core::import::{
     MAX_POINT_USERS, SE_API,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use worker::*;
 
 use crate::channel::ChannelDo;
 use crate::streams::{Leader, Recap};
 use crate::twitch_api::App;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub(crate) struct ImportRequest {
+    #[serde(skip_serializing)]
     token: String,
+    /// A reviewed submission must match the channel, source, selected
+    /// sections, proposed items and skips when rechecked on confirmation.
+    #[serde(skip_serializing, default)]
+    review: Option<String>,
     #[serde(default)]
     commands: bool,
     #[serde(default)]
@@ -70,6 +77,10 @@ struct LeaderRow {
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ImportResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proposal: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review: Option<String>,
     counters: usize,
     rewards: usize,
     loyalty: bool,
@@ -81,6 +92,97 @@ pub(crate) struct ImportResult {
     streams: usize,
     activities: usize,
     skipped: Vec<Skipped>,
+}
+
+/// Use the same conversions as the existing importer, preserving every
+/// pre-existing row and validating counters even for a counters-only import.
+fn merge_bot_rows(
+    settings: &mut BotSettings,
+    groups: Vec<(&str, Value)>,
+    skipped: &mut Vec<Skipped>,
+) {
+    for (section, list) in groups {
+        for row in list.as_array().into_iter().flatten() {
+            let what = match section {
+                "commands" => row["command"].as_str(),
+                "counters" => row["id"].as_str(),
+                _ => row["name"].as_str(),
+            }
+            .unwrap_or(section)
+            .to_string();
+            if row.get("enabled").is_some_and(|v| !v.is_boolean()) {
+                skipped.push(Skipped {
+                    what,
+                    why: "Unknown enabled state".into(),
+                });
+                continue;
+            }
+            let mut next = settings.clone();
+            let single = Value::Array(vec![row.clone()]);
+            let (n, reasons) = match section {
+                "commands" => add_commands(&mut next, &single),
+                "counters" => moomu_core::import::add_counters(&mut next, &single),
+                _ => add_timers(&mut next, &single),
+            };
+            if n == 0 && reasons.is_empty() {
+                skipped.push(Skipped {
+                    what,
+                    why: "Missing name or message".into(),
+                });
+                continue;
+            }
+            skipped.extend(reasons);
+            if n == 0 {
+                continue;
+            }
+            if section == "counters" {
+                next = match next.validated(settings) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        skipped.push(Skipped { what, why: e.0 });
+                        continue;
+                    }
+                };
+            }
+            let added = &next.commands[settings.commands.len()..];
+            let new_counters = &mut next.counters[settings.counters.len()..];
+            // Replacing built-ins is an intentional editor action. Imported
+            // custom aliases and counter triggers must not do it implicitly.
+            let conflict = added
+                .iter()
+                .flat_map(|c| std::iter::once(&c.name).chain(&c.aliases))
+                .chain(new_counters.iter().map(|c| &c.name))
+                .find(|s| moomu_core::builtins::builtin(s).is_some());
+            if let Some(name) = conflict {
+                skipped.push(Skipped {
+                    what,
+                    why: format!(
+                        "!{name} is built in. Rename it or remove the alias before importing."
+                    ),
+                });
+                continue;
+            }
+            for c in new_counters.iter_mut() {
+                c.enabled = row["enabled"].as_bool().unwrap_or(true);
+            }
+            settings.counters.extend_from_slice(new_counters);
+            settings.commands.extend_from_slice(added);
+            for timer in next.timers.into_iter().skip(settings.timers.len()) {
+                if settings
+                    .timers
+                    .iter()
+                    .any(|t| t.name.eq_ignore_ascii_case(&timer.name) || t.message == timer.message)
+                {
+                    skipped.push(Skipped {
+                        what: timer.name,
+                        why: "An existing timer has this name or message".into(),
+                    });
+                } else {
+                    settings.timers.push(timer);
+                }
+            }
+        }
+    }
 }
 
 impl ChannelDo {
@@ -104,10 +206,26 @@ impl ChannelDo {
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 
-    /// Run the import. `Err` holds words for the dashboard.
+    /// Read-only entry point. Never infer preview mode from a field that
+    /// older workers would ignore on the write route.
+    pub(crate) async fn preview_streamelements(
+        &self,
+        r: ImportRequest,
+    ) -> Result<std::result::Result<ImportResult, String>> {
+        self.streamelements(r, true).await
+    }
+
     pub(crate) async fn import_streamelements(
         &self,
         r: ImportRequest,
+    ) -> Result<std::result::Result<ImportResult, String>> {
+        self.streamelements(r, false).await
+    }
+
+    async fn streamelements(
+        &self,
+        r: ImportRequest,
+        preview: bool,
     ) -> Result<std::result::Result<ImportResult, String>> {
         let token = r.token.trim().to_string();
         if token.is_empty() || token.len() > 4000 || token.contains(char::is_whitespace) {
@@ -138,43 +256,65 @@ impl ChannelDo {
             }));
         };
         let mut out = ImportResult::default();
-        if r.commands || r.timers || r.counters {
-            let mut settings = self.bot_settings()?;
-            if r.counters {
-                let (status, list) = self.se_get(&token, &format!("/bot/{se}/counters")).await?;
-                if status != 200 {
-                    return Ok(Err(format!(
-                        "StreamElements did not send your counters ({status})."
-                    )));
-                }
-                let (n, skipped) = moomu_core::import::add_counters(&mut settings, &list);
-                out.counters = n;
-                out.skipped.extend(skipped);
+        let mut groups = Vec::new();
+        for (selected, kind, path) in [
+            (r.counters, "counters", format!("/bot/{se}/counters")),
+            (r.commands, "commands", format!("/bot/commands/{se}")),
+            (r.timers, "timers", format!("/bot/timers/{se}")),
+        ] {
+            if !selected {
+                continue;
             }
-            if r.commands {
-                let (status, list) = self.se_get(&token, &format!("/bot/commands/{se}")).await?;
-                if status != 200 {
-                    return Ok(Err(format!(
-                        "StreamElements did not send your commands ({status})."
-                    )));
-                }
-                let (n, skipped) = add_commands(&mut settings, &list);
-                out.commands = n;
-                out.skipped.extend(skipped);
+            let (status, list) = self.se_get(&token, &path).await?;
+            if status != 200 || !list.is_array() {
+                return Ok(Err(format!(
+                    "StreamElements did not send your {kind} ({status})."
+                )));
             }
-            if r.timers {
-                let (status, list) = self.se_get(&token, &format!("/bot/timers/{se}")).await?;
-                if status != 200 {
-                    return Ok(Err(format!(
-                        "StreamElements did not send your timers ({status})."
-                    )));
-                }
-                let (n, skipped) = add_timers(&mut settings, &list);
-                out.timers = n;
-                out.skipped.extend(skipped);
+            groups.push((kind, list));
+        }
+
+        // All network awaits precede the read/merge/save. In particular a
+        // settings edit made during an API call cannot be overwritten here.
+        let mut settings = self.bot_settings()?;
+        let (commands, counters, timers) = (
+            settings.commands.len(),
+            settings.counters.len(),
+            settings.timers.len(),
+        );
+        merge_bot_rows(&mut settings, groups, &mut out.skipped);
+        out.commands = settings.commands.len() - commands;
+        out.counters = settings.counters.len() - counters;
+        out.timers = settings.timers.len() - timers;
+        if preview || r.review.is_some() {
+            let proposal = json!({
+                "source": me["username"].as_str().unwrap_or(&se),
+                "botEnabled":settings.enabled,
+                "commands": &settings.commands[commands..],
+                "counters": &settings.counters[counters..],
+                "timers": &settings.timers[timers..],
+            });
+            // Excludes the JWT. Only the proposed additions are fingerprinted,
+            // so unrelated chat activity and counter updates do not block import.
+            let data = serde_json::to_vec(&(self.key(), &se, &r, &proposal, &out.skipped))?;
+            let review = format!("{:x}", Sha256::digest(data));
+            if preview {
+                out.proposal = Some(proposal);
+                out.review = Some(review);
+                return Ok(Ok(out));
             }
+            if r.review.as_deref() != Some(&review) {
+                return Ok(Err(
+                    "The import changed since your review. Review it again before confirming."
+                        .into(),
+                ));
+            }
+        }
+        if out.commands + out.timers + out.counters > 0 {
             self.save_bot_settings(&settings)?;
-            self.schedule().await?;
+            if out.timers > 0 {
+                self.schedule().await?;
+            }
         }
         if r.points {
             let (status, page) = self
@@ -257,9 +397,10 @@ impl ChannelDo {
             out.rewards = n;
         }
         if r.chatstats {
-            let login = self
-                .channel_login()?
-                .or_else(|| me["username"].as_str().map(String::from))
+            let login = me["username"]
+                .as_str()
+                .map(String::from)
+                .or(self.channel_login()?)
                 .unwrap_or_default();
             let (status, v) = self
                 .se_get(

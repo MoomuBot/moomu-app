@@ -22,7 +22,7 @@ export interface Profile {
   platforms?: { platform: string; label: string; login: string; name: string; url: string; live: boolean }[];
 }
 
-const enc = encodeURIComponent;
+const enc = (v: string) => encodeURIComponent(v).replace('%40', '@');
 
 export function Channel({ login, tab, signedIn }: { login: string; tab: ChannelTab; signedIn: boolean }) {
   const p: Load<Profile> = useLoad(() => call<Profile>('GET', `/v1/public/${enc(login)}/profile`), [login]);

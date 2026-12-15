@@ -1,7 +1,7 @@
 // /app and everything under it.
 import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { Loader } from '@/components/motion/loader';
-import type { Me } from '@/app/api';
+import type { Me, ProfileUpdate } from '@/app/api';
 import { go } from '@/app/router';
 import { WithMarks } from '@/app/brand/platforms';
 import { ChannelProvider } from './channel';
@@ -12,6 +12,8 @@ import { OverlaysProvider } from './overlays/data';
 import { Home } from './pages/Home';
 import { Overview } from './pages/Overview';
 
+const Checks = lazy(() => import('./pages/Checks').then(m => ({ default: m.StreamCheck })));
+const Setup = lazy(() => import('./pages/Setup').then(m => ({ default: m.Setup })));
 const Activity = lazy(() => import('./pages/Activity').then(m => ({ default: m.Activity })));
 const Alerts = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Alerts })));
 const Overlays = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Overlays })));
@@ -34,6 +36,8 @@ const Settings = lazy(() => import('./settings/Settings').then(m => ({ default: 
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Home,
+  '/app/checks': Checks,
+  '/app/setup': Setup,
   '/app/analytics': Overview,
   '/app/activity': Activity,
   '/app/alerts': Alerts,
@@ -65,7 +69,7 @@ const MOVED: Record<string, string> = {
   '/app/store': '/app/points',
 };
 
-export function Dashboard({ me, path }: { me: Me | null | undefined; path: string }) {
+export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefined; path: string; updateProfile: ProfileUpdate }) {
   useEffect(() => {
     if (me === null) go(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
     else if (MOVED[path]) go(MOVED[path], { replace: true });
@@ -99,7 +103,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
   // One alert or overlay opens full window, outside the frame.
   const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (
-    <ChannelProvider me={me}>
+    <ChannelProvider me={me} updateProfile={updateProfile}>
       <LiveProvider active={['/app', '/app/activity', '/app/alerts', '/app/redeems'].includes(path)}>
         <OverlaysProvider active={/^\/app\/(alerts|overlays|marketplace)(\/|$)/.test(path)}>
           {editing ? (

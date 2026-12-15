@@ -1,6 +1,6 @@
 // Which channel the dashboard is showing, and what this account may do there.
 import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
-import { channel as callsFor, type ChannelRef, type Me } from '@/app/api';
+import { channel as callsFor, type ChannelRef, type Me, type ProfileUpdate } from '@/app/api';
 
 const STORE = 'moomu.channel';
 
@@ -18,12 +18,13 @@ interface Value {
   channel: ChannelRef;
   can: Can;
   api: ReturnType<typeof callsFor>;
+  updateProfile: ProfileUpdate;
   switchTo: (key: string) => void;
 }
 
 const Ctx = createContext<Value | null>(null);
 
-export function ChannelProvider({ me, children }: { me: Me; children: ReactNode }) {
+export function ChannelProvider({ me, children, updateProfile }: { me: Me; children: ReactNode; updateProfile: ProfileUpdate }) {
   const [key, setKey] = useState(() => {
     const saved = localStorage.getItem(STORE);
     return me.channels.some((c) => c.key === saved) ? saved! : me.channels[0]?.key;
@@ -34,7 +35,8 @@ export function ChannelProvider({ me, children }: { me: Me; children: ReactNode 
     const r = channel.role;
     return {
       me,
-      channel,
+      channel: channel.profile ? { ...channel, name: channel.profile.name } : channel,
+      updateProfile,
       can: { own: r === 'owner', edit: r === 'owner' || r === 'editor', moderate: r !== 'viewer' },
       api: callsFor(channel.key),
       switchTo: (k: string) => {
@@ -42,7 +44,7 @@ export function ChannelProvider({ me, children }: { me: Me; children: ReactNode 
         setKey(k);
       },
     };
-  }, [me, key]);
+  }, [me, key, updateProfile]);
   if (!value) return <>{children}</>;
   return <Ctx.Provider key={value.channel.key} value={value}>{children}</Ctx.Provider>;
 }

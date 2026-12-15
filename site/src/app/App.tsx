@@ -1,5 +1,5 @@
-import { Component, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
-import { me as fetchMe, type Me } from '@/app/api';
+import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
+import { me as fetchMe, type Me, type ProfileUpdate } from '@/app/api';
 import { go, usePath } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import type { ChannelTab } from '@/app/pages/channel/Channel';
@@ -23,7 +23,7 @@ const Tip = lazy(() => import('./pages/Tip').then(m => ({ default: m.Tip })));
 export type Session = Me | null | undefined;
 
 // A public channel name on any supported platform.
-const NAME = '([A-Za-z0-9_.-]{1,30})';
+const NAME = '(@?[A-Za-z0-9_.-]{1,30})';
 const STORE = new RegExp(`^/s/${NAME}/?$`);
 const TIP = new RegExp(`^/tip/${NAME}/?$`);
 const STATS = new RegExp(`^/c/${NAME}/?$`);
@@ -52,6 +52,9 @@ class PageBoundary extends Component<{ children: ReactNode; path: string }, { fa
 export function App() {
   const path = usePath();
   const [me, setMe] = useState<Session>(undefined);
+  const updateProfile = useCallback<ProfileUpdate>((key, profile) => setMe(value => value && ({
+    ...value, channels: value.channels.map(c => c.key === key ? { ...c, profile } : c),
+  })), []);
   const toast = useToast();
 
   useEffect(() => {
@@ -71,17 +74,18 @@ export function App() {
   }, [path]);
 
   return <PageBoundary path={path}><Suspense fallback={<div role="status" className="grid min-h-dvh place-items-center text-sm text-muted-foreground">Loading…</div>}>
-    <CurrentPage path={path} me={me} />
+    <CurrentPage path={path} me={me} updateProfile={updateProfile} />
   </Suspense></PageBoundary>;
 }
 
-function CurrentPage({ path, me }: { path: string; me: Session }) {
+function CurrentPage({ path, me, updateProfile }: { path: string; me: Session; updateProfile: ProfileUpdate }) {
+  path = path.replace(/%40/g, '@');
   const signedIn = !!me;
   if (path === '/marketplace') return <PublicMarketplace signedIn={signedIn} />;
   if (path === '/marketplace/sell') return <SellerIntro signedIn={signedIn}/>;
   if (path === '/') return <Landing signedIn={signedIn} />;
   if (path === '/signin') return <SignIn me={me} />;
-  if (path === '/app' || path.startsWith('/app/')) return <Dashboard me={me} path={path} />;
+  if (path === '/app' || path.startsWith('/app/')) return <Dashboard me={me} path={path} updateProfile={updateProfile} />;
   if (path === '/device') return <Device me={me} />;
   if (path === '/privacy') return <Privacy signedIn={signedIn} />;
   if (path === '/terms') return <Terms signedIn={signedIn} />;

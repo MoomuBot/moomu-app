@@ -144,9 +144,9 @@ impl ChannelDo {
         let Some(owner) = self.linked(Platform::Youtube)?.filter(|o| !o.needs_relink) else {
             return Response::error("Reconnect YouTube", 409);
         };
-        if self.next_youtube_at()?.is_none() {
+        let Some(auth_ready) = self.youtube_auth_ready_at()? else {
             return Response::error("YouTube is not enabled", 409);
-        }
+        };
         let mut s = self.youtube_state()?;
         let time = now();
         // Let a creator waiting in Chat see a new broadcast promptly. Never
@@ -154,6 +154,7 @@ impl ChannelDo {
         if s.live_chat_id.is_empty()
             && s.broadcast_id.is_empty()
             && !s.daily
+            && auth_ready <= time
             && s.limited_until <= time
             && s.retry_chat_at <= time
             && s.next_at == s.check_broadcast_at
@@ -166,12 +167,14 @@ impl ChannelDo {
         let mut feed = self.youtube_feed.borrow_mut();
         feed.bind(&owner, &s.live_chat_id, time, false);
         feed.watching = time + 45_000;
-        let wake = s.due() <= time && feed.requested <= time;
+        let wake = s.due().max(auth_ready) <= time && feed.requested <= time;
         if wake {
             feed.requested = time + 3000;
         }
         let until = s.due().saturating_sub(time);
-        let (state, delay) = if s.limited_until > time {
+        let (state, delay) = if auth_ready > time && auth_ready > s.limited_until {
+            ("unavailable", auth_ready - time)
+        } else if s.limited_until > time {
             (
                 if s.daily { "daily" } else { "rate" },
                 s.limited_until - time,

@@ -8,6 +8,7 @@ use serde::Serialize;
 use worker::*;
 
 use crate::channel::ChannelDo;
+use crate::diagnostics::Action;
 use crate::grants::{Permission, Token};
 use crate::twitch_api::App;
 
@@ -155,7 +156,13 @@ impl ChannelDo {
         from.platform = ev.platform;
         let now = Date::now().as_millis() as i64;
         for line in lines {
-            self.say(&broadcaster, &from, &line.text, now).await?;
+            let sent = self
+                .try_say_in_reply(&broadcaster, &from, &line.text, now, None)
+                .await;
+            let label = moomu_core::chat_alerts::info(line.alert)
+                .map_or("Chat announcement", |info| info.label);
+            self.diagnose_send(ev.platform, Action::Announcement(label), &sent);
+            sent?;
         }
         Ok(())
     }

@@ -1880,7 +1880,7 @@ impl ChannelDo {
             &format!("SELECT COUNT(*) AS n FROM tips WHERE {listed} AND status != 'held' AND NOT {REAL_TIP}"),
             vec![day_ago.into()],
         )?;
-        let login = self.config("channel_login")?.unwrap_or_default();
+        let login = self.page_address()?.unwrap_or_default();
         Ok(json!({
             "platformReady": ready,
             "testMode": test_mode(&self.env),

@@ -21,6 +21,7 @@ use worker::*;
 
 use crate::builtins::{Chatter, Outcome};
 use crate::channel::ChannelDo;
+use crate::diagnostics::{Action, Status};
 use crate::timers::{TimerPlatform, TimerStatus};
 use crate::twitch_api::App;
 
@@ -558,6 +559,14 @@ impl ChannelDo {
         }
         let mut settings = self.bot_settings()?;
         if !settings.enabled {
+            if let Some(name) = self.chat_command(Some(text)) {
+                self.diagnose(
+                    e.platform,
+                    Action::Command(&format!("!{name}")),
+                    Status::Skipped,
+                    "The chat bot is switched off.",
+                );
+            }
             return Ok(());
         }
         // Commands may come from the owner. Only viewer messages count
@@ -638,11 +647,59 @@ impl ChannelDo {
                 };
                 if let Some(out) = self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
-                    .await?
+                    .await
+                    .inspect_err(|_| {
+                        self.diagnose(
+                            e.platform,
+                            Action::Command("Built-in command"),
+                            Status::Failed,
+                            "The command failed before a reply could be sent.",
+                        );
+                    })?
                 {
-                    if let Outcome::Reply(r) = out {
-                        self.say_in_reply(&broadcaster, &from, &r, now, thread.as_deref())
-                            .await?;
+                    // Only catalogue names go into history. Never persist
+                    // a viewer's words, including an unrecognized trigger.
+                    let name = settings
+                        .builtin(&trigger)
+                        .or_else(|| {
+                            self.resolve_builtin(&settings, &trigger)
+                                .ok()
+                                .and_then(|alias| settings.builtin(alias))
+                        })
+                        .map(|(b, _)| b.name);
+                    let label = name.map_or_else(|| "Built-in command".into(), |n| format!("!{n}"));
+                    match out {
+                        Outcome::Reply(r) => {
+                            return self
+                                .command_reply(
+                                    &broadcaster,
+                                    &from,
+                                    &label,
+                                    &r,
+                                    now,
+                                    thread.as_deref(),
+                                )
+                                .await
+                        }
+                        Outcome::Skip(Skip::Off)
+                            if name.is_some_and(|n| {
+                                !moomu_core::builtins::platforms(n).contains(&e.platform)
+                            }) =>
+                        {
+                            self.diagnose(
+                                e.platform,
+                                Action::Command(&label),
+                                Status::Skipped,
+                                "This command is unavailable on this platform.",
+                            );
+                        }
+                        Outcome::Skip(reason) => self.diagnose_skip(e.platform, &label, reason),
+                        Outcome::Quiet => self.diagnose(
+                            e.platform,
+                            Action::Command(&label),
+                            Status::Skipped,
+                            "The command ran without a chat reply.",
+                        ),
                     }
                     return Ok(());
                 }
@@ -667,22 +724,27 @@ impl ChannelDo {
                 },
             };
             if let Some(reply) = reply {
-                self.say(&broadcaster, &from, &reply, now).await?;
+                let label = self
+                    .chat_command(Some(text))
+                    .map_or_else(|| "Chat command".into(), |n| format!("!{n}"));
+                return self
+                    .command_reply(&broadcaster, &from, &label, &reply, now, None)
+                    .await;
             }
             return Ok(());
         };
         let name = settings.commands[i].name.clone();
+        let label = format!("!{name}");
         let any_key = format!("c:{}:{name}", e.platform.as_str());
         let user_key = format!("u:{name}:{}", actor.id);
-        if bot::allowed(
+        if let Err(reason) = bot::allowed(
             &settings.commands[i],
             level,
             now,
             self.last_used(&any_key)?,
             self.last_used(&user_key)?,
-        )
-        .is_err()
-        {
+        ) {
+            self.diagnose_skip(e.platform, &label, reason);
             return Ok(());
         }
         settings.commands[i].count += 1;
@@ -705,9 +767,32 @@ impl ChannelDo {
             },
         );
         if reply.is_empty() {
+            self.diagnose(
+                e.platform,
+                Action::Command(&label),
+                Status::Skipped,
+                "The reply was empty after filling in variables.",
+            );
             return Ok(());
         }
-        self.say(&broadcaster, &from, &reply, now).await
+        self.command_reply(&broadcaster, &from, &label, &reply, now, None)
+            .await
+    }
+
+    async fn command_reply(
+        &self,
+        broadcaster: &str,
+        from: &Sender,
+        label: &str,
+        text: &str,
+        now: i64,
+        parent: Option<&str>,
+    ) -> Result<()> {
+        let sent = self
+            .try_say_in_reply(broadcaster, from, text, now, parent)
+            .await;
+        self.diagnose_send(from.platform, Action::Command(label), &sent);
+        sent.map(|_| ())
     }
 
     /// A line that @-mentions the shared bot or replies to one of its lines

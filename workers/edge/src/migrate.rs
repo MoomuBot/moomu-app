@@ -7,7 +7,8 @@
 //! only the channel name. Everything else comes from a file the dashboard
 //! reads in the browser and sends here as rows.
 
-use moomu_core::event::Actor;
+use moomu_core::bot::Command;
+use moomu_core::event::{Actor, Platform};
 use moomu_core::import::Skipped;
 use moomu_core::migrate::{
     add_commands, clean_login, fossabot_channel, fossabot_commands, nightbot_channel,
@@ -22,8 +23,15 @@ use crate::twitch_api::App;
 
 #[derive(Deserialize)]
 pub(crate) struct MigrateRequest {
-    /// `nightbot`, `fossabot` or `file`.
+    /// `preview` or `apply` for the review flow. Existing clients can still
+    /// use `nightbot`, `fossabot` or `file` directly.
     source: String,
+    /// For source "preview", the actual source. Older deployed workers
+    /// reject an unknown source instead of accidentally applying a preview.
+    #[serde(default)]
+    preview: Option<String>,
+    #[serde(default, rename = "viewerPlatform")]
+    viewer_platform: Option<Platform>,
     /// The service's name, for the dashboard's words and point reasons.
     #[serde(default)]
     label: String,
@@ -43,7 +51,32 @@ pub(crate) struct MigrateRequest {
 #[derive(Deserialize)]
 struct LoginNumber {
     login: String,
+    #[serde(default, rename = "userId")]
+    user_id: String,
     n: f64,
+}
+
+impl LoginNumber {
+    fn valid(&self, platform: Platform) -> bool {
+        let id = self.user_id.as_str();
+        let name = self.login.trim();
+        !name.is_empty()
+            && name.chars().count() <= 100
+            && !name.contains(char::is_control)
+            && (1.0..=9_007_199_254_740_991.0).contains(&self.n)
+            && match platform {
+                Platform::Twitch => clean_login(name).is_some(),
+                Platform::Kick => !id.starts_with(['0', '+']) && id.parse::<u64>().is_ok(),
+                Platform::Youtube => {
+                    id.len() == 24
+                        && id.starts_with("UC")
+                        && id
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                }
+                _ => false,
+            }
+    }
 }
 
 #[derive(Deserialize)]
@@ -63,6 +96,8 @@ struct MaybeRow {
 #[derive(Serialize, Default)]
 pub(crate) struct MigrateResult {
     commands: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    prepared: Vec<Command>,
     points: usize,
     watchtime: usize,
     tips: usize,
@@ -135,6 +170,16 @@ impl ChannelDo {
         &self,
         mut r: MigrateRequest,
     ) -> Result<std::result::Result<MigrateResult, String>> {
+        let preview = r.source == "preview";
+        let reviewed = preview || r.source == "apply";
+        if preview {
+            r.source = r.preview.take().unwrap_or_default();
+        } else if r.preview.is_some() {
+            return Ok(Err("Use the preview source to review an import".into()));
+        } else if reviewed {
+            // Apply exactly the chosen rows, never fetch the source again.
+            r.source = "file".into();
+        }
         let label = match r.source.as_str() {
             "nightbot" => "Nightbot".to_string(),
             "fossabot" => "Fossabot".to_string(),
@@ -162,50 +207,105 @@ impl ChannelDo {
         if rows == 0 {
             return Ok(Err("There was nothing to bring over in that file".into()));
         }
-        if rows > MAX_FILE_ROWS * 3 {
+        if rows > MAX_FILE_ROWS * 3
+            || [
+                r.commands.len(),
+                r.points.len(),
+                r.watchtime.len(),
+                r.tips.len(),
+            ]
+            .into_iter()
+            .any(|n| n > MAX_FILE_ROWS)
+        {
             return Ok(Err(format!("That is more than Moomu reads at once. Split it into files of up to {MAX_FILE_ROWS} rows.")));
         }
+        // Older dashboards only imported Twitch logins. Never send another
+        // platform's names to Twitch, even if the creator linked both.
+        let platform = r.viewer_platform.unwrap_or(Platform::Twitch);
+        if !r.points.is_empty() || !r.watchtime.is_empty() {
+            if !Platform::SWITCHABLE.contains(&platform) || self.linked(platform)?.is_none() {
+                return Ok(Err(
+                    "Choose a linked viewer platform for points and watch time".into(),
+                ));
+            }
+            if r.points
+                .iter()
+                .chain(&r.watchtime)
+                .any(|row| !row.valid(platform))
+            {
+                return Ok(Err(format!(
+                    "Check the {} viewer names, IDs and amounts before importing",
+                    platform.label()
+                )));
+            }
+        }
         let mut out = MigrateResult::default();
+        if reviewed {
+            // The editor allows intentionally replacing a built-in. A bulk
+            // import must never silently shadow it, even through an alias.
+            r.commands.retain(|cmd| {
+                let conflict = std::iter::once(&cmd.name)
+                    .chain(&cmd.aliases)
+                    .map(|s| s.trim().trim_start_matches('!').to_lowercase())
+                    .find(|name| moomu_core::builtins::builtin(name).is_some());
+                if let Some(name) = conflict {
+                    out.skipped.push(Skipped {
+                        what: format!("!{}", cmd.name.trim().trim_start_matches('!')),
+                        why: format!(
+                            "!{name} is built in. Rename it or remove the alias before importing."
+                        ),
+                    });
+                    return false;
+                }
+                true
+            });
+        }
         if !r.commands.is_empty() {
             let mut settings = self.bot_settings()?;
+            let existing = settings.commands.len();
             let (n, skipped) = add_commands(&mut settings, &r.commands);
             out.commands = n;
             out.skipped.extend(skipped);
-            if n > 0 {
+            if preview {
+                out.prepared = settings.commands.split_off(existing);
+            } else if n > 0 {
                 self.save_bot_settings(&settings)?;
             }
         }
+        // No writes and no remote viewer lookups during review. Points,
+        // minutes and tips are checked against current values on apply.
+        if preview {
+            return Ok(Ok(out));
+        }
         if !r.points.is_empty() {
-            let rows = self.login_rows(&r.points);
             let now = Date::now().as_millis() as i64;
             let reason = format!("Imported from {label}");
-            for (who, points) in self.viewers_by_login(&rows).await? {
+            for (who, points) in self.import_viewers(platform, &r.points).await? {
                 let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
                 if points > have {
                     self.credit(&who, points - have, &reason, now)?;
                     out.points += 1;
                 }
             }
-            let missing = rows.len().saturating_sub(out.points);
+            let missing = r.points.len().saturating_sub(out.points);
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Points for {}", plural(missing, "viewer")),
-                    why: "Their Twitch name no longer exists, or they already have as many points in Moomu".into(),
+                    why: "Duplicate, unknown viewer or already as many points in Moomu".into(),
                 });
             }
         }
         if !r.watchtime.is_empty() {
-            let rows = self.login_rows(&r.watchtime);
-            for (who, minutes) in self.viewers_by_login(&rows).await? {
+            for (who, minutes) in self.import_viewers(platform, &r.watchtime).await? {
                 if self.add_watch(&who, minutes, true)? {
                     out.watchtime += 1;
                 }
             }
-            let missing = rows.len().saturating_sub(out.watchtime);
+            let missing = r.watchtime.len().saturating_sub(out.watchtime);
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Watch time for {}", plural(missing, "viewer")),
-                    why: "Their Twitch name no longer exists, or they already have as much watch time in Moomu".into(),
+                    why: "Duplicate, unknown viewer or already as much watch time in Moomu".into(),
                 });
             }
         }
@@ -231,7 +331,7 @@ impl ChannelDo {
                 }
                 let name: String = t.name.trim().chars().take(40).collect();
                 let id = format!("file:{at}:{}:{name}", (t.amount * 100.0).round() as i64);
-                self.sql.exec(
+                let insert = self.sql.exec(
                     "INSERT OR IGNORE INTO history_events (id, kind, at, amount, name) VALUES (?, 'tip', ?, ?, ?)",
                     vec![
                         id.as_str().into(),
@@ -240,32 +340,55 @@ impl ChannelDo {
                         (!name.is_empty()).then_some(name.as_str()).into(),
                     ],
                 )?;
-                out.tips += 1;
+                out.tips += usize::from(insert.rows_written() > 0);
             }
             if late > 0 {
                 out.skipped.push(Skipped {
                     what: plural(late, "tip"),
-                    why:
-                        "They came in after you started using Moomu, so Moomu already counted them"
-                            .into(),
+                    why: "Only tips from before your first Moomu event can be imported".into(),
+                });
+            }
+            if r.tips.len() > late + out.tips {
+                out.skipped.push(Skipped {
+                    what: plural(r.tips.len() - late - out.tips, "tip"),
+                    why: "Duplicate tip or invalid date or amount".into(),
                 });
             }
         }
         Ok(Ok(out))
     }
 
-    /// Clean logins with whole numbers, biggest first, one row per login.
-    fn login_rows(&self, rows: &[LoginNumber]) -> Vec<(String, i64)> {
-        let mut out: Vec<(String, i64)> = rows
-            .iter()
-            .filter_map(|r| Some((clean_login(&r.login)?, r.n.max(0.0).round() as i64)))
-            .filter(|(_, n)| *n > 0)
-            .collect();
-        out.sort_by_key(|b| std::cmp::Reverse(b.1));
+    /// Keep the largest value per viewer, including when two files overlap.
+    async fn import_viewers(
+        &self,
+        platform: Platform,
+        rows: &[LoginNumber],
+    ) -> Result<Vec<(Actor, i64)>> {
+        let mut sorted: Vec<_> = rows.iter().map(|r| (r, r.n.round() as i64)).collect();
+        sorted.sort_by_key(|b| std::cmp::Reverse(b.1));
         let mut seen = std::collections::HashSet::new();
-        out.retain(|(l, _)| seen.insert(l.clone()));
-        out.truncate(MAX_FILE_ROWS);
-        out
+        if platform == Platform::Twitch {
+            let logins: Vec<_> = sorted
+                .into_iter()
+                .filter_map(|(r, n)| Some((clean_login(&r.login)?, n)))
+                .filter(|(l, _)| seen.insert(l.clone()))
+                .collect();
+            return self.viewers_by_login(&logins).await;
+        }
+        Ok(sorted
+            .into_iter()
+            .filter(|(r, _)| seen.insert(r.user_id.clone()))
+            .map(|(r, n)| {
+                (
+                    Actor {
+                        id: platform.user_id(&r.user_id),
+                        login: r.login.trim().into(),
+                        display_name: r.login.trim().into(),
+                    },
+                    n,
+                )
+            })
+            .collect())
     }
 
     /// The Twitch viewer behind each login, with its number.

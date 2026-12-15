@@ -40,8 +40,8 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
   useEffect(() => { document.title = 'Chat stats · moomu'; }, []);
   const find = (e: FormEvent) => {
     e.preventDefault();
-    const login = q.trim().replace(/^@/, '').toLowerCase();
-    if (/^[a-z0-9_.-]{1,30}$/.test(login)) go(`/c/${encodeURIComponent(login)}`);
+    const login = q.trim().toLowerCase();
+    if (/^@?[a-z0-9_.-]{1,30}$/.test(login)) go('/c/@' + login.replace(/^@/, ''));
   };
   return (
     <SiteFrame signedIn={signedIn} wide>
@@ -51,7 +51,7 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
           <p className="text-lg leading-8 text-muted-foreground">Messages, top chatters, emotes and commands for every channel on moomu.</p>
         </div>
         <form onSubmit={find} className="flex max-w-xl flex-col gap-2 sm:flex-row sm:items-end">
-          <Input label="Find a channel" value={q} onChange={setQ} placeholder="Channel name" autoComplete="off" className="sm:flex-1" />
+          <Input label="Find a channel" value={q} onChange={setQ} placeholder="@username" autoComplete="off" className="sm:flex-1" />
           <Button type="submit" size="lg" className="min-h-11" disabled={!q.trim()}>Show stats</Button>
         </form>
         <Card title="Busiest chats">
@@ -62,7 +62,7 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
               <ol className="flex flex-col">
                 {data.map((r, i) => (
                   <li key={r.login}>
-                    <A href={`/c/${encodeURIComponent(r.login)}`} className="grid min-h-11 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-2 hover:bg-mist dark:hover:bg-muted">
+                    <A href={`/c/${encodeURIComponent(r.login).replace('%40', '@')}`} className="grid min-h-11 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-2 hover:bg-mist dark:hover:bg-muted">
                       <span className={`text-right font-extrabold tabular-nums text-blue dark:text-brand-ink ${i < 3 ? 'text-3xl' : 'text-xl opacity-70'}`}>{i + 1}</span>
                       <span className="flex min-w-0 items-center gap-2"><Avatar src={r.avatar} name={r.name} size={32} /><span className="truncate font-semibold">{r.name}</span></span>
                       <span className="font-mono text-sm tabular-nums">{num(r.total)}<span className="sr-only"> messages</span></span>

@@ -1408,13 +1408,20 @@ if (!fake || !usesFake) {
   });
 
   let accountId;
+  let publicAddress;
   await check('/v1/me says who is signed in, and nothing without the cookie', async () => {
     const res = await fetch(`${BASE}/v1/me`, { headers: asOwner() });
     assert.equal(res.status, 200);
     const me = await res.json();
     accountId = me.accountId;
     assert.equal(me.accountId, session.split('.')[0]);
-    assert.deepEqual(me.channels, [{ key: ownKey, role: 'owner', name: FAKE_USER.display_name, login: FAKE_USER.login, avatar: '' }]);
+    const { profile, ...ref } = me.channels[0];
+    assert.equal(me.channels.length,1);
+    assert.deepEqual(ref, { key: ownKey, role: 'owner', name: FAKE_USER.display_name, login: FAKE_USER.login, avatar: '' });
+    assert.equal(profile.name, FAKE_USER.display_name);
+    assert.match(profile.handle,/^[a-z0-9_.-]{3,30}$/);
+    publicAddress = '@' + profile.handle;
+    assert.equal((await (await fetch(`${BASE}/v1/public/${publicAddress}/tip`)).json()).key,ownKey);
     assert.equal(me.identities[0].login, FAKE_USER.login);
     assert.equal(me.identities[0].displayName, FAKE_USER.display_name);
     assert.ok(!JSON.stringify(me).includes('user-'), 'tokens never leave the account');
@@ -1788,7 +1795,7 @@ if (!fake || !usesFake) {
       fake.state.users.set('buyer', { id: '8101', login: 'buyer', display_name: 'Buyer' });
       await say('!addpoints @buyer 1000', mod);
       await say('!store', buyer);
-      assert.equal(sent().at(-1), `Rewards for leaves: 1. Hydrate (100), 2. Song request (300), 3. Shoutout (50). Redeem with !redeem and a number. All rewards: ${BASE}/s/${FAKE_USER.login}`);
+      assert.equal(sent().at(-1), `Rewards for leaves: 1. Hydrate (100), 2. Song request (300), 3. Shoutout (50). Redeem with !redeem and a number. All rewards: ${BASE}/s/${publicAddress}`);
       await say('!redeem 2', buyer);
       assert.equal(sent().at(-1), 'Song request needs a message: !redeem 2 and your message.');
       await say('!redeem song REQUEST Darude Sandstorm', buyer);
@@ -2389,7 +2396,9 @@ if (!fake || !usesFake) {
     assert.ok(nonce, 'a link cookie is set');
     const back = await approve(res);
     assert.match(back.headers.get('location'), /^http:\/\/localhost:8787\/auth\/kick\/callback\?/);
-    const done = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_link=${nonce}` } });
+    const loggedOut = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_link=${nonce}` } });
+    assert.match(loggedOut.headers.get('location'), /link=expired/);
+    const done = await fetch(back.headers.get('location'), { redirect: 'manual', headers: { Cookie: `${asOwner().Cookie}; moomu_link=${nonce}` } });
     assert.match(done.headers.get('location'), /link=done&platform=kick/);
     assert.equal(cookieOf(done, 'moomu_link'), '', 'the link cookie is cleared');
     assert.ok(k.verifiers.at(-1)?.length >= 43, 'PKCE verifier sent');
@@ -2412,7 +2421,7 @@ if (!fake || !usesFake) {
       const r = await fetch(`${ch}/platforms/kick/link${q}`, { method: 'POST', headers: asOwner({ Origin: BASE }) });
       const n = cookieOf(r, 'moomu_link');
       const b = await approve(r);
-      const d = await fetch(b.headers.get('location'), { redirect: 'manual', headers: { Cookie: `moomu_link=${n}` } });
+      const d = await fetch(b.headers.get('location'), { redirect: 'manual', headers: { Cookie: `${asOwner().Cookie}; moomu_link=${n}` } });
       assert.match(d.headers.get('location'), /link=done&platform=kick/);
     };
     await linkAgain('?edits=1');

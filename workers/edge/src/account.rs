@@ -876,6 +876,7 @@ impl DurableObject for DirectoryDo {
     fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, DIRECTORY_SCHEMA);
+        apply_schema(&sql, crate::profiles::SCHEMA);
         // Keep the public image with the stats report so /c needs no
         // platform API calls. Older boards gain it on the next report.
         let _ = sql.exec(
@@ -891,6 +892,9 @@ impl DurableObject for DirectoryDo {
     async fn fetch(&self, mut req: Request) -> Result<Response> {
         if req.method() != Method::Post {
             return Response::error("Not found", 404);
+        }
+        if let Some(op) = req.path().strip_prefix("/profiles/") {
+            return crate::profiles::directory(&self.sql, op, req).await;
         }
         if let Some(op) = req.path().strip_prefix("/login/") {
             return crate::login_store::directory(&self.sql, op, req).await;
@@ -971,8 +975,9 @@ impl DurableObject for DirectoryDo {
                 let rows = self
                     .sql
                     .exec(
-                        "SELECT b.login, b.name, b.avatar, b.total FROM chat_board b
-                         WHERE b.total > 0 AND (
+                        "SELECT COALESCE('@' || p.handle,b.login) AS login, COALESCE(p.name,b.name) AS name,
+                                b.avatar,b.total FROM chat_board b LEFT JOIN public_profiles p ON p.channel=b.channel
+                         WHERE b.total > 0 AND (p.channel IS NOT NULL OR
                             b.channel LIKE 'twitch:%' OR (
                                 EXISTS (SELECT 1 FROM handles h
                                         WHERE h.login = b.login AND h.channel = b.channel)
@@ -1006,8 +1011,31 @@ impl DurableObject for DirectoryDo {
             "/team/sign-in" => self.team_sign_in(req.json().await?),
             "/platform/put" => {
                 let l: PlatformLink = req.json().await?;
+                let Some((home, id)) = l.channel.split_once(':') else {
+                    return Response::error("Invalid channel", 400);
+                };
+                // Only the original account may renew a channel's home connection.
+                // Never overwrite a different creator's event destination.
+                let owner = self.account_of(home, id)?;
+                if owner.is_none()
+                    || (home == l.platform && id != l.platform_user_id)
+                    || self
+                        .account_of(&l.platform, &l.platform_user_id)?
+                        .is_some_and(|other| owner.as_ref() != Some(&other))
+                {
+                    return Response::error("Already linked", 409);
+                }
+                let destination:Vec<TextRow> = self.sql.exec(
+                    "SELECT channel AS value FROM platform_links WHERE platform=? AND platform_user_id=?",
+                    vec![l.platform.as_str().into(),l.platform_user_id.as_str().into()])?.to_array()?;
+                if destination
+                    .first()
+                    .is_some_and(|row| row.value != l.channel)
+                {
+                    return Response::error("Already linked", 409);
+                }
                 self.sql.exec(
-                    "INSERT OR REPLACE INTO platform_links (platform, platform_user_id, channel)
+                    "INSERT OR IGNORE INTO platform_links (platform, platform_user_id, channel)
                      VALUES (?, ?, ?)",
                     vec![
                         l.platform.into(),
@@ -1615,6 +1643,7 @@ impl DirectoryDo {
             vec![f.account_id.as_str().into()],
         )?;
         for channel in &f.channels {
+            crate::profiles::forget(&self.sql, channel)?;
             for table in ["chat_board", "platform_links", "handles"] {
                 self.sql.exec(
                     &format!("DELETE FROM {table} WHERE channel = ?"),

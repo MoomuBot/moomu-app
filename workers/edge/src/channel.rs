@@ -19,6 +19,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
+use crate::diagnostics::Status as DiagnosticStatus;
 use moomu_core::alerts::{AlertSettings, Invalid};
 use moomu_core::protocol::{
     AlertAction, AlertState, ClientFrame, Role, ServerFrame, PING, PONG, REPLAY_LIMIT,
@@ -417,6 +418,7 @@ pub struct ChannelDo {
     pub(crate) env: Env,
     /// The bot settings, read once and kept while the object is awake.
     pub(crate) bot: RefCell<Option<moomu_core::bot::BotSettings>>,
+    pub(crate) recent_diagnostics: RefCell<crate::diagnostics::Recent>,
     /// The streamer's tokens per grant and when to stop using each. Memory only.
     pub(crate) tokens: RefCell<std::collections::HashMap<String, (String, i64)>>,
     /// Tokens being renewed right now, by grant or platform, so two requests
@@ -447,6 +449,7 @@ impl DurableObject for ChannelDo {
         for stmt in SCHEMA
             .split(';')
             .chain(crate::tips::SCHEMA.split(';'))
+            .chain(crate::diagnostics::SCHEMA.split(';'))
             .chain(crate::chat_stats::SCHEMA.split(';'))
             .chain(crate::weather::SCHEMA.split(';'))
             .chain(crate::redeems::SCHEMA.split(';'))
@@ -498,6 +501,7 @@ impl DurableObject for ChannelDo {
             youtube_feed: RefCell::default(),
             env,
             bot: RefCell::new(None),
+            recent_diagnostics: RefCell::default(),
             tokens: RefCell::new(std::collections::HashMap::new()),
             refreshing: RefCell::new(std::collections::HashSet::new()),
         }
@@ -515,6 +519,7 @@ impl DurableObject for ChannelDo {
             segs.as_slice(),
             ["ingest"]
                 | ["ingest-batch"]
+                | ["public-address"]
                 | ["public"]
                 | ["public", "commands"]
                 | ["public", "chatstats"]
@@ -601,6 +606,33 @@ impl DurableObject for ChannelDo {
                     role: None,
                 })?;
                 Response::from_websocket(pair.client)
+            }
+            (Method::Post, ["public-address"]) => {
+                let (handle, revision): (String, u32) = req.json().await?;
+                self.save_public_address(&handle, revision)?;
+                Response::ok("ok")
+            }
+            (Method::Get, ["checks"]) => {
+                let at = Date::now().as_millis() as i64;
+                let bot = self.bot_settings()?;
+                let alerts = self.alert_settings()?;
+                let state = self.alert_state()?;
+                let active=self.count("SELECT EXISTS (SELECT 1 FROM events WHERE kind <> 'other' AND instr(event_id, ':test:')=0) AS n",vec![])? >0;
+                let timer_platforms = if bot.enabled && bot.timers.iter().any(|t| t.enabled) {
+                    self.timer_platforms(&bot, self.live_session()?.as_ref(), at, None)?
+                } else {
+                    Vec::new()
+                };
+                Response::from_json(
+                    &serde_json::json!({"at":at,"connections":self.connection_checks()?,
+                    "bot":{"enabled":bot.enabled,"commands":bot.commands.iter().filter(|c|c.enabled).count(),
+                        "timers":bot.timers.iter().filter(|t|t.enabled).count(),"timerPlatforms":timer_platforms},
+                    "alerts":{"enabled":alerts.kinds.iter().filter(|k|k.enabled).count(),"queued":state.queued,
+                        "paused":state.paused,"connected":state.overlays_connected,"muted":state.muted},"hasActivity":active}),
+                )
+            }
+            (Method::Get, ["diagnostics"]) => {
+                Response::from_json(&serde_json::json!({"entries":self.diagnostic_history()?}))
             }
             (Method::Get, ["state"]) => Response::from_json(&self.alert_state()?),
             (Method::Get, ["history"]) => {
@@ -764,11 +796,19 @@ impl DurableObject for ChannelDo {
                 self.remember_site(&url)?;
                 Response::from_json(&self.bot_view().await?)
             }
-            (Method::Post, ["import", "streamelements"]) => {
+            (
+                Method::Post,
+                ["import", "streamelements"] | ["import", "streamelements", "preview"],
+            ) => {
                 let Ok(body) = req.json::<crate::import::ImportRequest>().await else {
                     return Response::error("Paste your StreamElements JWT token", 400);
                 };
-                match self.import_streamelements(body).await? {
+                let result = if segs.last() == Some(&"preview") {
+                    self.preview_streamelements(body).await?
+                } else {
+                    self.import_streamelements(body).await?
+                };
+                match result {
                     Ok(r) => Response::from_json(&r),
                     Err(m) => Response::error(m, 400),
                 }
@@ -1295,7 +1335,10 @@ impl DurableObject for ChannelDo {
                 for ws in self.state.get_websockets() {
                     let _ = ws.close(Some(CLOSE_LINK_REPLACED), Some("channel deleted"));
                 }
+                self.recent_diagnostics
+                    .replace(crate::diagnostics::Recent::default());
                 for table in [
+                    "diagnostics",
                     "alerts",
                     "events",
                     "settings",
@@ -1428,8 +1471,15 @@ impl DurableObject for ChannelDo {
                         "UPDATE alerts SET status = 'queued', started_at = NULL WHERE id = ?",
                         vec![(p.id as i64).into()],
                     )?;
+                    if let Ok(ev) = self.event(p.event_seq as u64) {
+                        self.diagnose_alert(
+                            &ev.event,
+                            DiagnosticStatus::Queued,
+                            "The overlay disconnected. Playback will retry when it reconnects.",
+                        );
+                    }
                 } else {
-                    self.finish(p.id as u64, "timeout")?;
+                    self.finish(&p, "timeout")?;
                 }
                 if self.dispatch().await?.is_none() {
                     self.broadcast_state()?;
@@ -1565,11 +1615,8 @@ impl DurableObject for ChannelDo {
                     Some(Role::Redeems) => LANE_REDEEM,
                     _ => return Ok(()),
                 };
-                if self
-                    .playing_in(lane)?
-                    .is_some_and(|p| p.id as u64 == alert_id)
-                {
-                    self.finish(alert_id, "done")?;
+                if let Some(p) = self.playing_in(lane)?.filter(|p| p.id as u64 == alert_id) {
+                    self.finish(&p, "done")?;
                     self.tip_alert_done(alert_id)?;
                     if self.dispatch().await?.is_none() {
                         self.broadcast_state()?;
@@ -1699,17 +1746,39 @@ impl ChannelDo {
         // joins that queue once its message is read and made into speech,
         // below.
         let redemption = event.kind == moomu_core::EventKind::Redemption;
-        let tts_redeem = self.is_tts_redemption(&event);
-        let is_alert = !redemption && self.alert_settings()?.plays(&event);
+        let tts_redeem = redemption && self.is_tts_redemption(&event);
+        let is_alert = if !redemption && event.kind.is_alert() {
+            let settings = self.alert_settings()?;
+            let plays = settings.plays(&event);
+            if !plays {
+                self.diagnose_alert(
+                    &event,
+                    DiagnosticStatus::Skipped,
+                    if settings.get(event.kind).enabled {
+                        "The amount was below the minimum for this alert."
+                    } else {
+                        "This alert is switched off."
+                    },
+                );
+            }
+            plays
+        } else {
+            false
+        };
         let is_redeem = redemption && !tts_redeem && self.redeem_settings()?.overlay.enabled;
         if is_alert || is_redeem {
+            let lane = if is_alert { LANE_ALERT } else { LANE_REDEEM };
             self.sql.exec(
                 "INSERT INTO alerts (event_seq, lane) VALUES (?, ?)",
-                vec![
-                    (seq as i64).into(),
-                    if is_alert { LANE_ALERT } else { LANE_REDEEM }.into(),
-                ],
+                vec![(seq as i64).into(), lane.into()],
             )?;
+            self.diagnose_queued(&event, lane);
+        } else if redemption && !tts_redeem {
+            self.diagnose_alert(
+                &event,
+                DiagnosticStatus::Skipped,
+                "The redemptions overlay is switched off.",
+            );
         }
 
         self.remember_key(&event.channel)?;
@@ -2459,15 +2528,37 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn finish(&self, alert_id: u64, status: &str) -> Result<()> {
+    pub(crate) fn diagnose_queued(&self, event: &Event, lane: &str) {
+        let detail = if self.setting("paused").unwrap_or(false) {
+            "Playback is paused. Resume alerts to play the queue."
+        } else if self.sockets(lane_role(lane)).is_empty() {
+            "Waiting for the overlay to connect. Check its browser source."
+        } else {
+            "Added to the overlay queue."
+        };
+        self.diagnose_alert(event, DiagnosticStatus::Queued, detail);
+    }
+
+    fn finish(&self, alert: &AlertRow, status: &str) -> Result<()> {
         self.sql.exec(
             "UPDATE alerts SET status = ?, ended_at = ? WHERE id = ?",
             vec![
                 status.into(),
                 (Date::now().as_millis() as i64).into(),
-                (alert_id as i64).into(),
+                (alert.id as i64).into(),
             ],
         )?;
+        if let Ok(ev) = self.event(alert.event_seq as u64) {
+            let (outcome, detail) = match status {
+                "done" => (DiagnosticStatus::Played, "The overlay confirmed playback."),
+                "timeout" => (
+                    DiagnosticStatus::Failed,
+                    "The overlay timed out before confirming playback. Check its browser source.",
+                ),
+                _ => (DiagnosticStatus::Skipped, "Playback was skipped manually."),
+            };
+            self.diagnose_alert(&ev.event, outcome, detail);
+        }
         Ok(())
     }
 
@@ -2637,12 +2728,15 @@ impl ChannelDo {
         if lane == LANE_REDEEM {
             // A backlog from while no redeems overlay was open is let go;
             // ones played again from Activity stay.
-            self.sql.exec(
+            let expired = self.sql.exec(
                 "UPDATE alerts SET status = 'skipped', ended_at = ?
                  WHERE lane = 'redeem' AND status = 'queued' AND priority = 0
                    AND event_seq IN (SELECT seq FROM events WHERE received_at < ?)",
                 vec![now.into(), (now - REDEEM_STALE_MS).into()],
             )?;
+            if expired.rows_written() > 0 {
+                self.diagnose_expired_redeems(now);
+            }
         }
         let next = self
             .sql
@@ -2679,6 +2773,7 @@ impl ChannelDo {
             "INSERT INTO alerts (event_seq, priority, lane) VALUES (?, 1, ?)",
             vec![(seq as i64).into(), lane.into()],
         )?;
+        self.diagnose_queued(&ev.event, lane);
         if self.dispatch().await?.is_none() {
             self.broadcast_state()?;
         }
@@ -2698,7 +2793,7 @@ impl ChannelDo {
                     LANE_ALERT
                 };
                 if let Some(p) = self.playing_in(lane)? {
-                    self.finish(p.id as u64, "skipped")?;
+                    self.finish(&p, "skipped")?;
                     let stop = serde_json::to_string(&ServerFrame::Stop {
                         alert_id: p.id as u64,
                     })?;

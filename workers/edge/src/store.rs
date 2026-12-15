@@ -211,7 +211,7 @@ impl ChannelDo {
 
     /// The public page's link, when Moomu knows the site and the login.
     fn store_link(&self) -> Result<Option<String>> {
-        Ok(match (self.site()?, self.config("channel_login")?) {
+        Ok(match (self.site()?, self.page_address()?) {
             (Some(site), Some(login)) => Some(format!("{site}/s/{login}")),
             _ => None,
         })

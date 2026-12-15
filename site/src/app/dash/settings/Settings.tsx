@@ -3,7 +3,7 @@
 // team, and importing from the bot used before.
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { ArrowRight, CircleUserRound, Download, Image, Monitor, Moon, PanelsTopLeft, ShieldCheck, Sun, SunMoon, Users } from 'lucide-react';
+import { ArrowRight, AtSign, CircleUserRound, Download, Image, Monitor, Moon, PanelsTopLeft, ShieldCheck, Sun, SunMoon, Users } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
@@ -18,6 +18,7 @@ import { Choice, Setting, Settings as Rows } from '../kit';
 import { Page, Section } from '../page';
 import { Security } from './Security';
 import { ChannelBackground } from './ChannelBackground';
+import { ProfileSettings } from './ProfileSettings';
 import { Team } from './Team';
 import { Import } from './Import';
 
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: 'security', icon: ShieldCheck, label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
   { id: 'apps', icon: PanelsTopLeft, label: 'Connected apps', group: 'You', lead: 'moomu Chat, moomu Control, the Stream Deck plugin and anything else signed in as you.' },
   { id: 'appearance', icon: SunMoon, label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
+  { id: 'profile', icon: AtSign, label: 'Public profile', group: 'Channel', lead: 'Choose how viewers find you across Moomu.', owner: true },
   { id: 'cover', icon: Image, label: 'Channel cover', group: 'Channel', lead: 'Choose the background for your public channel, community pages and dashboard Home.', owner: true },
   { id: 'team', icon: Users, label: 'Team', group: 'Channel', lead: 'People who help run your channel, and what each may change.', owner: true },
   { id: 'import', icon: Download, label: 'Import data', group: 'Channel', lead: 'Bring commands, timers, points and more over from the bot you used before.', owner: true },
@@ -75,6 +77,7 @@ export function Settings() {
             {current.id === 'security' && <Security />}
             {current.id === 'apps' && <Apps />}
             {current.id === 'appearance' && <Appearance />}
+            {current.id === 'profile' && <ProfileSettings />}
             {current.id === 'cover' && <ChannelBackground />}
             {current.id === 'team' && <Team />}
             {current.id === 'import' && <Import />}

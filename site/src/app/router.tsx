@@ -16,6 +16,12 @@ function subscribe(fn: () => void) {
 
 export function go(to: string, opts: { replace?: boolean } = {}) {
   if (to === location.pathname + location.search) return;
+  // Tip pages have a dedicated Stripe CSP. Crossing the boundary requires a new document.
+  if (to.startsWith('/tip/') !== location.pathname.startsWith('/tip/')) {
+    if (opts.replace) location.replace(to);
+    else location.assign(to);
+    return;
+  }
   history[opts.replace ? 'replaceState' : 'pushState'](null, '', to);
   for (const fn of subscribers) fn();
 }

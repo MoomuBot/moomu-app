@@ -1,11 +1,11 @@
 import {
   Activity, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
-  Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
+  ListChecks, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
-import { signOut } from '@/app/api';
+import { channelAddress, signOut } from '@/app/api';
 import { Wordmark } from '@/app/brand/logo';
 import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -29,6 +29,7 @@ export interface NavPage {
 
 export const NAV: NavPage[] = [
   { path: '/app', label: 'Home', icon: Home, group: '' },
+  { path: '/app/checks', label: 'Stream check', icon: ListChecks, group: '', keywords: ['diagnostics', 'status', 'errors', 'timers', 'delivery'] },
   { path: '/app/activity', label: 'Activity', icon: Activity, group: '', keywords: ['events', 'history', 'feed'] },
   { path: '/app/analytics', label: 'Analytics', icon: ChartNoAxesCombined, group: '', keywords: ['statistics', 'streams', 'recap'] },
   { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'Stream', keywords: ['follow', 'sub', 'raid', 'obs', 'meld'] },
@@ -43,6 +44,7 @@ export const NAV: NavPage[] = [
   { path: '/app/redeems', label: 'Platform rewards', icon: Gift, group: 'Community', keywords: ['redeems', 'tts', 'channel points'] },
   { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Community', keywords: ['raffle', 'draw'] },
   { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', keywords: ['stripe', 'donations', 'payouts'] },
+  { path: '/app/setup', label: 'Setup guide', icon: Route, group: 'Manage', keywords: ['start', 'import', 'connect', 'onboarding'] },
   { path: '/app/platforms', label: 'Connections', icon: Link2, group: 'Manage', keywords: ['twitch', 'kick', 'youtube', 'link'] },
   { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Manage', keywords: ['go live', 'recap', 'webhook'] },
 ];
@@ -63,13 +65,13 @@ export function Frame({ path, title, children }: { path: string; title: string; 
   const [wide, setWide] = useState(() => localStorage.getItem('moomu.nav') !== 'hidden');
   const drawer = useRef<HTMLDialogElement>(null);
   const query = useQuery().toString();
-  const channelPage = '/' + encodeURIComponent(channel.login);
+  const channelPage = '/' + channelAddress(channel);
   const commands: CommandItem[] = useMemo(() => [
     ...NAV.map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
     ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
       .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
     {id:'settings',label:'Settings',icon:Settings,group:'Pages',onSelect:()=>go('/app/settings')},
-    {id:'site',label:'Your channel page',icon:ExternalLink,group:'Pages',onSelect:()=>go(channelPage)},
+    ...(channelPage === '/' ? [] : [{id:'site',label:'Your channel page',icon:ExternalLink,group:'Pages',onSelect:()=>go(channelPage)}]),
   ], [can.own, channelPage]);
   useEffect(() => {
     drawer.current?.close();
@@ -131,11 +133,11 @@ export function Frame({ path, title, children }: { path: string; title: string; 
           <button className="small-screen" aria-label="Open navigation" onClick={()=>drawer.current?.showModal()}><Menu/></button>
           <Avatar src={channel.avatar} name={channel.name || channel.login} size={24}/>
           {me.channels.length>1 ? <select aria-label="Current channel" value={channel.key} onChange={e=>switchTo(e.target.value)}>
-            {me.channels.map(c=><option key={c.key} value={c.key}>{c.name || c.login}</option>)}
+            {me.channels.map(c=><option key={c.key} value={c.key}>{c.profile?.name || c.name || c.login}</option>)}
           </select> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
           <span className="crumb">{title}</span>
           <button className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></button>
-          {path !== '/app' && <A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page" title="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A>}
+          {channel.profile && path !== '/app' && <A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page" title="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A>}
           <ThemeToggle className="size-9"/>
         </header>
         <main id="workspace-content" tabIndex={-1} key={channel.key}>{children}</main>

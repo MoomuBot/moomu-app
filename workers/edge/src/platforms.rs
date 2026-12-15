@@ -30,6 +30,8 @@ use worker::*;
 use crate::channel::ChannelDo;
 use crate::util::random_hex;
 
+mod recovery;
+
 const TIMEOUT_MS: u32 = 8_000;
 /// A link started this long ago is no longer accepted.
 const LINK_TTL_MS: i64 = 15 * 60_000;
@@ -62,7 +64,7 @@ struct Pending {
     back: String,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, PartialEq)]
 struct Tokens {
     access: String,
     #[serde(default)]
@@ -83,9 +85,9 @@ enum Answer {
     /// not accepted. Holds the platform's OAuth `error` code, if it gave one.
     Refused(String),
     /// A provider limit leaves existing authorization intact.
-    Limited(youtube::ApiLimit),
+    Limited(youtube::ApiLimit, i64),
     /// No answer, or a busy or broken one: try again later.
-    Unreachable,
+    Unreachable(i64),
 }
 
 /// Where YouTube polling stands.
@@ -376,8 +378,8 @@ pub(crate) async fn signin_exchange(
             console_error!("{} sign in: token refused: {e}", p.label());
             return Ok(Err("failed"));
         }
-        Answer::Limited(limit) => return Ok(Err(limit.code())),
-        Answer::Unreachable => return Ok(Err("failed")),
+        Answer::Limited(limit, _) => return Ok(Err(limit.code())),
+        Answer::Unreachable(_) => return Ok(Err("failed")),
     };
     if tokens.scope.is_empty() && p == Platform::Kick {
         tokens.scope = kick::scope_string();
@@ -459,7 +461,7 @@ pub(crate) fn retry_after_ms(res: &Response) -> i64 {
         .unwrap_or(0)
 }
 
-async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
+async fn post_form(url: &str, body: String) -> Option<ApiReply> {
     let headers = Headers::new();
     headers
         .set("Content-Type", "application/x-www-form-urlencoded")
@@ -469,9 +471,7 @@ async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_body(Some(body.into()));
-    send(Request::new_with_init(url, &init).ok()?)
-        .await
-        .map(ApiReply::pair)
+    send(Request::new_with_init(url, &init).ok()?).await
 }
 
 async fn call(
@@ -565,6 +565,22 @@ fn kick_api(env: &Env) -> String {
     env_var(env, "KICK_API_URL").unwrap_or_else(|| "https://api.kick.com/public/v1".into())
 }
 
+fn kick_event_name(row: &Value) -> Option<&str> {
+    row["event"]
+        .as_str()
+        .or_else(|| row["name"].as_str())
+        .filter(|s| !s.is_empty())
+}
+
+fn kick_owner_matches(row: &Value, owner: &str) -> bool {
+    match row.get("broadcaster_user_id") {
+        None => true, // User-token responses can omit the broadcaster.
+        Some(Value::String(id)) => id == owner,
+        Some(Value::Number(id)) => id.to_string() == owner,
+        _ => false,
+    }
+}
+
 pub(crate) fn youtube_api(env: &Env) -> String {
     env_var(env, "YOUTUBE_API_URL").unwrap_or_else(|| youtube::API.into())
 }
@@ -584,36 +600,42 @@ async fn token_answer_env(
         Platform::Youtube => google_token_url(env),
         _ => tiktok::TOKEN_URL.into(),
     };
-    let Some((status, v)) = post_form(&url, body).await else {
+    let Some(ApiReply {
+        status,
+        body: v,
+        retry_after_ms,
+    }) = post_form(&url, body).await
+    else {
         console_error!("{} token request did not get an answer", p.label());
-        return Ok(Answer::Unreachable);
+        return Ok(Answer::Unreachable(0));
     };
     // TikTok answers 200 with an `error` field when it says no.
     let access = v["access_token"].as_str().filter(|t| !t.is_empty());
     let (200, Some(access)) = (status, access) else {
         if p == Platform::Youtube {
             if let Some(limit) = youtube::api_limit(status, &v) {
-                return Ok(Answer::Limited(limit));
+                return Ok(Answer::Limited(limit, retry_after_ms));
             }
         }
         let error = v["error"].as_str().unwrap_or("").to_string();
-        console_error!(
-            "{} token request failed ({status}): {} {}",
-            p.label(),
-            if error.is_empty() {
-                v["message"].as_str().unwrap_or("")
+        console_error!("{} token request failed ({status})", p.label());
+        // A broken response, client configuration error or rate limit does
+        // not imply the owner revoked the grant. Keep the sealed refresh
+        // token and give the endpoint time to recover.
+        let revoked = matches!(error.as_str(), "invalid_grant" | "invalid_refresh_token")
+            || (p == Platform::Kick
+                && v["message"]
+                    .as_str()
+                    .is_some_and(|m| m.eq_ignore_ascii_case("invalid refresh token")));
+        return Ok(
+            if (matches!(status, 400 | 401 | 403) || status == 200)
+                && (old_refresh.is_none() || revoked)
+            {
+                Answer::Refused(error)
             } else {
-                &error
+                Answer::Unreachable(retry_after_ms)
             },
-            v["error_description"].as_str().unwrap_or("")
         );
-        // Only a clear no ends the link. A busy or broken token endpoint
-        // (429, 5xx) is tried again on the next call.
-        return Ok(if matches!(status, 400 | 401 | 403) || status == 200 {
-            Answer::Refused(error)
-        } else {
-            Answer::Unreachable
-        });
     };
     Ok(Answer::Tokens(Tokens {
         access: access.into(),
@@ -652,9 +674,23 @@ pub(crate) async fn read_profile_env(
     let account = match p {
         Platform::Kick => {
             let api = kick_api(env);
-            let Some((200, users)) = call(Method::Get, &format!("{api}/users"), token, None).await
-            else {
-                return unread();
+            let get = |url: String| async move {
+                if let Some(channel) = channel {
+                    Ok::<_, Error>(
+                        channel
+                            .kick_request(Method::Get, &url, token, None)
+                            .await?
+                            .map(ApiReply::pair),
+                    )
+                } else {
+                    Ok(call(Method::Get, &url, token, None).await)
+                }
+            };
+            let users = match get(format!("{api}/users")).await? {
+                Some((200, v)) => v,
+                Some((401, _)) => return Ok(Err(("token", String::new()))),
+                Some((403, _)) => return Ok(Err(("scopes", String::new()))),
+                _ => return unread(),
             };
             let u = &users["data"][0];
             let Some(id) = u["user_id"]
@@ -667,12 +703,20 @@ pub(crate) async fn read_profile_env(
             let mut a = empty(id);
             a.name = s(&u["name"]);
             a.avatar = s(&u["profile_picture"]);
-            if let Some((200, ch)) =
-                call(Method::Get, &format!("{api}/channels"), token, None).await
-            {
-                let c = &ch["data"][0];
-                a.login = s(&c["slug"]);
-                a.live = c["stream"]["is_live"].as_bool().unwrap_or(false);
+            match get(format!("{api}/channels")).await? {
+                Some((200, ch)) if ch["data"][0].is_object() => {
+                    let c = &ch["data"][0];
+                    if !kick_owner_matches(c, &a.id) {
+                        return unread();
+                    }
+                    a.login = s(&c["slug"]);
+                    a.live = c["stream"]["is_live"].as_bool().unwrap_or(false);
+                }
+                Some((401, _)) => return Ok(Err(("token", String::new()))),
+                Some((403, _)) => return Ok(Err(("scopes", String::new()))),
+                // A partial refresh must not mark a live stream offline.
+                _ if channel.is_some() => return unread(),
+                _ => {}
             }
             if a.login.is_empty() {
                 a.login = a.name.to_lowercase();
@@ -698,6 +742,9 @@ pub(crate) async fn read_profile_env(
                 return unread();
             };
             let c = &v["items"][0];
+            if status == 401 {
+                return Ok(Err(("token", String::new())));
+            }
             let id = c["id"].as_str().filter(|i| !i.is_empty());
             let (200, Some(id)) = (status, id) else {
                 let why = youtube::profile_problem(status, &v);
@@ -900,9 +947,10 @@ impl ChannelDo {
             return Err(Error::RustError("this channel has no key yet".into()));
         };
         let old = self.linked(Platform::Twitch)?;
+        let changed = old.as_ref().is_none_or(|o| o.id != a.id);
         a.linked_at = old
             .as_ref()
-            .filter(|o| o.linked_at > 0)
+            .filter(|o| !changed && o.linked_at > 0)
             .map_or_else(now, |o| o.linked_at);
         a.url = profile_url(Platform::Twitch, &a.id, &a.login);
         if home_platform(&key) != Some(Platform::Twitch) {
@@ -913,6 +961,9 @@ impl ChannelDo {
             crate::set_forward(&self.env, &a.id, &key).await?;
         }
         let fresh = self.linked(Platform::Twitch)?.is_none();
+        if changed {
+            self.clear_twitch_grants()?;
+        }
         self.save_link(&a)?;
         if fresh {
             self.platforms_changed(Platform::Twitch, true);
@@ -933,6 +984,7 @@ impl ChannelDo {
             return Err(Error::RustError("this channel has no key yet".into()));
         };
         let mut account = a.account;
+        crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
         account.linked_at = now();
         if p == Platform::Youtube {
             let same = self.linked(p)?.is_some_and(|old| old.id == account.id);
@@ -940,9 +992,7 @@ impl ChannelDo {
             state.relink(same, account.linked_at);
             self.save_youtube_state(&state)?;
         }
-        self.save_tokens(p, &a.tokens)?;
-        self.save_link(&account)?;
-        crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
+        self.accept_link(&account, &a.tokens)?;
         self.platforms_changed(p, true);
         match p {
             Platform::Kick => {
@@ -1151,8 +1201,15 @@ impl ChannelDo {
         let Some(key) = self.key() else {
             return Ok(fail("channel"));
         };
-        // Linking another account here drops the old one's mapping. An
-        // account linked from two channels routes to the newest.
+        if home_platform(&key) == Some(p)
+            && key.split_once(':').map(|(_, id)| id) != Some(account.id.as_str())
+        {
+            return Ok(fail("different"));
+        }
+        // Resolve ownership before changing the existing connection or credentials.
+        if !crate::try_directory_platform(&self.env, "put", p, &account.id, &key).await? {
+            return Ok(fail("taken"));
+        }
         let previous = self.linked(p)?;
         if let Some(old) = &previous {
             if old.id != account.id {
@@ -1167,9 +1224,7 @@ impl ChannelDo {
             state.relink(same.is_some(), account.linked_at);
             self.save_youtube_state(&state)?;
         }
-        self.save_tokens(p, &tokens)?;
-        self.save_link(&account)?;
-        crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
+        self.accept_link(&account, &tokens)?;
         self.platforms_changed(p, true);
         match p {
             Platform::Kick => {
@@ -1205,8 +1260,8 @@ impl ChannelDo {
         Ok(match self.token_answer(p, body, old_refresh).await? {
             Answer::Tokens(t) => Ok(t),
             Answer::Refused(e) => Err((moomu_core::platforms::token_problem(&e), e)),
-            Answer::Limited(limit) => Err((limit.code(), String::new())),
-            Answer::Unreachable => Err(("token", String::new())),
+            Answer::Limited(limit, _) => Err((limit.code(), String::new())),
+            Answer::Unreachable(_) => Err(("token", String::new())),
         })
     }
 
@@ -1232,22 +1287,42 @@ impl ChannelDo {
     }
 
     async fn platform_tokens(&self, p: Platform, fresh: bool) -> Result<Option<Tokens>> {
+        let Some(owner) = self.linked(p)?.filter(|a| !a.needs_relink) else {
+            return Ok(None);
+        };
         let turn = format!("platform:{}", p.as_str());
         crate::util::wait_turn(&self.refreshing, &turn).await;
+        if self.refreshing.borrow().contains(&turn)
+            || !self.same_link(&owner)?
+            || self.linked(p)?.is_some_and(|a| a.needs_relink)
+        {
+            return Ok(None);
+        }
         let Some(t) = self.tokens(p)? else {
+            self.set_needs_relink(p, true)?;
             return Ok(None);
         };
         // Renewed in the last half minute (by another request, or just now):
         // that token is as fresh as a renewal would give.
         let just_renewed = t.at > 0 && now() - t.at < 30_000;
-        if t.exp - now() > 120_000 && (!fresh || just_renewed) {
+        if !t.access.is_empty() && t.exp.saturating_sub(now()) > 120_000 && (!fresh || just_renewed)
+        {
             return Ok(Some(t));
         }
         let Some(client) = self.platform_client(p) else {
             return Ok(None);
         };
+        let usable = !fresh && !t.access.is_empty() && t.exp > now();
         if t.refresh.is_empty() {
+            if usable {
+                return Ok(Some(t));
+            }
+            self.set_needs_relink(p, true)?;
             return Ok(None);
+        }
+        let pause = recovery::renewal_key(p);
+        if self.retry_at(&pause)? > now() {
+            return Ok(usable.then_some(t));
         }
         let _turn = crate::util::Turn::take(&self.refreshing, &turn);
         let body = match p {
@@ -1264,27 +1339,37 @@ impl ChannelDo {
                 ("client_secret", &client.secret),
             ]),
         };
-        match self.token_answer(p, body, Some(&t.refresh)).await? {
+        let answer = self.token_answer(p, body, Some(&t.refresh)).await?;
+        // A link can be replaced or revoked while OAuth is in flight. Never
+        // install the old account's credentials over the new grant.
+        if !self.same_link(&owner)? || self.tokens(p)?.as_ref() != Some(&t) {
+            return Ok(None);
+        }
+        match answer {
             Answer::Tokens(mut new) => {
                 if new.scope.is_empty() {
                     new.scope = t.scope;
                 }
                 self.save_tokens(p, &new)?;
                 self.set_needs_relink(p, false)?;
+                self.connection_recovered(p, &pause)?;
                 Ok(Some(new))
             }
-            Answer::Limited(_) | Answer::Unreachable => {
-                // Keep using the old token while it lasts.
-                Ok((t.exp > now()).then_some(t))
+            Answer::Limited(limit, retry) => {
+                let delay = if limit == youtube::ApiLimit::Daily {
+                    retry.max(youtube::next_quota_reset_ms(now()).saturating_sub(now()))
+                } else {
+                    retry
+                };
+                self.defer_connection(p, &pause, delay)?;
+                Ok((usable && t.exp > now()).then_some(t))
+            }
+            Answer::Unreachable(retry) => {
+                self.defer_connection(p, &pause, retry)?;
+                Ok((usable && t.exp > now()).then_some(t))
             }
             Answer::Refused(_) => {
-                // Saved meanwhile by a renewal that started elsewhere (a
-                // relink, or an older copy of this object): use that.
-                if let Some(saved) = self.tokens(p)? {
-                    if saved.refresh != t.refresh && saved.exp > now() {
-                        return Ok(Some(saved));
-                    }
-                }
+                self.set_config(&pause, "")?;
                 self.set_needs_relink(p, true)?;
                 Ok(None)
             }
@@ -1332,7 +1417,13 @@ impl ChannelDo {
                     );
                 }
                 let client_id = self.var("TWITCH_CLIENT_ID").unwrap_or_default();
-                match self.app_token(fresh).await? {
+                let Ok(result) = self.app_token(fresh).await else {
+                    return Response::error(
+                        "Twitch sign-in is temporarily unavailable. Try again later.",
+                        503,
+                    );
+                };
+                match result {
                     Ok((token, until)) => Response::from_json(&serde_json::json!({
                         "platform": "twitch",
                         "accessToken": token,
@@ -1407,6 +1498,14 @@ impl ChannelDo {
             if a.needs_relink != needs {
                 a.needs_relink = needs;
                 self.save_link(&a)?;
+                if needs {
+                    self.connection_diagnostic(
+                        p,
+                        false,
+                        "Sign-in expired",
+                        "Reconnect this account in Connections to restore access.",
+                    );
+                }
             }
         }
         Ok(())
@@ -1434,6 +1533,9 @@ impl ChannelDo {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Option<ApiReply>> {
+        let Some(owner) = self.linked(p)? else {
+            return Ok(None);
+        };
         let chat_id = if p == Platform::Youtube {
             let state = self.youtube_state()?;
             if let Some(reply) = state.paused_reply(now()) {
@@ -1443,19 +1545,31 @@ impl ChannelDo {
         } else {
             None
         };
+        let mut refused = None;
         for fresh in [false, true] {
             let Some(token) = self.platform_access(p, fresh).await? else {
                 return Ok(None);
             };
+            if !self.same_link(&owner)? || !self.platform_on(p)? {
+                return Ok(None);
+            }
+            if let Some((previous, reply)) = refused.take() {
+                if token == previous {
+                    return Ok(reply);
+                }
+            }
             let got = if p == Platform::Youtube {
                 self.youtube_request(method.clone(), url, &token, body, chat_id.as_deref())
                     .await?
+            } else if p == Platform::Kick {
+                self.kick_request(method.clone(), url, &token, body).await?
             } else {
                 call_with_headers(method.clone(), url, &token, body).await
             };
             if fresh || !matches!(got, Some(ApiReply { status: 401, .. })) {
                 return Ok(got);
             }
+            refused = Some((token, got));
         }
         Ok(None)
     }
@@ -1505,8 +1619,21 @@ impl ChannelDo {
         }
         let received = now();
         let mut s = self.youtube_state()?;
+        let paused = s.limited_until > received;
         if s.defer_limited(received, status, body, retry_after_ms) {
             self.save_youtube_state(&s)?;
+            if !paused {
+                self.connection_diagnostic(
+                    Platform::Youtube,
+                    false,
+                    "YouTube requests paused",
+                    if s.daily {
+                        "The daily quota is used up. Moomu will retry after the reset."
+                    } else {
+                        "Moomu will retry after the pause and keep the current chat position."
+                    },
+                );
+            }
         } else if chat_id.is_some_and(|id| !id.is_empty() && id == s.live_chat_id)
             && youtube::error_reasons(body).iter().any(|reason| {
                 matches!(
@@ -1541,33 +1668,74 @@ impl ChannelDo {
         let Some(old) = self.linked(p)? else {
             return Ok(Err(format!("{} is not linked.", p.label())));
         };
-        let Some(token) = self.platform_access(p, false).await? else {
-            if p == Platform::Youtube
-                && !self.linked(p)?.is_some_and(|account| account.needs_relink)
-            {
-                return Ok(Err(
-                    "YouTube couldn’t refresh the connection. Try again in a minute.".into(),
-                ));
-            }
+        if !self.platform_on(p)? {
             return Ok(Err(format!(
-                "{} signed Moomu out. Link it again.",
+                "Turn on {} in Connections before checking it.",
                 p.label()
             )));
-        };
-        let mut a = match self.read_profile(p, &token).await? {
-            Ok(account) => account,
-            Err(("yt_quota", _)) => return Ok(Err(YOUTUBE_DAILY.into())),
-            Err(("yt_rate", _)) => return Ok(Err(YOUTUBE_RATE.into())),
-            Err(_) => {
+        }
+        if p == Platform::Kick
+            && self
+                .retry_at(recovery::KICK_EVENTS)?
+                .max(self.retry_at(recovery::KICK_API)?)
+                > now()
+        {
+            return Ok(Err(
+                "Kick requests are paused. Wait for the pause to end before checking again.".into(),
+            ));
+        }
+        if p == Platform::Youtube {
+            let state = self.youtube_state()?;
+            if state.limited_until > now() {
+                return Ok(Err(if state.daily {
+                    YOUTUBE_DAILY
+                } else {
+                    YOUTUBE_RATE
+                }
+                .into()));
+            }
+        }
+        let mut rejected = None;
+        let (mut a, token) = loop {
+            let Some(token) = self.platform_access(p, rejected.is_some()).await? else {
+                if self.linked(p)?.is_some_and(|account| account.needs_relink) {
+                    return Ok(Err(format!("Reconnect {} to restore access.", p.label())));
+                }
                 return Ok(Err(format!(
-                    "{} did not answer. Try again in a minute.",
+                    "{} couldn’t refresh the connection. Try again after the pause.",
                     p.label()
-                )))
+                )));
+            };
+            if rejected.as_ref() == Some(&token) {
+                return Ok(Err(format!(
+                    "{} did not accept the sign-in. Check again in a minute.",
+                    p.label()
+                )));
+            }
+            let profile = self.read_profile(p, &token).await?;
+            if !self.same_link(&old)? || !self.platform_on(p)? {
+                return Ok(Err(
+                    "The connection changed while checking. Reload Connections.".into(),
+                ));
+            }
+            match profile {
+                Ok(account) if account.id == old.id => break (account, token),
+                Ok(_) => return Ok(Err(format!("{} returned a different account. Reconnect the original account in Connections.", p.label()))),
+                Err(("token", _)) if rejected.is_none() => rejected = Some(token),
+                Err(("yt_quota", _)) => return Ok(Err(YOUTUBE_DAILY.into())),
+                Err(("yt_rate", _)) => return Ok(Err(YOUTUBE_RATE.into())),
+                Err(("scopes" | "yt_scope", _)) => return Ok(Err(format!("Reconnect {} and allow the requested permissions.", p.label()))),
+                Err(_) => return Ok(Err(format!("{} couldn’t confirm your profile. Your saved connection is unchanged. Try again later.", p.label()))),
             }
         };
         a.linked_at = old.linked_at;
-        if p == Platform::Youtube {
-            a.live = old.live;
+        if let Some(current) = self.linked(p)? {
+            if current.needs_relink {
+                return Ok(Err(format!("Reconnect {} to restore access.", p.label())));
+            }
+            if p == Platform::Youtube || current.live != old.live {
+                a.live = current.live;
+            }
         }
         self.save_link(&a)?;
         if p == Platform::Kick {
@@ -1606,11 +1774,24 @@ impl ChannelDo {
                             .as_array()
                             .map(|a| {
                                 a.iter()
+                                    .filter(|s| {
+                                        account
+                                            .as_ref()
+                                            .is_some_and(|a| kick_owner_matches(s, &a.id))
+                                    })
+                                    .filter(|s| {
+                                        kick::EVENTS
+                                            .iter()
+                                            .any(|(name, _)| kick_event_name(s) == Some(*name))
+                                    })
                                     .filter_map(|s| s["id"].as_str().map(String::from))
                                     .collect()
                             })
                             .unwrap_or_default();
-                        if !ids.is_empty() {
+                        if !ids.is_empty()
+                            && account.as_ref().map(|a| self.same_link(a)).transpose()?
+                                == Some(true)
+                        {
                             let q = ids
                                 .iter()
                                 .map(|i| format!("id={}", moomu_core::auth::encode(i)))
@@ -1661,7 +1842,13 @@ impl ChannelDo {
             }
         }
         if let (Some(a), Some(key)) = (account, self.key()) {
+            if !self.same_link(&a)? {
+                return Ok(());
+            }
             crate::directory_platform(&self.env, "remove", p, &a.id, &key).await?;
+            if !self.same_link(&a)? {
+                return Ok(());
+            }
         }
         self.set_config(&link_key(p), "")?;
         self.set_config(&tokens_key(p), "")?;
@@ -1694,50 +1881,86 @@ impl ChannelDo {
 
     /// Ask Kick to send this channel's events to Moomu's webhook.
     async fn kick_subscribe(&self, token: &str) -> std::result::Result<(), String> {
+        if self.reconcile_kick_events(token).await.unwrap_or(false) {
+            Ok(())
+        } else {
+            Err("Kick couldn’t confirm event delivery. Choose Check again in Connections after the pause.".into())
+        }
+    }
+
+    /// Serialize read-before-write repairs. An absent or unreadable list is
+    /// never evidence that Kick has no subscriptions. After an ambiguous
+    /// write, a new check must start with a fresh list, never replay the POST.
+    async fn reconcile_kick_events(&self, token: &str) -> Result<bool> {
+        use recovery::{KICK_API, KICK_EVENTS};
+        let p = Platform::Kick;
+        crate::util::wait_turn(&self.refreshing, KICK_EVENTS).await;
+        if self.refreshing.borrow().contains(KICK_EVENTS)
+            || self.retry_at(KICK_EVENTS)?.max(self.retry_at(KICK_API)?) > now()
+        {
+            return Ok(false);
+        }
+        let Some(owner) = self.linked(p)? else {
+            return Ok(false);
+        };
+        if self.tokens(p)?.is_none_or(|t| t.access != token) {
+            return Ok(false);
+        }
+        let _turn = crate::util::Turn::take(&self.refreshing, KICK_EVENTS);
         let url = format!("{}/events/subscriptions", self.kick_api());
-        // Relinking or refreshing must not subscribe twice: Kick would send
-        // each event once per subscription.
-        let have: Vec<String> = match call(Method::Get, &url, token, None).await {
-            Some((200, v)) => v["data"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|s| s["event"].as_str().or(s["name"].as_str()))
-                        .map(String::from)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => Vec::new(),
+        let listed = call_with_headers(Method::Get, &url, token, None).await;
+        if !self.same_link(&owner)? {
+            return Ok(false);
+        }
+        let Some(have) = listed
+            .as_ref()
+            .filter(|r| r.status == 200)
+            .and_then(|r| r.body["data"].as_array())
+            .filter(|rows| rows.iter().all(|row| kick_event_name(row).is_some()))
+        else {
+            self.defer_connection(p, KICK_EVENTS, listed.map_or(0, |r| r.retry_after_ms))?;
+            return Ok(false);
         };
         let events: Vec<Value> = kick::EVENTS
             .iter()
-            .filter(|(name, _)| !have.iter().any(|h| h == name))
+            .filter(|(name, _)| {
+                !have.iter().any(|row| {
+                    kick_owner_matches(row, &owner.id) && kick_event_name(row) == Some(*name)
+                })
+            })
             .map(|(name, version)| json!({ "name": name, "version": version }))
             .collect();
-        if events.is_empty() {
-            return Ok(());
-        }
-        let body = json!({ "events": events, "method": "webhook" });
-        match call(Method::Post, &url, token, Some(&body)).await {
-            Some((200..=299, v)) => {
-                let failed: Vec<String> = v["data"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter(|s| s["error"].as_str().is_some_and(|e| !e.is_empty()))
-                            .map(|s| format!("{}: {}", s["name"], s["error"]))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if failed.is_empty() {
-                    Ok(())
-                } else {
-                    Err(format!("Kick refused some events: {}", failed.join(", ")))
-                }
+        if !events.is_empty() {
+            if self.retry_at(KICK_API)? > now() || self.tokens(p)?.is_none_or(|t| t.access != token)
+            {
+                self.defer_connection(p, KICK_EVENTS, 0)?;
+                return Ok(false);
             }
-            Some((status, v)) => Err(format!("Kick answered {status}: {v}")),
-            None => Err("Kick did not answer".into()),
+            let body = json!({ "events": events, "method": "webhook" });
+            let created = call_with_headers(Method::Post, &url, token, Some(&body)).await;
+            if !self.same_link(&owner)? {
+                return Ok(false);
+            }
+            let confirmed = created
+                .as_ref()
+                .filter(|r| (200..300).contains(&r.status))
+                .and_then(|r| r.body["data"].as_array())
+                .is_some_and(|rows| {
+                    events.iter().all(|event| {
+                        rows.iter().any(|row| {
+                            kick_owner_matches(row, &owner.id)
+                                && kick_event_name(row) == event["name"].as_str()
+                                && (row["error"].is_null() || row["error"] == "")
+                        })
+                    })
+                });
+            if !confirmed {
+                self.defer_connection(p, KICK_EVENTS, created.map_or(0, |r| r.retry_after_ms))?;
+                return Ok(false);
+            }
         }
+        self.connection_recovered(p, KICK_EVENTS)?;
+        Ok(true)
     }
 
     /// Note live status from a platform's own event.
@@ -1946,18 +2169,28 @@ impl ChannelDo {
         })
     }
 
-    /// When the YouTube poller wants to run next.
-    pub(crate) fn next_youtube_at(&self) -> Result<Option<i64>> {
-        // Switched off: no polling, and no alarm for it.
-        if !self.platform_on(Platform::Youtube)? {
+    /// Both the desktop reader and the alarm must respect an OAuth pause,
+    /// independently of the Data API's chat cursor and quota deadline.
+    pub(crate) fn youtube_auth_ready_at(&self) -> Result<Option<i64>> {
+        let p = Platform::Youtube;
+        if !self.platform_on(p)? || self.platform_client(p).is_none() {
             return Ok(None);
         }
-        match self.linked(Platform::Youtube)? {
-            Some(a) if !a.needs_relink && self.platform_client(Platform::Youtube).is_some() => {
-                Ok(Some(self.youtube_state()?.due()))
-            }
-            _ => Ok(None),
+        Ok(Some(self.retry_at(&recovery::renewal_key(p))?))
+    }
+
+    /// When the YouTube poller wants to run next.
+    pub(crate) fn next_youtube_at(&self) -> Result<Option<i64>> {
+        let Some(auth_ready) = self.youtube_auth_ready_at()? else {
+            return Ok(None);
+        };
+        if self
+            .linked(Platform::Youtube)?
+            .is_none_or(|a| a.needs_relink)
+        {
+            return Ok(None);
         }
+        Ok(Some(self.youtube_state()?.due().max(auth_ready)))
     }
 
     /// Read YouTube live chat, or check whether the streamer went live.
@@ -2388,6 +2621,7 @@ impl ChannelDo {
                     self.twitch_unlink_from(&key, &a.id).await?;
                 }
                 self.set_config(&link_key(Platform::Twitch), "")?;
+                self.clear_twitch_grants()?;
                 self.platforms_changed(Platform::Twitch, false);
                 Response::from_json(&self.platforms_view()?)
             }

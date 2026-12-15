@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { A } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Button } from '@/components/motion/button/base';
+import { channelAddress } from '@/app/api';
 import { useChannel } from '../channel';
 import { useView } from '../kit';
 import { MediaPick, useMedia } from '../overlays/Media';
@@ -63,7 +64,7 @@ function Picker({ saved, onSave }: { saved: string; onSave: (v: Cover) => void }
     {choice === 'image' && <MediaPick media={media} kind="cover" label="Cover image" value={file} onChange={setFile}/>}
     <div className="flex flex-wrap items-center gap-5">
       <Button disabled={!value || value === saved || busy} onClick={save}>{busy ? 'Saving…' : 'Save cover'}</Button>
-      <A className="text-sm text-brand-ink" href={'/' + encodeURIComponent(channel.login)} target="_blank" rel="noreferrer">View channel ↗</A>
+      {channel.profile && <A className="text-sm text-brand-ink" href={'/' + channelAddress(channel)} target="_blank" rel="noreferrer">View channel ↗</A>}
     </div>
   </div>;
 }

@@ -1,6 +1,7 @@
 // Real ChannelDo and provider-specific command, cooldown and moderation paths.
 // Every provider is intercepted in-process. No live accounts are involved.
 import assert from 'node:assert/strict';
+import { seedOwner } from './fixture-owner.mjs';
 import { resolve } from 'node:path';
 import { Miniflare, Response as Reply, convertV4MiniflareOptions } from 'miniflare';
 
@@ -129,6 +130,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 try {
   const ns = await mf.getDurableObjectNamespace('CHANNEL');
   const channel = 'kick:' + ids.kick;
+  await seedOwner(mf, channel);
   let at = start;
   async function call(path, data, expectedStatus) {
     const stub = ns.get(ns.idFromName(channel));
