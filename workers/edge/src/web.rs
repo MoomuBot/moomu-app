@@ -91,6 +91,16 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
         ),
         "/assets/chat.webp" => (web_file!("assets/chat.webp"), "image/webp", asset_cache),
         "/assets/control.webp" => (web_file!("assets/control.webp"), "image/webp", asset_cache),
+        "/assets/chat-icon.webp" => (
+            web_file!("assets/chat-icon.webp"),
+            "image/webp",
+            asset_cache,
+        ),
+        "/assets/control-icon.webp" => (
+            web_file!("assets/control-icon.webp"),
+            "image/webp",
+            asset_cache,
+        ),
         "/favicon.svg" => (
             web_file!("favicon.svg"),
             "image/svg+xml",

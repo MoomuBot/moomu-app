@@ -51,7 +51,8 @@ const FAIL: Record<string, string> = {
   taken: 'account already has its own moomu account, so it can’t be linked here.',
   yt_api_off: 'signed in, but YouTube isn’t answering moomu right now. Try again later.',
   yt_scope: 'signed in without letting moomu manage your YouTube. Link again and leave the YouTube box ticked on Google’s page.',
-  yt_quota: 'signed in, but YouTube’s limit for today is used up. Try again after midnight Pacific.',
+  yt_rate: 'is temporarily limiting requests. Wait a moment and try linking again.',
+  yt_quota: 'couldn’t link because moomu reached its daily YouTube API limit. Try again after midnight Pacific.',
   yt_no_channel: 'signed in, but that Google account has no YouTube channel. Link again and pick the account that owns your channel.',
 };
 

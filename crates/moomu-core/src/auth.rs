@@ -95,7 +95,7 @@ pub const APP_SCOPES: &[(&str, &str)] = &[
     ),
     (
         "moderator:manage:chat_messages",
-        "Delete messages from Moomu Chat",
+        "Pin and delete messages from Moomu Chat",
     ),
     ("channel:manage:vips", "Add and remove VIPs from Moomu Chat"),
     (
@@ -227,6 +227,11 @@ pub fn twitch_authorize_url(
                 }
             }
         }
+    }
+    // Ask when a streamer connects the desktop apps. Keep this optional for
+    // existing grants so a missing picker permission can't sign Control out.
+    if extra.contains(&"apps") {
+        scopes.push_str(" user:read:emotes");
     }
     authorize_url(auth_base, client_id, redirect_uri, state, &scopes, false)
 }
@@ -429,6 +434,20 @@ mod tests {
         );
         let all: Vec<String> = scope_string().split(' ').map(String::from).collect();
         assert!(missing_scopes(&all).is_empty());
+    }
+
+    #[test]
+    fn personal_emotes_are_optional_for_existing_app_grants() {
+        let granted = APP_SCOPES
+            .iter()
+            .map(|(s, _)| s.to_string())
+            .collect::<Vec<_>>();
+        assert!(has_grant("apps", &granted));
+        let url = |extra: &[&str]| {
+            twitch_authorize_url("https://id.twitch.tv", "id", "uri", "state", extra)
+        };
+        assert!(!url(&[]).contains("user%3Aread%3Aemotes"));
+        assert_eq!(url(&["apps"]).matches("user%3Aread%3Aemotes").count(), 1);
     }
 
     #[test]

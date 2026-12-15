@@ -70,10 +70,15 @@
 .folio { color:var(--accent-light); font-size:14px; margin-bottom:20px }
 .desktop-copy p { max-width:37ch; min-height:5em }
 .app-options { gap:25px; margin:36px 0 20px }
+.app-options button { display:inline-flex; align-items:center; gap:9px; white-space:nowrap }
+.app-options img { width:28px; height:28px }
+@media (max-width:395px) { .app-options .app-brand { display:none } }
 .desktop-copy .text-link,#switch .text-link { margin-top:20px }
 .desktop-copy small { display:block; color:var(--ink); font-size:13px }
 .app-photo { justify-self:center; width:min(26vw,335px); aspect-ratio:.51; display:grid; align-items:center }
 .app-photo .capture { width:100% }
+.app-photo .capture svg { opacity:0; pointer-events:none }
+.app-photo .capture:is(:hover,:focus-visible) svg { opacity:1 }
 .editorial { padding:clamp(75px,8vw,135px) 0; align-items:start }
 #switch { align-items:start }
 .source-picker { display:flex; align-items:center; width:fit-content; position:relative; gap:14px; color:var(--ink); margin-bottom:21px }

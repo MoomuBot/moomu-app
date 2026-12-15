@@ -27,6 +27,8 @@ const FILES: &[&str] = &[
     "assets/moomu-glass.webp",
     "assets/chat.webp",
     "assets/control.webp",
+    "assets/chat-icon.webp",
+    "assets/control-icon.webp",
     "assets/index.css",
     "favicon.svg",
     "favicon.ico",

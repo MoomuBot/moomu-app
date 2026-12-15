@@ -67,6 +67,7 @@ pub fn scope_granted(granted: &str) -> bool {
 ///   Cloud project that owns Moomu's OAuth client.
 /// * `yt_scope`: the streamer did not let Moomu manage their YouTube.
 /// * `yt_quota`: the project's daily YouTube quota is spent.
+/// * `yt_rate`: YouTube is temporarily throttling requests.
 /// * `yt_no_channel`: the Google account has no YouTube channel (or the
 ///   channel is on a Brand Account that was not picked).
 /// * `profile`: anything else.
@@ -84,18 +85,95 @@ pub fn profile_problem(status: u16, body: &Value) -> &'static str {
         "yt_api_off"
     } else if any(&["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]) {
         "yt_scope"
-    } else if any(&[
-        "quotaExceeded",
-        "dailyLimitExceeded",
-        "rateLimitExceeded",
-        "RATE_LIMIT_EXCEEDED",
-    ]) {
-        "yt_quota"
+    } else if let Some(limit) = api_limit(status, body) {
+        limit.code()
     } else if any(&["youtubeSignupRequired", "channelNotFound"]) {
         "yt_no_channel"
     } else {
         "profile"
     }
+}
+
+/// YouTube uses HTTP 403 for both daily quota and bursts of requests. A
+/// generic 429 or RESOURCE_EXHAUSTED alone says nothing about the reset time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiLimit {
+    Daily,
+    Rate,
+}
+
+impl ApiLimit {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Daily => "yt_quota",
+            Self::Rate => "yt_rate",
+        }
+    }
+}
+
+pub fn api_limit(status: u16, body: &Value) -> Option<ApiLimit> {
+    if !matches!(status, 403 | 429) {
+        return None;
+    }
+    let reasons = error_reasons(body);
+    let has = |names: &[&str]| reasons.iter().any(|r| names.contains(&r.as_str()));
+    let daily_bucket = body["error"]["details"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|item| {
+            let metadata = &item["metadata"];
+            metadata["quota_limit"]
+                .as_str()
+                .is_some_and(|s| s.to_ascii_lowercase().contains("perday"))
+                || metadata["quota_unit"]
+                    .as_str()
+                    .is_some_and(|s| s.split('/').any(|u| matches!(u, "d" | "day")))
+        });
+    if daily_bucket
+        || has(&[
+            "quotaExceeded",
+            "dailyLimitExceeded",
+            "dailyLimitExceededUnreg",
+            "QUOTA_EXCEEDED",
+            "DAILY_LIMIT_EXCEEDED",
+        ])
+    {
+        Some(ApiLimit::Daily)
+    } else if status == 429
+        || has(&[
+            "rateLimitExceeded",
+            "userRateLimitExceeded",
+            "userRequestsExceedRateLimit",
+            "RATE_LIMIT_EXCEEDED",
+            "USER_RATE_LIMIT_EXCEEDED",
+            "RESOURCE_EXHAUSTED",
+        ])
+    {
+        Some(ApiLimit::Rate)
+    } else {
+        None
+    }
+}
+
+/// A google.rpc.RetryInfo duration uses fractional seconds, e.g. "2.250s".
+/// Round up to honor even a fractional millisecond of server-directed delay.
+pub fn retry_delay_ms(body: &Value) -> i64 {
+    body["error"]["details"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|detail| {
+            detail["retryDelay"]
+                .as_str()?
+                .strip_suffix('s')?
+                .parse::<f64>()
+                .ok()
+        })
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .map(|s| (s * 1000.0).ceil() as i64)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Every reason code in a Google API error answer, old style
@@ -104,6 +182,9 @@ pub fn profile_problem(status: u16, body: &Value) -> &'static str {
 pub fn error_reasons(body: &Value) -> Vec<String> {
     let e = &body["error"];
     let mut out: Vec<String> = Vec::new();
+    if let Some(reason) = e.as_str() {
+        out.push(reason.into());
+    }
     for list in [&e["errors"], &e["details"]] {
         for item in list.as_array().into_iter().flatten() {
             if let Some(r) = item["reason"].as_str().filter(|r| !r.is_empty()) {
@@ -340,6 +421,9 @@ mod tests {
         assert_eq!(profile_problem(403, &scope), "yt_scope");
         let quota = json!({ "error": { "code": 403, "errors": [{ "reason": "quotaExceeded" }] } });
         assert_eq!(profile_problem(403, &quota), "yt_quota");
+        assert_eq!(profile_problem(429, &Value::Null), "yt_rate");
+        let rate = json!({"error":{"errors":[{"reason":"rateLimitExceeded"}]}});
+        assert_eq!(profile_problem(403, &rate), "yt_rate");
         let signup =
             json!({ "error": { "code": 401, "errors": [{ "reason": "youtubeSignupRequired" }] } });
         assert_eq!(profile_problem(401, &signup), "yt_no_channel");
@@ -367,6 +451,40 @@ mod tests {
                 "PERMISSION_DENIED"
             ]
         );
+    }
+
+    #[test]
+    fn google_limits_distinguish_throttles_from_daily_exhaustion() {
+        assert_eq!(
+            api_limit(403, &json!({"error":"rateLimitExceeded"})),
+            Some(ApiLimit::Rate)
+        );
+        assert_eq!(api_limit(403, &json!({"error":"invalid_grant"})), None);
+        for reason in [
+            "userRateLimitExceeded",
+            "rateLimitExceeded",
+            "RATE_LIMIT_EXCEEDED",
+            "userRequestsExceedRateLimit",
+        ] {
+            let error = json!({"error":{"details":[{"reason":reason}]}});
+            assert_eq!(api_limit(403, &error), Some(ApiLimit::Rate));
+        }
+        let quota = json!({"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED","metadata":{"quota_limit":"QueriesPerDayPerProject"}}]}});
+        assert_eq!(api_limit(429, &quota), Some(ApiLimit::Daily));
+        let quota = json!({"error":{"errors":[{"reason":"dailyLimitExceeded"}]}});
+        assert_eq!(api_limit(403, &quota), Some(ApiLimit::Daily));
+        let rate =
+            json!({"error":{"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"65.5001s"}]}});
+        assert_eq!(api_limit(403, &rate), Some(ApiLimit::Rate));
+        assert_eq!(retry_delay_ms(&rate), 65_501);
+        assert_eq!(
+            api_limit(
+                403,
+                &json!({"error":{"errors":[{"reason":"liveChatEnded"}]}})
+            ),
+            None
+        );
+        assert_eq!(api_limit(200, &rate), None);
     }
 
     #[test]

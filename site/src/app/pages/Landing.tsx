@@ -15,7 +15,7 @@ const views = [
 
 function Screenshot({ name, file }: { name: string; file: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const src = `/assets/${file}.webp`;
+  const src = `/assets/${file}.webp${file === 'chat' || file === 'control' ? '?v=desktop-2' : ''}`;
   return (
     <>
       <button className="capture" aria-label={`Enlarge Moomu ${name} screenshot`} onClick={() => dialog.current?.showModal()}>
@@ -52,8 +52,8 @@ function Tour() {
 }
 
 const apps = [
-  { name: 'Chat', id: 'chat', text: 'Read your chats together or keep channels in separate tabs. Reply, look up a command and moderate from the same window.' },
-  { name: 'Control', id: 'control', text: 'Manage your alert queue, replay an event and update your title and category across connected platforms.' },
+  { name: 'Chat', id: 'chat', text: 'Read Twitch, Kick and YouTube together. Choose where to reply, find an emote and follow live polls without leaving chat.' },
+  { name: 'Control', id: 'control', text: 'Check viewers and uptime for each platform. Edit stream details, replay an alert or pause the queue while you’re live.' },
 ];
 const imports = [
   ['streamelements', 'StreamElements', 'Choose which commands, timers, counters, points, store items, chat stats and stream history to bring over. Keep your existing overlays in OBS or Meld Studio.'],
@@ -92,13 +92,16 @@ function Desktop() {
           <div className="folio">Desktop apps</div>
           <h2>{id === 0 ? <>Keep chat close <br/>while you stream.</> : <>Run the show <br/>from your desktop.</>}</h2>
           <div className="app-options">
-            {apps.map((app,i)=><button key={app.id} aria-pressed={id===i} onClick={()=>setId(i)}>Moomu {app.name}</button>)}
+            {apps.map((app,i)=><button key={app.id} aria-pressed={id===i} aria-label={`Moomu ${app.name}`} onClick={()=>setId(i)}>
+              <img loading="lazy" src={`/assets/${app.id}-icon.webp`} width="28" height="28" alt=""/>
+              <span><span className="app-brand">Moomu </span>{app.name}</span>
+            </button>)}
           </div>
           <p>{current.text}</p>
           <a className="text-link" href={`https://github.com/MoomuBot/moomu-${current.id}/releases/latest`}>Get Moomu {current.name} <ArrowUpRight/></a>
           <small>Windows, macOS and Linux · Releases on GitHub</small>
         </div>
-        <div className="app-photo"><Screenshot name={current.name} file={current.id}/></div>
+        <div className="app-photo"><Screenshot key={current.id} name={current.name} file={current.id}/></div>
       </div>
     </section>
   );

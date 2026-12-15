@@ -32,6 +32,10 @@ function platformTrouble(reason: string, from: string | null) {
       return `${name} sign-in is switched off at the moment. Another way below will work.`;
     case 'nochannel':
       return "That Google account doesn't have a YouTube channel. Pick the account your channel lives on.";
+    case 'yt_rate':
+      return 'YouTube is temporarily limiting requests. Wait a moment and try again.';
+    case 'yt_quota':
+      return 'Moomu has reached its daily YouTube API limit. Try again after midnight Pacific.';
     default:
       return `${name} didn't finish signing you in. Give it a minute and try again.`;
   }

@@ -36,6 +36,9 @@ const TIMEOUT_MS: u32 = 8_000;
 const LINK_TTL_MS: i64 = 15 * 60_000;
 /// How long to leave YouTube alone after it says the day's quota is spent.
 const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
+const YOUTUBE_DAILY: &str =
+    "Moomu has reached its daily YouTube API limit. Try again after midnight Pacific.";
+const YOUTUBE_RATE: &str = "YouTube is temporarily limiting requests. Wait a moment and try again.";
 /// Kick allows 500 characters in a chat message.
 const KICK_MAX_CHARS: usize = 500;
 /// The longest title Kick and YouTube take.
@@ -82,6 +85,8 @@ enum Answer {
     /// It said no: the refresh token or code is no good, or the client is
     /// not accepted. Holds the platform's OAuth `error` code, if it gave one.
     Refused(String),
+    /// A provider limit leaves existing authorization intact.
+    Limited(youtube::ApiLimit),
     /// No answer, or a busy or broken one: try again later.
     Unreachable,
 }
@@ -106,6 +111,78 @@ pub(crate) struct YoutubeState {
     /// Unix ms of the next read or live check.
     #[serde(default)]
     next_at: i64,
+    /// Earliest permitted read for this chat, independent of broadcast checks.
+    #[serde(default)]
+    poll_after: i64,
+    /// Refreshing a link or toggling it back on cannot bypass an API limit.
+    #[serde(default)]
+    limited_until: i64,
+    #[serde(default)]
+    throttles: u8,
+}
+
+impl YoutubeState {
+    fn due(&self) -> i64 {
+        self.next_at.max(self.limited_until)
+    }
+
+    /// Keep the chat cursor, broadcast and account intact during backoff.
+    fn defer_limited(&mut self, received: i64, reply: &ApiReply) -> bool {
+        let delay = match youtube::api_limit(reply.status, &reply.body) {
+            Some(youtube::ApiLimit::Daily) => QUOTA_PAUSE_MS,
+            Some(youtube::ApiLimit::Rate) => {
+                let delay = (30_000_i64 << self.throttles.min(4)).min(youtube::OFFLINE_CHECK_MS);
+                self.throttles = self.throttles.saturating_add(1);
+                delay
+            }
+            None if reply.status == 503 => 30_000,
+            None => return false,
+        };
+        // Only our own exponential backoff is capped. Always honor Google.
+        let delay = delay
+            .max(reply.retry_after_ms)
+            .max(youtube::retry_delay_ms(&reply.body));
+        self.limited_until = received.saturating_add(delay);
+        true
+    }
+
+    fn select_chat(&mut self, chat: &str, received: i64) {
+        if chat.is_empty() || self.live_chat_id != chat {
+            self.page_token.clear();
+            self.poll_after = 0;
+            self.throttles = 0;
+        }
+        self.live_chat_id = chat.into();
+        self.next_at = if chat.is_empty() {
+            self.check_broadcast_at
+        } else {
+            self.poll_after.max(received).min(self.check_broadcast_at)
+        };
+    }
+
+    fn read_chat(&mut self, received: i64, v: &Value) {
+        self.throttles = 0;
+        let wait =
+            youtube::poll_delay_ms(v["pollingIntervalMillis"].as_i64(), youtube::MIN_POLL_MS);
+        self.poll_after = received.saturating_add(wait);
+        self.next_at = self.poll_after.min(self.check_broadcast_at);
+        if let Some(token) = v["nextPageToken"].as_str().filter(|s| !s.is_empty()) {
+            self.page_token = token.into();
+        }
+        if v["offlineAt"].as_str().is_some_and(|o| !o.is_empty()) {
+            self.retry_chat_at = received + youtube::OFFLINE_CHECK_MS;
+            self.live_chat_id.clear();
+            self.page_token.clear();
+            self.next_at = received;
+        }
+    }
+}
+
+fn youtube_limit_message(status: u16, body: &Value) -> Option<String> {
+    youtube::api_limit(status, body).map(|limit| match limit {
+        youtube::ApiLimit::Daily => YOUTUBE_DAILY.into(),
+        youtube::ApiLimit::Rate => YOUTUBE_RATE.into(),
+    })
 }
 
 /// The platform's OAuth client, when this Moomu server has one.
@@ -206,6 +283,7 @@ pub(crate) async fn signin_exchange(
             console_error!("{} sign in: token refused: {e}", p.label());
             return Ok(Err("failed"));
         }
+        Answer::Limited(limit) => return Ok(Err(limit.code())),
         Answer::Unreachable => return Ok(Err("failed")),
     };
     if tokens.scope.is_empty() && p == Platform::Kick {
@@ -218,10 +296,10 @@ pub(crate) async fn signin_exchange(
         Ok(a) => a,
         Err((why, detail)) => {
             console_error!("{} sign in: profile not read: {why} {detail}", p.label());
-            return Ok(Err(if why == "yt_no_channel" {
-                "nochannel"
-            } else {
-                "failed"
+            return Ok(Err(match why {
+                "yt_no_channel" => "nochannel",
+                "yt_quota" | "yt_rate" => why,
+                _ => "failed",
             }));
         }
     };
@@ -243,12 +321,46 @@ fn iso_now() -> String {
     js_sys::Date::new_0().to_iso_string().into()
 }
 
-async fn send(req: Request) -> Option<(u16, Value)> {
+struct ApiReply {
+    status: u16,
+    body: Value,
+    retry_after_ms: i64,
+}
+
+impl ApiReply {
+    fn pair(self) -> (u16, Value) {
+        (self.status, self.body)
+    }
+}
+
+async fn send(req: Request) -> Option<ApiReply> {
     let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS));
     let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
     let status = res.status_code();
+    let retry_after_ms = res
+        .headers()
+        .get("Retry-After")
+        .ok()
+        .flatten()
+        .map(|value| {
+            // Retry-After is either seconds or an HTTP date.
+            value
+                .trim()
+                .parse::<u32>()
+                .map(|seconds| i64::from(seconds) * 1000)
+                .unwrap_or_else(|_| {
+                    (js_sys::Date::parse(&value) as i64)
+                        .saturating_sub(now())
+                        .max(0)
+                })
+        })
+        .unwrap_or(0);
     let text = res.text().await.unwrap_or_default();
-    Some((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+    Some(ApiReply {
+        status,
+        body: serde_json::from_str(&text).unwrap_or(Value::Null),
+        retry_after_ms,
+    })
 }
 
 async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
@@ -261,7 +373,9 @@ async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_body(Some(body.into()));
-    send(Request::new_with_init(url, &init).ok()?).await
+    send(Request::new_with_init(url, &init).ok()?)
+        .await
+        .map(ApiReply::pair)
 }
 
 async fn call(
@@ -270,6 +384,17 @@ async fn call(
     token: &str,
     body: Option<&Value>,
 ) -> Option<(u16, Value)> {
+    call_with_headers(method, url, token, body)
+        .await
+        .map(ApiReply::pair)
+}
+
+async fn call_with_headers(
+    method: Method,
+    url: &str,
+    token: &str,
+    body: Option<&Value>,
+) -> Option<ApiReply> {
     let headers = Headers::new();
     headers
         .set("Authorization", &format!("Bearer {token}"))
@@ -361,6 +486,11 @@ async fn token_answer_env(
     // TikTok answers 200 with an `error` field when it says no.
     let access = v["access_token"].as_str().filter(|t| !t.is_empty());
     let (200, Some(access)) = (status, access) else {
+        if p == Platform::Youtube {
+            if let Some(limit) = youtube::api_limit(status, &v) {
+                return Ok(Answer::Limited(limit));
+            }
+        }
         let error = v["error"].as_str().unwrap_or("").to_string();
         console_error!(
             "{} token request failed ({status}): {} {}",
@@ -934,6 +1064,7 @@ impl ChannelDo {
         Ok(match self.token_answer(p, body, old_refresh).await? {
             Answer::Tokens(t) => Ok(t),
             Answer::Refused(e) => Err((moomu_core::platforms::token_problem(&e), e)),
+            Answer::Limited(limit) => Err((limit.code(), String::new())),
             Answer::Unreachable => Err(("token", String::new())),
         })
     }
@@ -1001,7 +1132,7 @@ impl ChannelDo {
                 self.set_needs_relink(p, false)?;
                 Ok(Some(new))
             }
-            Answer::Unreachable => {
+            Answer::Limited(_) | Answer::Unreachable => {
                 // Keep using the old token while it lasts.
                 Ok((t.exp > now()).then_some(t))
             }
@@ -1149,13 +1280,26 @@ impl ChannelDo {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Option<(u16, Value)>> {
+        Ok(self
+            .platform_reply(p, method, url, body)
+            .await?
+            .map(ApiReply::pair))
+    }
+
+    async fn platform_reply(
+        &self,
+        p: Platform,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+    ) -> Result<Option<ApiReply>> {
         let Some(token) = self.platform_access(p, false).await? else {
             return Ok(None);
         };
-        let got = call(method.clone(), url, &token, body).await;
-        if matches!(got, Some((401, _))) {
+        let got = call_with_headers(method.clone(), url, &token, body).await;
+        if matches!(got, Some(ApiReply { status: 401, .. })) {
             if let Some(token) = self.platform_access(p, true).await? {
-                return Ok(call(method, url, &token, body).await);
+                return Ok(call_with_headers(method, url, &token, body).await);
             }
             return Ok(None);
         }
@@ -1183,16 +1327,28 @@ impl ChannelDo {
             return Ok(Err(format!("{} is not linked.", p.label())));
         };
         let Some(token) = self.platform_access(p, false).await? else {
+            if p == Platform::Youtube
+                && !self.linked(p)?.is_some_and(|account| account.needs_relink)
+            {
+                return Ok(Err(
+                    "YouTube couldn’t refresh the connection. Try again in a minute.".into(),
+                ));
+            }
             return Ok(Err(format!(
                 "{} signed Moomu out. Link it again.",
                 p.label()
             )));
         };
-        let Ok(mut a) = self.read_profile(p, &token).await? else {
-            return Ok(Err(format!(
-                "{} did not answer. Try again in a minute.",
-                p.label()
-            )));
+        let mut a = match self.read_profile(p, &token).await? {
+            Ok(account) => account,
+            Err(("yt_quota", _)) => return Ok(Err(YOUTUBE_DAILY.into())),
+            Err(("yt_rate", _)) => return Ok(Err(YOUTUBE_RATE.into())),
+            Err(_) => {
+                return Ok(Err(format!(
+                    "{} did not answer. Try again in a minute.",
+                    p.label()
+                )))
+            }
         };
         a.linked_at = old.linked_at;
         if p == Platform::Youtube {
@@ -1511,6 +1667,14 @@ impl ChannelDo {
             }
             _ => return Ok(Err("Moomu cannot moderate there.".into())),
         };
+        if p == Platform::Youtube {
+            if let Some(msg) = got
+                .as_ref()
+                .and_then(|(status, v)| youtube_limit_message(*status, v))
+            {
+                return Ok(Err(msg));
+            }
+        }
         Ok(match got {
             Some((200..=299, _)) => Ok(()),
             Some((401 | 403, _)) => Err(format!(
@@ -1531,18 +1695,18 @@ impl ChannelDo {
         }
         match self.linked(Platform::Youtube)? {
             Some(a) if !a.needs_relink && self.platform_client(Platform::Youtube).is_some() => {
-                Ok(Some(self.youtube_state()?.next_at))
+                Ok(Some(self.youtube_state()?.due()))
             }
             _ => Ok(None),
         }
     }
 
     /// Read YouTube live chat, or check whether the streamer went live.
-    pub(crate) async fn run_youtube(&self, now: i64) -> Result<()> {
+    pub(crate) async fn run_youtube(&self, alarm_time: i64) -> Result<()> {
         let Some(at) = self.next_youtube_at()? else {
             return Ok(());
         };
-        if at > now {
+        if at > alarm_time {
             return Ok(());
         }
         let mut s = self.youtube_state()?;
@@ -1556,25 +1720,32 @@ impl ChannelDo {
                     .linked(Platform::Youtube)?
                     .is_some_and(|a| a.id == owner.id && a.linked_at == owner.linked_at))
         };
-        if s.live_chat_id.is_empty() || s.check_broadcast_at <= now {
+        if s.live_chat_id.is_empty() || s.check_broadcast_at <= alarm_time {
             // Chat may be disabled, or return an error while the broadcast
             // is still live. Only the broadcast endpoint decides visibility.
             let url = format!(
                 "{api}/liveBroadcasts?part=id,snippet,status&broadcastStatus=active&broadcastType=all&maxResults=50"
             );
             let got = self
-                .platform_api(Platform::Youtube, Method::Get, &url, None)
+                .platform_reply(Platform::Youtube, Method::Get, &url, None)
                 .await?;
             if !still_linked()? {
                 return Ok(());
+            }
+            let now = now();
+            if got
+                .as_ref()
+                .is_some_and(|reply| s.defer_limited(now, reply))
+            {
+                return self.save_youtube_state(&s);
             }
             s.check_broadcast_at = now + youtube::OFFLINE_CHECK_MS;
             s.next_at = if s.live_chat_id.is_empty() {
                 s.check_broadcast_at
             } else {
-                now
+                now.max(s.poll_after).min(s.check_broadcast_at)
             };
-            match got {
+            match got.map(ApiReply::pair) {
                 Some((200, v)) if v["items"].is_array() => {
                     if let Some(b) = youtube::public_broadcast(&v, &owner.id, &s.broadcast_id) {
                         let id = b["id"].as_str().unwrap_or_default();
@@ -1589,17 +1760,9 @@ impl ChannelDo {
                         } else {
                             ""
                         };
-                        if changed || s.live_chat_id != chat {
-                            s.page_token.clear();
-                        }
                         s.broadcast_id = id.into();
                         s.title = title.into();
-                        s.live_chat_id = chat.into();
-                        s.next_at = if chat.is_empty() {
-                            s.check_broadcast_at
-                        } else {
-                            now
-                        };
+                        s.select_chat(chat, now);
                         self.save_youtube_state(&s)?;
                         self.youtube_lifecycle(true, changed).await?;
                         if renamed && !changed {
@@ -1628,24 +1791,12 @@ impl ChannelDo {
                             })
                             .and_then(|b| b["snippet"]["liveChatId"].as_str())
                             .unwrap_or_default();
-                        if chat != s.live_chat_id || chat.is_empty() {
-                            s.page_token.clear();
-                        }
                         s.broadcast_id.clear();
                         s.title.clear();
-                        s.live_chat_id = chat.to_owned();
-                        s.next_at = if chat.is_empty() {
-                            s.check_broadcast_at
-                        } else {
-                            now
-                        };
+                        s.select_chat(chat, now);
                         self.save_youtube_state(&s)?;
                         self.youtube_lifecycle(false, false).await?;
                     }
-                }
-                Some((403, v)) if quota_spent(&v) => {
-                    s.next_at = now + QUOTA_PAUSE_MS;
-                    self.save_youtube_state(&s)?;
                 }
                 Some((status, v)) => {
                     console_error!("YouTube live check failed ({status}): {v}");
@@ -1668,26 +1819,21 @@ impl ChannelDo {
             ));
         }
         let got = self
-            .platform_api(Platform::Youtube, Method::Get, &url, None)
+            .platform_reply(Platform::Youtube, Method::Get, &url, None)
             .await?;
         if !still_linked()? {
             return Ok(());
         }
-        match got {
+        let now = now();
+        if got
+            .as_ref()
+            .is_some_and(|reply| s.defer_limited(now, reply))
+        {
+            return self.save_youtube_state(&s);
+        }
+        match got.map(ApiReply::pair) {
             Some((200, v)) => {
-                s.page_token = v["nextPageToken"].as_str().unwrap_or_default().into();
-                s.next_at = now
-                    + youtube::poll_delay_ms(
-                        v["pollingIntervalMillis"].as_i64(),
-                        youtube::MIN_POLL_MS,
-                    );
-                let ended = v["offlineAt"].as_str().is_some_and(|o| !o.is_empty());
-                if ended {
-                    s.retry_chat_at = now + youtube::OFFLINE_CHECK_MS;
-                    s.live_chat_id.clear();
-                    s.page_token.clear();
-                    s.next_at = now;
-                }
+                s.read_chat(now, &v);
                 self.save_youtube_state(&s)?;
                 // The first read only finds where chat is now: what was said
                 // before Moomu looked has had its answers already.
@@ -1702,10 +1848,6 @@ impl ChannelDo {
                         }
                     }
                 }
-            }
-            Some((403, v)) if quota_spent(&v) => {
-                s.next_at = now + QUOTA_PAUSE_MS;
-                self.save_youtube_state(&s)?;
             }
             // Recheck the broadcast immediately. Don't turn a chat-only
             // permission error into an offline event or a tight retry loop.
@@ -1846,7 +1988,14 @@ impl ChannelDo {
                     let url = format!(
                         "{api}/liveBroadcasts?part=id,snippet&broadcastStatus=upcoming&broadcastType=all&maxResults=10"
                     );
-                    if let Some((200, v)) = self.platform_api(p, Method::Get, &url, None).await? {
+                    let broadcast = self.platform_api(p, Method::Get, &url, None).await?;
+                    if let Some(msg) = broadcast
+                        .as_ref()
+                        .and_then(|(status, v)| youtube_limit_message(*status, v))
+                    {
+                        return Ok(Some(Err(msg)));
+                    }
+                    if let Some((200, v)) = broadcast {
                         target = v["items"]
                             .as_array()
                             .into_iter()
@@ -1873,6 +2022,12 @@ impl ChannelDo {
                 );
                 let old = match self.platform_api(p, Method::Get, &url, None).await? {
                     Some((200, v)) => v["items"][0]["snippet"].clone(),
+                    Some((status, v)) => {
+                        if let Some(msg) = youtube_limit_message(status, &v) {
+                            return Ok(Some(Err(msg)));
+                        }
+                        Value::Null
+                    }
                     _ => Value::Null,
                 };
                 if !old.is_object() {
@@ -1904,10 +2059,10 @@ impl ChannelDo {
                 let url = format!("{api}/videos?part=snippet");
                 match self.platform_api(p, Method::Put, &url, Some(&body)).await? {
                     Some((200..=299, _)) => Ok(shown),
-                    Some((403, v)) if quota_spent(&v) => {
-                        Err(format!("{label} is out of requests for today"))
-                    }
                     Some((status, v)) => {
+                        if let Some(msg) = youtube_limit_message(status, &v) {
+                            return Ok(Some(Err(msg)));
+                        }
                         console_error!("YouTube did not change the stream info ({status}): {v}");
                         Err(format!("{label} said no"))
                     }
@@ -1963,15 +2118,84 @@ impl ChannelDo {
     }
 }
 
-fn quota_spent(v: &Value) -> bool {
-    v["error"]["errors"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|e| {
-            matches!(
-                e["reason"].as_str(),
-                Some("quotaExceeded" | "rateLimitExceeded")
-            )
-        })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chat() -> YoutubeState {
+        YoutubeState {
+            live_chat_id: "room".into(),
+            broadcast_id: "stream".into(),
+            page_token: "cursor".into(),
+            check_broadcast_at: 300_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn throttle_retries_keep_the_link_and_cursor() {
+        let mut state = chat();
+        let reply = ApiReply {
+            status: 403,
+            body: json!({"error":{"details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}),
+            retry_after_ms: 0,
+        };
+        assert!(state.defer_limited(1_000, &reply));
+        assert_eq!(state.due(), 31_000);
+        let mut state: YoutubeState =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert!(state.defer_limited(32_000, &reply));
+        assert_eq!(state.due(), 92_000);
+        assert_eq!(state.live_chat_id, "room");
+        assert_eq!(state.broadcast_id, "stream");
+        assert_eq!(state.page_token, "cursor");
+        state.read_chat(93_000, &json!({"nextPageToken":"next"}));
+        assert_eq!(state.due(), 108_000);
+        assert_eq!(state.throttles, 0);
+        assert_eq!(state.page_token, "next");
+    }
+
+    #[test]
+    fn declared_limits_override_our_backoff() {
+        let mut state = chat();
+        let mut reply = ApiReply {
+            status: 429,
+            body: Value::Null,
+            retry_after_ms: 480_000,
+        };
+        assert!(state.defer_limited(8_000, &reply));
+        state.next_at = 0;
+        assert_eq!(state.due(), 488_000);
+        reply.status = 503;
+        reply.body = json!({"error":{"details":[{"retryDelay":"601s"}]}});
+        assert!(state.defer_limited(500_000, &reply));
+        assert_eq!(state.due(), 1_101_000);
+        reply.status = 403;
+        reply.body = json!({"error":{"errors":[{"reason":"quotaExceeded"}]}});
+        assert!(state.defer_limited(1_102_000, &reply));
+        assert_eq!(state.due(), 1_102_000 + QUOTA_PAUSE_MS);
+        reply.body = json!({"error":{"errors":[{"reason":"liveChatEnded"}]}});
+        assert!(!state.defer_limited(0, &reply));
+    }
+
+    #[test]
+    fn long_poll_interval_survives_broadcast_checks_and_manual_refresh() {
+        let mut state = chat();
+        state.read_chat(
+            7_000,
+            &json!({"nextPageToken":"next", "pollingIntervalMillis":720_000}),
+        );
+        assert_eq!(state.poll_after, 727_000);
+        assert_eq!(state.due(), 300_000);
+        state.check_broadcast_at = 600_000;
+        state.select_chat("room", 300_000);
+        assert_eq!(state.due(), 600_000);
+        state.check_broadcast_at = 900_000;
+        state.select_chat("room", 600_000);
+        assert_eq!(state.due(), 727_000);
+        assert_eq!(state.page_token, "next");
+        state.select_chat("new-room", 601_000);
+        assert_eq!(state.due(), 601_000);
+        assert!(state.page_token.is_empty());
+    }
 }
