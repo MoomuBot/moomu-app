@@ -87,6 +87,7 @@ mod store;
 mod stream_info;
 mod streams;
 mod team;
+mod timers;
 mod tips;
 mod translate;
 mod twitch_admin;

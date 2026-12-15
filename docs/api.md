@@ -49,9 +49,9 @@ An API token can't read or change how the streamer signs in: `/v1/account/sign-i
 | `POST /v1/channels/{key}/test-event` | `{"kind": "follow", "name": "Maple", "amount": 5, "message": "..."}`. The reply says whether it went into the alert queue (`alert`). |
 | `GET` / `POST /v1/channels/{key}/alert-settings` | Per kind alert settings. |
 | `GET` / `POST /v1/channels/{key}/widget-settings` | The goal. |
-| `GET` / `POST /v1/channels/{key}/bot` | The chat bot: on or off, its commands and its timers. The answer also says when each timer posts next, or what it waits for. |
+| `GET` / `POST /v1/channels/{key}/bot` | Bot settings and commands. Each linked chat has its own `timerPlatforms` entry with `platform`, `canSend` and `timers`. Each timer reports `nextAt` or a `waiting` reason, including `chat` with `linesNeeded` and `quiet` after five minutes of silence. A positive minimum counts viewer messages in that chat since its last post. Zero means time only. |
 | `POST /v1/channels/{key}/bot/try` | `{"message": "!lurk", "level": "everyone"}`. What the bot would answer, without sending. |
-| `POST /v1/channels/{key}/bot/timers/{id}/send` | Posts a timer now and restarts its clock. 404 for an unknown timer, 409 while the bot is off. |
+| `POST /v1/channels/{key}/bot/timers/{id}/send?platform=kick` | Post now and restart the wait in the selected chat only. Use `kick`, `youtube` or `twitch` (the default for older clients). Returns 404 for an unknown timer, 409 when disabled or unavailable, and 502 if the platform declines the post. |
 | `POST /v1/channels/{key}/bot/counters/{name}/set` | `{"value": 10}`. Sets a counter. |
 | `GET` / `POST /v1/channels/{key}/bot/quotes` | Every quote, or `{"text", "by", "game"}` to add one. `id` and `at` put a removed quote back under its old number. |
 | `POST /v1/channels/{key}/bot/quotes/{id}` and `.../{id}/delete` | Edit or remove a quote. |

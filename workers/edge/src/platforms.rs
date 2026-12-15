@@ -514,6 +514,15 @@ fn tokens_key(p: Platform) -> String {
     format!("link_{}_tokens", p.as_str())
 }
 
+/// The text to transmit and remember for echo detection.
+pub(crate) fn outgoing_chat(p: Platform, text: &str) -> String {
+    match p {
+        Platform::Youtube => clip(text, youtube::MAX_MESSAGE_CHARS),
+        Platform::Kick => clip(text, KICK_MAX_CHARS),
+        _ => text.to_string(),
+    }
+}
+
 /// Cut text to `max` characters, ending in `…` when cut.
 fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
@@ -784,6 +793,13 @@ impl ChannelDo {
     }
 
     fn save_link(&self, a: &LinkedAccount) -> Result<()> {
+        if self.linked(a.platform)?.is_none_or(|old| {
+            old.id != a.id
+                || old.needs_relink != a.needs_relink
+                || (a.platform == Platform::Kick && a.live != old.live)
+        }) {
+            self.restart_timers(a.platform, now())?;
+        }
         self.set_config(&link_key(a.platform), &serde_json::to_string(a)?)
     }
 
@@ -844,6 +860,9 @@ impl ChannelDo {
 
     /// Switch `p` on or off, and tell open apps so they follow at once.
     async fn set_platform_on(&self, p: Platform, on: bool) -> Result<()> {
+        if on != self.platform_on(p)? {
+            self.restart_timers(p, now())?;
+        }
         self.set_config(
             &format!("platform_off:{}", p.as_str()),
             if on { "0" } else { "1" },
@@ -855,9 +874,7 @@ impl ChannelDo {
             s.check_broadcast_at = 0;
             self.save_youtube_state(&s)?;
         }
-        if p == Platform::Youtube {
-            self.schedule().await?;
-        }
+        self.schedule().await?;
         let linked = if p == Platform::Twitch {
             self.broadcaster_id().is_some()
         } else {
@@ -1632,6 +1649,7 @@ impl ChannelDo {
         }
         self.set_config(&link_key(p), "")?;
         self.set_config(&tokens_key(p), "")?;
+        self.restart_timers(p, now())?;
         self.platforms_changed(p, false);
         self.discord_reconcile().await?;
         if p == Platform::Youtube {
@@ -1730,17 +1748,17 @@ impl ChannelDo {
         shared_bot: bool,
         text: &str,
         parent: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if !self.platform_on(p)? {
-            return Ok(());
+            return Ok(false);
         }
         let Some(account) = self.linked(p)? else {
-            return Ok(());
+            return Ok(false);
         };
         let got = match p {
             Platform::Kick => {
                 let mut body = json!({
-                    "content": clip(text, KICK_MAX_CHARS),
+                    "content": text,
                     // `bot` posts as the Kick account that owns Moomu's Kick
                     // app, like MoomuBot on Twitch.
                     "type": if shared_bot { "bot" } else { "user" },
@@ -1763,24 +1781,26 @@ impl ChannelDo {
                     || s.daily
                     || s.check_broadcast_at == 0
                 {
-                    return Ok(());
+                    return Ok(false);
                 }
-                let body =
-                    youtube::insert_body(&s.live_chat_id, &clip(text, youtube::MAX_MESSAGE_CHARS));
+                let body = youtube::insert_body(&s.live_chat_id, text);
                 let url = format!("{}/liveChat/messages?part=snippet", self.youtube_api());
                 self.platform_api(p, Method::Post, &url, Some(&body))
                     .await?
             }
-            _ => return Ok(()),
+            _ => return Ok(false),
         };
         match got {
-            Some((200..=299, _)) => {}
+            Some((200..=299, v)) if p == Platform::Kick && v["data"]["is_sent"] == false => {
+                console_error!("Kick declined the chat message");
+            }
+            Some((200..=299, _)) => return Ok(true),
             Some((status, v)) => {
                 console_error!("{} did not send the bot's reply ({status}): {v}", p.label())
             }
             None => console_error!("{} did not send the bot's reply: no access", p.label()),
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Delete a line, time out or ban its sender on Kick or YouTube. `Err`

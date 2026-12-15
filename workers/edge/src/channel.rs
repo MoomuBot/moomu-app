@@ -87,6 +87,8 @@ fn lane_role(lane: &str) -> Role {
     }
 }
 
+// Migrate each old timer clock to three independent rows. Old counts were
+// pooled and have no trustworthy platform attribution, so start them at zero.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS events (
     seq         INTEGER PRIMARY KEY,
@@ -160,6 +162,18 @@ CREATE TABLE IF NOT EXISTS timer_state (
     last  INTEGER NOT NULL,
     lines INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS timer_platform_state (
+    id       TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    last     INTEGER NOT NULL,
+    lines    INTEGER NOT NULL DEFAULT 0,
+    active   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (id, platform)
+);
+INSERT OR IGNORE INTO timer_platform_state (id, platform, last)
+    SELECT id, platform, last FROM timer_state
+    CROSS JOIN (SELECT 'twitch' AS platform UNION ALL SELECT 'kick' UNION ALL SELECT 'youtube');
+DELETE FROM timer_state;
 CREATE TABLE IF NOT EXISTS chat_alert_seen (
     id TEXT PRIMARY KEY,
     at INTEGER NOT NULL
@@ -927,7 +941,10 @@ impl DurableObject for ChannelDo {
                     Err(message) => Response::error(message, 400),
                 }
             }
-            (Method::Post, ["bot", "timers", id, "send"]) => match self.send_timer_now(id).await? {
+            (Method::Post, ["bot", "timers", id, "send"]) => match self
+                .send_timer_now(id, q.get("platform").map(String::as_str))
+                .await?
+            {
                 Ok(()) => Response::from_json(&self.bot_view().await?),
                 Err((status, message)) => Response::error(message, status),
             },
@@ -1268,6 +1285,7 @@ impl DurableObject for ChannelDo {
                     "bot_cooldowns",
                     "bot_sent",
                     "timer_state",
+                    "timer_platform_state",
                     "mod_strikes",
                     "mod_log",
                     "quotes",
@@ -1396,7 +1414,7 @@ impl DurableObject for ChannelDo {
                 }
             }
         }
-        if let Err(e) = self.run_timers(now).await {
+        if let Err(e) = self.run_timers(now, None).await {
             console_error!("A timer could not post: {e}");
         }
         if let Err(e) = self.run_loyalty(now).await {
@@ -1687,6 +1705,13 @@ impl ChannelDo {
         if let Err(e) = self.note_platform_live(&event) {
             console_error!("Live status could not be noted: {e}");
         }
+        // Each destination starts a new wait on its own stream boundary,
+        // even as another platform continues streaming. Do it before yielding.
+        let timer_boundary = moomu_core::live::lifecycle(&stored_raw)
+            .filter(|(p, _)| *p == stored_platform && !event.id.contains(":test:"));
+        if let Some((platform, _)) = timer_boundary {
+            self.restart_timers(platform, received_at)?;
+        }
         let stored = StoredEvent {
             seq,
             received_at,
@@ -1774,9 +1799,10 @@ impl ChannelDo {
             if let Err(e) = self.chat_stream("stream.online", received_at) {
                 console_error!("Chat stats could not note the stream: {e}");
             }
-            self.restart_timers(received_at)?;
             self.restart_loyalty(received_at)?;
             self.restart_viewers(received_at)?;
+        }
+        if went_live || timer_boundary.is_some() {
             self.schedule().await?;
         }
         if is_chat {

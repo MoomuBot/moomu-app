@@ -21,6 +21,7 @@ use worker::*;
 
 use crate::builtins::{Chatter, Outcome};
 use crate::channel::ChannelDo;
+use crate::timers::{TimerPlatform, TimerStatus};
 use crate::twitch_api::App;
 
 /// How long a sent reply is remembered, so its echo in chat is not read as a
@@ -50,6 +51,7 @@ pub struct BotView {
     pub sender: Sender,
     /// When each timer posts next, in the same order as `settings.timers`.
     pub timers: Vec<TimerStatus>,
+    pub timer_platforms: Vec<TimerPlatform>,
     pub live: bool,
     /// Every built-in command, for the dashboard's list.
     pub builtins: &'static [moomu_core::builtins::Builtin],
@@ -64,32 +66,6 @@ pub struct BotView {
     pub shoutout: crate::shoutout::ShoutoutView,
     /// `!translate`'s aliases and where translations come from.
     pub translate: crate::translate::TranslateView,
-}
-
-/// When a timer posts next, or what it waits for.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimerStatus {
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_at: Option<i64>,
-    /// `off`, `bot` (the bot is off), `live` (waits for the stream) or `chat`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub waiting: Option<&'static str>,
-    /// Chat lines still needed, when waiting for chat.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lines_needed: Option<u32>,
-}
-
-/// Timer messages are at least this far apart, so several due at once do not
-/// arrive as a burst.
-const TIMER_GAP_MS: i64 = 30_000;
-
-#[derive(Deserialize)]
-struct TimerRow {
-    id: String,
-    last: f64,
-    lines: f64,
 }
 
 /// `POST /bot/try`: run a chat line through the bot without sending anything.
@@ -277,74 +253,37 @@ impl ChannelDo {
         // Write down the chatbot's replies switch from `!ask`'s switch as it
         // was, before this save can change `!ask`.
         self.chatbot_settings()?;
+        let previous = self.bot_settings()?;
+        if previous.enabled != s.enabled || previous.timers != s.timers {
+            self.sync_timers(&previous, s, Date::now().as_millis() as i64)?;
+        }
         self.set_config("bot", &serde_json::to_string(s)?)?;
         self.bot.replace(Some(s.clone()));
-        // Keep one row per timer: a new timer starts counting from now.
-        let now = Date::now().as_millis() as i64;
-        let ids: Vec<&str> = s.timers.iter().map(|t| t.id.as_str()).collect();
-        for row in self.timer_rows()? {
-            if !ids.contains(&row.id.as_str()) {
-                self.sql
-                    .exec("DELETE FROM timer_state WHERE id = ?", vec![row.id.into()])?;
-            }
-        }
-        for id in ids {
-            self.sql.exec(
-                "INSERT INTO timer_state (id, last, lines) VALUES (?, ?, 0)
-                 ON CONFLICT(id) DO NOTHING",
-                vec![id.into(), now.into()],
-            )?;
-        }
         Ok(())
-    }
-
-    fn timer_rows(&self) -> Result<Vec<TimerRow>> {
-        self.sql
-            .exec("SELECT id, last, lines FROM timer_state", None)?
-            .to_array::<TimerRow>()
     }
 
     pub(crate) async fn bot_view(&self) -> Result<BotView> {
         let id = self.broadcaster_id().unwrap_or_default();
         let settings = self.bot_settings()?;
-        let live = self.uptime_ms()?.is_some();
-        let rows = self.timer_rows()?;
-        let timers = settings
-            .timers
-            .iter()
-            .map(|t| {
-                let (last, lines) = rows
-                    .iter()
-                    .find(|r| r.id == t.id)
-                    .map_or((0, 0), |r| (r.last as i64, r.lines as u32));
-                let wait = |w: &'static str| TimerStatus {
-                    id: t.id.clone(),
-                    next_at: None,
-                    waiting: Some(w),
-                    lines_needed: (w == "chat").then(|| t.lines.saturating_sub(lines)),
-                };
-                if !t.enabled {
-                    wait("off")
-                } else if !settings.enabled {
-                    wait("bot")
-                } else if t.live_only && !live {
-                    wait("live")
-                } else if lines < t.lines {
-                    wait("chat")
-                } else {
-                    TimerStatus {
-                        id: t.id.clone(),
-                        next_at: t.due_at(last, lines, live),
-                        waiting: None,
-                        lines_needed: None,
-                    }
-                }
-            })
-            .collect();
+        let session = self.live_session()?;
+        let live = session.is_some();
+        let timer_platforms = self.timer_platforms(
+            &settings,
+            session.as_ref(),
+            Date::now().as_millis() as i64,
+            None,
+        )?;
+        // Older clients display one set of timers. Keep their original
+        // destination without combining counts from different chats.
+        let timers = timer_platforms
+            .first()
+            .map(|p| p.timers.clone())
+            .unwrap_or_default();
         Ok(BotView {
             settings,
             sender: sender(&self.env, &id),
             timers,
+            timer_platforms,
             live,
             builtins: moomu_core::builtins::BUILTINS,
             permissions: self.builtin_permissions().await?,
@@ -353,133 +292,6 @@ impl ChannelDo {
             shoutout: self.shoutout_view()?,
             translate: self.translate_view()?,
         })
-    }
-
-    /// The earliest time a timer may post, for the channel's alarm.
-    pub(crate) fn next_timer_at(&self, now: i64) -> Result<Option<i64>> {
-        let settings = self.bot_settings()?;
-        if !settings.enabled || settings.timers.is_empty() {
-            return Ok(None);
-        }
-        let live = self.uptime_ms()?.is_some();
-        let rows = self.timer_rows()?;
-        let last_any = rows.iter().map(|r| r.last as i64).max().unwrap_or(0);
-        Ok(settings
-            .timers
-            .iter()
-            .filter_map(|t| {
-                let r = rows.iter().find(|r| r.id == t.id)?;
-                t.due_at(r.last as i64, r.lines as u32, live)
-            })
-            .min()
-            .map(|due| due.max(last_any + TIMER_GAP_MS).max(now + 1_000)))
-    }
-
-    /// Post the timer that is most overdue, if any. One per call, so timers
-    /// due together are spaced by the alarm.
-    pub(crate) async fn run_timers(&self, now: i64) -> Result<()> {
-        let settings = self.bot_settings()?;
-        if !settings.enabled || settings.timers.is_empty() {
-            return Ok(());
-        }
-        let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(());
-        };
-        let uptime = self.uptime_ms()?;
-        let rows = self.timer_rows()?;
-        let last_any = rows.iter().map(|r| r.last as i64).max().unwrap_or(0);
-        if now - last_any < TIMER_GAP_MS {
-            return Ok(());
-        }
-        let due = settings
-            .timers
-            .iter()
-            .filter_map(|t| {
-                let r = rows.iter().find(|r| r.id == t.id)?;
-                let at = t.due_at(r.last as i64, r.lines as u32, uptime.is_some())?;
-                (at <= now).then_some((at, t))
-            })
-            .min_by_key(|(at, _)| *at);
-        let Some((_, t)) = due else {
-            return Ok(());
-        };
-        self.sql.exec(
-            "UPDATE timer_state SET last = ?, lines = 0 WHERE id = ?",
-            vec![now.into(), t.id.as_str().into()],
-        )?;
-        let text = bot::render(
-            &t.message,
-            &ReplyContext {
-                user: "",
-                args: &[],
-                channel: &self.channel_name()?,
-                count: 0,
-                uptime_ms: uptime,
-                commands: &settings.commands,
-                random: js_sys::Math::random(),
-            },
-        );
-        if text.is_empty() {
-            return Ok(());
-        }
-        let mut from = sender(&self.env, &broadcaster);
-        self.say(&broadcaster, &from, &text, now).await?;
-        // Timers also post on Kick and YouTube while the streamer is live there.
-        for p in [moomu_core::Platform::Kick, moomu_core::Platform::Youtube] {
-            if self.linked(p)?.is_some_and(|a| a.live && !a.needs_relink) {
-                from.platform = p;
-                self.say(&broadcaster, &from, &text, now).await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// "Send now" on the dashboard: post a timer's message at once, and start
-    /// its wait again.
-    pub(crate) async fn send_timer_now(
-        &self,
-        id: &str,
-    ) -> Result<std::result::Result<(), (u16, &'static str)>> {
-        let settings = self.bot_settings()?;
-        let Some(t) = settings.timers.iter().find(|t| t.id == id) else {
-            return Ok(Err((404, "That timer no longer exists")));
-        };
-        if !settings.enabled {
-            return Ok(Err((409, "Turn the bot on first")));
-        }
-        let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(Err((409, "Moomu has not heard from this channel yet")));
-        };
-        let now = Date::now().as_millis() as i64;
-        self.sql.exec(
-            "UPDATE timer_state SET last = ?, lines = 0 WHERE id = ?",
-            vec![now.into(), id.into()],
-        )?;
-        let text = bot::render(
-            &t.message,
-            &ReplyContext {
-                user: "",
-                args: &[],
-                channel: &self.channel_name()?,
-                count: 0,
-                uptime_ms: self.uptime_ms()?,
-                commands: &settings.commands,
-                random: js_sys::Math::random(),
-            },
-        );
-        let from = sender(&self.env, &broadcaster);
-        self.say(&broadcaster, &from, &text, now).await?;
-        self.schedule().await?;
-        Ok(Ok(()))
-    }
-
-    /// The stream went live: every timer starts counting again.
-    pub(crate) fn restart_timers(&self, now: i64) -> Result<()> {
-        self.sql.exec(
-            "UPDATE timer_state SET last = ?, lines = 0",
-            vec![now.into()],
-        )?;
-        Ok(())
     }
 
     /// Milliseconds since the stream went live on any platform, or `None`
@@ -668,7 +480,7 @@ impl ChannelDo {
             console_error!("The bot could not answer: {e}");
         }
         let now = Date::now().as_millis() as i64;
-        if let Err(e) = self.run_timers(now).await {
+        if let Err(e) = self.run_timers(now, Some(line.event.platform)).await {
             console_error!("A timer could not post: {e}");
         }
     }
@@ -693,19 +505,30 @@ impl ChannelDo {
         // and YouTube the bot's account is not known here, so any line that
         // repeats a reply just sent is taken as its echo.
         let own = if e.platform == moomu_core::Platform::Twitch {
-            actor.id == from.id && (from.kind == "moomu" || self.is_echo(text, now)?)
+            actor.id == from.id && (from.kind == "moomu" || self.is_echo(e.platform, text, now)?)
         } else {
-            self.is_echo(text, now)?
+            self.is_echo(e.platform, text, now)?
         };
         if own {
             return Ok(());
         }
-        // Timers count what viewers say, not what the bot says.
-        self.sql
-            .exec("UPDATE timer_state SET lines = lines + 1", None)?;
         let mut settings = self.bot_settings()?;
         if !settings.enabled {
             return Ok(());
+        }
+        // Commands may come from the owner. Only viewer messages count
+        // towards an automatic reminder in the originating chat.
+        if settings.timers.iter().any(|t| t.enabled && t.lines > 0)
+            && !text.trim().is_empty()
+            && !e.id.contains(":test:")
+            && !from_broadcaster(e, &broadcaster)
+            && self.earns(&actor.id)
+            && !e
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.badges.iter().any(|b| b.kind == "bot"))
+        {
+            self.note_timer_line(line)?;
         }
         let level = UserLevel::from_badges(
             event_badges(e).iter().map(String::as_str),
@@ -884,12 +707,20 @@ impl ChannelDo {
         Ok(())
     }
 
-    pub(crate) fn is_echo(&self, text: &str, now: i64) -> Result<bool> {
+    pub(crate) fn is_echo(
+        &self,
+        platform: moomu_core::Platform,
+        text: &str,
+        now: i64,
+    ) -> Result<bool> {
         let rows = self
             .sql
             .exec(
                 "SELECT at FROM bot_sent WHERE text = ? AND at > ?",
-                vec![text.trim().into(), (now - ECHO_MS).into()],
+                vec![
+                    format!("{}:{}", platform.as_str(), text.trim()).into(),
+                    (now - ECHO_MS).into(),
+                ],
             )?
             .to_array::<AtRow>()?;
         Ok(!rows.is_empty())
@@ -916,10 +747,25 @@ impl ChannelDo {
         now: i64,
         parent: Option<&str>,
     ) -> Result<()> {
+        self.try_say_in_reply(broadcaster, from, text, now, parent)
+            .await
+            .map(|_| ())
+    }
+
+    pub(crate) async fn try_say_in_reply(
+        &self,
+        broadcaster: &str,
+        from: &Sender,
+        text: &str,
+        now: i64,
+        parent: Option<&str>,
+    ) -> Result<bool> {
         // Switched off on the Platforms page: Moomu stays quiet there.
         if !self.platform_on(from.platform)? {
-            return Ok(());
+            return Ok(false);
         }
+        // Match the actual transmitted text. YouTube shortens long lines.
+        let text = crate::platforms::outgoing_chat(from.platform, text);
         // Remember it first: Twitch may deliver the echo before it answers.
         self.sql.exec(
             "DELETE FROM bot_sent WHERE at < ?",
@@ -927,11 +773,14 @@ impl ChannelDo {
         )?;
         self.sql.exec(
             "INSERT INTO bot_sent (at, text) VALUES (?, ?)",
-            vec![now.into(), text.trim().into()],
+            vec![
+                now.into(),
+                format!("{}:{}", from.platform.as_str(), text.trim()).into(),
+            ],
         )?;
         if from.platform != moomu_core::Platform::Twitch {
             return self
-                .platform_say(from.platform, from.kind == "moomu", text, parent)
+                .platform_say(from.platform, from.kind == "moomu", &text, parent)
                 .await;
         }
         let mut body = json!({
@@ -957,6 +806,6 @@ impl ChannelDo {
             };
             console_error!("Twitch did not send the bot's reply ({status}): {why}");
         }
-        Ok(())
+        Ok(sent)
     }
 }

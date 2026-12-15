@@ -1,5 +1,6 @@
 // The chat bot's data, as GET /v1/channels/{key}/bot sends it. The server
 // checks every save again (crates/moomu-core/src/bot.rs).
+import type { Platform } from '@/app/api';
 
 export type UserLevel = 'everyone' | 'subscriber' | 'vip' | 'moderator' | 'broadcaster';
 export interface BotCommand { name: string; aliases: string[]; reply: string; level: UserLevel; cooldown: number; userCooldown: number; enabled: boolean; count: number }
@@ -16,7 +17,13 @@ export interface Builtin {
   level: UserLevel; min: UserLevel; cooldown: number; on: boolean; needs: 'nothing' | 'commands' | 'moderation';
 }
 export type Permission = 'ok' | 'missing' | 'expired';
-export interface TimerStatus { id: string; nextAt?: number; waiting?: 'off' | 'bot' | 'live' | 'chat'; linesNeeded?: number }
+export interface TimerStatus {
+  id: string;
+  nextAt?: number;
+  waiting?: 'off' | 'bot' | 'live' | 'chat' | 'platform' | 'relink' | 'unavailable' | 'quiet';
+  linesNeeded?: number;
+}
+export interface TimerPlatform { platform: Platform; canSend: boolean; timers: TimerStatus[] }
 export type AskProvider = 'anthropic' | 'openai' | 'gemini' | 'xai' | 'deepseek' | 'mistral' | 'openrouter';
 export interface AskSettings { provider: AskProvider; model: string; instructions: string; answerOffline: boolean }
 export interface ShoutoutSettings { message: string; native: boolean; onRaid: boolean; minRaiders: number; streamers: string[] }
@@ -26,6 +33,7 @@ export interface BotView {
   settings: BotSettings;
   sender: { kind: 'moomu' | 'streamer'; id: string; login?: string };
   timers: TimerStatus[];
+  timerPlatforms?: TimerPlatform[];
   live: boolean;
   builtins: Builtin[];
   permissions: { commands: Permission; moderation: Permission | 'notMod' | 'botMissing' };

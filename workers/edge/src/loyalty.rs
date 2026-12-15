@@ -354,7 +354,7 @@ impl ChannelDo {
                 .any(|b| b == "broadcaster")
                 || e.message
                     .as_deref()
-                    .is_some_and(|m| self.is_echo(m, now).unwrap_or(false))
+                    .is_some_and(|m| self.is_echo(e.platform, m, now).unwrap_or(false))
             {
                 return Ok(());
             }

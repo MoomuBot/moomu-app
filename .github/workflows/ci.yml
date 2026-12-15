@@ -57,6 +57,8 @@ jobs:
         run: node tools/market-orders.mjs
       - name: Verify private YouTube chat with simulated Google OAuth and streaming
         run: node tools/youtube-relay.mjs
+      - name: Verify timers across simulated Twitch, Kick and YouTube chats
+        run: node tools/timer-platforms.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

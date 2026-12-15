@@ -1,9 +1,11 @@
-// The Timers tab: messages the bot posts on a schedule, waiting for chat to
-// be active so it never talks to an empty room.
+// All destinations share a timer's settings, but each chat has its own clock.
 import { useEffect, useState } from 'react';
-import { Plus, Send } from 'lucide-react';
+import { ChevronDown, Plus, Send } from 'lucide-react';
+import { PLATFORM, type Platform } from '@/app/api';
+import { Named } from '@/app/brand/platforms';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/motion/dropdown-menu';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { useToast } from '@/app/toasts';
@@ -13,7 +15,7 @@ import { Choice, Setting, Settings } from '../kit';
 import { Section } from '../page';
 import type { Bot } from './Commands';
 import { MessageBox, Panel, VARIABLES, withValue } from './parts';
-import type { BotTimer, BotView, TimerStatus } from './types';
+import type { BotTimer, BotView, TimerPlatform, TimerStatus } from './types';
 
 const INTERVALS = [5, 10, 15, 30, 60];
 const LINES = [0, 1, 5, 10, 20];
@@ -25,17 +27,33 @@ const minutes = (n: number) => (n < 60 ? `${n} minutes` : n === 60 ? '1 hour' : 
 function next(st: TimerStatus | undefined, now: number) {
   if (!st) return '';
   switch (st.waiting) {
-    case 'off': return 'Off';
-    case 'bot': return 'Waits for the bot to be on';
-    case 'live': return 'Waits for you to go live';
-    case 'chat': return st.linesNeeded === 1 ? 'Waits for 1 more chat line' : `Waits for ${st.linesNeeded} more chat lines`;
+    case 'off': return 'Timer off';
+    case 'bot': return 'Bot off';
+    case 'live': return 'Waiting for stream';
+    case 'platform': return 'Platform off';
+    case 'relink': return 'Reconnect account';
+    case 'unavailable': return 'Chat unavailable';
+    case 'quiet': return 'Waiting for chat to resume';
+    case 'chat': return st.linesNeeded === 1 ? '1 more message' : `${st.linesNeeded} more messages`;
   }
   if (!st.nextAt) return '';
-  const m = Math.round((st.nextAt - now) / 60_000);
-  if (m <= 0) return 'Next, with the next chat line';
-  if (m === 1) return 'Next in about a minute';
-  if (m < 60) return `Next in about ${m} minutes`;
+  const m = Math.ceil((st.nextAt - now) / 60_000);
+  if (m <= 0) return 'Due now';
+  if (m < 60) return `Next in ${m} min`;
   return `Next at ${new Date(st.nextAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+}
+
+function TimerProgress({ view, timer, now }: { view: BotView; timer: BotTimer; now: number }) {
+  if (!timer.enabled) return <span>Timer off</span>;
+  if (!view.settings.enabled) return <span>Bot off</span>;
+  if (!view.timerPlatforms) return <span>{next(view.timers.find(t => t.id === timer.id), now)}</span>;
+  if (!view.timerPlatforms.length) return <span>No linked chats</span>;
+  return view.timerPlatforms.map(({ platform, timers }) => (
+    <span key={platform} className="inline-flex items-center gap-1.5">
+      <Named brand={platform} className="font-medium text-foreground" />
+      {next(timers.find(t => t.id === timer.id), now)}
+    </span>
+  ));
 }
 
 const blank = (): BotTimer => ({ id: '', name: '', message: '', interval: 15, lines: 5, liveOnly: true, enabled: true });
@@ -45,38 +63,42 @@ export function Timers({ bot }: { bot: Bot }) {
   const s = view.settings;
   const { can, api } = useChannel();
   const showToast = useToast();
-  const [open, setOpen] = useState<number | 'new' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(t);
   }, []);
-  const editing = open === 'new' ? blank() : open !== null ? s.timers[open] : undefined;
+  const editing = open === 'new' ? blank() : s.timers.find(t => t.id === open);
 
-  const sendNow = async (t: BotTimer) => {
+  const sendNow = async (platform: Platform) => {
+    if (!editing?.id) return;
     try {
-      bot.set(await api.post<BotView>(`bot/timers/${encodeURIComponent(t.id)}/send`));
-      showToast({ title: `Posted ${t.name} in your chat`, status: 'success' });
+      bot.set(await api.post<BotView>(`bot/timers/${encodeURIComponent(editing.id)}/send?platform=${platform}`));
+      showToast({ title: `Posted ${editing.name} to ${PLATFORM[platform]}`, status: 'success' });
     } catch (x) {
       showToast({ title: 'That didn’t post', description: (x as Error).message, status: 'error' });
     }
   };
 
   return (
-    <Section title="Timers" lead="Messages the bot posts on a schedule. A timer can wait for chat to be active, so it never talks to an empty room."
+    <Section title="Timers" lead="Each chat has its own countdown. Only viewer messages in that chat count toward its next post."
       actions={can.edit ? <Button variant="primary" className="min-h-11" disabled={s.timers.length >= MAX} onClick={() => setOpen('new')}><Plus className="size-4" aria-hidden />New timer</Button> : undefined}>
       {s.timers.length === 0 && <p className="text-sm text-muted-foreground">No timers yet. One that shares your Discord every half hour is a good start.</p>}
       {s.timers.length > 0 && (
         <ul className="flex flex-col divide-y divide-border">
           {s.timers.map((t, i) => (
-            <li key={t.id || i} className={cn('flex items-center gap-4 py-2', !t.enabled && 'text-muted-foreground')}>
-              <button type="button" onClick={() => setOpen(i)}
-                className="flex min-h-11 min-w-0 flex-1 flex-col items-start gap-1 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+            <li key={t.id} className={cn('flex items-center gap-2 py-2 sm:gap-4', !t.enabled && 'text-muted-foreground')}>
+              <button type="button" onClick={() => setOpen(t.id)}
+                className="flex min-h-11 min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                 <span className="flex w-full flex-wrap items-baseline justify-between gap-x-4">
-                  <span className={cn('font-semibold', t.enabled && 'text-foreground')}>{t.name}</span>
-                  <span className="text-sm text-muted-foreground">Every {minutes(t.interval)} · {next(view.timers.find((x) => x.id === t.id), now)}</span>
+                  <span className={cn('font-semibold [overflow-wrap:anywhere]', t.enabled && 'text-foreground')}>{t.name}</span>
+                  <span className="text-sm text-muted-foreground">{minutes(t.interval)} · {t.lines === 0 ? 'Time only' : t.lines === 1 ? '1 viewer message' : `${t.lines} viewer messages`}</span>
                 </span>
-                <span className="line-clamp-2 text-sm leading-6">{t.message}</span>
+                <span className="line-clamp-2 max-w-full text-sm leading-6 [overflow-wrap:anywhere]">{t.message}</span>
+                <span className="mt-1 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground tabular-nums">
+                  <TimerProgress view={view} timer={t} now={now} />
+                </span>
               </button>
               <Switch checked={t.enabled} disabled={!can.edit} ariaLabel={`${t.name} on or off`}
                 onCheckedChange={(on) => void save({ ...s, timers: s.timers.map((x, j) => (j === i ? { ...x, enabled: on } : x)) }, `${t.name} ${on ? 'on' : 'off'}`)} />
@@ -85,55 +107,82 @@ export function Timers({ bot }: { bot: Bot }) {
         </ul>
       )}
       <TimerPanel key={String(open)} open={editing !== undefined} timer={editing ?? blank()} isNew={open === 'new'} ro={!can.edit}
-        canSend={s.enabled && !!editing?.enabled && open !== 'new'} onSend={() => editing && void sendNow(editing)} onClose={() => setOpen(null)}
-        onDelete={async () => { if (typeof open === 'number' && await save({ ...s, timers: s.timers.filter((_, j) => j !== open) }, `Deleted ${editing?.name}`, s)) setOpen(null); }}
+        platforms={view.timerPlatforms} canSend={s.enabled && !!editing?.enabled} onSend={sendNow} onClose={() => setOpen(null)}
+        onDelete={async () => { if (editing?.id && await save({ ...s, timers: s.timers.filter(t => t.id !== open) }, `Deleted ${editing.name}`, s)) setOpen(null); }}
         onSave={async (t) => {
-          const timers = open === 'new' ? [...s.timers, t] : s.timers.map((x, j) => (j === open ? t : x));
+          const timers = open === 'new' ? [...s.timers, t] : s.timers.map(x => x.id === open ? t : x);
           if (await save({ ...s, timers }, open === 'new' ? `Added ${t.name.trim()}` : `Saved ${t.name.trim()}`)) setOpen(null);
         }} />
     </Section>
   );
 }
 
-function TimerPanel({ open, timer, isNew, ro, canSend, onSend, onSave, onDelete, onClose }: {
-  open: boolean; timer: BotTimer; isNew: boolean; ro: boolean; canSend: boolean; onSend: () => void; onSave: (t: BotTimer) => Promise<void>; onDelete: () => Promise<void>; onClose: () => void;
+function TimerPanel({ open, timer, isNew, ro, platforms, canSend, onSend, onSave, onDelete, onClose }: {
+  open: boolean; timer: BotTimer; isNew: boolean; ro: boolean; platforms?: TimerPlatform[]; canSend: boolean;
+  onSend: (platform: Platform) => Promise<void>; onSave: (t: BotTimer) => Promise<void>; onDelete: () => Promise<void>; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(timer);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState<Platform | null>(null);
+  const busy = saving || sending !== null;
   const set = (p: Partial<BotTimer>) => setDraft((d) => ({ ...d, ...p }));
   const ready = !!draft.name.trim() && !!draft.message.trim();
   const changed = isNew || JSON.stringify(draft) !== JSON.stringify(timer);
+  const twitch = !platforms || platforms.some(p => p.platform === 'twitch');
+  const blocked = !canSend ? 'Turn the bot and this timer on first' : changed ? 'Save changes before posting'
+    : !platforms?.some(p => p.canSend) ? 'No chat is available right now' : undefined;
+  const send = async (platform: Platform) => {
+    if (busy || blocked || !platforms?.some(p => p.platform === platform && p.canSend)) return;
+    setSending(platform);
+    try { await onSend(platform); } finally { setSending(null); }
+  };
   const submit = async () => {
-    if (ro || !ready) return;
-    setBusy(true);
-    try { await onSave(draft); } finally { setBusy(false); }
+    if (ro || !ready || !changed || busy) return;
+    setSaving(true);
+    try { await onSave(draft); } finally { setSaving(false); }
   };
   return (
     <Panel open={open} onClose={onClose} title={isNew ? 'New timer' : timer.name}
       footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
-        {!isNew && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={onDelete} />}
-        {!isNew && <Button variant="ghost" className="min-h-11" disabled={!canSend} onClick={onSend} title={canSend ? undefined : 'Turn the bot and this timer on first'}><Send className="size-4" aria-hidden />Post now</Button>}
-        <Button variant="primary" className="ml-auto min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{busy ? 'Saving' : isNew ? 'Add timer' : 'Save'}</Button>
+        {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={onDelete} />}
+        {!isNew && <DropdownMenu>
+          <DropdownMenuTrigger disabled={busy || !!blocked}>
+            <Button variant="ghost" className="min-h-11 gap-1.5 px-2" disabled={busy || !!blocked} title={blocked}>
+              <Send className="hidden size-4 sm:inline" aria-hidden />{sending ? 'Posting…' : 'Post now'}<ChevronDown className="size-3.5" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="center" className="w-60">
+            <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">Skip the wait and restart this timer in one chat.</p>
+            {platforms?.map(p => (
+              <DropdownMenuItem key={p.platform} disabled={!p.canSend || busy || !!blocked} className="min-h-11" textValue={PLATFORM[p.platform]}
+                onSelect={() => void send(p.platform)}>
+                Post to <Named brand={p.platform} />
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        <Button variant="primary" className="ml-auto min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{saving ? 'Saving' : isNew ? 'Add timer' : 'Save'}</Button>
       </>}>
       <form className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Input label="Name, only you see it" placeholder="Discord reminder" maxLength={40} value={draft.name} onChange={(name) => set({ name })} disabled={ro} autoFocus={isNew} classNames={{ input: 'min-h-11' }} />
         <MessageBox label="Message" value={draft.message} onChange={(message) => set({ message })} vars={TIMER_VARIABLES} disabled={ro} placeholder="Our Discord is where clips and schedules land first." />
         <Settings>
-          <Setting title="Post every">
-            <Choice label="Post every" value={draft.interval} disabled={ro} onChange={(interval) => set({ interval })}
+          <Setting title="Time between posts">
+            <Choice label="Time between posts" value={draft.interval} disabled={ro} onChange={(interval) => set({ interval })}
               options={withValue(INTERVALS, draft.interval).map((n) => ({ value: n, label: minutes(n) }))} />
           </Setting>
-          <Setting title="Chat lines in between" desc="So it never posts to a quiet chat.">
-            <Choice label="Chat lines in between" value={draft.lines} disabled={ro} onChange={(lines) => set({ lines })}
-              options={withValue(LINES, draft.lines).map((n) => ({ value: n, label: n === 0 ? 'Any' : n === 1 ? '1 line' : `${n} lines` }))} />
+          <Setting title="Viewer messages per chat" desc={draft.lines === 0 ? 'This timer can post in a silent chat.' : 'Each chat counts from its last post. Messages from you and the bot don’t count.'}>
+            <Choice label="Viewer messages per chat" value={draft.lines} disabled={ro} onChange={(lines) => set({ lines })}
+              options={withValue(LINES, draft.lines).map((n) => ({ value: n, label: n === 0 ? 'Time only' : n === 1 ? '1 message' : `${n} messages` }))} />
           </Setting>
-          <Setting title="Only while live">
-            <Switch checked={draft.liveOnly} disabled={ro} ariaLabel="Only while live" onCheckedChange={(liveOnly) => set({ liveOnly })} />
-          </Setting>
+          {twitch && <Setting title="Only while live on Twitch" desc={platforms && platforms.length > 1 ? 'Kick and YouTube timers always wait for a live stream.' : undefined}>
+            <Switch checked={draft.liveOnly} disabled={ro} ariaLabel="Only while live on Twitch" onCheckedChange={(liveOnly) => set({ liveOnly })} />
+          </Setting>}
         </Settings>
         <p className="text-sm leading-6 text-muted-foreground">
-          {draft.liveOnly ? 'While you’re live, the bot' : 'The bot'} posts this every {minutes(draft.interval)}
-          {draft.lines > 0 ? `, once ${draft.lines === 1 ? 'a chat line has' : `${draft.lines} chat lines have`} come in since the last time` : ''}. Timers stay at least 30 seconds apart.
+          {!twitch && 'Timers only post while you’re live on that platform. '}
+          {draft.lines > 0 && 'After five minutes of silence, the timer waits for a viewer to write again. '}
+          Timers in the same chat stay at least 30 seconds apart.
         </p>
       </form>
     </Panel>
