@@ -624,6 +624,10 @@ impl ChannelDo {
             _ => None,
         };
         let Some(i) = settings.find(&trigger) else {
+            // Refresh the sender before any game, giveaway, reward or transfer.
+            if self.loyalty_settings()?.enabled {
+                self.sync_wallets(std::slice::from_ref(&actor.id)).await?;
+            }
             // Not a command: maybe a counter, a quote or points.
             let channel = self
                 .command_channel(e.platform)?

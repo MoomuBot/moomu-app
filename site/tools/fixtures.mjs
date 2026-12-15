@@ -124,11 +124,11 @@ export function answer(path) {
   };
   if (p === '/v1/public/maplestream/games') return {
     key: 'demo', on: true, pointsName: 'moos', cooldown: 10,
-    slots: { on: true, minBet: 10, maxBet: 5000 }, blackjack: { on: true, minBet: 50, maxBet: 10000 },
-    odds: { slotsPair: 150, slotsTriple: 500, slotsJackpot: 2500, slotsPayback: 95, blackjackNatural: 250 },
-    seats: [{ platform: 'twitch', name: 'quietfox', balance: 18240 }, { platform: 'kick', name: 'quietfox', balance: 920 }],
-    me: { platform: 'twitch', name: 'quietfox', balance: 18240, wait: { slots: 0, blackjack: 0 },
-      hand: { bet: 200, player: [10, 7], playerTotal: 17, dealer: [6], dealerTotal: 6, outcome: null, back: 0 } },
+    crash: {on:true,minBet:10,maxBet:5000}, slide:{on:true,minBet:10,maxBet:5000}, mines:{on:true,minBet:10,maxBet:5000},
+    plinko: {on:true,minBet:10,maxBet:5000,payouts:{
+      8:[1000,250,125,78,40,78,125,250,1000],12:[2000,700,300,150,100,75,50,75,100,150,300,700,2000],
+      16:[4000,1600,600,300,200,140,100,72,40,72,100,140,200,300,600,1600,4000]}},
+    me: {platforms:['kick','twitch','youtube'], balance:19800, wait:{crash:0,mines:0,plinko:0,slide:0,action:0}, crash:null, mines:null},
   };
   if (p === '/v1/chatstats/top') return ['Maple', 'Pinecone_Pat', 'lumen', 'harbor', 'quill', 'tidepool'].map((name, i) => ({ login: name.toLowerCase(), name, avatar: '', total: Math.round(2_400_000 / (i + 1.2)) }));
   if (p === '/v1/public/maplestream/chatstats') {
@@ -381,10 +381,23 @@ function bot() {
 }
 
 function chatAlerts() {
-  const info = (id, label, def, variables) => ({ id, label, default: def, variables });
+  const info = (id, label, def, variables, platform = 'twitch') => ({ id, label, default: def, variables, platform });
   const groups = [
-    { id: 'follows', title: 'Follow alerts', desc: 'When someone follows you.', alerts: [info('follow', 'Follow', 'Thanks for the follow, ${user}!', ['user'])] },
-    { id: 'subs', title: 'Sub alerts', desc: 'New subscribers.', alerts: [info('sub_1', 'New sub', 'Welcome to the herd, ${user}!', ['user', 'tier']), info('sub_prime', 'Prime sub', '${user} subscribed with Prime!', ['user'])] },
+    { id: 'follows', title: 'Follow alerts', desc: 'When someone follows you.', alerts: [
+      info('kick_follow', 'Follow', '${user} just followed the stream!', ['user'], 'kick'),
+      info('follow', 'Follow', 'Thanks for the follow, ${user}!', ['user']),
+    ] },
+    { id: 'subs', title: 'Subscriptions and memberships', desc: '', alerts: [
+      info('kick_sub', 'Subscription', '${user} just subscribed!', ['user'], 'kick'),
+      info('sub_1', 'New sub', 'Welcome to the herd, ${user}!', ['user', 'tier']),
+      info('sub_prime', 'Prime sub', '${user} subscribed with Prime!', ['user']),
+      info('youtube_member', 'New member', 'Welcome to the channel, ${user}!', ['user'], 'youtube'),
+    ] },
+    { id: 'support', title: 'Kicks, Supers and Jewels', desc: '', alerts: [
+      info('kicks', 'Kicks', 'Thanks for the ${amount} Kicks, ${user}!', ['user', 'amount'], 'kick'),
+      info('superchat', 'Super Chat', 'Thanks for the ${amount} Super Chat, ${user}!', ['user', 'amount'], 'youtube'),
+      info('jewels', 'Jewels', 'Thanks for the ${amount} Jewels, ${user}!', ['user', 'amount'], 'youtube'),
+    ] },
     { id: 'raids', title: 'Raid alerts', desc: 'When another streamer sends their viewers.', alerts: [info('raid', 'Raid', '${user} is raiding with ${viewers} viewers!', ['user', 'viewers'])] },
     { id: 'bits', title: 'Bits alerts', desc: 'Cheers in chat.', alerts: [info('bits', 'Cheer', '${user} cheered ${bits} bits!', ['user', 'bits'])] },
     { id: 'hype', title: 'Hype train alerts', desc: 'When a hype train starts and ends.', alerts: [info('hypeStart', 'Starts', 'A hype train is leaving the station!', [])] },
@@ -434,10 +447,10 @@ function loyalty() {
     settings: {
       enabled: true, name: 'acorns', watch: 10, active: 5, follow: 100, sub: 500, gift: 250, cheer: 50, give: true,
       games: {
-        gamble: true, roulette: true, slots: true, blackjack: false, duel: true, minBet: 10, maxBet: 5000, cooldown: 30,
-        rules: { gamble: rule(), roulette: rule(), slots: rule(), blackjack: rule('subscriber'), duel: rule() },
-        odds: { gambleWinAt: 61, gambleWin: 200, gambleJackpot: 1000, rouletteColor: 200, rouletteNumber: 3600, slotsPair: 150, slotsTriple: 1000, slotsJackpot: 5000, blackjackNatural: 250, duelWait: 60 },
-        page: true, pageCooldown: 2,
+        gamble: true, roulette: true, duel: true, minBet: 10, maxBet: 5000, cooldown: 30,
+        rules: { gamble: rule(), roulette: rule(), duel: rule() },
+        odds: { gambleWinAt: 61, gambleWin: 200, gambleJackpot: 1000, rouletteColor: 200, rouletteNumber: 3600, duelWait: 60 },
+        page: true, pageCooldown: 2, arcade: { crash:true, mines:true, plinko:true, slide:true, minBet:10, maxBet:5000 },
       },
       raffle: { enabled: true, duration: 60, maxAmount: 10000, start: 'A raffle for {points} {pointsname} started. Type !join', running: '{time} left to !join', end: '{winner} won {points} {pointsname}' },
     },

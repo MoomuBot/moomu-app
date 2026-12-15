@@ -11,12 +11,12 @@ import { Input } from '@/components/motion/input';
 import { SortableList, SortableListGroup, SortableListHandle, SortableListItem, SortableListItemContent } from '@/components/motion/sortable-list';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { Mark } from '@/app/brand/platforms';
+import { ChatScope, Mark, WithMarks } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
-import { channelAddress } from '@/app/api';
+import { channelAddress, PLATFORM } from '@/app/api';
 import { useChannel } from '../channel';
 import { Choice, NumberBox, num, SaveState, Setting, Settings, ToggleSetting, useAutosave, useView } from '../kit';
 import { Loading, Page, Section } from '../page';
@@ -66,7 +66,7 @@ export function Points() {
   const state = tab === 'rewards' ? store.state : tab === 'viewers' ? null : loyalty.state;
 
   return (
-    <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting, then spend them on rewards.`}
+    <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting. Accounts they link and verify with Moomu share one balance on your channel.`}
       actions={<SaveState state={state} />}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of points">
@@ -237,7 +237,10 @@ function Earning({ l }: { l: Loyalty }) {
   const { view: platforms } = useView<PlatformView[]>('platforms');
   const active = platforms?.filter(p => p.account && p.enabled && !p.account.needsRelink);
   const usesTwitch = active?.some(p => p.platform === 'twitch');
-  const currencies = active?.map(p => ({kick: 'Kicks', twitch: 'Bits', youtube: 'Jewels'})[p.platform]);
+  const chats = active?.map(p => p.platform);
+  const follows = active?.filter(p => p.capabilities.follows).map(p => PLATFORM[p.platform]);
+  const currencies = active?.filter(p => p.capabilities.tips).map(p => ({kick: 'Kicks', twitch: 'Bits', youtube: 'Jewels'})[p.platform]);
+  const chatWatch = chats?.filter(p => p === 'kick' || p === 'youtube').map(p => PLATFORM[p]);
   const { can, channel } = useChannel();
   const { view, s, set } = l;
   const [nameText, setNameText] = useState(s.name);
@@ -246,7 +249,7 @@ function Earning({ l }: { l: Loyalty }) {
   const rules: { key: Rule; title: string; desc: string }[] = [
     { key: 'watch', title: 'Watching', desc: `For each viewer in chat, ${every} you’re live on any platform.` },
     { key: 'active', title: 'Chatting bonus', desc: `Extra for viewers who chatted, ${every}.` },
-    ...(active?.some(p => p.capabilities.follows) ? [{ key: 'follow' as const, title: 'Following', desc: 'Once per viewer on channels that report follows.' }] : []),
+    ...(follows?.length ? [{ key: 'follow' as const, title: 'Following', desc: `Once per viewer on ${follows.join(' and ')}.` }] : []),
     { key: 'sub', title: 'Subscriptions and memberships', desc: 'For a new subscription, renewal, membership or member milestone.' },
     { key: 'gift', title: 'Gift subscriptions and memberships', desc: 'For each one gifted.' },
     { key: 'cheer', title: 'Virtual gifts', desc: currencies?.length ? `For every 100 ${new Intl.ListFormat('en', { type: 'disjunction' }).format(currencies)}.` : 'For every 100 units in a gift.' },
@@ -268,6 +271,7 @@ function Earning({ l }: { l: Loyalty }) {
         </div>
       )}
       <Section title="How viewers earn">
+        <ChatScope platforms={chats}>Earn points on</ChatScope>
         <Settings>
           <Setting title="Points" desc={!s.enabled ? 'Off. Nobody earns until you turn them on.' : view.live ? `On, and paying ${num(view.viewers)} viewers now.` : 'On. Paid while you’re live.'}>
             <Switch checked={s.enabled} disabled={ro} ariaLabel="Points" onCheckedChange={(enabled) => set({ ...s, enabled })} />
@@ -285,7 +289,8 @@ function Earning({ l }: { l: Loyalty }) {
           <ToggleSetting title="Viewers can give points" desc="With !give @name 100." on={s.give} disabled={ro} onChange={(give) => set({ ...s, give })} />
         </Settings>
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
-          Kick and YouTube don’t share who’s watching, so viewers there count as watching for 30 minutes after they last chat. Each platform keeps its own balance. You and your bot never earn. Viewers see the top five with !top, and moderators add or take away with !addpoints @name 100.
+          {!!chatWatch?.length && <>On <WithMarks text={chatWatch.join(' and ')} />, viewers count as watching for 30 minutes after they last chat. </>}
+          You and your bot never earn. Viewers see the top five with !top, and moderators add or take away with !addpoints @name 100.
         </p>
       </Section>
     </div>

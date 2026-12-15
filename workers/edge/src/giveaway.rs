@@ -493,9 +493,11 @@ impl ChannelDo {
                 return Ok(None);
             }
         }
+        let ids = self.point_ids(&who.id)?;
         let entered = self.count(
-            "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?",
-            vec![id.into(), who.id.as_str().into()],
+            "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?
+             AND user_id IN (SELECT value FROM json_each(?))",
+            vec![id.into(), serde_json::to_string(&ids)?.into()],
         )? > 0;
         if entered || g.entries >= MAX_ENTRIES {
             return Ok(None);
@@ -503,10 +505,13 @@ impl ChannelDo {
         let cost = i64::from(g.settings.cost);
         if cost > 0 {
             let points = self.loyalty_settings()?;
+            if !points.enabled {
+                return Ok(None);
+            }
             let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
             if have < cost {
                 // Say it once per viewer per giveaway, not on every try.
-                let key = format!("g:{id}:{}", who.id);
+                let key = format!("g:{id}:{}", self.wallet_key(&who.id)?);
                 if self.last_used(&key)?.is_some() {
                     return Ok(None);
                 }
@@ -575,29 +580,30 @@ impl ChannelDo {
             }
             "draw" => {
                 close("closed")?;
+                // Keep tickets issued before a link in their original order,
+                // but a winner cannot win again through another profile.
+                let won: Vec<_> = g.winners.iter().map(|w| &w.user_id).collect();
                 let entries: Vec<EntryRow> = self
                     .sql
                     .exec(
-                        "SELECT user_id, name, tickets, at FROM giveaway_entries
-                         WHERE giveaway_id = ? ORDER BY seq",
-                        vec![id.into()],
+                        "WITH won(wallet) AS (
+                            SELECT COALESCE(l.wallet, w.value) FROM json_each(?) w
+                            LEFT JOIN points_links l ON l.user_id = w.value
+                         )
+                         SELECT e.user_id, e.name, e.tickets, e.at FROM giveaway_entries e
+                         LEFT JOIN points_links l ON l.user_id = e.user_id
+                         WHERE e.giveaway_id = ?
+                           AND COALESCE(l.wallet, e.user_id) NOT IN (SELECT wallet FROM won)
+                         ORDER BY e.seq",
+                        vec![serde_json::to_string(&won)?.into(), id.into()],
                     )?
                     .to_array()?;
-                let tickets: Vec<u32> = entries
-                    .iter()
-                    .map(|e| {
-                        if g.winners.iter().any(|w| w.user_id == e.user_id) {
-                            0
-                        } else {
-                            e.tickets as u32
-                        }
-                    })
-                    .collect();
+                let tickets: Vec<u32> = entries.iter().map(|e| e.tickets as u32).collect();
                 let round = g.winners.len() as u32 + 1;
                 let Some(i) = pick(&seed, round, &tickets) else {
                     return Ok(Err((
                         409,
-                        if entries.is_empty() {
+                        if g.entries == 0 {
                             "Nobody has entered yet".into()
                         } else {
                             "Everyone who entered has already won".into()
@@ -643,23 +649,27 @@ impl ChannelDo {
                 )?;
                 // Entries that cost points get them back.
                 if g.settings.cost > 0 {
-                    let entries: Vec<EntryRow> = self
+                    #[derive(Deserialize)]
+                    struct Payer {
+                        user_id: String,
+                        login: String,
+                        name: String,
+                    }
+                    let entries: Vec<Payer> = self
                         .sql
                         .exec(
-                            "SELECT user_id, name, tickets, at FROM giveaway_entries WHERE giveaway_id = ?",
+                            "SELECT user_id, login, name FROM giveaway_entries WHERE giveaway_id = ?",
                             vec![id.into()],
                         )?
                         .to_array()?;
                     for e in entries {
-                        let login = self
-                            .viewer(&e.user_id)?
-                            .map_or_else(String::new, |v| v.login);
-                        self.credit(
+                        self.change_points(
                             &Actor {
                                 id: e.user_id,
-                                login,
+                                login: e.login,
                                 display_name: e.name,
                             },
+                            i64::from(g.settings.cost),
                             i64::from(g.settings.cost),
                             &format!("Refund: giveaway for {} cancelled", g.settings.prize),
                             now,

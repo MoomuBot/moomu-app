@@ -280,7 +280,10 @@ impl ChannelDo {
         if !r.points.is_empty() {
             let now = Date::now().as_millis() as i64;
             let reason = format!("Imported from {label}");
-            for (who, points) in self.import_viewers(platform, &r.points).await? {
+            let users = self.import_viewers(platform, &r.points).await?;
+            let ids: Vec<_> = users.iter().map(|(who, _)| who.id.clone()).collect();
+            self.sync_wallets(&ids).await?;
+            for (who, points) in users {
                 let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
                 if points > have {
                     self.credit(&who, points - have, &reason, now)?;

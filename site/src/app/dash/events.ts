@@ -1,5 +1,6 @@
 // Turning a stream event into words: who did it, what happened, and the
 // small facts worth a second look.
+import { PLATFORM } from '@/app/api';
 import type { Kind, StreamEvent } from './live';
 
 export interface Said {
@@ -9,11 +10,23 @@ export interface Said {
   did: string;
   /** Their own words, if they sent any. */
   message?: string;
-  /** Short extra facts: tier, length, platforms. */
+  /** Short extra facts: tier, length, test status. */
   facts: string[];
 }
 
-export const PLATFORMS: Record<string, string> = { twitch: 'Twitch', kick: 'Kick', youtube: 'YouTube', stripe: 'moomu tips', moomu: 'moomu' };
+export const PLATFORMS: Record<string, string> = { ...PLATFORM, stripe: 'Moomu tips', moomu: 'Moomu' };
+
+const STREAM_EDITS = new Set(['channel.update', 'kick.livestream.metadata.updated', 'youtube.channel.update']);
+
+/** Control edits can be merged into a single activity after the first event. */
+export function eventSources(e: StreamEvent): string[] {
+  if (!STREAM_EDITS.has(e.rawType)) return [e.platform];
+  const platforms = (e.raw?.moomuInfo as { platforms?: unknown } | undefined)?.platforms;
+  if (!Array.isArray(platforms)) return [e.platform];
+  const known = [e.platform, ...platforms].filter((p): p is string =>
+    typeof p === 'string' && Object.hasOwn(PLATFORM, p));
+  return known.length ? [...new Set(known)].sort() : [e.platform];
+}
 
 /** Kinds that play on the alerts overlay, so they can be played again. */
 export const PLAYABLE = new Set<Kind>(['follow', 'subscriber', 'communityGift', 'cheer', 'tip', 'redemption', 'raid', 'charity', 'hypeTrain']);
@@ -21,11 +34,11 @@ export const PLAYABLE = new Set<Kind>(['follow', 'subscriber', 'communityGift', 
 export const FILTERS = [
   { id: 'all', label: 'Everything', kinds: [] as Kind[] },
   { id: 'follow', label: 'Follows', kinds: ['follow'] as Kind[] },
-  { id: 'sub', label: 'Subs', kinds: ['subscriber'] as Kind[] },
-  { id: 'gift', label: 'Gifted subs', kinds: ['giftedSub', 'communityGift'] as Kind[] },
+  { id: 'sub', label: 'Subs & memberships', kinds: ['subscriber'] as Kind[] },
+  { id: 'gift', label: 'Gifted subs & memberships', kinds: ['giftedSub', 'communityGift'] as Kind[] },
   { id: 'cheer', label: 'Bits, Kicks and Jewels', kinds: ['cheer'] as Kind[] },
   { id: 'raid', label: 'Raids', kinds: ['raid'] as Kind[] },
-  { id: 'tip', label: 'Tips', kinds: ['tip'] as Kind[] },
+  { id: 'tip', label: 'Tips & Super Chats', kinds: ['tip'] as Kind[] },
   { id: 'redemption', label: 'Redeems', kinds: ['redemption'] as Kind[] },
 ];
 
@@ -50,9 +63,6 @@ const number = (e: StreamEvent, k: string) => {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 };
 
-/** "Twitch, Kick and YouTube". */
-const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-
 export function say(e: StreamEvent): Said {
   const who = e.actor?.displayName || 'Someone';
   const n = e.amount;
@@ -76,12 +86,15 @@ export function say(e: StreamEvent): Said {
       line = [who, `gifted ${count(n || 1, e.platform === 'youtube' ? 'membership' : 'sub')}`];
       break;
     case 'cheer': {
-      const unit = e.currency === 'kicks' ? 'Kick' : e.currency === 'jewels' ? 'Jewel' : 'Bit';
+      const unit = e.platform === 'kick' || e.currency === 'kicks' ? 'Kick' : e.platform === 'youtube' || e.currency === 'jewels' ? 'Jewel' : 'Bit';
       line = [who, n ? `sent ${count(n, unit)}` : `sent ${unit}s`];
       break;
     }
     case 'tip':
-      line = [who, n ? `tipped ${money(n, e.currency)}` : 'sent a tip'];
+      if (e.platform === 'youtube') {
+        const kind = e.rawType === 'youtube.superStickerEvent' ? 'Super Sticker' : 'Super Chat';
+        line = [who, n ? `sent a ${money(n, e.currency)} ${kind}` : `sent a ${kind}`];
+      } else line = [who, n ? `tipped ${money(n, e.currency)}` : 'sent a tip'];
       break;
     case 'redemption':
       line = [who, `redeemed ${e.redemption || 'a reward'}`];
@@ -93,7 +106,6 @@ export function say(e: StreamEvent): Said {
       line = other(e, who, facts, (m) => (message = m));
   }
 
-  if (e.platform in PLATFORMS && !facts.some((f) => f.includes(PLATFORMS[e.platform]))) facts.unshift(PLATFORMS[e.platform]);
   if (e.id.startsWith('moomu:test:')) facts.push('Test');
   return { who: line[0], did: line[1], message, facts };
 }
@@ -102,14 +114,13 @@ function other(e: StreamEvent, who: string, facts: string[], setMessage: (m?: st
   const t = e.rawType;
   if (/(^|\.)stream\.online$/.test(t)) return ['You', 'went live'];
   if (/(^|\.)stream\.offline$/.test(t)) return ['Your stream', 'ended'];
-  if (t === 'channel.update' || t === 'kick.livestream.metadata.updated' || t === 'youtube.channel.update') {
-    const note = (e.raw?.moomuInfo ?? {}) as { changed?: string[]; title?: string; category?: string; platforms?: string[] };
+  if (STREAM_EDITS.has(t)) {
+    const note = (e.raw?.moomuInfo ?? {}) as { changed?: string[]; title?: string; category?: string };
     const parts = (note.changed ?? []).filter((c) => c === 'title' || c === 'category');
     const title = note.title || text(e, 'title');
     const category = note.category || text(e, 'category_name');
     const all = parts.length === 0;
     setMessage([all || parts.includes('title') ? title : '', all || parts.includes('category') ? category : ''].filter(Boolean).join(' · ') || undefined);
-    if (note.platforms?.length) facts.push(and(note.platforms.map((p) => PLATFORMS[p] ?? p)));
     return ['You', parts.length === 1 ? `changed the ${parts[0]}` : 'changed the stream info'];
   }
   if (t === 'channel.raid') {

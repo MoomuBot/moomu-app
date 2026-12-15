@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
-import { Mark, Named } from '@/app/brand/platforms';
+import { BRANDS, Mark, Named } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
@@ -110,7 +110,7 @@ export function Announcements() {
           const pick = (id: string) => go(`${path}?open=${id}`, { replace: true });
           const onCount = (g: Group) => g.alerts.filter((a) => s.alerts[a.id]?.enabled).length;
           const setGroup = (g: Group, on: boolean) => setDraft({ ...s, alerts: Object.fromEntries(Object.entries(s.alerts).map(([k, a]) => [k, g.alerts.some((x) => x.id === k) ? { ...a, enabled: on } : a])) });
-          const wantsGrant = usesTwitch && view.permission === 'missing' && groups.some((g) => view.needsGrant.includes(g.id) && g.alerts.some((a) => s.alerts[a.id]?.enabled));
+          const wantsGrant = usesTwitch && view.permission === 'missing' && groups.some((g) => view.needsGrant.includes(g.id) && g.alerts.some((a) => a.platform === 'twitch' && s.alerts[a.id]?.enabled));
           if (!group) return <p className="text-sm text-muted-foreground">Connect a channel with chat in <A href="/app/platforms" className="text-brand-ink">Connections</A> to set up announcements.</p>;
           return (
             <div className="flex flex-col gap-8">
@@ -130,7 +130,12 @@ export function Announcements() {
                       <button key={g.id} type="button" aria-current={g.id === group.id ? 'true' : undefined} onClick={() => pick(g.id)}
                         className={cn('flex min-h-11 items-center justify-between gap-4 rounded-2xl px-4 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
                           g.id === group.id && 'bg-foreground font-semibold text-background hover:bg-foreground')}>
-                        <span className="truncate">{name(g)}</span>
+                        <span className="min-w-0 text-balance">{name(g)}</span>
+                        <span className="inline-flex shrink-0 items-center gap-1.5">
+                          {[...new Set(g.alerts.map(a => a.platform))].sort().map(p =>
+                            <Mark key={p} brand={p} title={BRANDS[p].name} className={cn('size-3.5', g.id === group.id && 'text-current dark:text-current')} />
+                          )}
+                        </span>
                       </button>
                     );
                   })}

@@ -14,6 +14,7 @@ import { A, go } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
+import { PreviewPlatforms } from './PreviewPlatforms';
 import { BrowserSteps, Choice } from '../kit';
 import { ago } from '../format';
 import { CodeEditor } from './CodeEditor';
@@ -23,14 +24,14 @@ import { ImportDialog } from './ImportDialog';
 import { type Media, MediaPick, useMedia } from './Media';
 import {
   type Code, codeBytes, codeOf, EVENTS, type EventSetting, freeName, isAlert, isMoomus, MAX_CODE_BYTES, MAX_ITEMS, newId,
-  onStream, type Overlay, pinnedAlert, soundFor, type Sound, type SoundOn, TESTS, withValues,
+  onStream, type Overlay, pinnedAlert, previewSource, soundFor, type Sound, type SoundOn, TESTS, withValues,
 } from './model';
 import { type Backdrop, Stage, type StageHandle } from './Stage';
 
 const OVERLAY_EVENTS = [
   { kind: 'follow', name: 'Follow' },
-  { kind: 'subscriber', name: 'Sub' },
-  { kind: 'cheer', name: 'Cheer' },
+  { kind: 'subscriber', name: 'Sub or membership' },
+  { kind: 'cheer', name: 'Bits, Kicks or Jewels' },
   { kind: 'raid', name: 'Raid' },
   { kind: 'chat', name: 'Chat message' },
   ...EVENTS.filter(e => !['follow', 'subscriber', 'cheer', 'raid'].includes(e.kind)),
@@ -76,13 +77,14 @@ function Shell({ back, alerts, children }: { back: string; alerts: boolean; chil
 
 function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: string }) {
   const store = useOverlays();
-  const { can } = useChannel();
+  const { can, channel } = useChannel();
   const showToast = useToast();
   const media = useMedia();
   const stage = useRef<StageHandle>(null);
   const [tab, setTab] = useState<Tab>('design');
   const [backdrop, setBackdrop] = useState<Backdrop>('studio');
-  const [sample, setSample] = useState(o.builtin === 'chat' ? 'chat' : 'follow');
+  const [preferred, setPreferred] = useState(() => channel.key.split(':')[0]);
+  const [sample, setSample] = useState(o.builtin === 'chat' ? 'chat' : preferred === 'youtube' ? 'subscriber' : 'follow');
   const [defaults, setDefaults] = useState(false);
   const [hold, setHold] = useState(true);
   const [sound, setSound] = useState(false);
@@ -102,7 +104,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
     update((x) => ({ ...x, code: next }));
   };
 
-  const play = (kind: string, keep = hold) => {
+  const play = (kind: string, keep = hold, source = preferred) => {
     const k = alerts ? store.kinds?.find(x => x.kind === kind) : undefined;
     const cue = soundFor(o.sounds, kind, alerts);
     stage.current?.stop();
@@ -112,7 +114,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
       soundUrl: media.url(k?.sound || cue?.media),
       volume: k?.sound ? k.volume : cue && cue.volume * 100,
       ...(k && !k.showMessage ? { message: undefined } : {}),
-    });
+    }, previewSource(kind, source));
   };
 
   /** Copy moomu's code into a new one of the streamer's own, and open it. */
@@ -214,6 +216,10 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <PreviewPlatforms kind={sample} preferred={preferred} choose={source => {
+                setPreferred(source);
+                play(sample, hold, source);
+              }} />
               {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); play(sample, v); }} label="Hold preview" />}
               {hasSound && <Switch checked={sound} onCheckedChange={setSound} label="Listen on replay" />}
               {o.builtin === 'chat' && (

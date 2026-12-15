@@ -3,13 +3,13 @@
 // OBS or the channel's queue.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { type Code, sample, SAMPLE_DATA, SAMPLE_VIEW } from './model';
+import { type Code, type PreviewSource, sample, SAMPLE_DATA, sampleView } from './model';
 
 export type Backdrop = 'studio' | 'dark' | 'light' | 'checks' | 'clear';
 
 export interface StageHandle {
   /** Play one made-up event. Alert designs get it as an alert, others as a live event. */
-  play(kind: string, view?: Partial<AlertView> & Record<string, unknown>): number | undefined;
+  play(kind: string, view?: Partial<AlertView> & Record<string, unknown>, source?: PreviewSource): number | undefined;
   /** Send the design a message of its own, such as a redemption starting to be read. */
   post(m: Record<string, unknown>): void;
   /** Clear whatever alert is on screen. */
@@ -154,12 +154,12 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
   useEffect(() => () => audio.current?.pause(), []);
 
   useImperativeHandle(ref, () => ({
-    play(kind, view) {
+    play(kind, view, source) {
       if (!loaded.current) return undefined;
-      const event = sample(kind);
+      const event = sample(kind, source);
       const id = event.seq as number;
       if (latest.current.code.alerts) {
-        const base = SAMPLE_VIEW[kind] ?? { label: kind, name: 'Pebble', detail: '' };
+        const base = sampleView(kind, source) ?? { label: kind, name: 'Pebble', detail: '' };
         const full: AlertView = { ...base, message: (event.message as string | undefined) ?? undefined, durationMs: 5000, ...view };
         current.current = { id, view: full };
         const { label, name, detail, message, durationMs, volume } = full;

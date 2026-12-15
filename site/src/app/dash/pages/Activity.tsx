@@ -12,14 +12,15 @@ import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { dayName, EventRow } from '../EventRow';
-import { FILTERS, say } from '../events';
+import { eventSources, FILTERS } from '../events';
+import { ViewerPlatform } from '@/app/brand/platforms';
 import { ago, time } from '../format';
 import { useReplay } from '../Playback';
 import { type StreamEvent, useLive } from '../live';
 import { Page } from '../page';
 
 export interface Redemption {
-  id: number; itemName: string; cost: number; login: string; name: string;
+  id: number; itemName: string; cost: number; userId: string; login: string; name: string;
   input: string; at: number; status: 'pending' | 'done' | 'refunded';
 }
 
@@ -267,7 +268,7 @@ function Rewards({ list, setList, error, waiting }: ReturnType<typeof useRewards
               <li key={r.id} className="flex flex-col gap-3 border-b border-border py-4 last:border-none sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <p className="text-base leading-6">
-                    <span className="font-bold">{r.name}</span> bought {r.itemName}
+                    <ViewerPlatform id={r.userId} /> <span className="font-bold">{r.name || r.login}</span> bought {r.itemName}
                   </p>
                   {r.input && <p className="mt-1 break-words text-sm leading-6 text-foreground/80">{r.input}</p>}
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -292,7 +293,7 @@ function Rewards({ list, setList, error, waiting }: ReturnType<typeof useRewards
             {done.map((r) => (
               <li key={r.id} className="flex items-center gap-4 border-b border-border py-3 last:border-none">
                 <p className="min-w-0 flex-1 text-sm leading-6">
-                  <span className="font-semibold">{r.name}</span> · {r.itemName}
+                  <ViewerPlatform id={r.userId} /> <span className="font-semibold">{r.name || r.login}</span> · {r.itemName}
                   <span className="text-muted-foreground"> · {r.status === 'refunded' ? 'points given back' : 'done'} {time(r.at)}</span>
                 </p>
                 {can.moderate && (
@@ -316,7 +317,7 @@ function saveCsv(events: StreamEvent[]) {
   };
   const rows = [['when', 'platform', 'kind', 'name', 'amount', 'currency', 'message', 'test']];
   for (const e of events) {
-    rows.push([e.createdAt, e.platform, e.kind, e.actor?.displayName ?? '', String(e.amount ?? ''), e.currency ?? '', e.message ?? '', e.platform === 'moomu' ? 'yes' : '']);
+    rows.push([e.createdAt, eventSources(e).join(', '), e.kind, e.actor?.displayName ?? '', String(e.amount ?? ''), e.currency ?? '', e.message ?? '', e.platform === 'moomu' ? 'yes' : '']);
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(cell).join(',')).join('\n') + '\n'], { type: 'text/csv' }));

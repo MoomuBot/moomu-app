@@ -1,4 +1,4 @@
-// The Games tab: !gamble, !roulette, !slots, !blackjack and !duel, the
+// The Games tab: !gamble, !roulette and !duel, the
 // public Games page and !raffle. Each opens in a side panel; its changes save
 // with the rest of the points settings. crates/moomu-core/src/games.rs checks
 // every save again.
@@ -18,12 +18,10 @@ import type { Loyalty } from './Points';
 import type { GameKey, GameOdds, GameRule, GameSettings, LoyaltySettings, RaffleSettings } from './types';
 
 const MAX_BET = 10_000_000;
-const KEYS: GameKey[] = ['gamble', 'roulette', 'slots', 'blackjack', 'duel'];
+const KEYS: GameKey[] = ['gamble', 'roulette', 'duel'];
 const CMD: Record<GameKey, { cmd: string; alias?: string; usage: string }> = {
   gamble: { cmd: '!gamble', usage: '!gamble 100' },
   roulette: { cmd: '!roulette', usage: '!roulette 100 red' },
-  slots: { cmd: '!slots', usage: '!slots 100' },
-  blackjack: { cmd: '!blackjack', alias: '!bj', usage: '!blackjack 100, then !hit or !stand' },
   duel: { cmd: '!duel', usage: '!duel @name 100, answered with !accept or !deny' },
 };
 
@@ -34,8 +32,6 @@ function about(k: GameKey, o: GameOdds) {
   switch (k) {
     case 'gamble': return `Rolls 1 to 100. ${o.gambleWinAt} or more pays ${times(o.gambleWin)}, and 100 pays ${times(o.gambleJackpot)}.`;
     case 'roulette': return `Red, black, even or odd pays ${times(o.rouletteColor)}. One number from 0 to 36 pays ${times(o.rouletteNumber)}.`;
-    case 'slots': return `Three reels. Three of a kind pays ${times(o.slotsTriple)}, three diamonds ${times(o.slotsJackpot)}, two of a kind ${times(o.slotsPair)}.`;
-    case 'blackjack': return `Blackjack pays ${times(o.blackjackNatural)}, a win 2x, and the dealer stands on 17.`;
     case 'duel': return `The other viewer has ${seconds(o.duelWait)} to accept. The winner takes both bets.`;
   }
 }
@@ -45,7 +41,6 @@ function payback(k: GameKey, o: GameOdds): number | null {
   switch (k) {
     case 'gamble': return ((100 - o.gambleWinAt) * o.gambleWin + o.gambleJackpot) / 100;
     case 'roulette': return (18 / 37) * o.rouletteColor;
-    case 'slots': return (5 * o.slotsTriple + o.slotsJackpot + 90 * o.slotsPair) / 216;
     default: return null;
   }
 }
@@ -56,16 +51,25 @@ function limits(g: GameSettings, k: GameKey): Limits {
   return { level: r.level, cooldown: r.cooldown ?? g.cooldown, globalCooldown: r.globalCooldown, minBet: r.minBet ?? g.minBet, maxBet: r.maxBet ?? g.maxBet };
 }
 
-type Open = GameKey | 'page' | 'raffle' | null;
+const pageGames = [
+  ['crash', 'Crash', 'Collect during a flight or choose a target for automatic collection.'],
+  ['mines', 'Mines', 'Find gems on a 5 × 5 board and collect before hitting a mine.'],
+  ['plinko', 'Plinko', 'Drop a ball through 8, 12 or 16 rows of pegs.'],
+  ['slide', 'Slide', 'Choose a multiplier and see if the reel reaches it.'],
+] as const;
+
+type Open = GameKey | 'raffle' | null;
 
 export function Games({ l }: { l: Loyalty }) {
   const { can, channel } = useChannel();
   const { view, s, set, name } = l;
   const g = s.games;
   const ro = !can.edit;
+  const arcade = g.arcade;
   const [open, setOpen] = useState<Open>(null);
   const setGames = (patch: Partial<GameSettings>) => set({ ...s, games: { ...g, ...patch } });
 
+  const updateArcade = (patch: Partial<GameSettings['arcade']>) => setGames({arcade:{...arcade,...patch}});
   const row = (key: string, title: string, alias: string | undefined, text: string, meta: string, on: boolean, toggle: (v: boolean) => void, which: Open) => (
     <div key={key} className="flex items-center gap-4 py-4">
       <button type="button" onClick={() => setOpen(which)}
@@ -86,8 +90,31 @@ export function Games({ l }: { l: Loyalty }) {
             <p className="text-sm leading-6">Games are played with {name}, which are off.</p>
             <ButtonLink href="/app/points?tab=earning" variant="secondary" className="min-h-11 shrink-0">Set up earning</ButtonLink>
           </div>
-        ) : <Notice>Games answer only while the chat bot is on. The switch is on Commands.</Notice>
+        ) : <Notice>Chat games need the bot turned on under Commands. The Games page works independently.</Notice>
       )}
+      <Section title="Games page" lead={`Viewers play with the ${name} they earn across their linked accounts on your channel. These points have no cash value.`}>
+        <Settings>
+          <Setting title="Show the Games page" desc={channel.profile && g.page && s.enabled && pageGames.some(([key])=>arcade[key])
+            ? <A href={'/'+channelAddress(channel)+'/games'} className="font-medium text-brand-ink hover:underline">Open your games ↗</A>
+            : 'Turn on loyalty points and at least one game to make this page visible.'}>
+            <Switch checked={g.page} disabled={ro} ariaLabel="Show the Games page" onCheckedChange={page=>setGames({page})}/>
+          </Setting>
+          {g.page && <>
+            {pageGames.map(([key,title,desc])=><Setting title={title} desc={desc} key={key}>
+              <Switch checked={arcade[key]} disabled={ro} ariaLabel={title} onCheckedChange={on=>updateArcade({[key]:on})}/>
+            </Setting>)}
+            <Setting title="Smallest bet" desc="Applies to all four page games.">
+              <NumberBox label="Smallest page bet" value={arcade.minBet} min={1} max={arcade.maxBet || MAX_BET} disabled={ro} onCommit={minBet=>updateArcade({minBet})}/>
+            </Setting>
+            <Setting title="Largest bet" desc="Use 0 to allow bets up to the viewer’s balance, capped at 10 million.">
+              <NumberBox label="Largest page bet" value={arcade.maxBet} min={0} max={MAX_BET} disabled={ro} onCommit={n=>updateArcade({maxBet:n?Math.max(n,arcade.minBet):0})}/>
+            </Setting>
+            <Setting title="Seconds between plays" desc="For each viewer, per game.">
+              <NumberBox label="Seconds between plays" value={g.pageCooldown} min={1} max={3600} disabled={ro} onCommit={pageCooldown=>setGames({pageCooldown})}/>
+            </Setting>
+          </>}
+        </Settings>
+      </Section>
       <Section title="Chat games" lead={`Viewers bet their ${name} in chat. A bet can be a number, 2k, half, 25% or all.`}>
         <div className="flex flex-col divide-y divide-border">
           {KEYS.map((k) => {
@@ -104,25 +131,11 @@ export function Games({ l }: { l: Loyalty }) {
       </Section>
       <Section title="More ways to play">
         <div className="flex flex-col divide-y divide-border">
-          {row('page', 'Games page', undefined, `Viewers sign in on your public page and play slots and blackjack with the ${name} they have here.`,
-            `${seconds(g.pageCooldown ?? 2)} between plays · uses the bets and payouts of !slots and !blackjack`, g.page, (page) => setGames({ page }), 'page')}
           {row('raffle', '!raffle', '!join', `A moderator starts it with an amount, viewers type !join, and one wins ${name} nobody paid in.`,
             `Moderators start it · open ${seconds(s.raffle.duration)} · up to ${num(s.raffle.maxAmount)}`, s.raffle.enabled, (enabled) => set({ ...s, raffle: { ...s.raffle, enabled } }), 'raffle')}
         </div>
       </Section>
-      {open && open !== 'page' && open !== 'raffle' && <GamePanel k={open} s={s} name={name} ro={ro} onClose={() => setOpen(null)} onSave={(next) => { set(next); setOpen(null); }} />}
-      {open === 'page' && (
-        <Panel open title="Games page" onClose={() => setOpen(null)}>
-          <p className="text-sm leading-6">
-            {channel.profile && <>It’s at <A href={`/${channelAddress(channel)}/games`} className="font-semibold underline underline-offset-4">moomu.live/{channelAddress(channel)}/games</A>. </>}A game shows there while its switch is on and everyone can play it. Who wins is decided by moomu, and {name} have no cash value.
-          </p>
-          <Settings>
-            <Setting title="Seconds between plays" desc="For each viewer.">
-              <NumberBox label="Seconds between plays" value={g.pageCooldown ?? 2} min={1} max={3600} disabled={ro} onCommit={(pageCooldown) => setGames({ pageCooldown })} />
-            </Setting>
-          </Settings>
-        </Panel>
-      )}
+      {open && open !== 'raffle' && <GamePanel k={open} s={s} name={name} ro={ro} onClose={() => setOpen(null)} onSave={(next) => { set(next); setOpen(null); }} />}
       {open === 'raffle' && <RafflePanel raffle={s.raffle} ro={ro} onClose={() => setOpen(null)} onSave={(raffle) => { set({ ...s, raffle }); setOpen(null); }} />}
     </div>
   );
@@ -166,8 +179,6 @@ function GamePanel({ k, s, name, ro, onClose, onSave }: { k: GameKey; s: Loyalty
         <Settings>
           {k === 'gamble' && [odd('gambleWinAt', 'Lowest winning roll', 2, 100, 'n'), odd('gambleWin', 'A win pays', 101, 1000, 'x'), odd('gambleJackpot', 'A roll of 100 pays', 101, 100000, 'x')]}
           {k === 'roulette' && [odd('rouletteColor', 'Red, black, even or odd', 101, 1000, 'x'), odd('rouletteNumber', 'One number', 101, 10000, 'x')]}
-          {k === 'slots' && [odd('slotsPair', 'Two of a kind', 0, 1000, 'x'), odd('slotsTriple', 'Three of a kind', 101, 100000, 'x'), odd('slotsJackpot', 'Three diamonds', 101, 100000, 'x')]}
-          {k === 'blackjack' && odd('blackjackNatural', 'Blackjack pays', 101, 1000, 'x')}
           {k === 'duel' && odd('duelWait', 'Seconds to accept', 15, 600, 'n')}
         </Settings>
         {back !== null && (

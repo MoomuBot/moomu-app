@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from 'react';
 import { call, PLATFORM, type Platform } from '@/app/api';
 import { Mark } from '@/app/brand/platforms';
+import { A } from '@/app/router';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Card, Empty, Ranked, Waiting, Missing, ready, useLoad } from './shared';
@@ -58,7 +59,10 @@ export function Board({ login, data, className }: { login: string; data: Store; 
   };
 
   return (
-    <Card className={className} title={`Most ${name}`} lead={`Viewers earn ${name} by watching and chatting. They’re free loyalty points with no cash value.`}>
+    <Card className={className} title={`Most ${name}`} lead={<>
+      Your linked accounts share one balance and one rank on this channel.{' '}
+      <A href="/app/platforms?from=points" className="font-medium text-brand-ink underline-offset-4 hover:underline">Link my accounts</A>
+    </>}>
       {data.top.length ? (
         <Ranked unit={name} rows={ranked(data.top)} />
       ) : <Empty>Nobody has {name} yet.</Empty>}
@@ -72,6 +76,7 @@ export function Board({ login, data, className }: { login: string; data: Store; 
           ? <Ranked unit={name} rows={ranked(found)} />
           : <span className="text-muted-foreground">Nobody by that name has {name} here.</span>)}
       </div>
+      <p className="text-sm leading-6 text-muted-foreground">Earn {name} by watching and chatting. These free loyalty points have no cash value.</p>
     </Card>
   );
 }

@@ -96,6 +96,7 @@ mod twitch_admin;
 mod twitch_api;
 mod util;
 mod viewer_media;
+mod wallets;
 mod weather;
 mod web;
 mod youtube_feed;

@@ -3,8 +3,9 @@
 //! one-off bonuses for follows, subs, gifts and cheers, the chat commands,
 //! and the dashboard's viewer list.
 //!
-//! Each viewer has a row in `points` with their balance. Every change also
-//! goes in `points_ledger` with a reason. Watch points arrive every few
+//! Each platform identity keeps its row in `points`. Verified links share
+//! the sum of those rows. Each change is recorded once against the acting
+//! identity in `points_ledger` with a reason. Watch points arrive every few
 //! minutes, so they are added to the viewer's newest ledger row while it is
 //! a watch row, instead of a new row every time.
 
@@ -21,6 +22,8 @@ use crate::channel::ChannelDo;
 use crate::community::Ask;
 use crate::grants::{Permission, Token};
 use crate::twitch_api::App;
+
+mod wallet;
 
 const PURPOSE: &str = "loyalty";
 /// Kick and YouTube share no list of who is watching, so their viewers
@@ -47,8 +50,7 @@ struct ViewerRow {
 #[serde(rename_all = "camelCase")]
 pub struct Viewer {
     pub id: String,
-    /// `twitch`, `kick` or `youtube`: each platform's viewers have their own
-    /// balance.
+    /// The identity shown for this wallet, or the requested platform on lookup.
     pub platform: &'static str,
     pub login: String,
     pub name: String,
@@ -165,6 +167,9 @@ impl ChannelDo {
 
     pub(crate) async fn save_loyalty_settings(&self, s: &LoyaltySettings) -> Result<()> {
         let was = self.loyalty_settings()?.enabled;
+        if !s.enabled || !s.games.page || !s.games.arcade().mines {
+            self.close_mine_boards(Date::now().as_millis() as i64)?;
+        }
         self.set_config("loyalty", &serde_json::to_string(s)?)?;
         if s.enabled && !was {
             // Turned on mid-stream: the first payment is one full period away.
@@ -177,15 +182,20 @@ impl ChannelDo {
     }
 
     pub(crate) async fn loyalty_view(&self) -> Result<LoyaltyView> {
+        let mut settings = self.loyalty_settings()?;
+        if settings.enabled {
+            self.refresh_rankings().await?;
+        }
+        settings.games.arcade = Some(settings.games.arcade());
         Ok(LoyaltyView {
-            settings: self.loyalty_settings()?,
+            settings,
             permission: match self.user_token(PURPOSE).await? {
                 Token::Ok(_) => Permission::Ok,
                 Token::No(p) => p,
             },
             live: self.uptime_ms()?.is_some(),
             bot_on: self.bot_settings()?.enabled,
-            viewers: self.count("SELECT COUNT(*) AS n FROM points", vec![])?,
+            viewers: self.wallet_count()?,
             every_minutes: (self.tick_ms() / 60_000).max(1),
         })
     }
@@ -216,66 +226,52 @@ impl ChannelDo {
         Ok(())
     }
 
-    pub(crate) fn viewer(&self, user_id: &str) -> Result<Option<Viewer>> {
-        Ok(self
-            .sql
-            .exec(
-                "SELECT user_id, login, name, balance, earned FROM points WHERE user_id = ?",
-                vec![user_id.into()],
-            )?
-            .to_array::<ViewerRow>()?
-            .into_iter()
-            .next()
-            .map(Viewer::from))
-    }
-
-    /// A viewer by login. The same name can be on more than one platform:
-    /// `prefer` is tried first, then whoever was seen last.
-    pub(crate) fn viewer_by_login(
-        &self,
-        login: &str,
-        prefer: Option<Platform>,
-    ) -> Result<Option<Viewer>> {
-        let first = prefer.map_or("1 = 0", on_platform);
-        Ok(self
-            .sql
-            .exec(
-                &format!(
-                    "SELECT user_id, login, name, balance, earned FROM points WHERE login = ?
-                     ORDER BY ({first}) DESC, updated_at DESC LIMIT 1"
-                ),
-                vec![login.into()],
-            )?
-            .to_array::<ViewerRow>()?
-            .into_iter()
-            .next()
-            .map(Viewer::from))
-    }
-
     /// Change a balance and write why. A balance never goes below zero, so
     /// the change made can be smaller than asked. Returns the change made.
     pub(crate) fn credit(&self, who: &Actor, delta: i64, reason: &str, now: i64) -> Result<i64> {
-        let balance = self.viewer(&who.id)?.map_or(0, |v| v.balance);
-        let delta = delta.max(-balance);
+        self.change_points(who, delta, 0, reason, now)
+    }
+
+    /// A game's returned stake restores the balance without inflating lifetime earnings.
+    pub(crate) fn change_points(
+        &self,
+        who: &Actor,
+        delta: i64,
+        stake: i64,
+        reason: &str,
+        now: i64,
+    ) -> Result<i64> {
+        // Credits stay on the native account. A debit can draw from all
+        // linked accounts, once, with no yield between checking and writing.
+        let delta = if delta < 0 {
+            delta.max(-self.viewer(&who.id)?.map_or(0, |v| v.balance))
+        } else {
+            delta
+        };
         if delta == 0 {
             return Ok(0);
         }
-        let earned = delta.max(0);
+        let earned = delta.saturating_sub(stake).max(0);
         self.sql.exec(
             "INSERT INTO points (user_id, login, name, balance, earned, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(user_id) DO UPDATE SET login = excluded.login, name = excluded.name,
+             ON CONFLICT(user_id) DO UPDATE SET
+               login = COALESCE(NULLIF(excluded.login,''),points.login),
+               name = COALESCE(NULLIF(excluded.name,''),points.name),
                balance = balance + excluded.balance, earned = earned + excluded.earned,
                updated_at = excluded.updated_at",
             vec![
                 who.id.as_str().into(),
                 who.login.as_str().into(),
                 who.display_name.as_str().into(),
-                delta.into(),
+                delta.max(0).into(),
                 earned.into(),
                 now.into(),
             ],
         )?;
+        if delta < 0 {
+            self.spend_points(&who.id, -delta)?;
+        }
         if reason == WATCH_REASON {
             // Grow the viewer's newest row if it is already a watch row.
             let last = self
@@ -429,7 +425,6 @@ impl ChannelDo {
         }
         // Move the clock first, so a failure below cannot pay twice.
         self.set_config("loyalty_tick", &(now + self.tick_ms()).to_string())?;
-        let s = self.loyalty_settings()?;
         // Who chatted since the last payment gets the chatting bonus.
         let since = due - self.tick_ms();
         let seen: Vec<ActiveRow> = self
@@ -467,10 +462,26 @@ impl ChannelDo {
                 });
             }
         }
+        watching.retain(|w| self.earns(&w.id));
+        let ids: Vec<_> = watching.iter().map(|w| w.id.clone()).collect();
+        self.sync_wallets(&ids).await?;
+        let s = self.loyalty_settings()?;
+        if !s.enabled || self.uptime_ms()?.is_none() {
+            return Ok(());
+        }
         let now = Date::now().as_millis() as i64;
         let minutes = (self.tick_ms() / 60_000).max(1);
-        for w in watching.iter().filter(|w| self.earns(&w.id)) {
+        // Watch-time records belong to their respective chats. Award the
+        // wallet once, preferring the identity that actually spoke this tick.
+        let mut recipients = std::collections::HashMap::new();
+        for w in &watching {
             self.add_watch(w, minutes, false)?;
+            let recipient = recipients.entry(self.wallet_key(&w.id)?).or_insert(w);
+            if active.contains(w.id.as_str()) {
+                *recipient = w;
+            }
+        }
+        for w in recipients.into_values() {
             let chatted = active.contains(w.id.as_str());
             let pay = i64::from(s.watch) + if chatted { i64::from(s.active) } else { 0 };
             if pay > 0 {
@@ -629,29 +640,14 @@ impl ChannelDo {
         })
     }
 
-    pub(crate) fn rank(&self, balance: i64) -> Result<i64> {
-        Ok(self.count(
-            "SELECT COUNT(*) AS n FROM points WHERE balance > ?",
-            vec![balance.into()],
-        )? + 1)
-    }
-
     fn top_line(&self, name: &str) -> Result<String> {
-        let top: Vec<ViewerRow> = self
-            .sql
-            .exec(
-                "SELECT user_id, login, name, balance, earned FROM points WHERE balance > 0
-                 ORDER BY balance DESC, updated_at LIMIT 5",
-                None,
-            )?
-            .to_array()?;
+        let top = self.wallet_top(5)?;
         if top.is_empty() {
             return Ok(format!("Nobody has any {name} yet."));
         }
         let list: Vec<String> = top
             .iter()
-            .enumerate()
-            .map(|(i, v)| format!("{}. {} {}", i + 1, v.name, grouped(v.balance as i64)))
+            .map(|(rank, v)| format!("{rank}. {} {}", v.name, grouped(v.balance)))
             .collect();
         Ok(format!("Most {name}: {}", list.join(", ")))
     }
@@ -678,15 +674,25 @@ impl ChannelDo {
             level, now, dry, ..
         } = *ask;
         let name = &s.name;
-        let key = who.map_or("test", |w| w.id.as_str());
         let on = who.map_or(Platform::Twitch, |w| Platform::of_user_id(&w.id));
         match cmd {
             PointsCommand::Balance(other) => {
+                let key = match who {
+                    Some(w) => self.wallet_key(&w.id)?,
+                    None => "test".into(),
+                };
                 if !self.cooled(&format!("p:{key}"), level, now, dry)? {
                     return Ok(None);
                 }
                 let (label, viewer) = match &other {
-                    Some(login) => (login.clone(), self.viewer_by_login(login, Some(on))?),
+                    Some(login) => {
+                        let mut found = self.viewer_by_login(login, Some(on))?;
+                        if let Some(v) = found.as_ref().filter(|_| !dry) {
+                            self.sync_wallets(std::slice::from_ref(&v.id)).await?;
+                            found = self.viewer(&v.id)?;
+                        }
+                        (login.clone(), found)
+                    }
                     None => (
                         user.to_string(),
                         match who {
@@ -709,6 +715,9 @@ impl ChannelDo {
                 if !self.cooled("p:top", level, now, dry)? {
                     return Ok(None);
                 }
+                if !dry {
+                    self.refresh_rankings().await?;
+                }
                 Ok(Some(self.top_line(name)?))
             }
             PointsCommand::Give(login, n) => {
@@ -727,19 +736,33 @@ impl ChannelDo {
                 if login == from.login {
                     return Ok(None);
                 }
-                let have = self.viewer(&from.id)?.map_or(0, |v| v.balance);
-                if have < n {
-                    return Ok(Some(format!(
-                        "{}, you have {} {name}.",
-                        from.display_name,
-                        grouped(have)
-                    )));
+                let shortfall = || -> Result<Option<String>> {
+                    let have = self.viewer(&from.id)?.map_or(0, |v| v.balance);
+                    Ok((have < n).then(|| {
+                        format!("{}, you have {} {name}.", from.display_name, grouped(have))
+                    }))
+                };
+                // Skip an external viewer lookup for an unaffordable transfer.
+                if let Some(reply) = shortfall()? {
+                    return Ok(Some(reply));
                 }
                 let Some(to) = self.find_viewer(&login, on).await? else {
                     return Ok(Some(format!("There is no viewer called {login}.")));
                 };
                 if !self.earns(&to.id) {
                     return Ok(None);
+                }
+                self.sync_wallets(&[from.id.clone(), to.id.clone()]).await?;
+                let current = self.loyalty_settings()?;
+                if !current.enabled
+                    || !current.give
+                    || self.wallet_key(&from.id)? == self.wallet_key(&to.id)?
+                {
+                    return Ok(None);
+                }
+                // Lookup and wallet synchronization can yield to another spend.
+                if let Some(reply) = shortfall()? {
+                    return Ok(Some(reply));
                 }
                 self.credit(from, -n, &format!("Gave to {}", to.display_name), now)?;
                 self.credit(&to, n, &format!("Gift from {}", from.display_name), now)?;
@@ -764,6 +787,10 @@ impl ChannelDo {
                 let Some(to) = self.find_viewer(&login, on).await? else {
                     return Ok(Some(format!("There is no viewer called {login}.")));
                 };
+                self.sync_wallets(std::slice::from_ref(&to.id)).await?;
+                if !self.loyalty_settings()?.enabled {
+                    return Ok(None);
+                }
                 let by = who.map_or("a moderator", |w| w.display_name.as_str());
                 self.credit(&to, n, &format!("Changed by {by}"), now)?;
                 let balance = self.viewer(&to.id)?.map_or(0, |v| v.balance);
@@ -776,54 +803,6 @@ impl ChannelDo {
         }
     }
 
-    /// The dashboard's viewer list, searched by name, on one platform when
-    /// `on` is given.
-    pub(crate) fn loyalty_viewers(
-        &self,
-        q: &str,
-        on: Option<Platform>,
-        limit: i64,
-        offset: i64,
-    ) -> Result<ViewerList> {
-        let only = on.map_or("1", on_platform);
-        let pattern = format!(
-            "%{}%",
-            q.trim()
-                .to_lowercase()
-                .trim_start_matches('@')
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
-        let viewers = self
-            .sql
-            .exec(
-                &format!(
-                    "SELECT user_id, login, name, balance, earned FROM points
-                     WHERE (login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\') AND {only}
-                     ORDER BY balance DESC, updated_at LIMIT ? OFFSET ?"
-                ),
-                vec![
-                    pattern.as_str().into(),
-                    pattern.as_str().into(),
-                    limit.into(),
-                    offset.into(),
-                ],
-            )?
-            .to_array::<ViewerRow>()?
-            .into_iter()
-            .map(Viewer::from)
-            .collect();
-        let total = self.count(
-            &format!(
-                "SELECT COUNT(*) AS n FROM points
-                 WHERE (login LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\') AND {only}"
-            ),
-            vec![pattern.as_str().into(), pattern.as_str().into()],
-        )?;
-        Ok(ViewerList { viewers, total })
-    }
-
     pub(crate) fn adjust_points(
         &self,
         id: &str,
@@ -832,7 +811,7 @@ impl ChannelDo {
         let Some(v) = self.viewer(id)? else {
             return Ok(Err((404, "That viewer has no points yet".into())));
         };
-        if a.delta == 0 || a.delta.abs() > MAX_ADJUST {
+        if a.delta == 0 || !(-MAX_ADJUST..=MAX_ADJUST).contains(&a.delta) {
             return Ok(Err((
                 400,
                 format!("Change by a whole number up to {}", grouped(MAX_ADJUST)),
@@ -862,8 +841,11 @@ impl ChannelDo {
         Ok(self
             .sql
             .exec(
-                "SELECT id, delta, reason, at FROM points_ledger WHERE user_id = ?
+                &format!(
+                    "SELECT id, delta, reason, at FROM points_ledger WHERE user_id IN ({})
                  ORDER BY id DESC LIMIT 100",
+                    wallet::MEMBERS
+                ),
                 vec![id.into()],
             )?
             .to_array::<LedgerRow>()?

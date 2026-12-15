@@ -9,6 +9,7 @@ import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
+import { PreviewPlatforms } from './PreviewPlatforms';
 import { Playback } from '../Playback';
 import { BrowserSteps, Choice } from '../kit';
 import { Loading, Page } from '../page';
@@ -16,7 +17,7 @@ import { useLinkFor, useOverlays } from './data';
 import { ImportDialog } from './ImportDialog';
 import { useMedia } from './Media';
 import {
-  type Code, codeOf, describe, EVENTS, freeName, isAlert, MAX_ITEMS, newId, onStream, type Overlay, pinnedAlert,
+  type Code, codeOf, describe, EVENTS, freeName, isAlert, MAX_ITEMS, newId, onStream, type Overlay, pinnedAlert, previewSource, previewSources,
 } from './model';
 import { Stage, type StageHandle, type Backdrop } from './Stage';
 
@@ -212,8 +213,11 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
 
   const [playing, setPlaying] = useState(!reduce);
   const [backdrop, setBackdrop] = useState<Backdrop>('studio');
-  const [sample, setSample] = useState(order[0].kind);
-  const playKind = (kind: typeof sample, cycling = false) => {
+  const { channel } = useChannel();
+  const [preferred, setPreferred] = useState(() => channel.key.split(':')[0]);
+  const first = order.findIndex(e => previewSources(e.kind).some(p => p === preferred));
+  const [sample, setSample] = useState(order[Math.max(0, first)].kind);
+  const playKind = (kind: typeof sample, cycling = false, source = preferred) => {
     setSample(kind);
     stage.current?.stop();
     const k = kinds?.find((x) => x.kind === kind);
@@ -223,14 +227,19 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
       soundUrl: media.url(k?.sound),
       volume: k?.volume,
       ...(k && !k.showMessage ? { message: undefined } : {}),
-    });
+    }, previewSource(kind, source));
   };
   const playNext = () => {
-    const e = order[next.current++ % order.length];
+    const e = order[(Math.max(0, first) + next.current++) % order.length];
     playKind(e.kind, true);
   };
   const MIX = ['chat', 'follow', 'chat', 'subscriber', 'chat', 'cheer', 'chat', 'raid'];
-  const playEvent = () => stage.current?.play(MIX[next.current++ % MIX.length]);
+  const playEvent = () => {
+    const i = next.current++;
+    const kind = MIX[i % MIX.length];
+    const sources = previewSources(kind);
+    stage.current?.play(kind, undefined, sources[i % sources.length]);
+  };
 
   // Start again from the first event when the picked design changes.
   useEffect(() => {
@@ -255,7 +264,7 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         onLoaded={() => {
           if (alerts) {
             if (playing && !reduce) playNext();
-            else if (order[0]) playKind(order[0].kind);
+            else playKind(sample);
           } else if (o.builtin === 'chat') {
             // moomu chat has its own sample conversation.
             stage.current?.press('testChat');
@@ -269,7 +278,15 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
         }}
       />
       <div className="preview-controls">
-        <span>Local preview</span>
+        <span className="flex flex-wrap items-center gap-2">
+          Local preview
+          {alerts && <PreviewPlatforms kind={sample} preferred={preferred} choose={source => {
+            window.clearTimeout(timer.current);
+            setPlaying(false);
+            setPreferred(source);
+            playKind(sample, false, source);
+          }} />}
+        </span>
         {alerts && <Choice label="Preview event" value={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}
           onChange={kind => { setPlaying(false); window.clearTimeout(timer.current); playKind(kind); }}/>}
         {alerts && <Button variant="ghost" size="sm" onClick={() => {

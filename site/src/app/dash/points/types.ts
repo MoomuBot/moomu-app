@@ -2,19 +2,20 @@
 // live in crates/moomu-core/src/loyalty.rs, store.rs and games.rs.
 import type { UserLevel } from '../commands/types';
 
-export type GameKey = 'gamble' | 'roulette' | 'slots' | 'blackjack' | 'duel';
+export type GameKey = 'gamble' | 'roulette' | 'duel';
 export interface GameRule { level: UserLevel; cooldown: number | null; globalCooldown: number; minBet: number | null; maxBet: number | null }
 /** Payouts as the percent of a bet that comes back (200 doubles it). */
 export interface GameOdds {
   gambleWinAt: number; gambleWin: number; gambleJackpot: number; rouletteColor: number; rouletteNumber: number;
-  slotsPair: number; slotsTriple: number; slotsJackpot: number; blackjackNatural: number; duelWait: number;
+  duelWait: number;
 }
 export interface GameSettings {
-  gamble: boolean; roulette: boolean; slots: boolean; blackjack: boolean; duel: boolean;
+  gamble: boolean; roulette: boolean; duel: boolean;
   minBet: number; maxBet: number; cooldown: number;
   rules: Record<GameKey, GameRule>;
   odds: GameOdds;
   page: boolean; pageCooldown: number;
+  arcade: { crash: boolean; mines: boolean; plinko: boolean; slide: boolean; minBet: number; maxBet: number };
 }
 export interface RaffleSettings { enabled: boolean; duration: number; maxAmount: number; start: string; running: string; end: string }
 export interface LoyaltySettings {

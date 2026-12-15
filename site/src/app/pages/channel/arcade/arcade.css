@@ -1,0 +1,177 @@
+.arcade {
+  --ice:#9cbfff; --quiet:#b4b3bf; --panel:#1d1c23; --field:#121116;
+  font-size:14px; font-variant-numeric:tabular-nums; line-height:1.45; min-width:0
+}
+.arcade :is(button,a,select,summary) { cursor:pointer }
+.arcade :is(button,input,select):disabled { cursor:default }
+.arcade :is(button,a,select,summary):focus-visible { outline:2px solid white; outline-offset:3px }
+.arcade-bar, .game-list, .game-wallet, .game-list button,.arcade-audio,.game-primary,.game-projection,.bet-head,.arcade-meta,.mine-status,.flight-styles { display:flex; align-items:center }
+.arcade-bar { justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px }
+.game-list { flex-wrap:wrap; gap:4px }
+.game-list button { min-height:44px; gap:9px; padding:0 14px; color:var(--quiet); font-weight:540; border-radius:10px; transition:color .16s, background-color .16s }
+.game-list button[aria-pressed=true] { background:#302f39; color:white }
+.game-list button[aria-pressed=true] svg { color:var(--ice) }
+.game-list button[data-name=mines] svg { color:#75e5d9 }
+.game-list button[data-name=slide] svg { color:#c7aaff }
+.game-list button[data-name=plinko] svg { color:#ffc486 }
+.game-list button[aria-pressed=false]:disabled { opacity:.55 }
+.game-list button span { font-size:11px; color:#75e5d9 }
+.game-wallet { gap:12px; font-size:14px; max-width:100%; flex-wrap:wrap }
+.game-wallet span { display:flex; gap:7px }
+.game-wallet strong { font-weight:600; overflow-wrap:anywhere }
+.game-wallet a { color:var(--ice); font-size:13px }
+.game-wallet a:hover { text-decoration:underline }
+.game-list button:enabled:hover { background-color:#ffffff12; color:white }
+.arcade-console {
+  --hue:#abc9ff; --base:#0c1425; --glow:#214091;
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(315px,30vw,366px);
+  border-radius:20px; overflow:hidden; background-color:var(--panel)
+}
+.arcade-console[data-game=mines] { --hue:#87e4da; --glow:#1c6059; --base:#0c1c21 }
+.arcade-console[data-game=plinko] { --hue:#ffc58d; --glow:#453174; --base:#161427 }
+.arcade-console[data-game=slide] { --hue:#cbb4ff; --glow:#513884; --base:#1a1328 }
+.game-stage { position:relative; display:grid; min-height:414px; place-items:center; isolation:isolate; overflow:hidden; background:radial-gradient(ellipse 86% 99% at 60% 105%,var(--glow),transparent),var(--base) }
+.game-stage>* { grid-area:1/1 }
+.arcade-audio { position:absolute; top:14px; right:14px; width:40px; height:40px; justify-content:center; z-index:2; color:#ffffffa8; border-radius:50%; background:#0002 }
+.arcade-audio:hover,.arcade-audio[aria-pressed=true] { color:white; background:#ffffff12 }
+.game-controls { padding:28px; display:flex; flex-direction:column; min-width:0; gap:21px }
+.game-controls h2 { font-size:27px; font-weight:620; letter-spacing:-.045em; line-height:1.18; margin:0 0 8px }
+.game-controls p { color:var(--quiet); text-wrap:pretty; line-height:1.55 }
+.game-option { display:grid; gap:7px; font-size:13px; font-weight:530 }
+.game-input,.row-picker { padding:5px; display:flex; align-items:center; min-height:48px; gap:3px; background:var(--field); border-radius:10px }
+.game-input:focus-within { box-shadow:0 0 0 1px var(--hue) }
+.game-input :is(input,select) { width:100%; min-width:0; height:38px; background:none; border:none; outline:none!important; font-size:16px; padding:0 9px; font-weight:550 }
+.game-input>span { font-size:16px; color:var(--quiet); margin:0 9px 0 0 }
+.game-input select { appearance:none; font-size:14px; padding-right:32px }
+.game-input:has(select) { position:relative }
+.game-input select option { background-color:var(--panel); color:white }
+.game-input svg { flex:none; margin-left:9px; color:var(--hue) }
+.game-input svg:last-child { position:absolute; right:15px; pointer-events:none; color:var(--quiet) }
+.game-input button,.row-picker button { min-height:36px; min-width:40px; white-space:nowrap; text-align:center; padding-inline:10px; border-radius:7px; color:var(--quiet); font-size:13px; background:#ffffff0b }
+.game-input button:enabled:hover,.row-picker button:enabled:hover { color:white; background:#ffffff20 }
+.row-picker button { flex:1; background:none }
+.game-input button[aria-pressed=true],.row-picker button[aria-pressed=true] { background:#34333c; color:white }
+.game-input :disabled,.row-picker button:disabled { opacity:.76 }
+.game-projection,.bet-head span { color:var(--quiet); font-size:12px; font-weight:430; gap:6px }
+.game-projection svg { color:var(--hue) }
+.bet-head { justify-content:space-between; align-items:baseline; gap:10px }
+.play-area { margin-top:auto; display:grid; gap:10px }
+.game-primary,.arcade-failure button { background:var(--hue,var(--ice,#abc9ff)); color:#0b1121; padding:12px; justify-content:center; border-radius:10px; width:100%; min-height:49px; font-size:15px; font-weight:650; letter-spacing:-.015em; gap:10px; transition:filter .15s,transform .15s }
+.game-primary:is(a,:enabled):hover { filter:brightness(1.08) }
+.game-primary:is(a,:enabled):active { transform:scale(.98) }
+.game-primary:disabled { filter:saturate(.7); opacity:.68 }
+.play-note { min-height:19px; text-align:center; font-size:13px; font-weight:520; color:#d4d3da }
+.play-note>span { display:block; color:#eac29c }
+.play-note[data-tone=error] { color:#ffb5b5 }
+.play-note[data-tone=win] { color:#88ecd3 }
+.arcade-meta { align-items:start; justify-content:space-between; gap:12px; padding:18px 0; font-size:13px; line-height:1.6; color:var(--sub) }
+.arcade-meta p { max-width:74ch }
+.arcade-meta summary { text-align:right; color:var(--paper); white-space:nowrap }
+.arcade-meta ol { min-width:225px; margin-top:9px }
+.arcade-meta li { display:flex; justify-content:space-between; gap:12px; padding:4px 0; font-size:12px }
+.arcade-meta b { font-weight:560; color:white }
+.arcade-failure { display:flex; flex-direction:column; gap:20px; align-items:start }
+.arcade-failure button { width:auto; display:flex; align-items:center }
+.flight-area { width:100%; height:100%; position:relative; overflow:hidden; background:radial-gradient(ellipse 53% 68% at 67% 22%,#3f67ef32,transparent); color:#90c9ff }
+.flight-area[data-mode="1"] { background:radial-gradient(ellipse 75% 82% at 67% 30%,#ff886342,transparent),linear-gradient(#1c153094,#732d4491); color:#ffb197 }
+.flight-area[data-result=lost] { color:#ff8891 }
+.flight-area[data-result=won] { color:#78edd1 }
+.flight-chart { position:absolute; inset:auto 0 6%; height:85%; width:100%; overflow:visible }
+.flight-chart g { filter:drop-shadow(0 4px 16px #1b417b66) }
+.flight-copy { position:absolute; z-index:1; top:9%; left:6.8%; display:grid; color:#becdec; font-size:14px; font-weight:500; letter-spacing:-.01em }
+.flight-copy strong { margin:6px 0 9px; color:#fff; font-size:clamp(40px,4.7vw,74px); font-weight:620; line-height:1; letter-spacing:-.062em }
+.flight-copy small { font-size:13px }
+.flight-area[data-result=won] .flight-copy strong, .flight-area[data-result=lost] .flight-copy strong { color:inherit }
+.flight-styles { position:absolute; bottom:14px; right:18px; gap:3px }
+.flight-styles button { width:40px; height:40px; border-radius:9px; display:grid; place-items:center; color:#b5c4e7 }
+.flight-styles button:hover,.flight-styles button[aria-pressed=true] { color:white; background:#ffffff15 }
+.mine-stage { width:min(78%,336px); margin:32px auto 18px }
+.mine-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px }
+.mine-tile { position:relative; display:grid; place-items:center; aspect-ratio:1; border-radius:clamp(7px,1vw,13px); background:linear-gradient(155deg,#395965,#223c49); box-shadow:inset 0 1px 1px #a9f0ff25, 0 3px #0c1f29; transition:transform .14s,background-color .2s }
+.mine-tile[data-face=hidden]::after { content:''; width:13%; aspect-ratio:1; transform:rotate(45deg); background:#a0dcdf3b; border-radius:25% }
+.mine-tile[aria-disabled=true] { cursor:default }
+.mine-tile[aria-disabled=false]:hover { transform:translateY(-2px); filter:brightness(1.2) }
+.mine-tile[aria-disabled=false]:active { transform:translateY(1px) }
+.mine-tile:not([data-face=hidden]) { background:#0c1d25ab; box-shadow:none }
+.mine-tile[data-face=gem] { background:#123c42 }
+.mine-tile[data-face=hit] { color:#ffa495; background:#7e293d }
+.mine-tile[data-face=open] { color:#f39ba5; opacity:.58 }
+.mine-tile>span { display:grid; width:100%; height:100%; place-items:center; animation:reveal-gem .28s cubic-bezier(.22,.98,.43,1.38) var(--ripple) both }
+.mine-tile svg { width:57%; height:auto }
+.mine-tile[data-face=gem] svg { filter:drop-shadow(0 4px 10px #4ddbdc4d) }
+.mine-tile small { position:absolute; top:2px; right:6px; font-size:10px; color:#97d9df; font-weight:620 }
+.mine-status { gap:12px; justify-content:center; margin-top:20px; color:#c5dbdd; font-size:13px }
+.mine-status span { font-weight:600; color:var(--hue) }
+.drop-stage { width:96%; height:auto; max-height:382px; margin-block:40px 28px; overflow:visible }
+.pocket[data-landed=true] rect { stroke:#fff; stroke-width:2; filter:drop-shadow(0 3px 9px #ffc88a80) }
+.slide-stage { position:relative; width:100%; height:230px; display:grid; align-content:center }
+.slide-track { width:100%; height:210px; position:relative; perspective:730px; mask-image:linear-gradient(to right,transparent,#000 12%,#000 88%,transparent) }
+.slide-tile { position:absolute; top:50%; left:50%; display:grid; place-items:center; width:88px; height:132px; border-radius:13px; letter-spacing:-.04em; font-size:19px; font-weight:610; color:white; background:linear-gradient(160deg,#596276,#272939); box-shadow:inset 0 1px 1px #ffffff5c,0 15px 23px -9px #100127b8; backface-visibility:hidden }
+.slide-tile[data-tier=blue] { background:linear-gradient(160deg,#627ef5,#333792) }
+.slide-tile[data-tier=purple] { background:linear-gradient(160deg,#aa74f0,#52228e) }
+.slide-tile[data-tier=gold] { background:linear-gradient(160deg,#ffdb92,#d66943); color:#3b1427 }
+.slide-tile svg { position:absolute; bottom:12px; opacity:0 }
+.slide-tile[data-target=true] svg { opacity:.8 }
+.slide-stage[data-settled=true] .slide-tile[data-center=true] { box-shadow:inset 0 0 0 2px #ff9288,0 10px 60px #9b616020 }
+.slide-stage[data-won=true][data-settled=true] .slide-tile[data-center=true] { box-shadow:inset 0 0 0 2px #96ffe1,0 10px 60px #55c8cd55 }
+.slide-track::before,.slide-track::after { position:absolute; content:''; top:4px; left:calc(50% - 10px); width:20px; height:12px; clip-path:polygon(0 0,100% 0,50% 100%); background:#fff }
+.slide-track::after { top:auto; bottom:4px; transform:rotate(180deg) }
+.slide-stage p { position:absolute; bottom:-16px; width:100%; text-align:center; color:#ddd3ff }
+@keyframes reveal-gem { from { transform:scale(.4); opacity:0 } to { transform:scale(1); opacity:1 } }
+@media(prefers-reduced-motion: reduce) {
+  .arcade * { animation:none!important; transition:none!important }
+}
+@media(max-width:1040px) {
+  .game-list button { padding-inline:10px }
+  .game-controls { padding:22px; gap:17px }
+  .mine-stage { width:76% }
+  .flight-copy strong { font-size:44px }
+}
+@media(max-width:800px) {
+  .arcade-console { grid-template-columns:minmax(0,1fr) }
+  .game-stage { min-height:0 }
+  .flight-area { height:clamp(242px,54vw,345px) }
+  .flight-chart { height:88%; bottom:4% }
+  .flight-copy { top:10%; left:6% }
+  .flight-copy strong { font-size:clamp(33px,7.5vw,49px); margin:2px 0 6px }
+  .flight-styles { bottom:6px; right:8px }
+  .mine-stage { width:min(72%,300px); margin-block:24px 12px }
+  .mine-status { margin-top:13px }
+  .slide-stage { height:282px }
+  .slide-stage p { bottom:12px }
+  .drop-stage { max-height:320px; margin-block:26px 19px }
+  .game-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start; gap:16px 24px }
+  .game-controls>div:first-child,.play-area { grid-column:1/-1 }
+  .game-controls h2 { font-size:22px; margin-bottom:4px }
+  .arcade-meta { flex-direction:column }
+  .arcade-meta summary { text-align:left }
+}
+@media(max-width:650px) {
+  .arcade-bar { margin-bottom:10px; gap:6px }
+  .game-list { width:100%; gap:2px }
+  .game-list button { gap:6px; padding:8px 5px; min-height:44px; flex:1; justify-content:center; font-size:13px }
+  .game-list button:has(span) { flex-direction:column; gap:1px }
+  .game-list button:has(span) svg { display:none }
+  .game-wallet { width:100%; justify-content:center; gap:6px 10px; font-size:13px; margin-block:7px }
+  .game-wallet a { padding:6px 4px }
+  .game-controls { padding:19px; display:flex; align-items:stretch; gap:14px }
+  .arcade-console { border-radius:16px }
+  .flight-copy { font-size:12px }
+  .flight-copy small { font-size:11px }
+  .arcade-audio { top:7px; right:7px }
+  .game-controls p { font-size:13px }
+  .mine-grid { gap:6px }
+  .drop-stage { margin-top:38px }
+  .game-primary { min-height:46px }
+  .slide-stage { height:261px }
+  .slide-track { height:195px }
+  .slide-stage p { bottom:8px; font-size:13px }
+  .arcade-meta { padding-top:14px; font-size:12px }
+  .game-input button { padding-inline:7px }
+}
+@media(max-width:390px) {
+  .game-list button { flex-direction:column; gap:4px }
+  .flight-chart { height:77%; bottom:10% }
+  .game-controls { padding:15px }
+  .mine-tile small { font-size:9px; top:0; right:3px }
+}

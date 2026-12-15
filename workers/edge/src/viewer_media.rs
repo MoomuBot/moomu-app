@@ -334,8 +334,9 @@ impl ChannelDo {
             login: item.by_login.clone(),
             display_name: item.by.clone(),
         };
-        self.credit(
+        self.change_points(
             &who,
+            i64::from(points),
             i64::from(points),
             &format!("{why}: {}", item.title),
             now(),
@@ -358,6 +359,18 @@ impl ChannelDo {
             Ok(found) => found,
             Err(m) => return Ok(Err(m)),
         };
+        Ok(Ok(self
+            .media_queue_video(video, title, author, who)
+            .await?))
+    }
+
+    async fn media_queue_video(
+        &self,
+        video: String,
+        title: String,
+        author: String,
+        who: Asker<'_>,
+    ) -> Result<MediaItem> {
         let item = MediaItem {
             id: random_hex(6)?,
             lane: Lane::Video,
@@ -375,7 +388,7 @@ impl ChannelDo {
         st.queue.push(item.clone());
         self.set_media_state(&st)?;
         self.media_pump().await?;
-        Ok(Ok(item))
+        Ok(item)
     }
 
     async fn media_add_clip(&self, clip: &core::Clip, who: Asker<'_>) -> Result<MediaItem> {
@@ -483,8 +496,28 @@ impl ChannelDo {
         Ok(None)
     }
 
-    /// Take points for something. `Err` is worded for chat.
-    fn media_charge(
+    /// Check the shared queue cap without changing the stored attribution.
+    fn media_video_refusal(
+        &self,
+        s: &MediaSettings,
+        video: &str,
+        by_id: &str,
+        is_mod: bool,
+    ) -> Result<Option<String>> {
+        let mut state = self.media_state()?;
+        if !is_mod && !by_id.is_empty() {
+            let ids = self.point_ids(by_id)?;
+            for item in &mut state.queue {
+                if item.by_id != by_id && ids.contains(&item.by_id) {
+                    by_id.clone_into(&mut item.by_id);
+                }
+            }
+        }
+        Ok(video_refusal(s, &state, video, by_id, is_mod))
+    }
+
+    /// Check funds before a lookup and again immediately before charging.
+    fn media_price(
         &self,
         cost: u32,
         actor: Option<&Actor>,
@@ -511,8 +544,21 @@ impl ChannelDo {
                 points.name
             )));
         }
-        self.credit(actor, -i64::from(cost), what, now())?;
         Ok(Ok(Paid::Points { points: cost }))
+    }
+
+    fn media_charge(
+        &self,
+        cost: u32,
+        actor: Option<&Actor>,
+        what: &str,
+        free: bool,
+    ) -> Result<std::result::Result<Paid, String>> {
+        let price = self.media_price(cost, actor, what, free)?;
+        if let (Ok(Paid::Points { points }), Some(actor)) = (&price, actor) {
+            self.credit(actor, -i64::from(*points), what, now())?;
+        }
+        Ok(price)
     }
 
     /// `!vr`, `!wrongvideo`, `!sound` and `!skipvideo`.
@@ -552,13 +598,37 @@ impl ChannelDo {
                         "{at} Add a YouTube link, such as !vr https://youtu.be/dQw4w9WgXcQ"
                     ));
                 };
-                if let Some(m) = video_refusal(&s, &self.media_state()?, &video, by_id, is_mod) {
+                if let Some(m) = self.media_video_refusal(&s, &video, by_id, is_mod)? {
                     return Ok(format!("{at} {m}"));
                 }
                 if ask.dry {
                     return Ok(format!(
                         "{at} Your video would be added. (Test chat: nothing was queued.)"
                     ));
+                }
+                if let Err(m) = self.media_price(s.videos.points, who.actor, "Videos", is_mod)? {
+                    return Ok(format!("{at} {m}"));
+                }
+                let (title, author) = match self.youtube_oembed(&video).await? {
+                    Ok(found) => found,
+                    Err(m) => return Ok(format!("{at} {m}")),
+                };
+                // Another linked chat can spend the balance or fill the queue
+                // while YouTube answers. Recheck before taking any points.
+                let current = self.media_settings()?;
+                if current.videos != s.videos || current.live_only != s.live_only {
+                    return Ok(format!("{at} Video request settings changed. Try again."));
+                }
+                if s.live_only
+                    && !is_mod
+                    && !self
+                        .live_session()?
+                        .is_some_and(|session| session.has(who.platform))
+                {
+                    return Ok(format!("{at} Video requests open when the stream is live."));
+                }
+                if let Some(m) = self.media_video_refusal(&s, &video, by_id, is_mod)? {
+                    return Ok(format!("{at} {m}"));
                 }
                 let paid = match self.media_charge(s.videos.points, who.actor, "Videos", is_mod)? {
                     Ok(p) => p,
@@ -567,26 +637,16 @@ impl ChannelDo {
                 let asker = Asker {
                     by: who.name,
                     actor: who.actor,
-                    paid: paid.clone(),
+                    paid,
                     held: s.videos.approve && !is_mod,
                 };
-                match self.media_add_video(&video, asker).await? {
-                    Ok(item) => {
-                        let note = if item.held {
-                            " It plays once a moderator OKs it."
-                        } else {
-                            ""
-                        };
-                        format!("{at} Added {}.{note}", item.title)
-                    }
-                    Err(m) => {
-                        // Give back what it cost: nothing was added.
-                        if let (Paid::Points { points }, Some(a)) = (paid, who.actor) {
-                            self.credit(a, i64::from(points), "Video not added", now())?;
-                        }
-                        format!("{at} {m}")
-                    }
-                }
+                let item = self.media_queue_video(video, title, author, asker).await?;
+                let note = if item.held {
+                    " It plays once a moderator OKs it."
+                } else {
+                    ""
+                };
+                format!("{at} Added {}.{note}", item.title)
             }
             "wrongvideo" => {
                 let mut st = self.media_state()?;

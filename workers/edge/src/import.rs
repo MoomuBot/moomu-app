@@ -722,7 +722,10 @@ impl ChannelDo {
     async fn import_points(&self, rows: &[(String, i64)]) -> Result<usize> {
         let now = Date::now().as_millis() as i64;
         let mut done = 0;
-        for (who, points) in self.twitch_users(rows).await? {
+        let users = self.twitch_users(rows).await?;
+        let ids: Vec<_> = users.iter().map(|(who, _)| who.id.clone()).collect();
+        self.sync_wallets(&ids).await?;
+        for (who, points) in users {
             let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
             if points <= have {
                 continue;

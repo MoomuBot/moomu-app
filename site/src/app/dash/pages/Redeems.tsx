@@ -192,7 +192,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
             {chats.map(p => <Named key={p} brand={p} />)}
           </p>
           <p className="max-w-[68ch] text-sm leading-6 text-muted-foreground">
-            With the store and bot on, viewers use <code>!store</code> to browse and <code>!redeem</code> to spend Moomu loyalty points in chat.
+            With the store and bot on, viewers use <code>!store</code> to browse and <code>!redeem</code> to spend points. Linked accounts share one Moomu balance on this channel.
             {view.youtubeLinked && ' Set up YouTube rewards here in the loyalty store.'}
           </p>
         </> : <p className="text-sm leading-6 text-muted-foreground">
@@ -252,7 +252,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
           </div>
         )}
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
-          These rewards use each platform’s own points. Redemptions appear in Activity and on the rewards overlay.
+          These rewards use each platform’s own points, separate from Moomu loyalty points. Redemptions appear in Activity and on the rewards overlay.
         </p>
       </Section>}
       {editing && (

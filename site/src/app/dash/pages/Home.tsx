@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ArrowRight, ArrowUpRight, Bell, ListChecks, Layers, MessageSquare, Pencil, Radio, Settings2 } from 'lucide-react';
 import { call, channelAddress, PLATFORM } from '@/app/api';
 import { A } from '@/app/router';
-import { Mark } from '@/app/brand/platforms';
+import { Mark, ViewerPlatform } from '@/app/brand/platforms';
 import type { Profile } from '@/app/pages/channel/Channel';
 import { useChannel } from '../channel';
 import { useLive } from '../live';
@@ -86,7 +86,7 @@ export function Home() {
           {!!waiting.length && <section>
             <div className="desk-heading"><h2>Reward queue</h2><A href="/app/activity?tab=rewards">Review {waiting.length === 200 ? '200+' : waiting.length} <ArrowRight/></A></div>
             {waiting.slice(0, 3).map(r => <A className="desk-reward" key={r.id} href="/app/activity?tab=rewards">
-              <strong>{r.itemName}</strong><span>{r.name || r.login}</span>
+              <strong>{r.itemName}</strong><span><ViewerPlatform id={r.userId} /> {r.name || r.login}</span>
             </A>)}
           </section>}
           <section className="desk-tools">

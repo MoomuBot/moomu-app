@@ -1,4 +1,4 @@
-import { useEnabledPlatform } from '../kit';
+import type { PlatformView } from './Platforms';
 // /app/moderation: how strict chat is, each filter's limits, banned words and
 // allowed sites, the timeouts, and what MoomuBot did. Changes save a moment
 // after they're made. crates/moomu-core/src/moderation.rs checks every save
@@ -9,7 +9,7 @@ import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { Mark, Named } from '@/app/brand/platforms';
+import { ChatScope, Mark, Named } from '@/app/brand/platforms';
 import { PLATFORM, type Platform } from '@/app/api';
 import { go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -189,9 +189,17 @@ export function Moderation() {
 
 /** What stops MoomuBot from acting, and the one step that fixes it. */
 function Access({ view }: { view: View }) {
-  const usesTwitch = useEnabledPlatform('twitch');
+  const { view: connections } = useView<PlatformView[]>('platforms');
+  const chats = connections?.filter(p => p.enabled && p.account && !p.account.needsRelink && p.capabilities.moderation)
+    .map(p => p.platform);
+  return <>
+    <ChatScope platforms={chats}>Shared filter settings</ChatScope>
+    {chats?.includes('twitch') && <TwitchAccess view={view} />}
+  </>;
+}
+
+function TwitchAccess({ view }: { view: View }) {
   const { can, channel } = useChannel();
-  if (!usesTwitch) return null;
   let text: ReactNode = null;
   let action: ReactNode = null;
   if (view.permission === 'notMod') {

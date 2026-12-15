@@ -229,7 +229,7 @@
     return {
       listener: 'message',
       event: {
-        service: e.platform === 'kick' || e.platform === 'youtube' ? e.platform : 'twitch',
+        service: e.platform || 'moomu',
         data: {
           time: Date.now(), tags, nick: login, userId: tags['user-id'], displayName: name,
           displayColor: color, badges, channel: '', text, isAction, emotes, msgId,
@@ -245,7 +245,7 @@
       // What StreamElements puts on every event: ids (widgets skip repeats
       // by them), the platform and the shown name.
       const id = String(e.seq || '');
-      s.event = Object.assign({ _id: id, activityId: id, provider: e.platform || 'twitch', displayName: nameOf(e) }, s.event);
+      s.event = Object.assign({ _id: id, activityId: id, provider: e.platform || 'moomu', displayName: nameOf(e) }, s.event);
     }
     return s;
   };
@@ -265,11 +265,11 @@
       case 'raid': return { listener: 'raid-latest', event: { name, amount: e.amount || 0, type: 'raid' } };
       case 'tip': return { listener: 'tip-latest', event: { name, amount: e.amount || 0, message: e.message || '', type: 'tip' } };
       case 'charity': return { listener: 'charityCampaignDonation-latest', event: { name, amount: e.amount || 0, currency: e.currency || '', message: e.message || '', type: 'charityCampaignDonation' } };
-      // Twitch channel points come through StreamElements' general listener.
+      // Native rewards use the general listener. seEvent supplies the real provider.
       case 'redemption': return {
         listener: 'event',
         event: {
-          type: 'channelPointsRedemption', provider: 'twitch',
+          type: 'channelPointsRedemption',
           data: { username: (e.actor && e.actor.login) || '', displayName: name, redemption: e.redemption || '', amount: e.amount || 0, message: e.message || '' },
         },
       };

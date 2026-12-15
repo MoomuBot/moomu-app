@@ -3,10 +3,11 @@ import { ArrowRight, ArrowUpRight, Bookmark, Check, Download, RotateCcw, Search,
 import { Wordmark } from '@/app/brand/logo';
 import { A, go, useQuery } from '@/app/router';
 import { useChannel } from '../channel';
+import { PreviewPlatforms } from './PreviewPlatforms';
 import { Page } from '../page';
 import { useOverlays, type Store } from './data';
 import { installId, makeDesign, parts, type Collection, type Part } from './catalog';
-import { EVENTS, freeName, MAX_ITEMS, newId, type Overlay } from './model';
+import { EVENTS, freeName, MAX_ITEMS, newId, type Overlay, previewSource, previewSources, type PreviewSource } from './model';
 import { Stage, type StageHandle } from './Stage';
 import { downloadPack } from './download';
 import { asCollection, market, money, usage, type Listing } from './marketClient';
@@ -180,8 +181,8 @@ function Checkout({listing,member,close}:{listing:Listing;member:boolean;close:(
 }
 
 // Only mount a seller widget in an explicit preview, never in catalog rows.
-export function Demo({set,part,event='follow',background='dark',onProblem}:{
-  set:Collection;part:Part;event?:string;background?:string;onProblem?:(msg:string)=>void;
+export function Demo({set,part,event='follow',source,background='dark',onProblem}:{
+  set:Collection;part:Part;event?:string;source?:PreviewSource;background?:string;onProblem?:(msg:string)=>void;
 }) {
   const ref = useRef<StageHandle>(null);
   const code = useMemo(()=>makeDesign(set,part),[set,part]);
@@ -189,8 +190,8 @@ export function Demo({set,part,event='follow',background='dark',onProblem}:{
     const stage = ref.current!;
     stage.stop();
     if (part.id==='chat') {
-      for (let i=0;i<3;i++) stage.play('chat');
-    } else if (part.id!=='screen') stage.play(event,{durationMs:600000});
+      for (const platform of previewSources('chat')) stage.play('chat',undefined,platform);
+    } else if (part.id!=='screen') stage.play(event,{durationMs:600000},previewSource(event,source));
   }
   return <div className="market-demo" aria-hidden="true">
     <Stage ref={ref} title={code.name} code={code} values={code.values} onLoaded={replay} onProblem={onProblem}
@@ -211,6 +212,7 @@ function Details({set,item,library,signedIn,close,standalone}:{
   const [view,selectMedia]=useState(0);
   const custom = set.creator.sources?.[part.id];
   const [event,sample] = useState('follow');
+  const [source,setSource] = useState<PreviewSource>();
   const [bg,background] = useState('dark');
   const [scene,setScene] = useState('');
   const [problem,setProblem] = useState('');
@@ -286,8 +288,11 @@ function Details({set,item,library,signedIn,close,standalone}:{
           {!interactive ? <ListingGallery items={gallery} selected={view} select={selectMedia}/> : <>
           <div className="market-stage">
             {sceneVisible && <img src={scene} alt="" />}
-            <Demo key={part.id+seq+event} set={set} part={part} event={event} background={bg}/>
+            <Demo key={part.id+seq+event+source} set={set} part={part} event={event} source={source} background={bg}/>
           </div>
+          {part.id!=='screen' && part.id!=='chat' && <div className="mt-3 flex items-center gap-3 text-sm text-muted-foreground">
+            Preview platform <PreviewPlatforms kind={event} preferred={source} choose={setSource} />
+          </div>}
           {part.id!=='screen' && <div className="demo-tools">
             <button onClick={()=>replay(seq+1)}><RotateCcw/> Replay</button>
             {part.id!=='chat' && <select aria-label="Preview event" value={event} onChange={e=>sample(e.target.value)}>

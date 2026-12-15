@@ -5,11 +5,10 @@ import { A } from '@/app/router';
 import { SiteFrame } from '@/app/ui/site';
 
 const CONTACT = 'contact@moomu.live';
-const UPDATED = '11 December 2026';
 
 interface Part { id: string; title: string; body: ReactNode }
 
-function Legal({ signedIn, title, lead, parts }: { signedIn: boolean; title: string; lead: string; parts: Part[] }) {
+function Legal({ signedIn, title, updated, lead, parts }: { signedIn: boolean; title: string; updated: string; lead: string; parts: Part[] }) {
   useEffect(() => { document.title = `${title} · moomu`; }, [title]);
   return (
     <SiteFrame signedIn={signedIn} wide>
@@ -26,7 +25,7 @@ function Legal({ signedIn, title, lead, parts }: { signedIn: boolean; title: str
         <article className="max-w-[68ch]">
           <h1 className="text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">{title}</h1>
           <p className="mt-4 text-lg leading-8">{lead}</p>
-          <p className="mt-2 text-sm text-muted-foreground">Last changed {UPDATED}.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Last changed {updated}.</p>
           {parts.map((p) => (
             <section key={p.id} id={p.id} className="scroll-mt-8 border-t border-border pt-8 mt-8">
               <h2 className="text-2xl font-bold tracking-tight">{p.title}</h2>
@@ -61,7 +60,7 @@ const mail = <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
 
 export function Privacy({ signedIn }: { signedIn: boolean }) {
   return (
-    <Legal signedIn={signedIn} title="Privacy"
+    <Legal signedIn={signedIn} title="Privacy" updated="15 December 2026"
       lead="What moomu keeps, why it keeps it, and how to delete it. moomu never sells your data or shares it for advertising."
       parts={[
         { id: 'keeps', title: 'What moomu keeps', body: (
@@ -89,8 +88,8 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
             ['Your settings', 'Alert settings, your goal, your overlay layouts, whether alerts are paused or muted, and your overlay link.'],
             ['Your chat bot', 'Its commands, timers, counters and quotes, how often each command ran, and when each last ran, for cooldowns.'],
             ['Moderation', 'Your rules and word lists, and a log of the last 500 actions with the message that broke a rule and who sent it. Strikes against a chatter are forgotten after an hour.'],
-            ['Loyalty points, if you turn them on', 'For each viewer who earns them: their Twitch id, name, balance and total earned, and a history of why their balance changed (the newest 20,000 changes in your channel).'],
-            ['Your points store, if you open it', <>Your rewards, and each redemption with the viewer’s name, what they wrote with it and whether it’s done (every waiting one, and the newest 5,000 others). Your public points page, at <code>/s/</code> plus your Twitch name, shows your rewards and the ten viewers with the most points, and lets anyone look up a viewer’s points, as <code>!points</code> does in chat.</>],
+            ['Loyalty points, if you turn them on', 'Moomu stores each viewer’s platform ID, name, balance and total earned, plus the newest 20,000 balance changes in your channel. Verified accounts linked to the same Moomu account share one balance per channel.'],
+            ['Your points store, if you open it', <>Your rewards, and each redemption with the viewer’s name, what they wrote with it and whether it’s done (every waiting one, and the newest 5,000 others). Your public rewards page, at <code>/s/</code> plus your Moomu handle, shows your rewards and the ten viewers with the most points, and lets anyone look up a viewer’s points, as <code>!points</code> does in chat.</>],
             ['Giveaways, if you run them', 'Each giveaway’s prize, settings, seed and winners, and each entry with the viewer’s Twitch id, name and tickets (your last 50 giveaways).'],
             ['Your team, if you use it', 'A random team ID lets you share your profile with another channel owner. For each teammate, moomu stores their platform, user ID, name and picture, their role and when they were added. Each teammate’s account keeps your channel’s name and their role so they can open it.'],
             ['Sign-ins', 'Moomu stores when each browser or app session started and a one-way hash of its secret. For an app, we also record its name, last use and, when supplied, version and operating system so you can identify it in Connected apps.'],
@@ -134,7 +133,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
 
 export function Terms({ signedIn }: { signedIn: boolean }) {
   return (
-    <Legal signedIn={signedIn} title="Terms"
+    <Legal signedIn={signedIn} title="Terms" updated="11 December 2026"
       lead="The rules for using moomu: the website at moomu.live, its dashboard, overlays, chat bot and tip pages, and the moomu Chat and moomu Control apps. By using moomu you agree to them."
       parts={[
         { id: 'account', title: 'Your account', body: (

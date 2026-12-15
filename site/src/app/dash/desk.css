@@ -74,6 +74,8 @@
 .event-line[data-fresh=true]::before { content:''; position:absolute; left:-10px; width:4px; height:4px; background:var(--brand-ink); border-radius:50% }
 .event-source { display:grid; place-items:center; color:var(--muted-foreground) }
 .event-source svg { width:18px; height:18px }
+.event-source[data-multi] { gap:3px }
+.event-source[data-multi] svg { width:14px; height:14px }
 .event-copy { overflow-wrap:anywhere; line-height:1.55 }
 .event-copy strong { font-weight:610 }
 .event-copy p+p { color:var(--muted-foreground); margin-top:3px; font-size:13px }

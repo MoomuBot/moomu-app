@@ -1,6 +1,7 @@
 import { type ChangeEvent, type ComponentProps, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Download, FileUp } from 'lucide-react';
 import type { Platform } from '@/app/api';
+import { Named, WithMarks } from '@/app/brand/platforms';
 import { A, go, useQuery } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { Button } from '@/components/motion/button/base';
@@ -231,7 +232,7 @@ function ViewerPicker({ value, choose, busy }: { value: Platform | ''; choose: (
     </select>
     {error && <Notice tone="error">{error} <button type="button" className="underline" onClick={() => void reload()}>Try again</button></Notice>}
     {linked && !linked.length && <A className="underline" href="/app/platforms">Connect a platform</A>}
-    <p>Import one platform at a time. Kick and YouTube need a userId column with each viewer’s platform ID. Twitch matches viewers by login.</p>
+    <p>Import one platform at a time. <WithMarks text="Kick and YouTube need a userId column with each viewer’s platform ID. Twitch matches viewers by login." /></p>
   </div>;
 }
 
@@ -362,7 +363,7 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
       </fieldset>}
       {hasHistory && <div>
         <b>{totals(0)}</b>
-        {hasViewers && <p>For {platform === 'youtube' ? 'YouTube' : platform === 'kick' ? 'Kick' : 'Twitch'} viewers, moomu keeps the higher balance and the longer watch time.</p>}
+        {hasViewers && platform && <p>For <Named brand={platform} /> viewers, Moomu keeps the higher balance and the longer watch time.</p>}
         {!!history.tips.length && <p>Only unique tips before your first moomu event will be added.</p>}
       </div>}
       <Skips items={[...(files?.skipped ?? []), ...preview.skipped]}/>

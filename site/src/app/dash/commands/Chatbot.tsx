@@ -8,6 +8,7 @@ import { Input } from '@/components/motion/input';
 import { PasswordReveal } from '@/components/motion/password-reveal';
 import { Switch } from '@/components/motion/switch';
 import { Notice } from '@/app/ui/notice';
+import { ChatScope } from '@/app/brand/platforms';
 import { useToast } from '@/app/toasts';
 import { useChannel } from '../channel';
 import { useEnabledPlatform, Choice, Setting, Settings } from '../kit';
@@ -65,8 +66,9 @@ export function Chatbot({ bot }: { bot: Bot }) {
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-2 rounded-3xl bg-card p-6" aria-label="Where the chatbot stands">
         <p className="text-xl font-bold tracking-[-0.02em]">{state}</p>
+        <ChatScope platforms={view.activeChats}>Chats for !ask</ChatScope>
         <p className="max-w-[60ch] text-sm leading-6 text-muted-foreground">
-          Viewers can use !ask in every connected chat. Replies stay in the same chat and use your banned-word filters.
+          Replies stay in the same chat and use your banned-word filters.
         </p>
       </section>
 

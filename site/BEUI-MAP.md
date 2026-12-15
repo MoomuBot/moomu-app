@@ -67,7 +67,7 @@ match.
 | Leaderboard | table + number-ticker |
 | Store items | card |
 | Chat stats | charts: bar-chart, heat-calendar, donut-chart |
-| Slots, blackjack (viewer games pages) | custom, built on card and animated-number (beUI casino has crash, mines, plinko, slide but no slots or blackjack) |
+| Channel games | [beUI Casino](https://beui.dev/casino) motion utilities and game sounds for Crash, Mines, Plinko and Slide. Moomu supplies the boards, controls, points and server settlement. |
 | Device code page (Stream Deck sign-in) | otp-input + button |
 | Privacy, terms | plain prose on beUI tokens |
 

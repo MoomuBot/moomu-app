@@ -258,6 +258,12 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             ['Can I keep my current bot?', 'Yes. Leave the Moomu bot off until you want it to answer. If you run both, check for duplicate commands and timers.'],
             ['How much does it cost?', 'Moomu is free to use. Payment processing fees apply to tips, and song requests require Spotify Premium.'],
           ].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={16}/></summary><p>{a}</p></details>)}
+          <details>
+            <summary>Can I earn points across Kick, Twitch and YouTube?<ChevronDown size={16}/></summary>
+            <p>Yes. Sign in to Moomu, open <A className="text-white underline underline-offset-4" href="/app/platforms?from=points">Connections</A> and link the accounts you watch with.
+              Each creator has a separate loyalty balance for you. Within their channel, your linked accounts earn and spend from that same balance.
+              Twitch and Kick keep their own native reward points separate.</p>
+          </details>
           </div>
         </section>
         <div className="closing wrap">

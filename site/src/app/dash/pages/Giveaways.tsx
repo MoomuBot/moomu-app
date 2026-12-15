@@ -6,8 +6,8 @@
 // fills in as you set it up and becomes the live count once it opens.
 import { type ReactNode, useState } from 'react';
 import { Trophy } from 'lucide-react';
-import { PLATFORM, type Platform } from '@/app/api';
-import { Mark, Named } from '@/app/brand/platforms';
+import type { Platform } from '@/app/api';
+import { Named, ViewerPlatform } from '@/app/brand/platforms';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
@@ -32,13 +32,6 @@ interface Giveaway {
 interface GiveawaysView {
   current?: Giveaway; entries: { userId: string; name: string; tickets: number; at: number }[]; past: Giveaway[];
   pointsOn: boolean; pointsName: string; botOn: boolean; announcements?: Platform[]; audienceRevision: string;
-}
-
-function ViewerPlatform({ id }: { id: string }) {
-  const brand = id.startsWith('kick:') ? 'kick' : id.startsWith('youtube:') ? 'youtube' : /^\d+$/.test(id) ? 'twitch' : undefined;
-  return brand ? <span className="inline-flex shrink-0 items-center" title={PLATFORM[brand]}>
-    <Mark brand={brand} className="size-4" /><span className="sr-only">{PLATFORM[brand]} </span>
-  </span> : null;
 }
 
 function Destinations({ view }: { view: GiveawaysView }) {

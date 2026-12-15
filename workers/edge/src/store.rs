@@ -126,21 +126,12 @@ pub struct PublicViewer {
     pub platform: Option<Platform>,
 }
 
-#[derive(Deserialize)]
-struct BalanceRow {
-    user_id: String,
-    name: String,
-    balance: f64,
-}
-
-impl BalanceRow {
-    fn public(self, rank: i64) -> PublicViewer {
-        PublicViewer {
-            name: self.name,
-            balance: self.balance as i64,
-            rank,
-            platform: Some(Platform::of_user_id(&self.user_id)),
-        }
+fn public_viewer(v: crate::loyalty::Viewer, rank: i64) -> PublicViewer {
+    PublicViewer {
+        name: v.name,
+        balance: v.balance,
+        rank,
+        platform: Some(Platform::of_user_id(&v.id)),
     }
 }
 
@@ -362,17 +353,18 @@ impl ChannelDo {
         }
     }
 
-    /// Milliseconds before `user_id` may redeem `item` again, if they must wait.
+    /// Switching to another linked chat must not reset the reward cooldown.
     fn wait_left(&self, item: &StoreItem, user_id: &str, now: i64) -> Result<Option<i64>> {
         if item.cooldown == 0 {
             return Ok(None);
         }
+        let ids = serde_json::to_string(&self.point_ids(user_id)?)?;
         let last = self
             .sql
             .exec(
-                "SELECT at FROM redemptions WHERE item_id = ? AND user_id = ? AND status != 'refunded'
-                 ORDER BY id DESC LIMIT 1",
-                vec![item.id.as_str().into(), user_id.into()],
+                "SELECT at FROM redemptions WHERE item_id = ? AND user_id IN (SELECT value FROM json_each(?))
+                 AND status != 'refunded' ORDER BY at DESC LIMIT 1",
+                vec![item.id.as_str().into(), ids.into()],
             )?
             .to_array::<AtRow>()?;
         let wait = i64::from(item.cooldown) * 60_000;
@@ -463,12 +455,13 @@ impl ChannelDo {
                     "UPDATE redemptions SET status = 'refunded', done_at = ? WHERE id = ?",
                     vec![now.into(), id.into()],
                 )?;
-                self.credit(
+                self.change_points(
                     &Actor {
                         id: r.user_id.clone(),
                         login: r.login.clone(),
                         display_name: r.name.clone(),
                     },
+                    r.cost,
                     r.cost,
                     &format!("Refund for {}", r.item_name),
                     now,
@@ -525,26 +518,10 @@ impl ChannelDo {
         } else {
             Vec::new()
         };
-        let top: Vec<BalanceRow> = self
-            .sql
-            .exec(
-                "SELECT user_id, name, balance FROM points WHERE balance > 0
-                 ORDER BY balance DESC, updated_at, user_id LIMIT 10",
-                None,
-            )?
-            .to_array()?;
-        let mut rank = 0;
-        let mut previous = None;
-        let top = top
+        let top = self
+            .wallet_top(10)?
             .into_iter()
-            .enumerate()
-            .map(|(i, r)| {
-                if previous != Some(r.balance) {
-                    rank = i as i64 + 1;
-                    previous = Some(r.balance);
-                }
-                r.public(rank)
-            })
+            .map(|(rank, r)| public_viewer(r, rank))
             .collect();
         let query = viewer
             .map(|v| v.trim().trim_start_matches('@'))
@@ -553,19 +530,11 @@ impl ChannelDo {
             // Keep punctuation and Unicode, including Kick slugs and YouTube
             // display names. Both exact-match paths have an index.
             let login = q.to_lowercase();
-            let rows = self
-                .sql
-                .exec(
-                    "SELECT user_id, name, balance FROM points
-                 WHERE login = ? OR name = ? COLLATE NOCASE
-                 ORDER BY (login = ?) DESC, updated_at DESC, user_id LIMIT 10",
-                    vec![login.as_str().into(), q.into(), login.as_str().into()],
-                )?
-                .to_array::<BalanceRow>()?;
+            let rows = self.wallet_search(&login, q)?;
             let mut matches = Vec::with_capacity(rows.len());
             for r in rows {
-                let rank = self.rank(r.balance as i64)?;
-                matches.push(r.public(rank));
+                let rank = self.rank(r.balance)?;
+                matches.push(public_viewer(r, rank));
             }
             let first = matches.first().cloned().unwrap_or(PublicViewer {
                 name: login,

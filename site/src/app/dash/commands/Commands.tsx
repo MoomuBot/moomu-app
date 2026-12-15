@@ -8,7 +8,7 @@ import { Button, ButtonLink } from "@/components/motion/button/base";
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { Mark, Named } from '@/app/brand/platforms';
+import { ChatScope, Mark, Named } from '@/app/brand/platforms';
 import type { Platform } from '@/app/api';
 import { availableChats } from './types';
 import { A, go, usePath, useQuery } from '@/app/router';
@@ -174,6 +174,7 @@ function Library({ bot }: { bot: Bot }) {
 
       {show !== 'builtin' && (
         <Section title="Custom commands" lead={full ? 'You have 100, the most a channel can have. Delete one to add another.' : undefined}>
+          <ChatScope platforms={chats}>Shared across</ChatScope>
           {s.commands.length === 0 && <p className="text-sm text-muted-foreground">None yet. A good first one is !discord with a link to your server.</p>}
           {s.commands.length > 0 && own.length === 0 && <p className="text-sm text-muted-foreground">None of yours match that.</p>}
           {own.length > 0 && (
@@ -192,6 +193,7 @@ function Library({ bot }: { bot: Bot }) {
 
       {show !== 'mine' && (
         <Section title="Built-in commands" actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
+          {chats?.length === 1 && <ChatScope platforms={chats}>Available on</ChatScope>}
           {chats && chats.length > 1 && (
             <div role="group" aria-label="Built-in commands by platform" className="flex flex-wrap gap-1">
               {[null, ...chats].map((p) => (

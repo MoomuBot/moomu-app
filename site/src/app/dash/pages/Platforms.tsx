@@ -7,7 +7,7 @@ import { Problem } from '@/app/api';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
 import { BRANDS, Mark } from '@/app/brand/platforms';
-import { useQuery } from '@/app/router';
+import { A, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
@@ -58,6 +58,21 @@ const FAIL: Record<string, string> = {
   yt_no_channel: 'signed in, but that Google account has no YouTube channel. Link again and pick the account that owns your channel.',
 };
 
+/** A viewer may also manage someone else’s channel. Link on their own dashboard. */
+function PointsHelp() {
+  const { can, me } = useChannel();
+  if (!can.own) {
+    const own = me.channels.find(channel => channel.role === 'owner');
+    return own ? <>You’re viewing a team channel.{' '}
+      <A className="font-medium text-brand-ink hover:underline" href={'/app/platforms?from=points&channel=' + encodeURIComponent(own.key)}>
+        Open my connections
+      </A> to link accounts for points.
+    </> : <>Sign in to your own Moomu channel to link your accounts for points.</>;
+  }
+  return <>Use <strong>Link</strong> beside each platform you watch on and approve its permissions.
+    This also connects your streaming account to your Moomu channel. Your linked accounts share one points balance for each channel you visit.</>;
+}
+
 export function Platforms() {
   const q = useQuery();
   const showToast = useToast();
@@ -95,7 +110,7 @@ export function Platforms() {
   }, [v.view, focus]);
 
   return (
-    <Page title="Connections">
+    <Page title="Connections" lead={q.get('from') === 'points' ? <PointsHelp /> : undefined}>
       <Loading data={v.view} error={v.error} retry={v.reload}>
         {(items) => {
           const view = [...items].sort((a,b) => a.label.localeCompare(b.label));

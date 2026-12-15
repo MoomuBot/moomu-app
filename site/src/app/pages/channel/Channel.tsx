@@ -1,7 +1,7 @@
 // A streamer's public page at /{login}, with tabs for the leaderboard, the
 // chat commands, the song queue and the points games. Each tab has its own
 // address, so a link can open straight to it.
-import { type ReactNode, useEffect } from 'react';
+import { lazy, Suspense, type ReactNode, useEffect } from 'react';
 import { call } from '@/app/api';
 import { A } from '@/app/router';
 import { SiteFrame } from '@/app/ui/site';
@@ -9,10 +9,12 @@ import { ChannelCover, Community } from './Cover';
 import { Footer } from '@/app/ui/footer';
 import './channel.css';
 import { Commands } from './Commands';
-import { Games } from './Games';
+
 import { Leaderboard } from './Leaderboard';
 import { Missing, Waiting, ready, useLoad, type Load } from './shared';
 import { Songs } from './Songs';
+
+const Games = lazy(() => import('./Games').then(m => ({ default: m.Games })));
 
 export type ChannelTab = 'profile' | 'leaderboard' | 'commands' | 'songs' | 'games';
 
@@ -95,7 +97,7 @@ function ChannelLayout({ p, tab, signedIn, children }: {
               {current === 'leaderboard' && <Leaderboard login={p.login} />}
               {current === 'commands' && <Commands login={p.login} />}
               {current === 'songs' && <Songs login={p.login} name={p.name} />}
-              {current === 'games' && <Games p={p} signedIn={signedIn} />}
+              {current === 'games' && <Suspense fallback={<Waiting label="Loading games"/>}><Games key={String(signedIn)} p={p} signedIn={signedIn} /></Suspense>}
             </div>
           </>
         )}

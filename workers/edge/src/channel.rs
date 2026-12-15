@@ -129,6 +129,12 @@ CREATE TABLE IF NOT EXISTS raffle_entries (
     login   TEXT NOT NULL,
     name    TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS page_crash (
+    user_id TEXT PRIMARY KEY,
+    due     INTEGER,
+    body    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS page_crash_due ON page_crash(due) WHERE due IS NOT NULL;
 CREATE TABLE IF NOT EXISTS bot_cooldowns (
     key TEXT PRIMARY KEY,
     at  INTEGER NOT NULL
@@ -196,6 +202,12 @@ CREATE TABLE IF NOT EXISTS points (
 CREATE INDEX IF NOT EXISTS points_balance ON points(balance DESC);
 CREATE INDEX IF NOT EXISTS points_login ON points(login);
 CREATE INDEX IF NOT EXISTS points_name ON points(name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS points_links (
+    user_id    TEXT PRIMARY KEY,
+    wallet     TEXT NOT NULL,
+    checked_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS points_by_wallet ON points_links(wallet);
 CREATE TABLE IF NOT EXISTS points_ledger (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -462,6 +474,8 @@ impl DurableObject for ChannelDo {
             sql.exec(stmt, None).expect("schema");
         }
         crate::tips::migrate(&sql);
+        crate::games::refund_legacy_hands(&sql, Date::now().as_millis() as i64)
+            .expect("settle old hands");
         // The linked account and provider-specific ban id are private to the undo route.
         let _ = sql.exec("ALTER TABLE mod_log ADD COLUMN target TEXT", None);
         // Older channels have no lanes yet: everything there is an alert.
@@ -714,7 +728,14 @@ impl DurableObject for ChannelDo {
                 let Ok(ask) = req.json::<crate::page_games::PlayAsk>().await else {
                     return Response::error("That play could not be read", 400);
                 };
-                self.play_page(ask, Date::now().as_millis() as i64)
+                ask.verify_links(self).await?;
+                let schedule = ask.starts_flight();
+                let response = self.play_page(ask, Date::now().as_millis() as i64)?;
+                // Complete settlement before yielding to the alarm scheduler.
+                if schedule && response.status_code() == 200 {
+                    self.schedule().await?;
+                }
+                Ok(response)
             }
             (Method::Get, ["public", "media", id]) => self.media_file(id),
             (Method::Get, ["public", "tts", id]) => self.tts_file(id),
@@ -1189,6 +1210,11 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Get, ["public"]) => {
+                if self.loyalty_settings()?.enabled {
+                    if let Err(e) = self.refresh_rankings().await {
+                        console_error!("Could not refresh point rankings: {e}");
+                    }
+                }
                 match self.public_store(q.get("viewer").map(String::as_str))? {
                     Some(p) if q.get("profile").is_some_and(|v| v == "1") => {
                         let mut store = serde_json::to_value(p)?;
@@ -1281,6 +1307,7 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Get, ["loyalty", "viewers"]) => {
+                self.refresh_rankings().await?;
                 let num =
                     |k: &str, d: i64| q.get(k).and_then(|v| v.parse::<i64>().ok()).unwrap_or(d);
                 Response::from_json(
@@ -1295,13 +1322,16 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["loyalty", "viewers", id, "ledger"]) => {
                 let id = crate::loyalty::viewer_id(id);
+                self.sync_wallets(std::slice::from_ref(&id)).await?;
                 Response::from_json(&serde_json::json!({ "entries": self.ledger(&id)? }))
             }
             (Method::Post, ["loyalty", "viewers", id, "adjust"]) => {
                 let Ok(body) = req.json::<crate::loyalty::Adjust>().await else {
                     return Response::error("That change could not be read", 400);
                 };
-                match self.adjust_points(&crate::loyalty::viewer_id(id), body)? {
+                let id = crate::loyalty::viewer_id(id);
+                self.sync_wallets(std::slice::from_ref(&id)).await?;
+                match self.adjust_points(&id, body)? {
                     Ok(v) => Response::from_json(&v),
                     Err((status, message)) => Response::error(message, status),
                 }
@@ -1412,10 +1442,12 @@ impl DurableObject for ChannelDo {
                     "mod_log",
                     "quotes",
                     "points",
+                    "points_links",
                     "points_ledger",
                     "points_active",
                     "watch_time",
                     "raffle_entries",
+                    "page_crash",
                     "media",
                     "media_pieces",
                     "stream_recaps",
@@ -1516,6 +1548,7 @@ impl DurableObject for ChannelDo {
     }
 
     async fn alarm(&self) -> Result<Response> {
+        self.settle_flights(Date::now().as_millis() as i64)?;
         crate::bot::load_bot(&self.env).await;
         let now = Date::now().as_millis() as i64;
         for lane in [LANE_ALERT, LANE_REDEEM] {
@@ -1924,6 +1957,25 @@ impl ChannelDo {
         }
         if tts_redeem {
             self.run_tts_redeem(&stored).await;
+        }
+        // Ordinary chat never needs a directory round trip. Watchers are
+        // checked in batches, spending commands just before they execute.
+        if !is_chat
+            && matches!(
+                stored.event.kind,
+                moomu_core::EventKind::Follow
+                    | moomu_core::EventKind::Subscriber
+                    | moomu_core::EventKind::CommunityGift
+                    | moomu_core::EventKind::Cheer
+            )
+            && self.loyalty_settings()?.enabled
+        {
+            if let Some(actor) = &stored.event.actor {
+                if let Err(e) = self.sync_wallets(std::slice::from_ref(&actor.id)).await {
+                    // Keep the native credit. The next sync can group it later.
+                    console_error!("Could not group loyalty earnings: {e}");
+                }
+            }
         }
         if let Err(e) = self.loyalty_event(&stored.event) {
             console_error!("Points could not be added: {e}");
@@ -2752,6 +2804,7 @@ impl ChannelDo {
         let points = self.next_loyalty_at()?;
         let filesay = self.next_filesay_at()?;
         let raffle = self.next_raffle_at()?;
+        let crash = self.next_flight_at()?;
         let viewers = self.next_viewers_at()?;
         let tips = self.next_tip_at()?;
         let songs = self.next_songs_at()?;
@@ -2767,6 +2820,7 @@ impl ChannelDo {
             .chain(points)
             .chain(filesay)
             .chain(raffle)
+            .chain(crash)
             .chain(viewers)
             .chain(tips)
             .chain(songs)

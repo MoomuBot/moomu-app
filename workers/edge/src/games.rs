@@ -1,15 +1,11 @@
-//! Points games in chat: !gamble, !roulette, !slots, !blackjack (with
-//! !hit and !stand) and !duel (with !accept and !deny). The odds and the
-//! lines live in `moomu_core::games`; this file keeps the balances, the open
-//! blackjack hands and the waiting duels.
+//! Loyalty games in chat, duels and raffles.
 
 use moomu_core::bot::UserLevel;
 use moomu_core::games::{
-    bet, deal, gamble, hit, raffle_line, roulette, slots, stand, Challenge, Game, Hand, Pick, Play,
-    Raffle, ANSWER_MS, SYMBOLS,
+    bet, gamble, raffle_line, roulette, Challenge, Game, Pick, Raffle, MAX_BET,
 };
 use moomu_core::loyalty::{grouped, LoyaltySettings};
-use moomu_core::Actor;
+use moomu_core::{Actor, Platform};
 use serde::{Deserialize, Serialize};
 use worker::*;
 
@@ -35,18 +31,35 @@ fn below(n: u32) -> Result<u32> {
     Ok((u64::from_le_bytes(b) % u64::from(n.max(1))) as u32)
 }
 
-/// Enough random cards for any blackjack hand.
-fn shoe() -> Result<Vec<u8>> {
-    (0..24).map(|_| Ok(1 + below(13)? as u8)).collect()
-}
-
-fn drawer(cards: Vec<u8>) -> impl FnMut() -> u8 {
-    let mut i = 0;
-    move || {
-        let c = cards[i % cards.len()];
-        i += 1;
-        c
+/// The stake was debited on deal. Retire the saved hand, return its stake and
+/// record the credit in a single DELETE statement, even if startup is retried.
+/// Do not revive removed accounts or count returned stakes as points earned.
+pub(crate) fn refund_legacy_hands(sql: &SqlStorage, now: i64) -> Result<()> {
+    if sql
+        .exec("SELECT key FROM config WHERE key GLOB 'bj:*' LIMIT 1", None)?
+        .raw()
+        .next()
+        .transpose()?
+        .is_none()
+    {
+        return Ok(());
     }
+    sql.exec(&format!(
+        "CREATE TRIGGER IF NOT EXISTS settle_legacy_hand AFTER DELETE ON config
+         WHEN old.key GLOB 'bj:*' AND EXISTS (SELECT 1 FROM points WHERE user_id = substr(old.key,4))
+         AND CASE WHEN json_valid(old.value) THEN json_type(old.value,'$.bet')='integer'
+             AND json_extract(old.value,'$.bet') BETWEEN 1 AND {MAX_BET} ELSE 0 END
+         BEGIN
+             UPDATE points SET balance = balance + json_extract(old.value,'$.bet'),
+                updated_at = {now} WHERE user_id = substr(old.key,4);
+             INSERT INTO points_ledger(user_id,delta,reason,at)
+                VALUES(substr(old.key,4),json_extract(old.value,'$.bet'),'Blackjack stake returned',{now});
+         END"
+    ), None)?;
+    let settled = sql.exec("DELETE FROM config WHERE key GLOB 'bj:*'", None);
+    sql.exec("DROP TRIGGER settle_legacy_hand", None)?;
+    settled?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -64,7 +77,7 @@ struct LiveRaffle {
     origin: Option<GameChat>,
 }
 
-const STARTS: [&str; 6] = ["gamble", "roulette", "slots", "blackjack", "bj", "duel"];
+const STARTS: [&str; 3] = ["gamble", "roulette", "duel"];
 
 impl ChannelDo {
     fn clear_config(&self, key: &str) -> Result<()> {
@@ -105,23 +118,35 @@ impl ChannelDo {
         if !dry && who.is_none() {
             return Ok(None);
         }
-        let id = who.map_or("test", |w| w.id.as_str());
         let starts = STARTS.contains(&trigger);
         let limits = s.games.limits(game);
         if starts && level < limits.level {
             return Ok(None);
         }
-        if starts && !dry {
-            let mine = format!("g:{}:{id}", game.key());
+        if let (true, false, Some(w)) = (starts, dry, who) {
             let all = format!("g:{}", game.key());
-            let waits = [
-                (&mine, i64::from(limits.cooldown) * 1000),
-                (&all, i64::from(limits.global_cooldown) * 1000),
-            ];
-            for (key, wait) in waits {
-                if wait > 0 && self.last_used(key)?.is_some_and(|l| now - l < wait) {
-                    return Ok(None);
+            let cooling = |key: &str, seconds: u32| -> Result<bool> {
+                Ok(seconds > 0
+                    && self
+                        .last_used(key)?
+                        .is_some_and(|last| now - last < i64::from(seconds) * 1000))
+            };
+            if cooling(&all, limits.global_cooldown)? {
+                return Ok(None);
+            }
+            let wallet = self.wallet_key(&w.id)?;
+            let mine = format!("{all}:{wallet}");
+            if cooling(&mine, limits.cooldown)? {
+                return Ok(None);
+            }
+            // A link or unlink must not erase the wait for an existing play.
+            if wallet != w.id && limits.cooldown > 0 {
+                for id in self.point_ids(&w.id)? {
+                    if cooling(&format!("{all}:{id}"), limits.cooldown)? {
+                        return Ok(None);
+                    }
                 }
+                self.mark_used(&format!("{all}:{}", w.id), now)?;
             }
             self.mark_used(&mine, now)?;
             self.mark_used(&all, now)?;
@@ -137,27 +162,16 @@ impl ChannelDo {
         let name = s.name.as_str();
         let usage = |how: &str| Ok(Some(format!("{user}, try {how}.")));
         match trigger {
-            "gamble" | "slots" => {
+            "gamble" => {
                 let Some(b) = args.first().and_then(|a| bet(a, balance)) else {
-                    return usage(&format!("!{trigger} 100 or !{trigger} all"));
+                    return usage("!gamble 100 or !gamble all");
                 };
                 if let Err(line) = s.games.check(game, b, balance, user, name) {
                     return Ok(Some(line));
                 }
-                let (net, line) = if trigger == "gamble" {
-                    gamble(1 + below(100)?, b, &s.games.odds, user, name)
-                } else {
-                    let n = SYMBOLS.len() as u32;
-                    let reels = [below(n)?, below(n)?, below(n)?].map(|r| r as usize);
-                    slots(reels, b, &s.games.odds, user, name)
-                };
+                let (net, line) = gamble(1 + below(100)?, b, &s.games.odds, user, name);
                 if let (false, Some(w)) = (dry, who) {
-                    let why = if trigger == "gamble" {
-                        "Gamble"
-                    } else {
-                        "Slots"
-                    };
-                    self.credit(w, net, why, now)?;
+                    self.credit(w, net, "Gamble", now)?;
                 }
                 Ok(Some(line))
             }
@@ -182,80 +196,12 @@ impl ChannelDo {
                 }
                 Ok(Some(line))
             }
-            "blackjack" | "bj" | "hit" | "stand" => {
-                self.blackjack(trigger, args, &s, who, user, balance, now, dry)
-            }
-            _ => {
+            "duel" | "accept" | "deny" => {
                 self.duel(trigger, args, &s, who, user, balance, now, dry)
                     .await
             }
+            _ => Ok(None),
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn blackjack(
-        &self,
-        trigger: &str,
-        args: &[String],
-        s: &LoyaltySettings,
-        who: Option<&Actor>,
-        user: &str,
-        balance: i64,
-        now: i64,
-        dry: bool,
-    ) -> Result<Option<String>> {
-        let name = s.name.as_str();
-        let pays = s.games.odds.blackjack_natural;
-        let key = format!("bj:{}", who.map_or("test", |w| w.id.as_str()));
-        let open: Option<Hand> = if dry { None } else { self.stored(&key)? };
-        let mut draw = drawer(shoe()?);
-        let finish = |play: Play| -> Result<Option<String>> {
-            match play {
-                Play::Going(hand, line) => {
-                    if !dry {
-                        self.set_config(&key, &serde_json::to_string(&hand)?)?;
-                    }
-                    Ok(Some(line))
-                }
-                Play::Done { back, line, .. } => {
-                    if let (false, Some(w)) = (dry, who) {
-                        self.clear_config(&key)?;
-                        if back > 0 {
-                            self.credit(w, back, "Blackjack", now)?;
-                        }
-                    }
-                    Ok(Some(line))
-                }
-            }
-        };
-        if let Some(hand) = open {
-            if now - hand.at > ANSWER_MS {
-                // A hand left too long stands where it is.
-                return finish(stand(hand, pays, &mut draw, user, name));
-            }
-            return finish(match trigger {
-                "hit" => hit(hand, pays, &mut draw, user, name),
-                "stand" => stand(hand, pays, &mut draw, user, name),
-                _ => {
-                    return Ok(Some(format!(
-                        "{user}, you are still playing a hand. Type !hit or !stand."
-                    )))
-                }
-            });
-        }
-        if trigger == "hit" || trigger == "stand" {
-            return Ok(None);
-        }
-        let Some(b) = args.first().and_then(|a| bet(a, balance)) else {
-            return Ok(Some(format!("{user}, try !blackjack 100.")));
-        };
-        if let Err(line) = s.games.check(Game::Blackjack, b, balance, user, name) {
-            return Ok(Some(line));
-        }
-        if let (false, Some(w)) = (dry, who) {
-            self.credit(w, -b, "Blackjack bet", now)?;
-        }
-        finish(deal(b, now, pays, &mut draw, user, name))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -272,7 +218,7 @@ impl ChannelDo {
     ) -> Result<Option<String>> {
         let name = s.name.as_str();
         let wait_ms = i64::from(s.games.odds.duel_wait) * 1000;
-        let me = who.map_or_else(|| user.to_lowercase(), |w| w.login.clone());
+        let me = who.map_or_else(|| user.to_lowercase(), |w| w.login.to_lowercase());
         if trigger == "duel" {
             let target = args.first().and_then(|a| moomu_core::loyalty::login_arg(a));
             let amount = args.get(1).and_then(|a| bet(a, balance));
@@ -293,7 +239,17 @@ impl ChannelDo {
             let (false, Some(w)) = (dry, who) else {
                 return Ok(Some(line));
             };
-            let key = format!("duel:{target}");
+            // Logins only identify a target within the chat that received
+            // the challenge. Linked profiles still use their own names.
+            let platform = Platform::of_user_id(&w.id);
+            if let Some(other) = self.viewer_by_login(&target, Some(platform))? {
+                if Platform::of_user_id(&other.id) == platform
+                    && self.wallet_key(&other.id)? == self.wallet_key(&w.id)?
+                {
+                    return Ok(None);
+                }
+            }
+            let key = format!("duel:{}:{target}", platform.as_str());
             if let Some(c) = self.stored::<Challenge>(&key)? {
                 if now - c.at <= wait_ms {
                     return Ok(Some(format!("{target} already has a duel waiting.")));
@@ -309,23 +265,36 @@ impl ChannelDo {
             self.set_config(&key, &serde_json::to_string(&c)?)?;
             return Ok(Some(line));
         }
-        let key = format!("duel:{me}");
         let (false, Some(w)) = (dry, who) else {
             return Ok(None);
         };
+        let platform = Platform::of_user_id(&w.id);
+        let key = format!("duel:{}:{me}", platform.as_str());
         let Some(c) = self.stored::<Challenge>(&key)? else {
             return Ok(None);
         };
-        self.clear_config(&key)?;
-        if now - c.at > wait_ms {
+        if now - c.at > wait_ms || Platform::of_user_id(&c.from_id) != platform {
+            self.clear_config(&key)?;
             return Ok(None);
         }
         if trigger == "deny" {
+            self.clear_config(&key)?;
             return Ok(Some(format!(
                 "{user} turned down the duel with {}.",
                 c.from_name
             )));
         }
+        // The challenger may have linked accounts or spent points since
+        // posting. Check the challenge again after yielding to Directory.
+        self.sync_wallets(std::slice::from_ref(&c.from_id)).await?;
+        if self.stored::<Challenge>(&key)?.as_ref() != Some(&c) {
+            return Ok(None);
+        }
+        self.clear_config(&key)?;
+        if self.wallet_key(&w.id)? == self.wallet_key(&c.from_id)? {
+            return Ok(None);
+        }
+        let balance = self.viewer(&w.id)?.map_or(0, |v| v.balance);
         let theirs = self.viewer(&c.from_id)?.map_or(0, |v| v.balance);
         if balance < c.bet {
             return Ok(Some(format!(
@@ -401,12 +370,17 @@ impl ChannelDo {
                 return Ok(None);
             }
             if self.earns(&w.id) {
+                let ids = self.point_ids(&w.id)?;
                 self.sql.exec(
-                    "INSERT OR IGNORE INTO raffle_entries (user_id, login, name) VALUES (?, ?, ?)",
+                    "INSERT OR IGNORE INTO raffle_entries (user_id, login, name)
+                     SELECT ?, ?, ? WHERE NOT EXISTS (
+                         SELECT 1 FROM raffle_entries WHERE user_id IN (SELECT value FROM json_each(?))
+                     )",
                     vec![
                         w.id.as_str().into(),
                         w.login.as_str().into(),
                         w.display_name.as_str().into(),
+                        serde_json::to_string(&ids)?.into(),
                     ],
                 )?;
             }
@@ -476,7 +450,13 @@ impl ChannelDo {
             reminder
         } else {
             self.clear_config("raffle")?;
-            let entries = self.count("SELECT COUNT(*) AS n FROM raffle_entries", vec![])?;
+            // If two profiles linked after entering, draw once for their
+            // shared wallet and announce the first profile that entered.
+            let entries = self.count(
+                "SELECT COUNT(DISTINCT COALESCE(l.wallet, e.user_id)) AS n
+                 FROM raffle_entries e LEFT JOIN points_links l ON l.user_id = e.user_id",
+                vec![],
+            )?;
             let line = if entries == 0 {
                 "The raffle has ended, and nobody joined.".to_string()
             } else {
@@ -484,7 +464,11 @@ impl ChannelDo {
                 let rows = self
                     .sql
                     .exec(
-                        "SELECT user_id, login, name FROM raffle_entries LIMIT 1 OFFSET ?",
+                        "SELECT user_id, login, name FROM raffle_entries WHERE rowid IN (
+                            SELECT MIN(e.rowid) FROM raffle_entries e
+                            LEFT JOIN points_links l ON l.user_id = e.user_id
+                            GROUP BY COALESCE(l.wallet, e.user_id)
+                         ) ORDER BY rowid LIMIT 1 OFFSET ?",
                         vec![pick.into()],
                     )?
                     .to_array::<EntryRow>()?;

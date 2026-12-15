@@ -31,7 +31,7 @@ export function Store({ login, signedIn }: { login: string; signedIn: boolean })
       <div className="flex flex-col gap-6">
         <div className="max-w-2xl">
           <p className="text-base leading-7 text-muted-foreground">
-            Earn {pts} by watching and chatting while {data.channel} is live. Type <code className="font-mono text-foreground">!{pts.replace(/ /g, '')}</code> in chat to see yours.
+            Use any account you’ve linked to Moomu to redeem {pts} in {data.channel}’s chat. Type <code className="font-mono text-foreground">!{pts.replace(/ /g, '')}</code> in chat to check your balance.
           </p>
         </div>
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">

@@ -1,4 +1,4 @@
-//! Points games in chat: !gamble, !roulette, !slots, !blackjack and !duel.
+//! Points games in chat: !gamble, !roulette and !duel.
 //!
 //! Everything here is pure: the Durable Object passes in the random numbers
 //! and the viewer's balance, and gets back the change in points and the line
@@ -9,29 +9,19 @@ use serde::{Deserialize, Serialize};
 use crate::bot::UserLevel;
 use crate::loyalty::grouped;
 
+pub mod arcade;
+
 /// The most a single bet may be, whatever the settings say.
 pub const MAX_BET: i64 = 10_000_000;
-/// How long a blackjack hand or a duel challenge waits for an answer.
-pub const ANSWER_MS: i64 = 120_000;
 /// The chat words the games answer to.
-pub const TRIGGERS: [&str; 10] = [
-    "gamble",
-    "roulette",
-    "slots",
-    "blackjack",
-    "bj",
-    "hit",
-    "stand",
-    "duel",
-    "accept",
-    "deny",
-];
+pub const TRIGGERS: [&str; 5] = ["gamble", "roulette", "duel", "accept", "deny"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameSettings {
     pub gamble: bool,
     pub roulette: bool,
+    /// Retained for loading the existing channel’s availability once.
     pub slots: bool,
     pub blackjack: bool,
     pub duel: bool,
@@ -46,18 +36,17 @@ pub struct GameSettings {
     pub rules: GameRules,
     /// What each game pays.
     pub odds: Odds,
-    /// Whether slots and blackjack can be played on the channel's Moomu
-    /// page too. Bets, payouts and who may play are the chat's.
+    /// Master switch for the channel's public Games page.
     pub page: bool,
-    /// Seconds a viewer waits between spins or deals on the page.
+    /// Seconds a viewer waits before starting another round of the same game.
     pub page_cooldown: u32,
+    /// Older channels inherit their existing public game availability and limits.
+    pub arcade: Option<arcade::ArcadeSettings>,
 }
 
-/// The games the channel page offers.
-pub const PAGE_GAMES: [Game; 2] = [Game::Slots, Game::Blackjack];
 /// The fewest seconds between plays on the page, whatever the settings say.
 pub const PAGE_MIN_COOLDOWN: u32 = 1;
-/// The fewest milliseconds between a viewer's hits and stands on the page.
+/// The fewest milliseconds between picks on a Mines board.
 pub const PAGE_MIN_ACTION_MS: i64 = 250;
 
 /// One game's own limits. A missing number falls back to the shared one
@@ -181,6 +170,7 @@ impl Default for GameSettings {
             odds: Odds::default(),
             page: true,
             page_cooldown: 2,
+            arcade: None,
         }
     }
 }
@@ -212,6 +202,7 @@ impl GameSettings {
             }
         }
         self.odds = self.odds.validated();
+        self.arcade = Some(self.arcade());
         self
     }
 
@@ -220,18 +211,7 @@ impl GameSettings {
         match game {
             Game::Gamble => self.gamble,
             Game::Roulette => self.roulette,
-            Game::Slots => self.slots,
-            Game::Blackjack => self.blackjack,
             Game::Duel => self.duel,
-        }
-    }
-
-    /// Whether a game can be played on the channel page: the page is on,
-    /// the game is on, and anyone may play it (the page cannot tell who
-    /// subscribes or moderates).
-    pub fn on_page(&self, game: Game) -> bool {
-        self.page && PAGE_GAMES.contains(&game) && self.on(game) && {
-            self.limits(game).level == UserLevel::Everyone
         }
     }
 
@@ -240,8 +220,6 @@ impl GameSettings {
         let r = match game {
             Game::Gamble => &self.rules.gamble,
             Game::Roulette => &self.rules.roulette,
-            Game::Slots => &self.rules.slots,
-            Game::Blackjack => &self.rules.blackjack,
             Game::Duel => &self.rules.duel,
         };
         let min_bet = r.min_bet.unwrap_or(self.min_bet);
@@ -296,45 +274,46 @@ impl GameSettings {
     }
 }
 
-impl GameSettings {
-    /// Check a bet made on the channel page, as the sentence to show.
-    pub fn page_check(&self, game: Game, bet: i64, balance: i64, name: &str) -> Result<(), String> {
-        let Limits {
-            min_bet, max_bet, ..
-        } = self.limits(game);
-        if bet <= 0 {
-            return Err("Choose how much to bet.".into());
-        }
-        if balance <= 0 {
-            return Err(format!(
-                "You have no {name} on this channel yet. You earn them by watching the streams."
-            ));
-        }
-        if bet > balance {
-            return Err(format!("You only have {} {name}.", grouped(balance)));
-        }
-        if bet < i64::from(min_bet) {
-            return Err(format!(
-                "The smallest bet is {} {name}.",
-                grouped(min_bet.into())
-            ));
-        }
-        if max_bet != 0 && bet > i64::from(max_bet) {
-            return Err(format!(
-                "The largest bet is {} {name}.",
-                grouped(max_bet.into())
-            ));
-        }
-        Ok(())
+/// Check a bet on the public Games page before starting a round.
+pub fn check_page_bet(
+    min_bet: u32,
+    max_bet: u32,
+    bet: i64,
+    balance: i64,
+    name: &str,
+) -> Result<(), String> {
+    if bet <= 0 {
+        return Err("Choose how much to bet.".into());
     }
+    if balance <= 0 {
+        return Err(format!(
+            "You have no {name} on this channel yet. You earn them by watching the streams."
+        ));
+    }
+    if bet > balance {
+        return Err(format!("You only have {} {name}.", grouped(balance)));
+    }
+    if bet < i64::from(min_bet) {
+        return Err(format!(
+            "The smallest bet is {} {name}.",
+            grouped(min_bet.into())
+        ));
+    }
+    let max_bet = if max_bet == 0 {
+        MAX_BET
+    } else {
+        i64::from(max_bet).min(MAX_BET)
+    };
+    if bet > max_bet {
+        return Err(format!("The largest bet is {} {name}.", grouped(max_bet)));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Game {
     Gamble,
     Roulette,
-    Slots,
-    Blackjack,
     Duel,
 }
 
@@ -343,8 +322,6 @@ impl Game {
         Some(match trigger {
             "gamble" => Game::Gamble,
             "roulette" => Game::Roulette,
-            "slots" => Game::Slots,
-            "blackjack" | "bj" | "hit" | "stand" => Game::Blackjack,
             "duel" | "accept" | "deny" => Game::Duel,
             _ => return None,
         })
@@ -354,8 +331,6 @@ impl Game {
         match self {
             Game::Gamble => "gamble",
             Game::Roulette => "roulette",
-            Game::Slots => "slots",
-            Game::Blackjack => "blackjack",
             Game::Duel => "duel",
         }
     }
@@ -496,270 +471,6 @@ pub fn roulette(
             grouped(net.abs())
         ),
     )
-}
-
-pub const SYMBOLS: [&str; 6] = ["🍒", "🍋", "🍇", "🔔", "⭐", "💎"];
-
-/// `!slots`: three reels of six symbols. Three of a kind pays ten times
-/// (twenty for 💎), two of a kind gives back one and a half times the bet.
-pub fn slots(reels: [usize; 3], bet: i64, odds: &Odds, user: &str, name: &str) -> (i64, String) {
-    let [a, b, c] = reels.map(|r| r % SYMBOLS.len());
-    let net = slots_back(reels, bet, odds) - bet;
-    let line = format!("{} {} {}", SYMBOLS[a], SYMBOLS[b], SYMBOLS[c]);
-    let how = if net > 0 {
-        format!("{user} won {} {name}!", grouped(net))
-    } else {
-        format!("{user} lost {} {name}.", grouped(-net))
-    };
-    (net, format!("| {line} | {how}"))
-}
-
-/// The points a spin gives back, the bet included (0 for a loss).
-pub fn slots_back(reels: [usize; 3], bet: i64, odds: &Odds) -> i64 {
-    let [a, b, c] = reels.map(|r| r % SYMBOLS.len());
-    if a == b && b == c {
-        if a == SYMBOLS.len() - 1 {
-            pays(bet, odds.slots_jackpot)
-        } else {
-            pays(bet, odds.slots_triple)
-        }
-    } else if a == b || b == c || a == c {
-        pays(bet, odds.slots_pair)
-    } else {
-        0
-    }
-}
-
-/// What slots pays back on average, as a percent of what is bet: every one
-/// of the 216 spins counted once.
-pub fn slots_payback(odds: &Odds) -> f64 {
-    let n = SYMBOLS.len();
-    let mut back = 0i64;
-    for a in 0..n {
-        for b in 0..n {
-            for c in 0..n {
-                back += slots_back([a, b, c], 10_000, odds);
-            }
-        }
-    }
-    back as f64 / (n * n * n) as f64 / 100.0
-}
-
-/// A blackjack hand waiting for `!hit` or `!stand`. Cards are ranks 1 (ace)
-/// to 13 (king), dealt from an endless shoe.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hand {
-    pub bet: i64,
-    pub player: Vec<u8>,
-    pub dealer: Vec<u8>,
-    pub at: i64,
-}
-
-fn card(r: u8) -> &'static str {
-    [
-        "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K",
-    ][usize::from(r.clamp(1, 13) - 1)]
-}
-
-/// A hand's best total, counting aces as 11 while that does not bust.
-pub fn total(cards: &[u8]) -> u32 {
-    let mut sum: u32 = cards.iter().map(|&r| u32::from(r.min(10))).sum();
-    let aces = cards.iter().filter(|&&r| r == 1).count();
-    for _ in 0..aces {
-        if sum + 10 <= 21 {
-            sum += 10;
-        }
-    }
-    sum
-}
-
-fn show(cards: &[u8]) -> String {
-    format!(
-        "{} ({})",
-        cards.iter().map(|&r| card(r)).collect::<Vec<_>>().join(" "),
-        total(cards)
-    )
-}
-
-fn natural(cards: &[u8]) -> bool {
-    cards.len() == 2 && total(cards) == 21
-}
-
-/// What happened to a blackjack hand.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Play {
-    /// Still going: keep the hand and post the line.
-    Going(Hand, String),
-    /// Over: pay back `back` points (the bet was taken at the start).
-    /// `hand` shows how it ended.
-    Done { back: i64, line: String, hand: Hand },
-}
-
-/// Deal a new hand. The bet is taken before this.
-pub fn deal(
-    bet: i64,
-    now: i64,
-    natural_pays: u32,
-    draw: &mut dyn FnMut() -> u8,
-    user: &str,
-    name: &str,
-) -> Play {
-    let player = vec![draw(), draw()];
-    let dealer = vec![draw(), draw()];
-    let hand = Hand {
-        bet,
-        player,
-        dealer,
-        at: now,
-    };
-    if natural(&hand.player) || natural(&hand.dealer) {
-        return settle(hand, natural_pays, user, name);
-    }
-    let line = format!(
-        "{user}, you have {}. The dealer shows {}. Type !hit or !stand.",
-        show(&hand.player),
-        card(hand.dealer[0])
-    );
-    Play::Going(hand, line)
-}
-
-/// `!hit`: one more card.
-pub fn hit(
-    mut hand: Hand,
-    natural_pays: u32,
-    draw: &mut dyn FnMut() -> u8,
-    user: &str,
-    name: &str,
-) -> Play {
-    hand.player.push(draw());
-    let t = total(&hand.player);
-    if t > 21 {
-        return Play::Done {
-            back: 0,
-            line: format!(
-                "{user} drew {} and busts with {t}. Lost {} {name}.",
-                card(*hand.player.last().unwrap_or(&1)),
-                grouped(hand.bet)
-            ),
-            hand,
-        };
-    }
-    if t == 21 {
-        return stand(hand, natural_pays, draw, user, name);
-    }
-    let line = format!(
-        "{user}, you have {}. The dealer shows {}. Type !hit or !stand.",
-        show(&hand.player),
-        card(hand.dealer[0])
-    );
-    Play::Going(hand, line)
-}
-
-/// `!stand`: the dealer draws to 17, then the hands are compared.
-pub fn stand(
-    mut hand: Hand,
-    natural_pays: u32,
-    draw: &mut dyn FnMut() -> u8,
-    user: &str,
-    name: &str,
-) -> Play {
-    while total(&hand.dealer) < 17 {
-        hand.dealer.push(draw());
-    }
-    settle(hand, natural_pays, user, name)
-}
-
-fn settle(hand: Hand, natural_pays: u32, user: &str, name: &str) -> Play {
-    let (p, d) = (total(&hand.player), total(&hand.dealer));
-    let bet = hand.bet;
-    let (back, how) = if natural(&hand.player) && natural(&hand.dealer) {
-        (bet, "Both have blackjack, a push.".to_string())
-    } else if natural(&hand.player) {
-        let back = pays(bet, natural_pays);
-        let won = back - bet;
-        (
-            back,
-            format!("Blackjack! {user} won {} {name}.", grouped(won)),
-        )
-    } else if natural(&hand.dealer) {
-        (
-            0,
-            format!(
-                "The dealer has blackjack. {user} lost {} {name}.",
-                grouped(bet)
-            ),
-        )
-    } else if d > 21 || p > d {
-        (bet * 2, format!("{user} won {} {name}.", grouped(bet)))
-    } else if p == d {
-        (bet, "A push, the bet comes back.".to_string())
-    } else {
-        (0, format!("{user} lost {} {name}.", grouped(bet)))
-    };
-    let line = format!(
-        "{user} has {}, the dealer has {}. {how}",
-        show(&hand.player),
-        show(&hand.dealer)
-    );
-    Play::Done { back, line, hand }
-}
-
-/// A blackjack hand as the channel page shows it. While the hand is going
-/// the dealer's second card stays hidden.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HandView {
-    pub bet: i64,
-    pub player: Vec<u8>,
-    pub player_total: u32,
-    /// Only the face up card while the hand is going.
-    pub dealer: Vec<u8>,
-    pub dealer_total: u32,
-    /// `None` while going; then `blackjack`, `win`, `push`, `lose` or `bust`.
-    pub outcome: Option<&'static str>,
-    /// Points paid back when the hand ended, the bet included.
-    pub back: i64,
-}
-
-impl HandView {
-    pub fn going(hand: &Hand) -> HandView {
-        let dealer = hand.dealer.iter().take(1).copied().collect::<Vec<_>>();
-        HandView {
-            bet: hand.bet,
-            player_total: total(&hand.player),
-            player: hand.player.clone(),
-            dealer_total: total(&dealer),
-            dealer,
-            outcome: None,
-            back: 0,
-        }
-    }
-
-    pub fn done(hand: &Hand, back: i64) -> HandView {
-        let p = total(&hand.player);
-        let outcome = if back <= 0 {
-            if p > 21 {
-                "bust"
-            } else {
-                "lose"
-            }
-        } else if back == hand.bet {
-            "push"
-        } else if natural(&hand.player) && !natural(&hand.dealer) {
-            "blackjack"
-        } else {
-            "win"
-        };
-        HandView {
-            bet: hand.bet,
-            player: hand.player.clone(),
-            player_total: p,
-            dealer: hand.dealer.clone(),
-            dealer_total: total(&hand.dealer),
-            outcome: Some(outcome),
-            back,
-        }
-    }
 }
 
 /// `!raffle`, as StreamElements runs it: a moderator starts it with an
@@ -971,60 +682,6 @@ mod tests {
     }
 
     #[test]
-    fn slots_pay() {
-        assert_eq!(slots([0, 0, 0], 100, &Odds::default(), "a", "p").0, 900);
-        assert_eq!(slots([5, 5, 5], 100, &Odds::default(), "a", "p").0, 1900);
-        assert_eq!(slots([1, 1, 2], 100, &Odds::default(), "a", "p").0, 50);
-        assert_eq!(slots([0, 1, 2], 100, &Odds::default(), "a", "p").0, -100);
-    }
-
-    fn shoe(cards: &[u8]) -> impl FnMut() -> u8 + '_ {
-        let mut i = 0;
-        move || {
-            let c = cards[i % cards.len()];
-            i += 1;
-            c
-        }
-    }
-
-    #[test]
-    fn blackjack_plays() {
-        assert_eq!(total(&[1, 13]), 21);
-        assert_eq!(total(&[1, 1, 9]), 21);
-        assert_eq!(total(&[10, 6, 1]), 17);
-        // Player A K against dealer 9 7: blackjack pays 3 to 2.
-        let mut d = shoe(&[1, 13, 9, 7]);
-        match deal(100, 0, 250, &mut d, "a", "p") {
-            Play::Done { back, .. } => assert_eq!(back, 250),
-            other => panic!("{other:?}"),
-        }
-        // Player 10 6 against dealer 9 8, hits a 10 and busts.
-        let mut d = shoe(&[10, 6, 9, 8, 10]);
-        let Play::Going(hand, _) = deal(100, 0, 250, &mut d, "a", "p") else {
-            panic!()
-        };
-        assert!(matches!(
-            hit(hand.clone(), 250, &mut d, "a", "p"),
-            Play::Done { back: 0, .. }
-        ));
-        // Standing on 16 against 17 loses; dealer drawing past 21 wins.
-        let mut none = shoe(&[2]);
-        assert!(matches!(
-            stand(hand.clone(), 250, &mut none, "a", "p"),
-            Play::Done { back: 0, .. }
-        ));
-        let soft = Hand {
-            dealer: vec![10, 6],
-            ..hand
-        };
-        let mut ten = shoe(&[10]);
-        assert!(matches!(
-            stand(soft, 250, &mut ten, "a", "p"),
-            Play::Done { back: 200, .. }
-        ));
-    }
-
-    #[test]
     fn custom_odds_and_limits() {
         let odds = Odds {
             gamble_win_at: 90,
@@ -1034,184 +691,22 @@ mod tests {
         assert_eq!(gamble(89, 100, &odds, "a", "p").0, -100);
         assert_eq!(gamble(90, 100, &odds, "a", "p").0, 200);
         let mut s = GameSettings::default();
-        s.rules.slots.min_bet = Some(500);
-        s.rules.slots.cooldown = Some(5);
-        assert!(s.check(Game::Slots, 100, 1000, "a", "p").is_err());
+        s.rules.roulette.min_bet = Some(500);
+        s.rules.roulette.cooldown = Some(5);
+        assert!(s.check(Game::Roulette, 100, 1000, "a", "p").is_err());
         assert!(s.check(Game::Gamble, 100, 1000, "a", "p").is_ok());
-        assert_eq!(s.limits(Game::Slots).cooldown, 5);
+        assert_eq!(s.limits(Game::Roulette).cooldown, 5);
         assert_eq!(s.limits(Game::Gamble).cooldown, 30);
         let old: GameSettings = serde_json::from_str(r#"{"minBet":20,"cooldown":10}"#).unwrap();
         assert_eq!(old.limits(Game::Duel).min_bet, 20);
         assert_eq!(old.odds, Odds::default());
     }
 
-    /// A small seeded random source, so the long runs below repeat.
-    struct Rng(u64);
-    impl Rng {
-        fn below(&mut self, n: u64) -> u64 {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            self.0 % n
+    #[test]
+    fn retired_chat_triggers_are_free() {
+        for name in ["slots", "blackjack", "bj", "hit", "stand"] {
+            assert_eq!(Game::of(name), None);
+            assert!(!TRIGGERS.contains(&name));
         }
-    }
-
-    #[test]
-    fn slots_odds_add_up() {
-        let odds = Odds::default();
-        let (mut triples, mut pairs, mut misses) = (0, 0, 0);
-        for a in 0..6 {
-            for b in 0..6 {
-                for c in 0..6 {
-                    match slots_back([a, b, c], 100, &odds) {
-                        0 => misses += 1,
-                        150 => pairs += 1,
-                        1000 | 2000 => triples += 1,
-                        other => panic!("{other}"),
-                    }
-                    // The chat line and the page agree on every spin.
-                    assert_eq!(
-                        slots([a, b, c], 100, &odds, "a", "p").0,
-                        slots_back([a, b, c], 100, &odds) - 100
-                    );
-                }
-            }
-        }
-        assert_eq!((triples, pairs, misses), (6, 90, 120));
-        // 205 of every 216 come back: about 94.9%, as the dashboard says.
-        let pb = slots_payback(&odds);
-        assert!((pb - 20_500.0 / 216.0).abs() < 1e-9, "{pb}");
-        let dash = (5.0 * 1000.0 + 2000.0 + 90.0 * 150.0) / 216.0;
-        assert!((pb - dash).abs() < 1e-9);
-        // A spin never pays less than nothing, even with a 0x pair.
-        let stingy = Odds {
-            slots_pair: 0,
-            ..Odds::default()
-        };
-        assert_eq!(slots_back([0, 0, 1], 100, &stingy), 0);
-    }
-
-    #[test]
-    fn blackjack_pays_only_what_the_rules_say() {
-        // A million hands with a simple player: hit below 17. Every hand
-        // pays back nothing, the bet, twice it or the blackjack payout, and
-        // the house keeps a small edge.
-        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-        let bet = 100;
-        let (mut put, mut back_sum) = (0i64, 0i64);
-        for _ in 0..1_000_000 {
-            let mut draw = || 1 + rng.below(13) as u8;
-            let mut play = deal(bet, 0, 250, &mut draw, "a", "p");
-            put += bet;
-            loop {
-                match play {
-                    Play::Going(hand, _) => {
-                        assert!(total(&hand.player) < 21);
-                        assert_eq!(HandView::going(&hand).dealer.len(), 1);
-                        play = if total(&hand.player) < 17 {
-                            hit(hand, 250, &mut draw, "a", "p")
-                        } else {
-                            stand(hand, 250, &mut draw, "a", "p")
-                        };
-                    }
-                    Play::Done { back, hand, .. } => {
-                        assert!([0, bet, 2 * bet, 250].contains(&back), "{back}");
-                        let v = HandView::done(&hand, back);
-                        match v.outcome.unwrap() {
-                            "blackjack" => assert_eq!(back, 250),
-                            "win" => assert_eq!(back, 200),
-                            "push" => assert_eq!(back, 100),
-                            "bust" => assert!(v.player_total > 21 && back == 0),
-                            "lose" => assert_eq!(back, 0),
-                            o => panic!("{o}"),
-                        }
-                        back_sum += back;
-                        break;
-                    }
-                }
-            }
-        }
-        let payback = back_sum as f64 * 100.0 / put as f64;
-        assert!((93.0..99.5).contains(&payback), "{payback}");
-    }
-
-    #[test]
-    fn the_page_offers_slots_and_blackjack_only() {
-        let s = GameSettings::default();
-        assert!(s.on_page(Game::Slots) && s.on_page(Game::Blackjack));
-        assert!(!s.on_page(Game::Gamble) && !s.on_page(Game::Duel));
-        let mut subs = GameSettings::default();
-        subs.rules.slots.level = UserLevel::Subscriber;
-        assert!(
-            !subs.on_page(Game::Slots),
-            "the page cannot tell who subscribes"
-        );
-        assert!(subs.on_page(Game::Blackjack));
-        let off = GameSettings {
-            page: false,
-            ..GameSettings::default()
-        };
-        assert!(!off.on_page(Game::Slots));
-        let no_bj = GameSettings {
-            blackjack: false,
-            ..GameSettings::default()
-        };
-        assert!(!no_bj.on_page(Game::Blackjack));
-        let quick = GameSettings {
-            page_cooldown: 0,
-            ..GameSettings::default()
-        }
-        .validated();
-        assert_eq!(quick.page_cooldown, PAGE_MIN_COOLDOWN);
-        // Settings saved before the page existed turn it on.
-        let old: GameSettings = serde_json::from_str(r#"{"minBet":20}"#).unwrap();
-        assert!(old.page);
-        assert_eq!(old.page_cooldown, 2);
-    }
-
-    #[test]
-    fn page_bets_are_checked() {
-        let mut s = GameSettings::default();
-        s.rules.slots.max_bet = Some(500);
-        assert!(s.page_check(Game::Slots, 0, 100, "p").is_err());
-        assert!(s.page_check(Game::Slots, -5, 100, "p").is_err());
-        assert_eq!(
-            s.page_check(Game::Slots, 50, 0, "leaves").unwrap_err(),
-            "You have no leaves on this channel yet. You earn them by watching the streams."
-        );
-        assert_eq!(
-            s.page_check(Game::Slots, 101, 100, "leaves").unwrap_err(),
-            "You only have 100 leaves."
-        );
-        assert_eq!(
-            s.page_check(Game::Slots, 9, 100, "leaves").unwrap_err(),
-            "The smallest bet is 10 leaves."
-        );
-        assert_eq!(
-            s.page_check(Game::Slots, 600, 10_000, "leaves")
-                .unwrap_err(),
-            "The largest bet is 500 leaves."
-        );
-        assert!(s.page_check(Game::Slots, 100, 100, "leaves").is_ok());
-        assert!(s.page_check(Game::Blackjack, 600, 10_000, "leaves").is_ok());
-    }
-
-    #[test]
-    fn the_hole_card_stays_hidden() {
-        let hand = Hand {
-            bet: 50,
-            player: vec![10, 6],
-            dealer: vec![9, 13],
-            at: 0,
-        };
-        let v = HandView::going(&hand);
-        assert_eq!(v.dealer, vec![9]);
-        assert_eq!(v.dealer_total, 9);
-        assert_eq!(v.outcome, None);
-        let json = serde_json::to_string(&v).unwrap();
-        assert!(!json.contains("13"), "{json}");
-        let done = HandView::done(&hand, 0);
-        assert_eq!(done.dealer, vec![9, 13]);
-        assert_eq!(done.outcome, Some("lose"));
     }
 }

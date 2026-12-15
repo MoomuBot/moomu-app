@@ -1,22 +1,20 @@
-//! Slots and blackjack on a channel's Moomu page, played with the
+//! Games on a channel's Moomu page, played with the
 //! channel's loyalty points.
 //!
 //! The browser only asks and shows. Who is playing comes from the Moomu
 //! session (the platform accounts signed in), never from the request body.
-//! The Durable Object draws every reel and card with the platform's secure
-//! random source, checks the bet and changes the balance in one step with no
-//! wait in between, so two quick clicks cannot spend the same points twice
-//! and a balance never goes below zero. A blackjack hand lives only in the
-//! Durable Object, and the dealer's second card never leaves it until the
-//! hand is over.
+//! The Durable Object draws each outcome using the runtime's secure random
+//! source, then changes the balance before yielding. An active board and the
+//! stop of a flight stay private until the round ends.
 //!
 //! The points are free loyalty points with no cash value: nothing here
 //! touches tips or Stripe.
 
-use moomu_core::games::{
-    deal, hit, slots_back, slots_payback, stand, Game, Hand, HandView, Play, ANSWER_MS, MAX_BET,
-    PAGE_MIN_ACTION_MS, SYMBOLS,
+use moomu_core::games::arcade::{
+    boards, multiplier, payout, plinko, plinko_payouts, Board, Flight, MAX_MULTIPLIER, MIN_TARGET,
+    ROLLS,
 };
+use moomu_core::games::{check_page_bet, GameSettings, PAGE_MIN_ACTION_MS};
 use moomu_core::{Actor, Platform};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -24,7 +22,9 @@ use worker::*;
 
 use crate::channel::ChannelDo;
 use crate::loyalty::Viewer;
-use crate::util::random_bytes;
+use crate::util::{random_bytes, random_hex};
+
+mod rounds;
 
 /// The platforms a viewer can hold points under.
 const SEAT_PLATFORMS: [&str; 3] = ["twitch", "kick", "youtube"];
@@ -44,24 +44,48 @@ pub(crate) struct PlayAsk {
     #[serde(default)]
     seats: Vec<Seat>,
     #[serde(default)]
-    platform: Option<String>,
-    #[serde(default)]
     game: Option<String>,
-    #[serde(default)]
-    action: Option<String>,
-    #[serde(default)]
-    bet: Option<i64>,
+    #[serde(flatten)]
+    body: PlayBody,
+}
+
+impl PlayAsk {
+    pub(crate) async fn verify_links(&self, channel: &ChannelDo) -> Result<()> {
+        // For a flight, confirmed session identities can poll or collect
+        // without a second network hop. Recheck connection-only identities.
+        if self.game.as_deref() == Some("crash")
+            && matches!(self.body.action.as_deref(), Some("check" | "collect"))
+        {
+            if let Some(first) = self.seats.first() {
+                if channel
+                    .point_ids(&first.id)?
+                    .iter()
+                    .all(|id| self.seats.iter().any(|s| &s.id == id))
+                {
+                    return Ok(());
+                }
+            }
+        }
+        let ids: Vec<_> = self.seats.iter().map(|s| s.id.clone()).collect();
+        channel.sync_wallets(&ids).await
+    }
+
+    pub fn starts_flight(&self) -> bool {
+        self.game.as_deref() == Some("crash") && self.body.action.as_deref() == Some("start")
+    }
 }
 
 /// The page's own part of a play request.
-#[derive(Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct PlayBody {
-    #[serde(default)]
     platform: Option<String>,
-    #[serde(default)]
     action: Option<String>,
-    #[serde(default)]
     bet: Option<i64>,
+    rows: Option<u8>,
+    target: Option<u32>,
+    mines: Option<u8>,
+    round: Option<String>,
+    tile: Option<u8>,
 }
 
 fn seats_of(s: &crate::auth::Session) -> Vec<Seat> {
@@ -93,7 +117,7 @@ async fn ask_channel(env: &Env, key: &str, ask: &PlayAsk) -> Result<Response> {
 }
 
 /// `GET /v1/public/{login}/games`: what the page offers, and, for someone
-/// signed in, their points and any hand they are playing.
+/// signed in, their points and any rounds they are playing.
 pub(crate) async fn view(req: &Request, env: &Env, key: &str) -> Result<Response> {
     let seats = crate::auth::session(req, env)
         .await?
@@ -106,15 +130,18 @@ pub(crate) async fn view(req: &Request, env: &Env, key: &str) -> Result<Response
         .map(|(_, v)| v.chars().take(10).collect());
     let ask = PlayAsk {
         seats,
-        platform,
+        body: PlayBody {
+            platform,
+            ..Default::default()
+        },
         ..PlayAsk::default()
     };
     ask_channel(env, key, &ask).await
 }
 
-/// `POST /v1/games/{key}/{slots|blackjack}`: one spin, deal, hit or stand.
+/// `POST /v1/games/{key}/{game}`: a new round or a move in an existing one.
 pub(crate) async fn play(mut req: Request, env: &Env, key: &str, game: &str) -> Result<Response> {
-    if !matches!(game, "slots" | "blackjack") {
+    if !matches!(game, "crash" | "mines" | "plinko" | "slide") {
         return Response::error("Not found", 404);
     }
     // A cookie alone must never place a bet: only Moomu's own pages may.
@@ -134,69 +161,56 @@ pub(crate) async fn play(mut req: Request, env: &Env, key: &str, game: &str) -> 
     let Ok(body) = req.json::<PlayBody>().await else {
         return Response::error("That play could not be read", 400);
     };
+    if body.round.as_ref().is_some_and(|s| s.len() > 64)
+        || body.platform.as_ref().is_some_and(|s| s.len() > 10)
+        || body.action.as_ref().is_some_and(|s| s.len() > 10)
+    {
+        return Response::error("That play could not be read", 400);
+    }
     let ask = PlayAsk {
         seats,
-        platform: body.platform.map(|p| p.chars().take(10).collect()),
         game: Some(game.into()),
-        action: body.action.map(|a| a.chars().take(10).collect()),
-        bet: body.bet,
+        body,
     };
     ask_channel(env, key, &ask).await
 }
 
 /// A random number below `n` from the secure source.
 fn below(n: u32) -> Result<u32> {
-    let b = random_bytes::<8>()?;
-    Ok((u64::from_le_bytes(b) % u64::from(n.max(1))) as u32)
-}
-
-/// Fresh random cards for one hit or stand. Nothing about the next card is
-/// stored anywhere before it is drawn.
-fn drawer() -> Result<impl FnMut() -> u8> {
-    let cards: Vec<u8> = (0..24)
-        .map(|_| Ok(1 + below(13)? as u8))
-        .collect::<Result<_>>()?;
-    let mut i = 0;
-    Ok(move || {
-        let c = cards[i % cards.len()];
-        i += 1;
-        c
-    })
+    // Discard the short final interval to avoid modulo bias.
+    let n = u64::from(n);
+    let limit = u64::MAX - (u64::MAX % n);
+    loop {
+        let r = u64::from_le_bytes(random_bytes::<8>()?);
+        if r < limit {
+            return Ok((r % n) as u32);
+        }
+    }
 }
 
 fn refuse(status: u16, message: &str, view: serde_json::Value) -> Result<Response> {
     Ok(Response::from_json(&json!({ "error": message, "view": view }))?.with_status(status))
 }
 
+fn limits(g: &GameSettings, game: &str) -> (bool, u32, u32) {
+    let a = g.arcade();
+    let on = match game {
+        "crash" => a.crash,
+        "slide" => a.slide,
+        "plinko" => a.plinko,
+        "mines" => a.mines,
+        _ => false,
+    };
+    (g.page && on, a.min_bet, a.max_bet)
+}
+
+fn tagged(game: &str, view: impl Serialize) -> serde_json::Value {
+    let mut value = json!(view);
+    value["game"] = json!(game);
+    value
+}
+
 impl ChannelDo {
-    fn hand_key(id: &str) -> String {
-        // The same key chat's !blackjack uses, so a viewer has one hand.
-        format!("bj:{id}")
-    }
-
-    fn open_hand(&self, id: &str) -> Result<Option<Hand>> {
-        Ok(self
-            .config(&Self::hand_key(id))?
-            .and_then(|v| serde_json::from_str(&v).ok()))
-    }
-
-    fn drop_hand(&self, id: &str) -> Result<()> {
-        self.sql.exec(
-            "DELETE FROM config WHERE key = ?",
-            vec![Self::hand_key(id).into()],
-        )?;
-        Ok(())
-    }
-
-    /// End a played hand: drop it and pay what it pays.
-    fn end_hand(&self, who: &Actor, back: i64, now: i64) -> Result<()> {
-        self.drop_hand(&who.id)?;
-        if back > 0 {
-            self.credit(who, back, "Blackjack", now)?;
-        }
-        Ok(())
-    }
-
     /// Milliseconds before `key` may be used again.
     fn page_wait(&self, key: &str, wait_ms: i64, now: i64) -> Result<i64> {
         Ok(self
@@ -204,84 +218,102 @@ impl ChannelDo {
             .map_or(0, |at| (at + wait_ms - now).max(0)))
     }
 
-    /// Which of the person's accounts plays: the one asked for, or the one
-    /// with the most points here.
-    fn seat(&self, ask: &PlayAsk) -> Result<Option<(Seat, Option<Viewer>)>> {
-        let mut found: Vec<(Seat, Option<Viewer>)> = Vec::new();
-        for s in &ask.seats {
-            found.push((s.clone(), self.viewer(&s.id)?));
+    /// A platform hint cannot pick a second balance or bypass a cooldown.
+    /// Keep native IDs for refunds and ledgers. Open rounds take precedence
+    /// over the most recently used identity, even after linking mid-game.
+    fn seat(&self, ask: &PlayAsk, now: i64) -> Result<Option<(Seat, Option<Viewer>)>> {
+        let Some(first) = ask.seats.first() else {
+            return Ok(None);
+        };
+        if ask
+            .body
+            .platform
+            .as_ref()
+            .is_some_and(|p| !ask.seats.iter().any(|s| s.platform == *p))
+        {
+            return Ok(None);
         }
-        if let Some(p) = &ask.platform {
-            return Ok(found.into_iter().find(|(s, _)| &s.platform == p));
+        let ids = self.point_ids(&first.id)?;
+        let mut chosen = first.id.as_str();
+        let mut rank = None;
+        for id in &ids {
+            let open = self.flight(id, now)?.is_some_and(|f| f.outcome.is_none());
+            let board = self.mine_board(id)?.is_some();
+            let last = self.count(
+                "SELECT updated_at AS n FROM points WHERE user_id=?",
+                vec![id.as_str().into()],
+            )?;
+            let priority = (open, board, last);
+            if Some(priority) > rank {
+                chosen = id;
+                rank = Some(priority);
+            }
         }
-        found.sort_by_key(|(_, v)| std::cmp::Reverse(v.as_ref().map_or(-1, |v| v.balance)));
-        Ok(found.into_iter().next())
+        let seat = Seat {
+            platform: Platform::of_user_id(chosen).as_str().into(),
+            id: chosen.into(),
+        };
+        Ok(Some((seat, self.viewer(chosen)?)))
     }
 
     /// Everything the page shows. `seat` is who is playing, if anyone.
     fn page_view(
         &self,
-        ask: &PlayAsk,
         seat: Option<&(Seat, Option<Viewer>)>,
         now: i64,
     ) -> Result<serde_json::Value> {
         let s = self.loyalty_settings()?;
         let g = &s.games;
-        let game = |k: Game| {
-            let l = g.limits(k);
+        let game = |k: &str| {
+            let (on, min_bet, max_bet) = limits(g, k);
             json!({
-                "on": s.enabled && g.on_page(k),
-                "minBet": l.min_bet,
-                "maxBet": l.max_bet,
+                "on": s.enabled && on,
+                "minBet": min_bet,
+                "maxBet": max_bet,
             })
         };
-        let mut seats = Vec::new();
-        for st in &ask.seats {
-            let v = self.viewer(&st.id)?;
-            seats.push(json!({
-                "platform": st.platform,
-                "name": v.as_ref().map(|v| v.name.clone()),
-                "balance": v.map_or(0, |v| v.balance),
-            }));
-        }
+        let mut drop = game("plinko");
+        drop["payouts"] =
+            json!({"8":plinko_payouts(8),"12":plinko_payouts(12),"16":plinko_payouts(16)});
         let me = match seat {
             Some((st, v)) => {
-                let hand = self.open_hand(&st.id)?;
-                let wait = |k: Game| {
+                let ids = self.point_ids(&st.id)?;
+                let platforms: std::collections::BTreeSet<_> = ids
+                    .iter()
+                    .map(|id| Platform::of_user_id(id).as_str())
+                    .collect();
+                let wallet = self.wallet_key(&st.id)?;
+                let wait = |k: &str| {
                     self.page_wait(
-                        &format!("pg:{}:{}", k.key(), st.id),
+                        &format!("pg:{k}:{wallet}"),
                         i64::from(g.page_cooldown) * 1000,
                         now,
                     )
                 };
                 json!({
-                    "platform": st.platform,
-                    "name": v.as_ref().map(|v| v.name.clone()),
+                    "platforms": platforms,
                     "balance": v.as_ref().map_or(0, |v| v.balance),
-                    "hand": hand.as_ref().map(HandView::going),
+                    "mines":self.mine_board(&st.id)?.map(|board|tagged("mines",board.active())),
+                    "crash":self.flight(&st.id,now)?.filter(|f|f.outcome.is_none()).map(|f|tagged("crash",f)),
                     "wait": {
-                        "slots": wait(Game::Slots)?,
-                        "blackjack": wait(Game::Blackjack)?,
+                        "plinko": wait("plinko")?,
+                        "crash": wait("crash")?,
+                        "slide": wait("slide")?,
+                        "mines": wait("mines")?,
+                        "action":self.page_wait(&format!("pg:act:{wallet}"),PAGE_MIN_ACTION_MS,now)?,
                     },
                 })
             }
             None => serde_json::Value::Null,
         };
         Ok(json!({
-            "on": s.enabled && (g.on_page(Game::Slots) || g.on_page(Game::Blackjack)),
+            "on": s.enabled && g.any_page_game(),
             "pointsName": s.name,
             "cooldown": g.page_cooldown,
-            "slots": game(Game::Slots),
-            "blackjack": game(Game::Blackjack),
-            "odds": {
-                "slotsPair": g.odds.slots_pair,
-                "slotsTriple": g.odds.slots_triple,
-                "slotsJackpot": g.odds.slots_jackpot,
-                "slotsPayback": (slots_payback(&g.odds) * 10.0).round() / 10.0,
-                "blackjackNatural": g.odds.blackjack_natural,
-            },
-            "symbols": SYMBOLS.len(),
-            "seats": seats,
+            "crash":game("crash"),
+            "slide":game("slide"),
+            "mines":game("mines"),
+            "plinko":drop,
             "me": me,
         }))
     }
@@ -289,156 +321,206 @@ impl ChannelDo {
     /// Whether the channel page shows its Games tab.
     pub(crate) fn page_games_on(&self) -> Result<bool> {
         let s = self.loyalty_settings()?;
-        Ok(s.enabled && (s.games.on_page(Game::Slots) || s.games.on_page(Game::Blackjack)))
+        Ok(s.enabled && s.games.any_page_game())
     }
 
     /// `POST /play` from the Worker: the page's view, or one play. Nothing
     /// here waits on anything, so each request runs start to end alone.
     pub(crate) fn play_page(&self, ask: PlayAsk, now: i64) -> Result<Response> {
-        let seat = self.seat(&ask)?;
-        if let Some((st, Some(v))) = &seat {
-            // A hand left too long stands where it is, as it does in chat.
-            if let Some(hand) = self.open_hand(&st.id)? {
-                if now - hand.at > ANSWER_MS {
-                    let who = actor(v);
-                    let mut draw = drawer()?;
-                    let pays = self.loyalty_settings()?.games.odds.blackjack_natural;
-                    if let Play::Done { back, .. } = stand(hand, pays, &mut draw, "", "") {
-                        self.end_hand(&who, back, now)?;
-                    }
-                }
-            }
-        }
-        let Some(game) = ask.game.as_deref() else {
-            return Response::from_json(&self.page_view(&ask, seat.as_ref(), now)?);
-        };
+        let mut seat = self.seat(&ask, now)?;
         let s = self.loyalty_settings()?;
         let g = &s.games;
         let name = s.name.as_str();
-        let kind = if game == "slots" {
-            Game::Slots
-        } else {
-            Game::Blackjack
+        let mut flight = None;
+        if let Some((st, Some(v))) = &mut seat {
+            // A closing browser or a late alarm cannot strand a Crash payout.
+            flight = self.flight(&st.id, now)?;
+            if !s.enabled || !limits(g, "mines").0 {
+                if let Some(board) = self.mine_board(&st.id)? {
+                    // A disabled board pays its last safe pick, or returns an unplayed stake.
+                    self.end_board(v, board.bet, board.active().back, now)?;
+                }
+            }
+            // Settlement may have changed the balance used to validate a new bet.
+            if let Some(current) = self.viewer(&st.id)? {
+                v.balance = current.balance;
+            }
+        }
+        let view = || self.page_view(seat.as_ref(), now);
+        let Some(game) = ask.game.as_deref() else {
+            return Response::from_json(&view()?);
         };
-        let view = |seat: Option<&(Seat, Option<Viewer>)>| self.page_view(&ask, seat, now);
-        if !s.enabled || !g.on_page(kind) {
-            return refuse(
-                409,
-                "This game is off on this channel.",
-                view(seat.as_ref())?,
-            );
+        let error = |status, message: &str| refuse(status, message, view()?);
+        let (enabled, min, max) = limits(g, game);
+        if !s.enabled || !enabled {
+            return error(409, "This game is off on this channel.");
         }
         let Some((st, v)) = &seat else {
-            return refuse(403, "Sign in with that account to play.", view(None)?);
+            return error(403, "Sign in with that account to play.");
         };
         let Some(v) = v else {
-            return refuse(
-                409,
-                &format!(
-                    "You have no {name} on this channel yet. You earn them by watching the streams."
-                ),
-                view(seat.as_ref())?,
-            );
+            return error(409, &format!("You have no {name} on this channel yet."));
         };
         let who = actor(v);
-        let action = ask.action.as_deref().unwrap_or("deal");
-        let starts = kind == Game::Slots || action == "deal";
-        // A hand that is going is finished before another is dealt.
-        if kind == Game::Blackjack && action == "deal" {
-            if let Some(hand) = self.open_hand(&st.id)? {
-                return Ok(Response::from_json(&json!({
-                    "error": "Finish the hand you are playing first.",
-                    "view": view(seat.as_ref())?,
-                    "hand": HandView::going(&hand),
-                }))?
-                .with_status(409));
+        let body = &ask.body;
+        let action = body.action.as_deref().unwrap_or("play");
+        let starts = match (game, action) {
+            ("mines", "pick" | "collect") | ("crash", "collect" | "check") => false,
+            ("crash", "start" | "play")
+            | ("mines", "start")
+            | ("slide", "play" | "spin" | "slide")
+            | ("plinko", "play" | "drop") => true,
+            _ => return error(400, "That move is not available in this game."),
+        };
+        if starts {
+            match game {
+                "mines" if self.mine_board(&st.id)?.is_some() => {
+                    return error(409, "Finish your current board first.")
+                }
+                "crash" if flight.as_ref().is_some_and(|f| f.outcome.is_none()) => {
+                    return error(409, "Finish your current flight first.")
+                }
+                _ => {}
             }
         }
-        // How often one viewer may play: the streamer's wait between spins
-        // and deals, and a short floor between hits and stands.
-        let (limit_key, limit_ms) = if starts {
-            (
-                format!("pg:{}:{}", kind.key(), st.id),
+        // A poll or time-sensitive collection may not be delayed by a move
+        // in a different game. A round can still settle just once.
+        let mut limit = if starts {
+            Some((
+                format!("pg:{game}:{}", self.wallet_key(&st.id)?),
                 i64::from(g.page_cooldown) * 1000,
-            )
+            ))
+        } else if game == "crash" {
+            None
         } else {
-            (format!("pg:act:{}", st.id), PAGE_MIN_ACTION_MS)
+            Some((
+                format!("pg:act:{}", self.wallet_key(&st.id)?),
+                PAGE_MIN_ACTION_MS,
+            ))
         };
-        let left = self.page_wait(&limit_key, limit_ms, now)?;
-        if left > 0 {
-            let secs = (left + 999) / 1000;
-            return refuse(
-                429,
-                &format!(
-                    "Wait {secs} second{} before playing again.",
-                    if secs == 1 { "" } else { "s" }
-                ),
-                view(seat.as_ref())?,
-            );
+        if let Some((key, ms)) = &limit {
+            let left = self.page_wait(key, *ms, now)?;
+            if left > 0 {
+                let secs = (left + 999) / 1000;
+                return error(
+                    429,
+                    &format!(
+                        "Wait {secs} second{} before playing again.",
+                        if secs == 1 { "" } else { "s" }
+                    ),
+                );
+            }
         }
-        let bet = ask.bet.unwrap_or(0).clamp(0, MAX_BET);
-        let pays = g.odds.blackjack_natural;
-        let result = match (kind, action) {
-            (Game::Slots, _) => {
-                if let Err(m) = g.page_check(kind, bet, v.balance, name) {
-                    return refuse(400, &m, view(seat.as_ref())?);
-                }
-                let n = SYMBOLS.len() as u32;
-                let reels = [below(n)?, below(n)?, below(n)?].map(|r| r as usize);
-                let back = slots_back(reels, bet, &g.odds);
-                self.mark_used(&limit_key, now)?;
-                self.credit(&who, back - bet, "Slots", now)?;
-                json!({ "game": "slots", "reels": reels, "bet": bet, "back": back })
+        let bet = body.bet.unwrap_or(0);
+        if starts {
+            if let Err(m) = check_page_bet(min, max, bet, v.balance, name) {
+                return error(400, &m);
             }
-            (_, "deal") => {
-                if let Err(m) = g.page_check(kind, bet, v.balance, name) {
-                    return refuse(400, &m, view(seat.as_ref())?);
-                }
-                self.mark_used(&limit_key, now)?;
-                self.credit(&who, -bet, "Blackjack bet", now)?;
-                let mut draw = drawer()?;
-                self.hand_result(&who, deal(bet, now, pays, &mut draw, "", ""), now)?
-            }
-            (_, "hit" | "stand") => {
-                let Some(hand) = self.open_hand(&st.id)? else {
-                    return refuse(409, "Deal a new hand first.", view(seat.as_ref())?);
+        }
+        let result = match (game, action) {
+            ("plinko", _) => {
+                let rows = body.rows.unwrap_or_default();
+                let Some((path, slot, multiplier)) =
+                    plinko(rows, u16::from_le_bytes(random_bytes()?))
+                else {
+                    return error(400, "Choose 8, 12 or 16 rows.");
                 };
-                self.mark_used(&limit_key, now)?;
-                let mut draw = drawer()?;
-                let play = if action == "hit" {
-                    hit(hand, pays, &mut draw, "", "")
+                let back = payout(bet, multiplier);
+                self.credit(&who, back - bet, "Plinko", now)?;
+                json!({"game":game,"bet":bet,"rows":rows,"path":path,"slot":slot,"multiplier":multiplier,"back":back})
+            }
+            ("crash", "check" | "collect") => {
+                let Some(mut f) = flight.filter(|f| Some(&f.round) == body.round.as_ref()) else {
+                    return error(409, "That flight is no longer available.");
+                };
+                if action == "collect" {
+                    if f.elapsed < 0 {
+                        return error(400, "Wait for takeoff to collect.");
+                    }
+                    self.collect_flight(&st.id, &mut f, now)?;
+                }
+                tagged(game, f)
+            }
+            ("crash" | "slide", _) => {
+                let Some(target) = body
+                    .target
+                    .filter(|t| (MIN_TARGET..=MAX_MULTIPLIER).contains(t))
+                else {
+                    return error(400, "Choose a target from 1.10× to 100×.");
+                };
+                let stop = multiplier(below(ROLLS)?);
+                if ask.starts_flight() {
+                    let flight = Flight::new(random_hex(16)?, bet, target, now, stop);
+                    self.start_flight(&st.id, &flight)?;
+                    self.credit(&who, -bet, "Crash bet", now)?;
+                    tagged(game, flight.view(now))
                 } else {
-                    stand(hand, pays, &mut draw, "", "")
+                    let back = if stop >= target {
+                        payout(bet, target)
+                    } else {
+                        0
+                    };
+                    self.credit(
+                        &who,
+                        back - bet,
+                        if game == "crash" { "Crash" } else { "Slide" },
+                        now,
+                    )?;
+                    json!({"game":game,"bet":bet,"target":target,"multiplier":stop,"back":back})
+                }
+            }
+            ("mines", "start") => {
+                let count = body.mines.unwrap_or_default();
+                let Some(total) = boards(count) else {
+                    return error(400, "Choose between 1 and 10 mines.");
                 };
-                self.hand_result(&who, play, now)?
+                let Some(board) = Board::new(random_hex(16)?, bet, count, below(total)?) else {
+                    return error(400, "Choose between 1 and 10 mines.");
+                };
+                self.keep_board(&st.id, &board)?;
+                self.credit(&who, -bet, "Mines bet", now)?;
+                tagged(game, board.active())
             }
-            _ => {
-                return refuse(
-                    400,
-                    "That move is not part of blackjack.",
-                    view(seat.as_ref())?,
-                )
+            ("mines", _) => {
+                let Some(mut board) = self
+                    .mine_board(&st.id)?
+                    .filter(|b| Some(&b.round) == body.round.as_ref())
+                else {
+                    return error(409, "That board is no longer active.");
+                };
+                let move_result = if action == "collect" {
+                    let Some(result) = board.collect() else {
+                        return error(400, "Find a gem before collecting.");
+                    };
+                    result
+                } else {
+                    let Some(tile) = body.tile.filter(|t| *t < 25) else {
+                        return error(400, "Choose a tile on this board.");
+                    };
+                    let Some(result) = board.pick(tile) else {
+                        return error(409, "You already picked that tile.");
+                    };
+                    result
+                };
+                if move_result.outcome.is_some() {
+                    // A second collection must see the closed board, not a
+                    // temporary cooldown that suggests it can try again.
+                    limit = None;
+                    self.end_board(v, move_result.bet, move_result.back, now)?;
+                    tagged(game, move_result)
+                } else {
+                    let response = tagged(game, move_result);
+                    self.keep_board(&st.id, &board)?;
+                    response
+                }
             }
+            _ => return error(400, "Unknown game."),
         };
-        let seat = self.seat(&PlayAsk {
-            seats: vec![st.clone()],
-            ..PlayAsk::default()
-        })?;
-        Response::from_json(&json!({ "result": result, "view": view(seat.as_ref())? }))
-    }
-
-    /// Keep a hand that is going, or settle one that ended.
-    fn hand_result(&self, who: &Actor, play: Play, now: i64) -> Result<serde_json::Value> {
-        Ok(match play {
-            Play::Going(hand, _) => {
-                self.set_config(&Self::hand_key(&who.id), &serde_json::to_string(&hand)?)?;
-                json!({ "game": "blackjack", "hand": HandView::going(&hand) })
-            }
-            Play::Done { back, hand, .. } => {
-                self.end_hand(who, back, now)?;
-                json!({ "game": "blackjack", "hand": HandView::done(&hand, back) })
-            }
-        })
+        if let Some((key, _)) = limit {
+            self.mark_used(&key, now)?;
+        }
+        let seat = (st.clone(), self.viewer(&st.id)?);
+        Response::from_json(&json!({ "result": result, "view": self.page_view(Some(&seat),now)? }))
     }
 }
 

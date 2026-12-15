@@ -31,6 +31,8 @@ dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:non
 .studio-screen:fullscreen { background:#090a10 }
 .studio-screen:fullscreen>div { max-width:calc(100dvh * 16/9); border-radius:0 }
 .studio-toolbar { display:flex; flex-direction:column; gap:16px; margin:0 auto auto; width:100%; max-width:calc((100dvh - 280px) * 16/9) }
+.preview-controls button[aria-label="Preview event"] { height:auto }
+.preview-controls button[aria-label="Preview event"] .truncate { white-space:normal; line-height:1.25; overflow-wrap:anywhere }
 .studio-body>aside { border-left:1px solid var(--line); padding:0 22px 32px; gap:20px; scrollbar-width:thin }
 .studio-body .page-tabs { position:sticky; z-index:3; top:0; padding-top:10px; background:var(--card) }
 .studio-body .page-tabs [role=tablist] { display:flex; justify-content:space-between }

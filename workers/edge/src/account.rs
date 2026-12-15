@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS platform_links (
     channel          TEXT NOT NULL,
     PRIMARY KEY (platform, platform_user_id)
 );
+CREATE INDEX IF NOT EXISTS points_connections ON platform_links(channel);
 CREATE TABLE IF NOT EXISTS handles (
     login   TEXT PRIMARY KEY,
     channel TEXT NOT NULL,
@@ -1030,6 +1031,7 @@ impl DurableObject for DirectoryDo {
                 .await;
         }
         match req.path().as_str() {
+            "/points/links" => crate::wallets::directory(&self.sql, req.json().await?),
             "/resolve" => self.resolve(req.json().await?),
             "/lookup" => {
                 let r: Lookup = req.json().await?;

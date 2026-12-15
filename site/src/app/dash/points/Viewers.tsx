@@ -62,6 +62,9 @@ export function Viewers({ name }: { name: string }) {
           {list ? `${num(total)} ${total === 1 ? 'viewer' : 'viewers'}${searching ? ' found' : ''}` : ''}
         </span>
       </div>
+      <p className="text-sm leading-6 text-muted-foreground">
+        Linked accounts count as one viewer. Filtering by platform shows the name they use there and their full balance on this channel.
+      </p>
       {list === null && <p className="py-8 text-sm text-muted-foreground">Loading</p>}
       {list?.length === 0 && (
         <p className="rounded-3xl bg-card p-6 text-sm leading-6 text-muted-foreground">
@@ -140,11 +143,11 @@ function ViewerPanel({ viewer, name, onClose, onSaved }: { viewer: PointsViewer;
     <Panel open title={<span className="flex items-center gap-2"><Mark brand={viewer.platform} chip className="size-6" title={BRANDS[viewer.platform].name} />{viewer.name}</span>} onClose={onClose}>
       <dl className="grid grid-cols-2 gap-4">
         <div className="rounded-2xl bg-card p-4">
-          <dt className="text-sm text-muted-foreground">Has</dt>
+          <dt className="text-sm text-muted-foreground">Channel balance</dt>
           <dd className="text-2xl font-bold tabular-nums">{num(viewer.balance)}</dd>
         </div>
         <div className="rounded-2xl bg-card p-4">
-          <dt className="text-sm text-muted-foreground">Earned in all</dt>
+          <dt className="text-sm text-muted-foreground">Total earned</dt>
           <dd className="text-2xl font-bold tabular-nums">{num(viewer.earned)}</dd>
         </div>
       </dl>

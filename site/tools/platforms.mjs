@@ -28,7 +28,10 @@ try {
     const path = url.pathname;
     if (path === '/overlay-frame') return route.fulfill({ path: 'workers/edge/overlay/frame.html' });
     if (path.startsWith('/v1/')) {
-      let json = structuredClone(answer(path + url.search));
+      let json = structuredClone(answer(path.replace('/public/@maplestream/', '/public/maplestream/') + url.search));
+      if (path === '/v1/me') {
+        json.channels[0].profile = { handle: 'maplestream', name: 'Maple', about: '', revision: 1, renameAt: 0 };
+      }
       if (path.includes('/discord/')) {
         const base = path.slice(0, path.indexOf('/discord/') + 8);
         json = structuredClone(answer(base));
@@ -65,6 +68,7 @@ try {
         if (scenario === 'multi') json.platforms = json.platforms.map(p => ({ ...p, live: true }));
         if (scenario === 'single') json.platforms = json.platforms.filter(p => p.platform === 'kick').map(p => ({ ...p, live: true }));
       }
+      if (path.endsWith('/bot')) json.activeChats = [platform];
       if (path.endsWith('/platforms')) {
         for (const p of json) {
           p.home = p.enabled = p.platform === platform;
@@ -95,6 +99,32 @@ try {
     assert.deepEqual(errors, []);
     return page.locator('main').innerText();
   };
+  // Exercise the real StreamElements bridge before subscribing to dashboard updates.
+  await page.goto(origin + '/overlay-frame');
+  await page.evaluate(() => {
+    const events = [
+      { kind: 'redemption', platform: 'kick' },
+      { kind: 'redemption', platform: 'twitch' },
+      { kind: 'subscriber', platform: 'youtube' },
+      { kind: 'chat', platform: 'kick' },
+      { kind: 'chat', platform: 'youtube' },
+      { kind: 'chat' },
+      { kind: 'follow' },
+    ];
+    window.captured = [];
+    window.addEventListener('onEventReceived', ({detail: {listener, event}}) => {
+      window.captured.push([listener, event.provider ?? event.service, event.type]);
+    });
+    window.postMessage({ moomu: true, type: 'load', preview: true, html: '', css: '', fields: '{}', values: {} }, '*');
+    for (const event of events) window.postMessage({ moomu: true, type: 'event', event }, '*');
+  });
+  await page.waitForFunction(() => window.captured.length === 7);
+  const received = await page.evaluate(() => window.captured);
+  assert.deepEqual(received.map(([listener, provider]) => [listener, provider]), [
+    ['event', 'kick'], ['event', 'twitch'], ['sponsor-latest', 'youtube'],
+    ['message', 'kick'], ['message', 'youtube'], ['message', 'moomu'], ['follower-latest', 'moomu'],
+  ]);
+  assert.deepEqual(received.slice(0, 2).map(e => e[2]), ['channelPointsRedemption', 'channelPointsRedemption']);
   for (platform of ['kick', 'youtube', 'twitch']) {
     checks = 0;
     assert.doesNotMatch(await visit('/app/settings'), /Twitch events|event subscriptions/i);
@@ -106,6 +136,8 @@ try {
     assert.equal(announcements.includes('Follow'), platform !== 'youtube');
     assert.equal(announcements.includes('Bits'), platform === 'twitch');
     assert.match(announcements, /sub|membership/i);
+    const marks = await page.locator('nav[aria-label="Moments"] svg title').allTextContents();
+    assert.deepEqual([...new Set(marks.map(name => name.toLowerCase()))], [platform]);
     // The signed-in account has a Twitch identity even for a different channel.
     const commands = await visit('/app/commands');
     assert.equal(commands.includes('Allow on Twitch'), platform === 'twitch');
@@ -116,6 +148,18 @@ try {
     console.log(platform, 'passed');
   }
   platform = 'twitch';
+  assert.match(await visit('/maplestream/leaderboard'), /linked accounts share one balance/i);
+  await page.getByRole('link', { name: 'Link my accounts' }).click();
+  await page.waitForURL('**/app/platforms?from=points');
+  await page.getByRole('button', { name: 'Link YouTube', exact: true }).waitFor();
+  // A moderator’s last dashboard may belong to someone else.
+  await visit('/app/platforms?from=points&channel=demo2');
+  assert.equal(await page.getByRole('button', { name: 'Link YouTube', exact: true }).count(), 0);
+  await page.getByRole('link', { name: 'Open my connections' }).click();
+  await page.getByRole('button', { name: 'Link Kick', exact: true }).waitFor();
+  assert.doesNotMatch(await visit('/app/points?tab=earning'), /separate balances/i);
+  assert.match(await visit('/app/points?tab=viewers'), /Filtering by platform/);
+  console.log('Shared per-channel points and viewer connection links passed');
   await visit('/app');
   const streamGroup = page.getByRole('button', { name: 'Stream', exact: true });
   await streamGroup.click();
@@ -137,6 +181,21 @@ try {
   await page.getByRole('button', { name: /New followers/ }).click();
   await page.getByRole('heading', { name: 'New followers per day' }).waitFor();
   await visit('/app/alerts');
+  const chooseEvent = async name => {
+    await page.getByLabel('Preview event').click();
+    await page.getByText(name, { exact: true }).last().click();
+  };
+  const providerPicker = page.getByRole('group', { name: 'Preview platform' });
+  assert.equal(await providerPicker.getByRole('button').count(), 2); // Follow
+  await chooseEvent('Bits, Kicks and Jewels');
+  const design = page.frameLocator('.design-preview iframe');
+  for (const [name, unit] of [['YouTube', /jewels/i], ['Kick', /kicks/i], ['Twitch', /bits/i]]) {
+    await providerPicker.getByRole('button', { name: 'Preview ' + name }).click();
+    await design.getByText(unit).first().waitFor();
+  }
+  await chooseEvent('Raids');
+  assert.equal(await providerPicker.count(), 0);
+  assert.equal(streamTests.length, 0);
   await page.getByRole('button', { name: 'Cycle samples' }).click();
   await page.getByRole('button', { name: 'Stop cycle' }).click();
   await page.getByText('Setup instructions').click();
@@ -276,7 +335,7 @@ try {
   }
   await page.getByRole('combobox', { name: 'Moving from' }).selectOption('nightbot');
   await page.getByRole('link', { name: 'Review import options' }).click();
-  await page.getByRole('radio', { name: /Nightbot/, checked: true }).waitFor();
+  await page.getByLabel('Import from').filter({ hasText: 'Nightbot' }).waitFor();
   console.log('Landing page mobile navigation, tour and import handoff passed');
   await visit('/');
   await page.getByRole('button', { name: 'Moomu Control', exact: true }).click();

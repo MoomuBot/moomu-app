@@ -74,6 +74,10 @@ jobs:
           node tools/migration.mjs
       - name: Verify desktop sign-in, sync and session revocation
         run: node tools/desktop-sessions.mjs
+      - name: Verify viewer games and retirement of old hands
+        run: node tools/arcade.mjs
+      - name: Verify shared loyalty balances across linked chats
+        run: node tools/loyalty-links.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

@@ -1,5 +1,6 @@
 // What an alert or overlay is, as the server stores it (workers/edge/src/overlays.rs),
 // and the small rules the Alerts and Overlays pages share.
+import type { Platform } from '@/app/api';
 import { isAlert } from './selection';
 import spotHtml from '@widgets/moomu-spotlight.html?raw';
 import spotCss from '@widgets/moomu-spotlight.css?raw';
@@ -154,27 +155,41 @@ export function readFields(text: string): { fields: Record<string, Field>; error
 /** Every event kind an alert can play, with the words the designs use for each. */
 export const EVENTS: { kind: Kind; name: string; unit?: string; words?: string; said: string; message?: boolean }[] = [
   { kind: 'follow', name: 'Follows', words: 'textFollow', said: 'just followed' },
-  { kind: 'subscriber', name: 'Subs', words: 'textSub', said: 'subscribed', message: true },
-  { kind: 'communityGift', name: 'Gifted subs', unit: 'subs', words: 'textGift', said: 'gifted' },
+  { kind: 'subscriber', name: 'Subs & memberships', words: 'textSub', said: 'subscribed', message: true },
+  { kind: 'communityGift', name: 'Gifted subs & memberships', unit: 'subs', words: 'textGift', said: 'gifted' },
   { kind: 'cheer', name: 'Bits, Kicks and Jewels', unit: 'units', words: 'textCheer', said: 'cheered', message: true },
   { kind: 'raid', name: 'Raids', unit: 'viewers', words: 'textRaid', said: 'is raiding' },
-  { kind: 'tip', name: 'Tips', unit: '', words: 'textTip', said: 'sent a tip', message: true },
+  { kind: 'tip', name: 'Tips & Super Chats', unit: '', words: 'textTip', said: 'sent a tip', message: true },
   { kind: 'charity', name: 'Charity', unit: '', words: 'textCharity', said: 'donated to charity', message: true },
   { kind: 'hypeTrain', name: 'Hype trains', words: 'textHype', said: 'Level {amount} and climbing' },
 ];
+
+/** Local previews can try unlinked platforms too. Only offer real event sources. */
+export type PreviewSource = Platform | 'stripe';
+const ALL: PreviewSource[] = ['kick', 'twitch', 'youtube'];
+const SOURCES: Partial<Record<Kind, PreviewSource[]>> = {
+  follow: ['kick', 'twitch'], redemption: ['kick', 'twitch'],
+  giftedSub: ['twitch', 'youtube'], tip: ['stripe', 'youtube'],
+  raid: ['twitch'], charity: ['twitch'], hypeTrain: ['twitch'],
+};
+export const previewSources = (kind: string) => SOURCES[kind as Kind] ?? ALL;
+export function previewSource(kind: string, preferred?: string): PreviewSource {
+  const sources = previewSources(kind);
+  return sources.find(source => source === preferred) ?? sources[0];
+}
 
 /** Made-up people for previews and test alerts. */
 const person = (name: string, id: string) => ({ id, login: name.toLowerCase(), displayName: name });
 let sampleSeq = 2_000_000;
 
-export function sample(kind: string): Record<string, unknown> {
-  const base = { seq: ++sampleSeq, receivedAt: Date.now(), kind, platform: 'moomu' };
+export function sample(kind: string, source?: PreviewSource): Record<string, unknown> {
+  const base = { seq: ++sampleSeq, receivedAt: Date.now(), kind, platform: source ?? 'moomu' };
   switch (kind) {
     case 'follow': return { ...base, actor: person('Pebble', '1') };
     case 'subscriber': return { ...base, actor: person('Saffron', '2'), amount: 4, message: 'four months, still here' };
     case 'giftedSub': return { ...base, actor: person('Saffron', '2'), sender: 'Gusto', amount: 1 };
     case 'communityGift': return { ...base, actor: person('Gusto', '3'), amount: 10 };
-    case 'cheer': return { ...base, actor: person('Fig', '4'), amount: 1000, message: 'that save was ridiculous' };
+    case 'cheer': return { ...base, actor: person('Fig', '4'), amount: 1000, currency: source === 'kick' ? 'kicks' : source === 'youtube' ? 'jewels' : undefined, message: 'that save was ridiculous' };
     case 'raid': return { ...base, actor: person('Comet', '5'), amount: 64 };
     case 'tip': return { ...base, actor: person('Marlo', '6'), amount: 15, currency: 'USD', message: 'snacks are on me' };
     case 'redemption': return { ...base, actor: person('Juno', '7'), redemption: 'Stretch break' };
@@ -189,7 +204,7 @@ export function sample(kind: string): Record<string, unknown> {
 }
 
 /** What the alert shows for each sample, the way the server words a real one. */
-export const SAMPLE_VIEW: Record<string, { label: string; name: string; detail: string }> = {
+const SAMPLE_VIEW: Record<string, { label: string; name: string; detail: string }> = {
   follow: { label: 'New follower', name: 'Pebble', detail: '' },
   subscriber: { label: 'New subscriber', name: 'Saffron', detail: '4 months' },
   communityGift: { label: 'Gifted subs', name: 'Gusto', detail: 'gave 10 subs' },
@@ -200,10 +215,22 @@ export const SAMPLE_VIEW: Record<string, { label: string; name: string; detail: 
   hypeTrain: { label: 'Hype train', name: 'Hype train', detail: 'Level 3' },
 };
 
+export function sampleView(kind: string, source?: PreviewSource) {
+  const view = SAMPLE_VIEW[kind];
+  if (source === 'youtube') {
+    if (kind === 'subscriber') return { ...view, label: 'Member milestone' };
+    if (kind === 'communityGift') return { ...view, label: 'Gifted memberships', detail: 'gave 10 memberships' };
+    if (kind === 'tip') return { ...view, label: 'Super Chat' };
+    if (kind === 'cheer') return { ...view, label: 'Jewels', detail: '1,000 Jewels' };
+  }
+  if (source === 'kick' && kind === 'cheer') return { ...view, label: 'KICKs', detail: '1,000 KICKs' };
+  return view;
+}
+
 /** Data a preview starts with, so widgets that list recent events aren't empty. */
 export const SAMPLE_DATA = {
-  recent: ['raid', 'cheer', 'subscriber', 'follow'].map(sample),
-  latest: ['follow', 'subscriber', 'communityGift', 'cheer', 'raid'].map(sample),
+  recent: ['raid', 'cheer', 'subscriber', 'follow'].map(kind => sample(kind)),
+  latest: ['follow', 'subscriber', 'communityGift', 'cheer', 'raid'].map(kind => sample(kind)),
   top: [{ kind: 'cheer', name: 'Fig', amount: 1000 }],
   chat: [sample('chat')],
   goal: null,

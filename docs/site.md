@@ -205,7 +205,11 @@ Off until the streamer picks a preset. Each chat line is checked in the channel'
 
 Off until the streamer turns it on. Viewers earn points, named whatever the streamer likes (leaves, acorns), and check them in chat.
 
-* **Earning.** Every 5 minutes while live, each viewer in chat earns the watch amount (10 by default), and those who chatted in that time earn the chat amount on top (5). A follow pays once per viewer (50), a sub or resub pays the subscriber (250), each gifted sub pays the gifter (100), and every 100 bits pay 50. Each amount can be set from 0 to 100,000. The streamer and the bot never earn, and a line removed by moderation earns nothing.
+Each viewer has one Moomu balance per channel. Link Twitch, Kick and YouTube through [Connections](/app/platforms?from=points). Moomu adds together unspent points held by verified identities, even when names differ. Matching names or numbers alone never combine viewers. Spending draws from the acting identity first, then other linked balances. Linking again cannot duplicate a balance. Points earned on another creator’s channel and native platform rewards stay separate.
+
+Watching or chatting on multiple services in one payment period earns one watch payment and at most one chat bonus. The leaderboard counts each linked viewer once. Searching by a linked name or filtering by platform shows the same combined total.
+
+* **Earning.** Every 5 minutes while live, each viewer in chat earns the watch amount (10 by default), and those who chatted in that time earn the chat amount on top (5). A follow pays once per platform identity (50), a sub or resub pays the subscriber (250), each gifted sub pays the gifter (100), and every 100 bits pay 50. Each amount can be set from 0 to 100,000. The streamer and the bot never earn, and a line removed by moderation earns nothing.
 * **Who is watching.** Twitch only shows viewers who do not chat through its chatter list, which needs `moderator:read:chatters`. Until the streamer allows it (Allow chat list, kept as its own encrypted grant like moderation), only viewers who chatted are paid. The list is read up to 5,000 viewers.
 * **Chat commands**, answered while the chat bot is on: `!points` (or the points' own name) shows a balance and rank, with `@name` for someone else's; `!top` lists the five with the most; `!give @name 100` passes points to another viewer when the streamer allows it; `!addpoints @name 100` (or `-100`) is for moderators and finds viewers by their Twitch name even before they have earned anything. Viewers wait 5 seconds between checks.
 * **History.** Every change is kept with its reason, such as Followed, Cheered or Gift from Hazel. Watch payments in a row add up into one line. A balance never drops below zero. The dashboard lists every viewer, most first, with search, their history and a way to add or take away points with a reason.
@@ -216,13 +220,20 @@ Off until the streamer turns it on. Viewers earn points, named whatever the stre
 
 ### Games
 
-Once points are on, viewers can bet them in chat. Every game starts on, and each has its own switch on the Loyalty page, with a smallest bet, a largest bet (0 for no limit) and the seconds a viewer waits between games (30 by default). A bet can be a number, `2k`, `half`, `25%` or `all`.
+Under **Loyalty points → Games**, creators can enable the channel Games page, choose its games, set the bet range and control the wait between rounds. A game uses free channel points and returns whole points. The Worker draws outcomes, tracks active rounds and settles the balance.
 
-- `!gamble 100`: rolls 1 to 100. 56 or more doubles the bet, and 100 pays four times.
-- `!roulette 100 red`: red, black, even, odd, green or a number 0 to 36. A single number pays 35 to 1. Without a pick it bets on red.
-- `!slots 100`: three reels of six symbols. Three of a kind pays 10 times (20 for 💎), two of a kind gives back 1.5 times.
-- `!blackjack 100` (or `!bj`), then `!hit` or `!stand`. The bet is taken at the deal. Blackjack pays 3 to 2 and the dealer stands on 17. A hand left for 2 minutes stands on the viewer's next blackjack command.
-- `!duel @name 100`: the other viewer has 2 minutes to `!accept` or `!deny`. Both need the bet; the winner takes it.
+- **Crash** lets viewers collect mid-flight or set an automatic target. Collection still runs when they close the tab.
+- **Mines** has a five-by-five board with one to ten mines. Viewers can resume an open board. Turning it off settles the last safe amount or returns an untouched stake.
+- **Plinko** drops a ball through eight, twelve or sixteen rows. The landing pocket determines the return.
+- **Slide** pays at the selected target when the center card reaches or exceeds it.
+
+Slots and Blackjack have been retired from the page and chat. Each channel returns any outstanding Blackjack stakes once on startup, without counting them as new earnings.
+
+Chat games have their own switches and limits. A bet can be a number, `2k`, `half`, `25%` or `all`.
+
+- `!gamble 100` rolls from 1 to 100. A roll of at least 56 doubles the bet and 100 pays four times.
+- `!roulette 100 red` bets on red, black, even, odd, green or a number from 0 to 36. A single number pays 35 to 1. The default pick is red.
+- `!duel @name 100` gives another viewer two minutes to `!accept` or `!deny`. Both need the bet and the winner takes it.
 
 A moderator starts a raffle with `!raffle` (the configured maximum amount) or `!raffle 1000`. Viewers enter with `!join` in that same chat. Only that chat receives the halfway reminder and winner announcement. If it becomes unavailable, the draw still awards the winner their points. The Raffle card under Loyalty points → Games controls the duration (30 seconds by default), maximum amount (3,000 by default) and messages. The templates support `{points}`, `{pointsname}`, `{time}` and `{winner}`. Raffles of 20 seconds or longer get a halfway reminder.
 
@@ -235,7 +246,7 @@ Rewards viewers buy with loyalty points. Closed until the streamer opens it, and
 * **Rewards** have a name, a cost (1 to 10,000,000), an optional description, an optional limited stock, a wait per viewer between buys (none up to a week), and optionally a message the viewer must add, such as a song name. A reward can be hidden without deleting it. Names cannot start with a number, since chat reads that as a reward's place in the list.
 * **In chat**, `!store` (or `!rewards`) lists them with their numbers and the public page's link; `!redeem 2` or `!redeem song request` buys one, with the message after it. Moomu answers when the reward is sold out, the viewer must still wait, the message is missing, or the viewer has too few points, and otherwise takes the points and says so.
 * **The queue** on the Store page lists what is waiting, oldest first, with the viewer's message. Done moves it to History (with Undo), and Refund gives the points back and returns a limited reward to the stock.
-* **The public page** at `/s/{channel}` shows rewards and standings for channels with points turned on. Search results distinguish viewers with the same name on different platforms.
+* **The public page** at `/s/@{handle}` shows rewards and standings for channels with points turned on. Search results distinguish viewers with the same name on different platforms.
 
 `GET` and `POST /v1/channels/{key}/loyalty/store` hold the rewards, `GET .../loyalty/redemptions?status=pending|done` is the queue and history, and `POST .../loyalty/redemptions/{id}/done`, `.../reopen` and `.../refund` settle one. `GET /v1/public/{login}` is the public page's data and needs no sign in.
 
