@@ -678,8 +678,12 @@ impl ChannelDo {
         let (Some(text), Some(actor)) = (e.message.as_deref(), e.actor.as_ref()) else {
             return Ok(());
         };
-        let Some(broadcaster) = self.broadcaster_id() else {
-            return Ok(());
+        // Only Twitch needs a Twitch broadcaster id. Other platforms
+        // identify the owner by role and send through their own link.
+        let broadcaster = match self.broadcaster_id() {
+            Some(id) => id,
+            None if e.platform == moomu_core::Platform::Twitch => return Ok(()),
+            None => String::new(),
         };
         let mut from = sender(&self.env, &broadcaster);
         from.platform = e.platform;

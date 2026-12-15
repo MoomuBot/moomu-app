@@ -580,8 +580,12 @@ impl ChannelDo {
                 })
             }
             Platform::Youtube => {
-                let id = self.youtube_state()?.broadcast_id;
-                if id.is_empty() {
+                let state = self.youtube_state()?;
+                let id = state.broadcast_id;
+                if id.is_empty()
+                    || state.daily
+                    || state.limited_until > Date::now().as_millis() as i64
+                {
                     return Ok(None);
                 }
                 // One quota unit.

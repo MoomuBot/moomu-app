@@ -4,9 +4,9 @@
 //!   [`SCOPE`] (`youtube.force-ssl`), which covers reading and writing chat.
 //! * YouTube has no webhooks for chat. The channel's Durable Object finds
 //!   the live broadcast (`liveBroadcasts.list`, 1 quota unit) and then
-//!   polls `liveChatMessages.list` (5 units each), waiting at least as long
-//!   as YouTube's `pollingIntervalMillis` says. A Google project gets 10,000
-//!   units a day by default, so [`poll_delay_ms`] keeps polling modest.
+//!   shares a single `liveChatMessages.streamList` or `list` reader (5 units
+//!   per request) between the bot and owner apps. Honor the server's
+//!   `pollingIntervalMillis` across reader changes and reconnects.
 //! * [`parse`] turns one `LiveChatMessage` into Moomu's [`Event`].
 //!
 //! YouTube has no follow (subscribe) or raid events in live chat, and no
@@ -27,6 +27,30 @@ pub const API: &str = "https://youtube.googleapis.com/youtube/v3";
 pub const MIN_POLL_MS: i64 = 15_000;
 /// How often to look for a new broadcast while the streamer is not live.
 pub const OFFLINE_CHECK_MS: i64 = 5 * 60_000;
+
+/// Google replenishes the project's allowance at midnight in California.
+/// Look at the UTC date's midnight in Pacific time and, if it already
+/// passed, tomorrow's. US daylight saving transitions happen at 02:00, so
+/// midnight on each transition Sunday still uses the previous offset.
+pub fn next_quota_reset_ms(now_ms: i64) -> i64 {
+    use chrono::{DateTime, Datelike, NaiveDate, Weekday};
+
+    fn midnight(date: NaiveDate) -> Option<i64> {
+        let start = NaiveDate::from_weekday_of_month_opt(date.year(), 3, Weekday::Sun, 2)?;
+        let end = NaiveDate::from_weekday_of_month_opt(date.year(), 11, Weekday::Sun, 1)?;
+        let hour = if date > start && date <= end { 7 } else { 8 };
+        Some(date.and_hms_opt(hour, 0, 0)?.and_utc().timestamp_millis())
+    }
+
+    DateTime::from_timestamp_millis(now_ms)
+        .and_then(|now| {
+            let today = now.date_naive();
+            midnight(today)
+                .filter(|at| *at > now_ms)
+                .or_else(|| midnight(today.succ_opt()?))
+        })
+        .unwrap_or_else(|| now_ms.saturating_add(86_400_000))
+}
 
 /// The Google page that asks the streamer to let Moomu use their YouTube.
 pub fn authorize_url(client_id: &str, redirect_uri: &str, state: &str, challenge: &str) -> String {
@@ -111,36 +135,49 @@ impl ApiLimit {
     }
 }
 
+/// A REST stream can wrap a terminal error in an array after successful pages.
+fn google_error(body: &Value) -> &Value {
+    body.as_array()
+        .and_then(|items| items.iter().rev().find_map(|page| page.get("error")))
+        .or_else(|| body.get("error"))
+        .unwrap_or(body)
+}
+
 pub fn api_limit(status: u16, body: &Value) -> Option<ApiLimit> {
     if !matches!(status, 403 | 429) {
         return None;
     }
     let reasons = error_reasons(body);
     let has = |names: &[&str]| reasons.iter().any(|r| names.contains(&r.as_str()));
-    let daily_bucket = body["error"]["details"]
+    let mut short_bucket = false;
+    for detail in google_error(body)["details"]
         .as_array()
         .into_iter()
         .flatten()
-        .any(|item| {
-            let metadata = &item["metadata"];
-            metadata["quota_limit"]
-                .as_str()
-                .is_some_and(|s| s.to_ascii_lowercase().contains("perday"))
-                || metadata["quota_unit"]
-                    .as_str()
-                    .is_some_and(|s| s.split('/').any(|u| matches!(u, "d" | "day")))
-        });
-    if daily_bucket
-        || has(&[
-            "quotaExceeded",
-            "dailyLimitExceeded",
-            "dailyLimitExceededUnreg",
-            "QUOTA_EXCEEDED",
-            "DAILY_LIMIT_EXCEEDED",
-        ])
+    {
+        let metadata = &detail["metadata"];
+        let name = metadata["quota_limit"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let unit = metadata["quota_unit"].as_str().unwrap_or_default();
+        if name.contains("perday") || unit.split('/').any(|u| matches!(u, "d" | "day")) {
+            return Some(ApiLimit::Daily);
+        }
+        short_bucket |= ["persecond", "perminute", "perhour"]
+            .iter()
+            .any(|s| name.contains(s))
+            || unit.split('/').any(|u| matches!(u, "s" | "min" | "h"));
+    }
+    if has(&[
+        "dailyLimitExceeded",
+        "dailyLimitExceededUnreg",
+        "DAILY_LIMIT_EXCEEDED",
+    ]) || (!short_bucket && has(&["quotaExceeded", "QUOTA_EXCEEDED"]))
     {
         Some(ApiLimit::Daily)
-    } else if status == 429
+    } else if short_bucket
+        || status == 429
         || has(&[
             "rateLimitExceeded",
             "userRateLimitExceeded",
@@ -159,7 +196,7 @@ pub fn api_limit(status: u16, body: &Value) -> Option<ApiLimit> {
 /// A google.rpc.RetryInfo duration uses fractional seconds, e.g. "2.250s".
 /// Round up to honor even a fractional millisecond of server-directed delay.
 pub fn retry_delay_ms(body: &Value) -> i64 {
-    body["error"]["details"]
+    google_error(body)["details"]
         .as_array()
         .into_iter()
         .flatten()
@@ -180,7 +217,7 @@ pub fn retry_delay_ms(body: &Value) -> i64 {
 /// (`error.errors[].reason`) and new (`error.details[].reason`), then
 /// `error.status`.
 pub fn error_reasons(body: &Value) -> Vec<String> {
-    let e = &body["error"];
+    let e = google_error(body);
     let mut out: Vec<String> = Vec::new();
     if let Some(reason) = e.as_str() {
         out.push(reason.into());
@@ -411,6 +448,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn quota_reset_follows_pacific_midnight_even_on_short_and_long_days() {
+        let ms = |s| {
+            chrono::DateTime::parse_from_rfc3339(s)
+                .unwrap()
+                .timestamp_millis()
+        };
+        for (when, reset) in [
+            ("2026-03-08T07:59:59.999Z", "2026-03-08T08:00:00Z"),
+            ("2026-03-08T08:00:00Z", "2026-03-09T07:00:00Z"),
+            ("2026-07-17T07:00:00Z", "2026-07-18T07:00:00Z"),
+            ("2026-11-01T06:59:59Z", "2026-11-01T07:00:00Z"),
+            ("2026-11-01T07:00:00Z", "2026-11-02T08:00:00Z"),
+            ("2026-12-31T23:00:00Z", "2027-01-01T08:00:00Z"),
+            ("2028-02-28T12:00:00Z", "2028-02-29T08:00:00Z"),
+        ] {
+            assert_eq!(next_quota_reset_ms(ms(when)), ms(reset), "{when}");
+        }
+    }
+
+    #[test]
     fn profile_problems_name_the_cause() {
         let off = json!({ "error": { "code": 403, "message": "YouTube Data API v3 has not been used in project 1 before or it is disabled.",
             "errors": [{ "domain": "usageLimits", "reason": "accessNotConfigured" }], "status": "PERMISSION_DENIED",
@@ -451,6 +508,19 @@ mod tests {
                 "PERMISSION_DENIED"
             ]
         );
+    }
+
+    #[test]
+    fn stream_error_uses_the_quota_period_and_retry_delay() {
+        let pause = json!([{"items":[]}, {"error":{"status":"RESOURCE_EXHAUSTED",
+            "errors":[{"reason":"quotaExceeded"}],
+            "details":[{"metadata":{"quota_unit":"1/{project}/min"}},{"retryDelay":"35.1s"}]}}]);
+        assert_eq!(api_limit(429, &pause), Some(ApiLimit::Rate));
+        assert_eq!(retry_delay_ms(&pause), 35_100);
+        let daily = json!([{"error":{"details":[{"reason":"RATE_LIMIT_EXCEEDED",
+            "metadata":{"quota_limit":"QueriesPerDayPerProject"}}]}}]);
+        assert_eq!(api_limit(429, &daily), Some(ApiLimit::Daily));
+        assert_eq!(error_reasons(&daily), ["RATE_LIMIT_EXCEEDED"]);
     }
 
     #[test]

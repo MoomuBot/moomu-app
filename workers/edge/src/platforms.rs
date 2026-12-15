@@ -8,10 +8,9 @@
 //! * Kick: chat, follows, subs, gifted subs, Kicks, reward redemptions and
 //!   live status arrive as webhooks at `/kick/webhook` (see `lib.rs`). The
 //!   bot answers in Kick chat and moderation deletes, times out and bans.
-//! * YouTube: while the streamer is live, this object reads live chat every
-//!   15 seconds or more (YouTube's own interval when longer), and checks
-//!   whether they went live every 5 minutes. Super Chats, Super Stickers,
-//!   memberships and gifts come with chat. The bot answers there too.
+//! * YouTube: the bot and the owner's desktop apps share one chat reader.
+//!   It streams while Chat is watching and polls when running unattended.
+//!   Super Chats, Super Stickers, memberships and gifts come with chat.
 //! * TikTok: a verified link with profile and follower count. TikTok's API
 //!   has nothing for LIVE.
 //!
@@ -34,8 +33,6 @@ use crate::util::random_hex;
 const TIMEOUT_MS: u32 = 8_000;
 /// A link started this long ago is no longer accepted.
 const LINK_TTL_MS: i64 = 15 * 60_000;
-/// How long to leave YouTube alone after it says the day's quota is spent.
-const QUOTA_PAUSE_MS: i64 = 30 * 60_000;
 const YOUTUBE_DAILY: &str =
     "Moomu has reached its daily YouTube API limit. Try again after midnight Pacific.";
 const YOUTUBE_RATE: &str = "YouTube is temporarily limiting requests. Wait a moment and try again.";
@@ -96,57 +93,150 @@ enum Answer {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct YoutubeState {
     #[serde(default)]
-    live_chat_id: String,
+    pub(crate) live_chat_id: String,
     #[serde(default)]
     pub(crate) broadcast_id: String,
     #[serde(default)]
     pub(crate) title: String,
     #[serde(default)]
-    check_broadcast_at: i64,
+    pub(crate) check_broadcast_at: i64,
     #[serde(default)]
-    retry_chat_at: i64,
+    pub(crate) retry_chat_at: i64,
     /// Empty until the first read of a chat, whose backlog is skipped.
     #[serde(default)]
-    page_token: String,
+    pub(crate) page_token: String,
     /// Unix ms of the next read or live check.
     #[serde(default)]
-    next_at: i64,
+    pub(crate) next_at: i64,
     /// Earliest permitted read for this chat, independent of broadcast checks.
     #[serde(default)]
-    poll_after: i64,
+    pub(crate) poll_after: i64,
     /// Refreshing a link or toggling it back on cannot bypass an API limit.
     #[serde(default)]
-    limited_until: i64,
+    pub(crate) limited_until: i64,
+    #[serde(default)]
+    pub(crate) daily: bool,
     #[serde(default)]
     throttles: u8,
 }
 
 impl YoutubeState {
-    fn due(&self) -> i64 {
+    /// Raw chat is for the owner app. Only public chat can drive shared
+    /// features, and a poll may contain vote counts visible only to its owner.
+    pub(crate) fn public_event(&self, item: &Value, key: &str) -> Option<Event> {
+        let snippet = &item["snippet"];
+        if self.broadcast_id.is_empty()
+            || self.live_chat_id.is_empty()
+            || snippet["type"] == "pollEvent"
+            || snippet.get("pollDetails").is_some()
+            || snippet["liveChatId"]
+                .as_str()
+                .is_some_and(|id| id != self.live_chat_id)
+        {
+            return None;
+        }
+        youtube::parse(item, key)
+    }
+
+    pub(crate) fn due(&self) -> i64 {
         self.next_at.max(self.limited_until)
     }
 
+    /// All Data API calls for this channel use the same Google project.
+    /// A locally blocked call never increments backoff or extends the pause.
+    fn paused_reply(&self, at: i64) -> Option<ApiReply> {
+        (self.limited_until > at).then(|| {
+            let reason = if self.daily {
+                "quotaExceeded"
+            } else {
+                "rateLimitExceeded"
+            };
+            ApiReply {
+                status: if self.daily { 403 } else { 429 },
+                body: json!({"error":{"errors":[{"reason":reason}]}}),
+                retry_after_ms: self.limited_until - at,
+            }
+        })
+    }
+
     /// Keep the chat cursor, broadcast and account intact during backoff.
-    fn defer_limited(&mut self, received: i64, reply: &ApiReply) -> bool {
-        let delay = match youtube::api_limit(reply.status, &reply.body) {
-            Some(youtube::ApiLimit::Daily) => QUOTA_PAUSE_MS,
+    fn defer_limited(
+        &mut self,
+        received: i64,
+        status: u16,
+        body: &Value,
+        retry_after_ms: i64,
+    ) -> bool {
+        let limit = youtube::api_limit(status, body);
+        let delay = match limit {
+            Some(youtube::ApiLimit::Daily) => {
+                // Revalidate the broadcast before using a chat after a long pause.
+                self.check_broadcast_at = 0;
+                youtube::next_quota_reset_ms(received).saturating_sub(received)
+            }
             Some(youtube::ApiLimit::Rate) => {
                 let delay = (30_000_i64 << self.throttles.min(4)).min(youtube::OFFLINE_CHECK_MS);
                 self.throttles = self.throttles.saturating_add(1);
                 delay
             }
-            None if reply.status == 503 => 30_000,
+            None if status == 503 => 30_000,
             None => return false,
         };
         // Only our own exponential backoff is capped. Always honor Google.
-        let delay = delay
-            .max(reply.retry_after_ms)
-            .max(youtube::retry_delay_ms(&reply.body));
-        self.limited_until = received.saturating_add(delay);
+        let delay = delay.max(retry_after_ms).max(youtube::retry_delay_ms(body));
+        self.daily = limit == Some(youtube::ApiLimit::Daily)
+            || (self.daily && self.limited_until > received);
+        self.limited_until = self.limited_until.max(received.saturating_add(delay));
+        true
+    }
+
+    /// A new grant for the same broadcaster does not start a new live chat.
+    /// A different account inherits only the project's remaining cooldown.
+    fn relink(&mut self, same_owner: bool, at: i64) {
+        if !same_owner {
+            *self = Self {
+                limited_until: self.limited_until,
+                daily: self.daily,
+                throttles: self.throttles,
+                ..Default::default()
+            };
+        }
+        self.next_at = at;
+        self.check_broadcast_at = 0;
+    }
+
+    fn close_chat(&mut self, received: i64, delay: i64) {
+        self.live_chat_id.clear();
+        self.page_token.clear();
+        self.poll_after = 0;
+        self.retry_chat_at = received.saturating_add(delay);
+        self.check_broadcast_at = 0;
+        self.next_at = received;
+    }
+
+    pub(crate) fn reset_invalid_cursor(&mut self, received: i64, status: u16, v: &Value) -> bool {
+        if status != 400
+            || self.page_token.is_empty()
+            || !youtube::error_reasons(v).iter().any(|r| {
+                matches!(
+                    r.as_str(),
+                    "invalidPageToken" | "pageTokenInvalid" | "INVALID_PAGE_TOKEN"
+                )
+            })
+        {
+            return false;
+        }
+        // The next page is a baseline. Never replay its backlog into the bot.
+        self.page_token.clear();
+        self.poll_after = self
+            .poll_after
+            .max(received.saturating_add(youtube::MIN_POLL_MS));
+        self.next_at = self.poll_after.min(self.check_broadcast_at);
         true
     }
 
     fn select_chat(&mut self, chat: &str, received: i64) {
+        self.daily = false;
         if chat.is_empty() || self.live_chat_id != chat {
             self.page_token.clear();
             self.poll_after = 0;
@@ -160,7 +250,7 @@ impl YoutubeState {
         };
     }
 
-    fn read_chat(&mut self, received: i64, v: &Value) {
+    pub(crate) fn read_chat(&mut self, received: i64, v: &Value) {
         self.throttles = 0;
         let wait =
             youtube::poll_delay_ms(v["pollingIntervalMillis"].as_i64(), youtube::MIN_POLL_MS);
@@ -169,11 +259,14 @@ impl YoutubeState {
         if let Some(token) = v["nextPageToken"].as_str().filter(|s| !s.is_empty()) {
             self.page_token = token.into();
         }
-        if v["offlineAt"].as_str().is_some_and(|o| !o.is_empty()) {
-            self.retry_chat_at = received + youtube::OFFLINE_CHECK_MS;
-            self.live_chat_id.clear();
-            self.page_token.clear();
-            self.next_at = received;
+        if v["offlineAt"].as_str().is_some_and(|o| !o.is_empty())
+            || v["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|i| i["snippet"]["type"] == "chatEndedEvent")
+        {
+            self.close_chat(received, youtube::OFFLINE_CHECK_MS);
         }
     }
 }
@@ -292,7 +385,7 @@ pub(crate) async fn signin_exchange(
     if p == Platform::Youtube && !youtube::scope_granted(&tokens.scope) {
         return Ok(Err("scopes"));
     }
-    let account = match read_profile_env(env, p, &tokens.access).await? {
+    let account = match read_profile_env(env, p, &tokens.access, None).await? {
         Ok(a) => a,
         Err((why, detail)) => {
             console_error!("{} sign in: profile not read: {why} {detail}", p.label());
@@ -337,8 +430,17 @@ async fn send(req: Request) -> Option<ApiReply> {
     let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS));
     let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
     let status = res.status_code();
-    let retry_after_ms = res
-        .headers()
+    let retry_after_ms = retry_after_ms(&res);
+    let text = res.text().await.unwrap_or_default();
+    Some(ApiReply {
+        status,
+        body: serde_json::from_str(&text).unwrap_or(Value::Null),
+        retry_after_ms,
+    })
+}
+
+pub(crate) fn retry_after_ms(res: &Response) -> i64 {
+    res.headers()
         .get("Retry-After")
         .ok()
         .flatten()
@@ -354,13 +456,7 @@ async fn send(req: Request) -> Option<ApiReply> {
                         .max(0)
                 })
         })
-        .unwrap_or(0);
-    let text = res.text().await.unwrap_or_default();
-    Some(ApiReply {
-        status,
-        body: serde_json::from_str(&text).unwrap_or(Value::Null),
-        retry_after_ms,
-    })
+        .unwrap_or(0)
 }
 
 async fn post_form(url: &str, body: String) -> Option<(u16, Value)> {
@@ -528,6 +624,7 @@ pub(crate) async fn read_profile_env(
     env: &Env,
     p: Platform,
     token: &str,
+    channel: Option<&ChannelDo>,
 ) -> Result<std::result::Result<LinkedAccount, (&'static str, String)>> {
     let unread = || Ok(Err(("profile", String::new())));
     let empty = |id: String| LinkedAccount {
@@ -578,7 +675,16 @@ pub(crate) async fn read_profile_env(
                 "{}/channels?part=snippet,statistics&mine=true",
                 youtube_api(env)
             );
-            let Some((status, v)) = call(Method::Get, &url, token, None).await else {
+            // The first OAuth sign-in has no channel until this lookup succeeds.
+            // Manual refreshes and relinks share the channel's Data API pause.
+            let reply = if let Some(channel) = channel {
+                channel
+                    .youtube_request(Method::Get, &url, token, None, None)
+                    .await?
+            } else {
+                call_with_headers(Method::Get, &url, token, None).await
+            };
+            let Some((status, v)) = reply.map(ApiReply::pair) else {
                 console_error!("YouTube channels.list did not answer");
                 return unread();
             };
@@ -703,7 +809,7 @@ impl ChannelDo {
             .unwrap_or_default())
     }
 
-    fn save_youtube_state(&self, s: &YoutubeState) -> Result<()> {
+    pub(crate) fn save_youtube_state(&self, s: &YoutubeState) -> Result<()> {
         self.set_config("link_youtube_state", &serde_json::to_string(s)?)
     }
 
@@ -806,6 +912,12 @@ impl ChannelDo {
         };
         let mut account = a.account;
         account.linked_at = now();
+        if p == Platform::Youtube {
+            let same = self.linked(p)?.is_some_and(|old| old.id == account.id);
+            let mut state = self.youtube_state()?;
+            state.relink(same, account.linked_at);
+            self.save_youtube_state(&state)?;
+        }
         self.save_tokens(p, &a.tokens)?;
         self.save_link(&account)?;
         crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
@@ -816,13 +928,7 @@ impl ChannelDo {
                     console_error!("Kick subscriptions for {key} failed: {m}");
                 }
             }
-            Platform::Youtube => {
-                self.save_youtube_state(&YoutubeState {
-                    next_at: now(),
-                    ..Default::default()
-                })?;
-                self.schedule().await?;
-            }
+            Platform::Youtube => self.schedule().await?,
             _ => {}
         }
         Ok(())
@@ -1014,12 +1120,20 @@ impl ChannelDo {
         };
         // Linking another account here drops the old one's mapping. An
         // account linked from two channels routes to the newest.
-        if let Some(old) = self.linked(p)? {
+        let previous = self.linked(p)?;
+        if let Some(old) = &previous {
             if old.id != account.id {
                 crate::directory_platform(&self.env, "remove", p, &old.id, &key).await?;
             }
         }
         account.linked_at = now();
+        if p == Platform::Youtube {
+            let same = previous.filter(|old| old.id == account.id);
+            account.live = same.as_ref().is_some_and(|old| old.live);
+            let mut state = self.youtube_state()?;
+            state.relink(same.is_some(), account.linked_at);
+            self.save_youtube_state(&state)?;
+        }
         self.save_tokens(p, &tokens)?;
         self.save_link(&account)?;
         crate::directory_platform(&self.env, "put", p, &account.id, &key).await?;
@@ -1031,13 +1145,7 @@ impl ChannelDo {
                     return Ok(fail("events"));
                 }
             }
-            Platform::Youtube => {
-                self.save_youtube_state(&YoutubeState {
-                    next_at: now(),
-                    ..Default::default()
-                })?;
-                self.schedule().await?;
-            }
+            Platform::Youtube => self.schedule().await?,
             _ => {}
         }
         if p == Platform::Kick && kick::can_reward(&tokens.scope) {
@@ -1086,7 +1194,7 @@ impl ChannelDo {
     /// work once, so two renewals at the same moment would end the link. A
     /// renewal that gets no answer leaves the link as it is; only the
     /// platform saying no marks it as needing a new sign in.
-    async fn platform_access(&self, p: Platform, fresh: bool) -> Result<Option<String>> {
+    pub(crate) async fn platform_access(&self, p: Platform, fresh: bool) -> Result<Option<String>> {
         Ok(self.platform_tokens(p, fresh).await?.map(|t| t.access))
     }
 
@@ -1293,17 +1401,91 @@ impl ChannelDo {
         url: &str,
         body: Option<&Value>,
     ) -> Result<Option<ApiReply>> {
-        let Some(token) = self.platform_access(p, false).await? else {
-            return Ok(None);
-        };
-        let got = call_with_headers(method.clone(), url, &token, body).await;
-        if matches!(got, Some(ApiReply { status: 401, .. })) {
-            if let Some(token) = self.platform_access(p, true).await? {
-                return Ok(call_with_headers(method, url, &token, body).await);
+        let chat_id = if p == Platform::Youtube {
+            let state = self.youtube_state()?;
+            if let Some(reply) = state.paused_reply(now()) {
+                return Ok(Some(reply));
             }
-            return Ok(None);
+            url.contains("/liveChat/").then_some(state.live_chat_id)
+        } else {
+            None
+        };
+        for fresh in [false, true] {
+            let Some(token) = self.platform_access(p, fresh).await? else {
+                return Ok(None);
+            };
+            let got = if p == Platform::Youtube {
+                self.youtube_request(method.clone(), url, &token, body, chat_id.as_deref())
+                    .await?
+            } else {
+                call_with_headers(method.clone(), url, &token, body).await
+            };
+            if fresh || !matches!(got, Some(ApiReply { status: 401, .. })) {
+                return Ok(got);
+            }
         }
-        Ok(got)
+        Ok(None)
+    }
+
+    /// Recheck the shared pause and target after token renewal, which can
+    /// yield long enough for another request to close or replace this chat.
+    async fn youtube_request(
+        &self,
+        method: Method,
+        url: &str,
+        token: &str,
+        body: Option<&Value>,
+        chat_id: Option<&str>,
+    ) -> Result<Option<ApiReply>> {
+        let state = self.youtube_state()?;
+        if let Some(reply) = state.paused_reply(now()) {
+            return Ok(Some(reply));
+        }
+        if let Some(id) = chat_id {
+            if id.is_empty()
+                || state.live_chat_id != id
+                || (method != Method::Get && state.broadcast_id.is_empty())
+                || state.daily
+                || !self.platform_on(Platform::Youtube)?
+            {
+                return Ok(None);
+            }
+        }
+        let reply = call_with_headers(method, url, token, body).await;
+        if let Some(r) = &reply {
+            self.record_youtube_reply(r.status, &r.body, r.retry_after_ms, chat_id)?;
+        }
+        Ok(reply)
+    }
+
+    /// Always merge into current durable state. A send, viewer count or
+    /// verification can encounter the limit before the chat reader does.
+    pub(crate) fn record_youtube_reply(
+        &self,
+        status: u16,
+        body: &Value,
+        retry_after_ms: i64,
+        chat_id: Option<&str>,
+    ) -> Result<()> {
+        if status < 400 {
+            return Ok(());
+        }
+        let received = now();
+        let mut s = self.youtube_state()?;
+        if s.defer_limited(received, status, body, retry_after_ms) {
+            self.save_youtube_state(&s)?;
+        } else if chat_id.is_some_and(|id| !id.is_empty() && id == s.live_chat_id)
+            && youtube::error_reasons(body).iter().any(|reason| {
+                matches!(
+                    reason.as_str(),
+                    "liveChatEnded" | "liveChatDisabled" | "liveChatNotFound"
+                )
+            })
+        {
+            s.close_chat(received, youtube::OFFLINE_CHECK_MS * 3);
+            self.save_youtube_state(&s)?;
+        }
+        Ok(())
     }
 
     /// The account behind a new token.
@@ -1314,7 +1496,7 @@ impl ChannelDo {
         p: Platform,
         token: &str,
     ) -> Result<std::result::Result<LinkedAccount, (&'static str, String)>> {
-        read_profile_env(&self.env, p, token).await
+        read_profile_env(&self.env, p, token, Some(self)).await
     }
 
     /// Read the profile again (name, picture, followers, live) and, on Kick,
@@ -1453,7 +1635,9 @@ impl ChannelDo {
         self.platforms_changed(p, false);
         self.discord_reconcile().await?;
         if p == Platform::Youtube {
-            self.set_config("link_youtube_state", "")?;
+            let mut state = self.youtube_state()?;
+            state.relink(false, now());
+            self.save_youtube_state(&state)?;
             self.schedule().await?;
         }
         Ok(())
@@ -1573,7 +1757,12 @@ impl ChannelDo {
             }
             Platform::Youtube => {
                 let s = self.youtube_state()?;
-                if s.live_chat_id.is_empty() {
+                if s.live_chat_id.is_empty()
+                    || s.broadcast_id.is_empty()
+                    || s.limited_until > now()
+                    || s.daily
+                    || s.check_broadcast_at == 0
+                {
                     return Ok(());
                 }
                 let body =
@@ -1643,6 +1832,20 @@ impl ChannelDo {
             Platform::Youtube => {
                 let api = self.youtube_api();
                 let s = self.youtube_state()?;
+                if let Some(reply) = s.paused_reply(now()) {
+                    return Ok(Err(youtube_limit_message(reply.status, &reply.body)
+                        .unwrap_or_else(|| YOUTUBE_RATE.into())));
+                }
+                if s.live_chat_id.is_empty()
+                    || s.broadcast_id.is_empty()
+                    || s.daily
+                    || s.check_broadcast_at == 0
+                    || e.raw["snippet"]["liveChatId"]
+                        .as_str()
+                        .is_some_and(|id| id != s.live_chat_id)
+                {
+                    return Ok(Err("This YouTube chat is no longer active.".into()));
+                }
                 match action {
                     ModAction::Delete => {
                         let url = format!(
@@ -1703,10 +1906,16 @@ impl ChannelDo {
 
     /// Read YouTube live chat, or check whether the streamer went live.
     pub(crate) async fn run_youtube(&self, alarm_time: i64) -> Result<()> {
+        self.read_youtube_due(alarm_time, false).await
+    }
+
+    pub(crate) async fn read_youtube_due(&self, alarm_time: i64, interactive: bool) -> Result<()> {
         let Some(at) = self.next_youtube_at()? else {
             return Ok(());
         };
-        if at > alarm_time {
+        if at > alarm_time
+            || (!interactive && self.youtube_feed.borrow().alarm_at(at, alarm_time) > alarm_time)
+        {
             return Ok(());
         }
         let mut s = self.youtube_state()?;
@@ -1720,7 +1929,18 @@ impl ChannelDo {
                     .linked(Platform::Youtube)?
                     .is_some_and(|a| a.id == owner.id && a.linked_at == owner.linked_at))
         };
-        if s.live_chat_id.is_empty() || s.check_broadcast_at <= alarm_time {
+        // Move the alarm before yielding to a token request or the network.
+        // A failed operation cannot spin the alarm, and a late reply cannot
+        // overwrite a newer read, manual refresh, relink or chat shutdown.
+        // The streaming path can also spend time renewing credentials.
+        let lease = now().saturating_add(if interactive {
+            45_000
+        } else {
+            youtube::MIN_POLL_MS * 2
+        });
+        s.next_at = lease;
+        self.save_youtube_state(&s)?;
+        if s.daily || s.live_chat_id.is_empty() || s.check_broadcast_at <= alarm_time {
             // Chat may be disabled, or return an error while the broadcast
             // is still live. Only the broadcast endpoint decides visibility.
             let url = format!(
@@ -1733,14 +1953,12 @@ impl ChannelDo {
                 return Ok(());
             }
             let now = now();
-            if got
-                .as_ref()
-                .is_some_and(|reply| s.defer_limited(now, reply))
-            {
-                return self.save_youtube_state(&s);
+            s = self.youtube_state()?;
+            if s.next_at != lease || s.limited_until > now {
+                return Ok(());
             }
             s.check_broadcast_at = now + youtube::OFFLINE_CHECK_MS;
-            s.next_at = if s.live_chat_id.is_empty() {
+            s.next_at = if s.daily || s.live_chat_id.is_empty() {
                 s.check_broadcast_at
             } else {
                 now.max(s.poll_after).min(s.check_broadcast_at)
@@ -1806,6 +2024,13 @@ impl ChannelDo {
             }
             return Ok(());
         }
+        if s.poll_after > alarm_time {
+            s.next_at = s.poll_after.min(s.check_broadcast_at);
+            return self.save_youtube_state(&s);
+        }
+        if interactive && self.youtube_feed.borrow().stream_allowed(alarm_time) {
+            return self.stream_youtube(&owner, s, alarm_time).await;
+        }
         // Five units a read.
         let mut url = format!(
             "{api}/liveChat/messages?part=id,snippet,authorDetails&maxResults=200&liveChatId={}",
@@ -1825,14 +2050,22 @@ impl ChannelDo {
             return Ok(());
         }
         let now = now();
-        if got
-            .as_ref()
-            .is_some_and(|reply| s.defer_limited(now, reply))
+        let latest = self.youtube_state()?;
+        if latest.next_at != lease
+            || latest.limited_until > now
+            || latest.live_chat_id != s.live_chat_id
+            || latest.page_token != s.page_token
         {
-            return self.save_youtube_state(&s);
+            return Ok(());
         }
+        s = latest;
         match got.map(ApiReply::pair) {
-            Some((200, v)) => {
+            Some((200, v))
+                if v["items"].is_array()
+                    || v["nextPageToken"].is_string()
+                    || v["offlineAt"].is_string() =>
+            {
+                self.publish_youtube(&owner, &s.live_chat_id, &v, first, true);
                 s.read_chat(now, &v);
                 self.save_youtube_state(&s)?;
                 // The first read only finds where chat is now: what was said
@@ -1840,7 +2073,10 @@ impl ChannelDo {
                 if !first {
                     if let Some(key) = self.key() {
                         for item in v["items"].as_array().into_iter().flatten() {
-                            if let Some(ev) = youtube::parse(item, &key) {
+                            if let Some(ev) = s.public_event(item, &key) {
+                                if !self.same_read(&owner, &s)? {
+                                    return Ok(());
+                                }
                                 if let Err(e) = self.ingest(ev).await {
                                     console_error!("A YouTube message could not be kept: {e}");
                                 }
@@ -1852,11 +2088,11 @@ impl ChannelDo {
             // Recheck the broadcast immediately. Don't turn a chat-only
             // permission error into an offline event or a tight retry loop.
             Some((403 | 404, _)) => {
-                s.live_chat_id.clear();
-                s.page_token.clear();
-                s.retry_chat_at = now + youtube::OFFLINE_CHECK_MS * 3;
-                s.next_at = now;
+                s.close_chat(now, youtube::OFFLINE_CHECK_MS * 3);
                 self.save_youtube_state(&s)?;
+            }
+            Some((status, v)) if s.reset_invalid_cursor(now, status, &v) => {
+                self.save_youtube_state(&s)?
             }
             Some((status, v)) => {
                 console_error!("YouTube chat read failed ({status}): {v}");
@@ -2132,6 +2368,73 @@ mod tests {
         }
     }
 
+    fn defer(state: &mut YoutubeState, received: i64, reply: &ApiReply) -> bool {
+        state.defer_limited(received, reply.status, &reply.body, reply.retry_after_ms)
+    }
+
+    #[test]
+    fn project_pause_is_shared_and_cannot_be_shortened_or_extended_by_local_calls() {
+        let mut state = chat();
+        let now = 1_800_000_000_000;
+        let exhausted = json!({"error":{"errors":[{"reason":"quotaExceeded"}]}});
+        assert!(state.defer_limited(now, 403, &exhausted, 0));
+        let reset = youtube::next_quota_reset_ms(now);
+        assert_eq!(state.due(), reset);
+        assert!(state.daily);
+        assert_eq!(state.check_broadcast_at, 0);
+        assert_eq!(state.page_token, "cursor");
+        assert!(state.defer_limited(now + 1, 429, &Value::Null, 0));
+        for at in [now + 1, now + 100_000, reset - 1] {
+            let reply = state.paused_reply(at).unwrap();
+            assert_eq!(
+                youtube::api_limit(reply.status, &reply.body),
+                Some(youtube::ApiLimit::Daily)
+            );
+            assert_eq!(reply.retry_after_ms, reset - at);
+            assert_eq!(state.due(), reset);
+        }
+        assert!(state.paused_reply(reset).is_none());
+        assert!(state.defer_limited(reset - 1, 403, &exhausted, 90_000));
+        assert_eq!(state.due(), reset + 89_999);
+    }
+
+    #[test]
+    fn relink_keeps_the_same_chat_and_cooldown_but_never_transfers_a_cursor() {
+        let mut state = chat();
+        state.poll_after = 45_000;
+        assert!(state.defer_limited(1_000, 429, &Value::Null, 65_000));
+        state.relink(true, 4_000);
+        assert_eq!(state.page_token, "cursor");
+        assert_eq!(state.poll_after, 45_000);
+        assert_eq!(state.due(), 66_000);
+        assert_eq!(state.throttles, 1);
+        state.relink(false, 5_000);
+        assert!(state.page_token.is_empty());
+        assert!(state.live_chat_id.is_empty());
+        assert!(state.broadcast_id.is_empty());
+        assert_eq!(state.due(), 66_000);
+    }
+
+    #[test]
+    fn rejected_cursor_restarts_once_without_replaying_bot_commands() {
+        let mut state = chat();
+        let invalid = json!({"error":{"details":[{"reason":"invalidPageToken"}]}});
+        assert!(!state.reset_invalid_cursor(0, 400, &json!({"error":"invalidValue"})));
+        assert_eq!(state.page_token, "cursor");
+        assert!(state.reset_invalid_cursor(1_000, 400, &invalid));
+        assert_eq!(state.due(), 1_000 + youtube::MIN_POLL_MS);
+        assert!(state.page_token.is_empty());
+        assert!(!state.reset_invalid_cursor(2_000, 400, &invalid));
+        assert_eq!(state.live_chat_id, "room");
+        state.read_chat(
+            17_000,
+            &json!({"items":[{"snippet":{"type":"chatEndedEvent"}}]}),
+        );
+        assert!(state.live_chat_id.is_empty());
+        assert_eq!(state.due(), 17_000);
+        assert!(state.retry_chat_at > state.due());
+    }
+
     #[test]
     fn throttle_retries_keep_the_link_and_cursor() {
         let mut state = chat();
@@ -2140,11 +2443,11 @@ mod tests {
             body: json!({"error":{"details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}),
             retry_after_ms: 0,
         };
-        assert!(state.defer_limited(1_000, &reply));
+        assert!(defer(&mut state, 1_000, &reply));
         assert_eq!(state.due(), 31_000);
         let mut state: YoutubeState =
             serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
-        assert!(state.defer_limited(32_000, &reply));
+        assert!(defer(&mut state, 32_000, &reply));
         assert_eq!(state.due(), 92_000);
         assert_eq!(state.live_chat_id, "room");
         assert_eq!(state.broadcast_id, "stream");
@@ -2163,19 +2466,19 @@ mod tests {
             body: Value::Null,
             retry_after_ms: 480_000,
         };
-        assert!(state.defer_limited(8_000, &reply));
+        assert!(defer(&mut state, 8_000, &reply));
         state.next_at = 0;
         assert_eq!(state.due(), 488_000);
         reply.status = 503;
         reply.body = json!({"error":{"details":[{"retryDelay":"601s"}]}});
-        assert!(state.defer_limited(500_000, &reply));
+        assert!(defer(&mut state, 500_000, &reply));
         assert_eq!(state.due(), 1_101_000);
         reply.status = 403;
         reply.body = json!({"error":{"errors":[{"reason":"quotaExceeded"}]}});
-        assert!(state.defer_limited(1_102_000, &reply));
-        assert_eq!(state.due(), 1_102_000 + QUOTA_PAUSE_MS);
+        assert!(defer(&mut state, 1_102_000, &reply));
+        assert_eq!(state.due(), youtube::next_quota_reset_ms(1_102_000));
         reply.body = json!({"error":{"errors":[{"reason":"liveChatEnded"}]}});
-        assert!(!state.defer_limited(0, &reply));
+        assert!(!defer(&mut state, 0, &reply));
     }
 
     #[test]

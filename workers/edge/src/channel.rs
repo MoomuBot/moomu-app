@@ -422,6 +422,7 @@ pub struct ChannelDo {
     pub(crate) emote_map: crate::chat_stats::EmoteMap,
     /// When the chat total last went to the directory.
     pub(crate) chat_reported: Cell<f64>,
+    pub(crate) youtube_feed: RefCell<crate::youtube_feed::Feed>,
 }
 
 impl DurableObject for ChannelDo {
@@ -475,6 +476,7 @@ impl DurableObject for ChannelDo {
             tip_modes_checked: Cell::new(false),
             emote_map: RefCell::new(None),
             chat_reported: Cell::new(0.0),
+            youtube_feed: RefCell::default(),
             env,
             bot: RefCell::new(None),
             tokens: RefCell::new(std::collections::HashMap::new()),
@@ -835,6 +837,16 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Get, ["platforms"]) => self.platforms_route(false, &[]).await,
+            (Method::Get, ["platforms", "youtube", "chat"]) => {
+                self.youtube_snapshot(q.get("after").map(String::as_str).unwrap_or_default())
+            }
+            // Internal only. The outer router never accepts this path.
+            (Method::Post, ["youtube-read"]) => {
+                self.read_youtube_due(Date::now().as_millis() as i64, true)
+                    .await?;
+                self.schedule().await?;
+                Response::empty().map(|r| r.with_status(204))
+            }
             (Method::Get, ["platforms", p, "token"]) => {
                 let fresh = q.get("fresh").is_some_and(|v| v == "1");
                 self.app_platform_token(p, fresh).await
@@ -2534,7 +2546,9 @@ impl ChannelDo {
         let viewers = self.next_viewers_at()?;
         let tips = self.next_tip_at()?;
         let songs = self.next_songs_at()?;
-        let youtube = self.next_youtube_at()?;
+        let youtube = self
+            .next_youtube_at()?
+            .map(|at| self.youtube_feed.borrow().alarm_at(at, now));
         let discord = self.next_discord_at()?;
         let media = self.next_media_at()?;
         let storage = self.state.storage();

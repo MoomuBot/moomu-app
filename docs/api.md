@@ -107,9 +107,17 @@ Moomu's Kick link reads the channel but does not ask to change it. To change the
 
 Network trouble reaching Twitch or Kick is a 5xx; keep the token you have and try again later.
 
+#### YouTube chat for owner apps
+
+`GET /v1/channels/{key}/platforms/youtube/chat?after={cursor}` uses the same owner API token restriction. A missing, disabled or expired link returns 409. The bot and connected copies of Chat share one YouTube reader. Each app keeps its own opaque cursor.
+
+A live response includes `ownerId`, `chatId`, `items`, `activePollItem`, `snapshot`, `cursor` and `retryAfterMs`. Check the linked owner and room before rendering or sending. Start without a cursor. On a snapshot, deduplicate the latest messages by ID. Subsequent responses carry new items and the current poll. History is in memory and resets when the account or room changes.
+
+Only send while `state` is `live`. Other states are `waiting`, `offline`, `disabled`, `unavailable`, `rate` and `daily`. They carry no messages or send target. Honor `retryAfterMs` and keep the last live cursor during temporary pauses. Avoid starting another Google reader during recovery.
+
 ## Kick and YouTube
 
-A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it from the dashboard's Platforms page, and their events arrive in the same feed, history and socket as Twitch's. Apps tell them apart by:
+A channel keeps the key of the account it was created with. Link other platforms from the dashboard's Platforms page. Their events arrive in the same feed, history and socket. Apps tell them apart by:
 
 - `platform` on every event: `twitch`, `kick`, `youtube` (also `moomu` for tests and `stripe` for tips).
 - `actor.id`, which carries the platform for Kick and YouTube (`kick:123456`, `youtube:UCxxxx`), so ids never collide with Twitch ids. Twitch ids stay bare.
@@ -120,7 +128,7 @@ A channel is still keyed by its Twitch id. Kick and YouTube accounts link to it 
 
 `GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
 
-What each platform's API allows, and so what Moomu does there, is in each entry's `capabilities` and on the Platforms page. In short: Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards, and its chat is read every 15 seconds or so. TikTok can no longer be linked: its API offers apps no LIVE access.
+Each entry's `capabilities` and the Platforms page describe the features each platform supports. Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards. Chat and the bot share the same reader. Private and unlisted chats stay in the owner's apps. TikTok can no longer be linked because its API offers apps no LIVE access.
 
 ## Song requests
 

@@ -482,6 +482,7 @@ dependencies = [
 name = "moomu-edge"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "moomu-core",
  "serde",
  "serde_json",

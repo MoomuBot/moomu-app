@@ -2241,6 +2241,13 @@ if (!fake || !usesFake) {
   await check('the owner\'s apps get Twitch and Kick tokens from Moomu, which renews them', async () => {
     const bearer = { Authorization: `Bearer ${apiToken}` };
     const token = (p, q = '', headers = bearer) => fetch(`${BASE}/v1/channels/${ownKey}/platforms/${p}/token${q}`, { headers });
+    const youtubeChat = (headers, channel = ownKey) => fetch(`${BASE}/v1/channels/${channel}/platforms/youtube/chat`, { headers });
+    assert.equal((await youtubeChat({ Authorization: 'Bearer expired' })).status, 401);
+    assert.equal((await youtubeChat(asOwner())).status, 403, 'raw YouTube chat is app only');
+    assert.equal((await youtubeChat({Authorization: `Bearer ${ADMIN}`})).status, 403);
+    assert.equal((await youtubeChat(bearer, key)).status, 403);
+    assert.equal((await youtubeChat(bearer)).status, 409, 'no Google link, no feed');
+    assert.equal((await fetch(`${BASE}/v1/channels/${ownKey}/youtube-read`, {method:'POST', headers: bearer})).status, 404, 'no direct access to the reader');
     assert.equal((await token('twitch', '', asOwner())).status, 403, 'only an app can ask');
     assert.equal((await token('twitch', '', { Authorization: `Bearer ${ADMIN}` })).status, 403);
     assert.equal((await fetch(`${BASE}/v1/channels/${key}/platforms/twitch/token`, { headers: bearer })).status, 403);

@@ -95,6 +95,7 @@ mod util;
 mod viewer_media;
 mod weather;
 mod web;
+mod youtube_feed;
 
 pub use account::{AccountDo, DirectoryDo};
 pub use channel::ChannelDo;
@@ -167,7 +168,7 @@ async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
 }
 
 #[event(fetch)]
-async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // Clients may percent-encode the `:` in channel keys.
     let path = req.path().replace("%3A", ":").replace("%3a", ":");
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
@@ -432,8 +433,17 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                     return Response::error(format!("{who} cannot do that on this channel"), 403);
                 }
             }
-            // Platform tokens go only to the owner's own apps (an API token).
-            if let (Method::Get, ["platforms", _, "token"]) = (&method, rest) {
+            // Both tokens and raw chat (including private broadcasts and
+            // owner poll totals) are exclusively for the owner's own apps.
+            if caller == Caller::Anonymous
+                && method == Method::Get
+                && rest == ["platforms", "youtube", "chat"]
+            {
+                return Response::error("Sign in to Moomu first", 401);
+            }
+            if let (Method::Get, ["platforms", _, "token"] | ["platforms", "youtube", "chat"]) =
+                (&method, rest)
+            {
                 if !matches!(
                     caller,
                     Caller::Member {
@@ -459,6 +469,22 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
                 };
             }
             match (method, rest) {
+                (Method::Get, ["platforms", "youtube", "chat"]) => {
+                    let response = forward(req, &env, key, rest, None).await?;
+                    if response.headers().get("X-Moomu-Read")?.is_some() {
+                        // Keep the short YouTube stream separate from both the
+                        // HTTP snapshot and the channel's alert/timer alarm.
+                        let key = (*key).to_owned();
+                        ctx.wait_until(async move {
+                            if let Err(e) =
+                                owner_call(&env, &key, Method::Post, "/youtube-read").await
+                            {
+                                console_error!("YouTube reader unavailable: {e}");
+                            }
+                        });
+                    }
+                    Ok(response)
+                }
                 (Method::Post, ["test-event"]) => test_event(req, &env, key).await,
                 (Method::Get, ["overlay"]) => overlay_link(&req, &env, key, false).await,
                 (Method::Post, ["overlay", "rotate"]) => overlay_link(&req, &env, key, true).await,
