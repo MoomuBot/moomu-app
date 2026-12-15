@@ -12,7 +12,7 @@ import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
-import { Choice, NumberBox, Setting, Settings, ToggleSetting, useView, WHO, type Who } from '../kit';
+import { Choice, FOLLOW_RULE, NumberBox, Setting, Settings, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { Loading, Page, Section } from '../page';
 
 interface SongSettings { enabled: boolean; service: 'spotify' | 'youtube' | 'soundcloud'; who: Who; maxQueue: number; maxPerUser: number; maxDurationS: number; liveOnly: boolean; voteskipVotes: number }
@@ -282,7 +282,7 @@ function Rules({ view, v }: { view: SongsView; v: V }) {
   return (
     <div className="flex flex-col gap-8">
       <Settings>
-        <Setting title="Who can ask" desc="Followers only works once moomu may read followers. You and your moderators can always ask.">
+        <Setting title="Who can ask" desc={s.who === 'followers' ? FOLLOW_RULE : 'You and your moderators can always ask.'}>
           <Choice label="Who can ask" value={s.who} options={WHO} disabled={ro} onChange={(w) => set({ who: w })} />
         </Setting>
         <Setting title="Longest song" desc="Longer songs are turned away.">

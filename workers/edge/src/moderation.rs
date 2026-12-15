@@ -14,7 +14,7 @@ use moomu_core::bot::UserLevel;
 use moomu_core::moderation::{
     self, check, preset, Action, ModSettings, Outcome, Preset, Rule, Rules, Trust, STRIKE_RESET_MS,
 };
-use moomu_core::StoredEvent;
+use moomu_core::{Platform, StoredEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use worker::*;
@@ -58,6 +58,10 @@ pub struct ModView {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LogEntry {
+    pub platform: Platform,
+    pub can_undo: bool,
+    #[serde(skip)]
+    target: Option<ModTarget>,
     pub id: i64,
     pub at: i64,
     pub user_id: String,
@@ -75,6 +79,14 @@ pub struct LogEntry {
     pub undone_at: Option<i64>,
 }
 
+/// Provider ids needed to lift this action. Never sent to the dashboard.
+#[derive(Serialize, Deserialize)]
+struct ModTarget {
+    owner: String,
+    room: Option<String>,
+    ban: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct LogRow {
     id: f64,
@@ -88,11 +100,36 @@ struct LogRow {
     result: String,
     detail: Option<String>,
     undone_at: Option<f64>,
+    target: Option<String>,
+    latest: f64,
 }
 
 impl LogRow {
     fn entry(self) -> Option<LogEntry> {
+        let platform = Platform::of_user_id(&self.user_id);
+        let target = self
+            .target
+            .as_ref()
+            .and_then(|s| serde_json::from_str::<ModTarget>(s).ok());
+        let can_undo = self.latest != 0.0
+            && self.result == "done"
+            && self.undone_at.is_none()
+            && matches!(self.action.as_str(), "ban" | "timeout")
+            && match platform {
+                Platform::Twitch => self.target.is_none() || target.is_some(),
+                Platform::Kick => target.is_some(),
+                Platform::Youtube => {
+                    self.action == "ban"
+                        && target
+                            .as_ref()
+                            .is_some_and(|t| t.ban.is_some() && t.room.is_some())
+                }
+                _ => false,
+            };
         Some(LogEntry {
+            can_undo,
+            target,
+            platform,
             id: self.id as i64,
             at: self.at as i64,
             user_id: self.user_id,
@@ -200,7 +237,11 @@ impl ChannelDo {
         };
         Ok(ModView {
             settings: self.mod_settings()?,
-            permission: self.mod_permission().await?,
+            permission: if self.platform_on(Platform::Twitch)? && self.broadcaster_id().is_some() {
+                self.mod_permission().await?
+            } else {
+                Permission::Missing
+            },
             operator: self.is_operator(),
             bot_login: self.bot_login(),
             presets: [
@@ -237,13 +278,23 @@ impl ChannelDo {
         if settings.preset == Preset::Off {
             return Ok(false);
         }
-        let Some(broadcaster) = self.broadcaster_id() else {
+        if Platform::of_user_id(&actor.id) != e.platform || !self.platform_on(e.platform)? {
             return Ok(false);
+        }
+        let Some(owner) = self.linked(e.platform)?.filter(|a| !a.needs_relink) else {
+            return Ok(false);
+        };
+        let broadcaster = if e.platform == Platform::Twitch {
+            owner.id.clone()
+        } else {
+            String::new()
         };
         let mut from = sender(&self.env, &broadcaster);
         // The notice goes to the chat the line came from.
         from.platform = e.platform;
-        if actor.id == from.id {
+        if Platform::native_user_id(&actor.id) == owner.id
+            || (e.platform == Platform::Twitch && actor.id == from.id)
+        {
             return Ok(false);
         }
         let level = UserLevel::from_badges(
@@ -257,10 +308,26 @@ impl ChannelDo {
             return Ok(false);
         }
         // `!permit` lets someone skip the rules for a minute.
-        if self.permitted(&actor.login, Date::now().as_millis() as i64)? {
+        if self.permitted(e.platform, &actor.login, Date::now().as_millis() as i64)? {
             return Ok(false);
         }
-        let (words_only, emotes) = split_emotes(&e.raw, text);
+        let (words_only, emotes) = if e.platform == Platform::Kick {
+            let mut words = text.to_string();
+            if let Some(chat) = &e.chat {
+                for emote in &chat.emotes {
+                    if !emote.text.is_empty() {
+                        words = words
+                            .split_whitespace()
+                            .map(|word| if word == emote.text { " " } else { word })
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                    }
+                }
+            }
+            (words, crate::chat_stats::kick_emote_count(e) as u32)
+        } else {
+            split_emotes(&e.raw, text)
+        };
         let Some(rule) = check(
             &settings,
             &moderation::Message {
@@ -286,6 +353,21 @@ impl ChannelDo {
             .filter(|r| (r.last_at as i64) > now - STRIKE_RESET_MS)
             .map_or(0, |r| r.count as u32);
         let (outcome_kind, strike) = settings.outcome(rule, strikes);
+        let outcome_kind = match (e.platform, outcome_kind) {
+            (Platform::Kick, Outcome::Timeout(s)) => {
+                Outcome::Timeout(s.div_ceil(60).clamp(1, 10_080) * 60)
+            }
+            (_, outcome) => outcome,
+        };
+        let mut target = ModTarget {
+            owner: owner.id,
+            room: if e.platform == Platform::Youtube {
+                Some(self.youtube_state()?.live_chat_id)
+            } else {
+                None
+            },
+            ban: None,
+        };
         let message_id = e.raw["message_id"].as_str().unwrap_or_default();
 
         let moderator = self.moderator_id();
@@ -298,6 +380,7 @@ impl ChannelDo {
             };
             self.platform_moderate(e, action, &format!("Moomu: {}", rule.notice()))
                 .await?
+                .map(|ban| target.ban = ban)
         } else {
             match self.mod_token().await? {
                 Token::No(p) => Err(self.mod_words(p)),
@@ -349,7 +432,7 @@ impl ChannelDo {
             }
         };
 
-        // Only a strike that reached Twitch counts towards the next step.
+        // Only a strike accepted by the platform counts towards the next step.
         if outcome.is_ok() && strike {
             self.sql.exec(
                 "INSERT INTO mod_strikes (user_id, count, last_at) VALUES (?, ?, ?)
@@ -363,8 +446,8 @@ impl ChannelDo {
         }
         let message: String = text.chars().take(500).collect();
         self.sql.exec(
-            "INSERT INTO mod_log (at, user_id, user, rule, message, action, seconds, result, detail)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO mod_log (at, user_id, user, rule, message, action, seconds, result, detail, target)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             vec![
                 now.into(),
                 actor.id.clone().into(),
@@ -378,6 +461,7 @@ impl ChannelDo {
                 i64::from(outcome_kind.seconds()).into(),
                 if outcome.is_ok() { "done" } else { "failed" }.into(),
                 outcome.as_ref().err().cloned().into(),
+                serde_json::to_string(&target)?.into(),
             ],
         )?;
         self.sql.exec(
@@ -385,8 +469,12 @@ impl ChannelDo {
             vec![LOG_KEEP.into()],
         )?;
 
-        if outcome.is_ok() && settings.notice && now - self.last_notice.get() >= NOTICE_GAP_MS {
-            self.last_notice.set(now);
+        let notice_key = format!("moderation:notice:{}", e.platform.as_str());
+        if outcome.is_ok()
+            && settings.notice
+            && now - self.last_used(&notice_key)?.unwrap_or(0) >= NOTICE_GAP_MS
+        {
+            self.mark_used(&notice_key, now)?;
             let text = format!(
                 "@{}, {} ({}).",
                 actor.display_name,
@@ -418,18 +506,50 @@ impl ChannelDo {
             .is_some_and(|r| r.messages >= f64::from(messages)))
     }
 
+    // A previous ban must not be able to undo a more recent action against
+    // the same user. The log is bounded to LOG_KEEP entries.
+    const LOG_QUERY: &'static str = "SELECT id, at, user_id, user, rule, message, action, seconds, result, detail, undone_at, target,
+        NOT EXISTS (SELECT 1 FROM mod_log AS newer WHERE newer.id > m.id AND newer.user_id=m.user_id
+          AND newer.action IN ('timeout','ban') AND newer.result='done') AS latest FROM mod_log AS m";
+
+    fn can_lift(&self, entry: &LogEntry) -> Result<bool> {
+        if !entry.can_undo || !self.platform_on(entry.platform)? {
+            return Ok(false);
+        }
+        let Some(account) = self.linked(entry.platform)?.filter(|a| !a.needs_relink) else {
+            return Ok(false);
+        };
+        let Some(target) = &entry.target else {
+            // Only the original Twitch sign-in fixes the broadcaster id in legacy logs.
+            return Ok(entry.platform == Platform::Twitch && self.home_chat() == Platform::Twitch);
+        };
+        if account.id != target.owner {
+            return Ok(false);
+        }
+        if entry.platform == Platform::Youtube {
+            let state = self.youtube_state()?;
+            return Ok(!state.live_chat_id.is_empty()
+                && !state.broadcast_id.is_empty()
+                && state.check_broadcast_at > 0
+                && target.room.as_deref() == Some(&state.live_chat_id));
+        }
+        Ok(true)
+    }
+
     pub(crate) fn mod_log(&self, before: i64, limit: i64) -> Result<Vec<LogEntry>> {
-        Ok(self
-            .sql
+        self.sql
             .exec(
-                "SELECT id, at, user_id, user, rule, message, action, seconds, result, detail, undone_at
-                 FROM mod_log WHERE id < ? ORDER BY id DESC LIMIT ?",
+                &format!("{} WHERE id < ? ORDER BY id DESC LIMIT ?", Self::LOG_QUERY),
                 vec![before.into(), limit.into()],
             )?
             .to_array::<LogRow>()?
             .into_iter()
             .filter_map(LogRow::entry)
-            .collect())
+            .map(|mut entry| {
+                entry.can_undo = self.can_lift(&entry)?;
+                Ok(entry)
+            })
+            .collect()
     }
 
     /// Lift a timeout from the log. Deleted messages cannot come back.
@@ -440,8 +560,7 @@ impl ChannelDo {
         let Some(entry) = self
             .sql
             .exec(
-                "SELECT id, at, user_id, user, rule, message, action, seconds, result, detail, undone_at
-                 FROM mod_log WHERE id = ?",
+                &format!("{} WHERE id = ?", Self::LOG_QUERY),
                 vec![id.into()],
             )?
             .to_array::<LogRow>()?
@@ -453,35 +572,100 @@ impl ChannelDo {
         };
         let now = Date::now().as_millis() as i64;
         if entry.action != "timeout" && entry.action != "ban" {
-            return Ok(Err((
-                409,
-                "Twitch cannot bring back a deleted message".into(),
-            )));
+            return Ok(Err((409, "Deleted messages cannot be restored".into())));
         }
         if entry.result != "done" {
-            return Ok(Err((
-                409,
-                "That timeout never happened, so there is nothing to lift".into(),
-            )));
+            return Ok(Err((409, "The original action failed".into())));
         }
         if entry.undone_at.is_some() {
-            return Ok(Err((409, "That timeout was already lifted".into())));
+            return Ok(Err((409, "This action was already lifted".into())));
         }
         if entry.action == "timeout" && entry.at + i64::from(entry.seconds) * 1000 <= now {
             return Ok(Err((409, "That timeout has already ended".into())));
         }
-        let Some(broadcaster) = self.broadcaster_id() else {
+        if !self.can_lift(&entry)? {
             return Ok(Err((
                 409,
-                "Moomu has not heard from this channel yet".into(),
+                "This action cannot be lifted in the current chat.".into(),
             )));
-        };
-        let moderator = self.moderator_id();
-        let token = match self.mod_token().await? {
-            Token::Ok(t) => t,
-            Token::No(p) => return Ok(Err((409, self.mod_words(p)))),
-        };
-        let (status, v) = App::user(&self.env, &token)?
+        }
+        if entry.platform != Platform::Twitch {
+            let Some(target) = &entry.target else {
+                return Ok(Err((409, "No saved moderation target.".into())));
+            };
+            let (url, body) = match entry.platform {
+                Platform::Kick => {
+                    let (Ok(owner), Ok(viewer)) = (
+                        target.owner.parse::<u64>(),
+                        Platform::native_user_id(&entry.user_id).parse::<u64>(),
+                    ) else {
+                        return Ok(Err((
+                            409,
+                            "The Kick account could not be identified.".into(),
+                        )));
+                    };
+                    (
+                        format!("{}/moderation/bans", self.kick_api()),
+                        Some(json!({"broadcaster_user_id": owner, "user_id": viewer})),
+                    )
+                }
+                Platform::Youtube => {
+                    // liveChatBans.delete requires the returned ban id. A
+                    // timeout cannot be lifted by this endpoint.
+                    let Some(id) = target.ban.as_deref().filter(|id| !id.is_empty()) else {
+                        return Ok(Err((409, "No YouTube ban id was saved.".into())));
+                    };
+                    (
+                        format!(
+                            "{}/liveChat/bans?id={}",
+                            self.youtube_api(),
+                            moomu_core::auth::encode(id)
+                        ),
+                        None,
+                    )
+                }
+                _ => return Ok(Err((409, "Unknown chat.".into()))),
+            };
+            match self
+                .platform_api(entry.platform, Method::Delete, &url, body.as_ref())
+                .await?
+            {
+                Some((200..=299, _)) => {}
+                Some((401 | 403, _)) => {
+                    return Ok(Err((
+                        403,
+                        format!(
+                            "Check your {} connection and moderation permissions.",
+                            entry.platform.label()
+                        ),
+                    )))
+                }
+                Some((429, _)) => {
+                    return Ok(Err((
+                        429,
+                        format!("{} is busy. Try again later.", entry.platform.label()),
+                    )))
+                }
+                _ => {
+                    return Ok(Err((
+                        502,
+                        format!("{} could not lift this action.", entry.platform.label()),
+                    )))
+                }
+            }
+        } else {
+            let Some(broadcaster) = self.broadcaster_id() else {
+                return Ok(Err((
+                    409,
+                    "Moomu has not heard from this channel yet".into(),
+                )));
+            };
+            let moderator = self.moderator_id();
+            let token = match self.mod_token().await? {
+                Token::Ok(t) => t,
+                Token::No(p) => return Ok(Err((409, self.mod_words(p)))),
+            };
+            let (status, v) = App::user(&self.env, &token)?
             .helix(
                 Method::Delete,
                 &format!(
@@ -491,17 +675,18 @@ impl ChannelDo {
                 None,
             )
             .await?;
-        // Twitch answers 400 when the timeout already ran out or a moderator
-        // lifted it. Either way the chatter can talk again.
-        let gone = status == 400
-            && v["message"]
-                .as_str()
-                .is_some_and(|m| m.to_lowercase().contains("not banned"));
-        if !(200..300).contains(&status) && !gone {
-            return Ok(Err((
-                502,
-                crate::grants::mod_refusal(status, &v, &self.bot_login()),
-            )));
+            // Twitch answers 400 when the timeout already ran out or a moderator
+            // lifted it. Either way the chatter can talk again.
+            let gone = status == 400
+                && v["message"]
+                    .as_str()
+                    .is_some_and(|m| m.to_lowercase().contains("not banned"));
+            if !(200..300).contains(&status) && !gone {
+                return Ok(Err((
+                    502,
+                    crate::grants::mod_refusal(status, &v, &self.bot_login()),
+                )));
+            }
         }
         self.sql.exec(
             "UPDATE mod_log SET undone_at = ? WHERE id = ?",
@@ -513,6 +698,7 @@ impl ChannelDo {
             vec![entry.user_id.clone().into()],
         )?;
         Ok(Ok(LogEntry {
+            can_undo: false,
             undone_at: Some(now),
             ..entry
         }))

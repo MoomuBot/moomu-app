@@ -63,10 +63,25 @@ export const login = <T = SignInStep>(step: string, body?: unknown) =>
 /** Calls under /v1/channels/{key}/. */
 export const channel = (key: string) => {
   const base = `/v1/channels/${encodeURIComponent(key)}`;
+  // Several panels read the same settings when they mount together. Share
+  // only requests in flight for this channel, never a response across writes.
+  const pending = new Map<string, Promise<unknown>>();
+  const write = <T>(path: string, body?: unknown) => {
+    pending.clear();
+    return call<T>('POST', `${base}/${path}`, body).finally(() => pending.clear());
+  };
   return {
-    get: <T>(path: string) => call<T>('GET', `${base}/${path}`),
-    post: <T>(path: string, body?: unknown) => call<T>('POST', `${base}/${path}`, body),
-    upload: <T>(path: string, file: Blob) => call<T>('POST', `${base}/${path}`, file),
+    get<T>(path: string): Promise<T> {
+      const existing = pending.get(path);
+      if (existing) return existing as Promise<T>;
+      const request = call<T>('GET', `${base}/${path}`).finally(() => {
+        if (pending.get(path) === request) pending.delete(path);
+      });
+      pending.set(path, request);
+      return request;
+    },
+    post: write,
+    upload: <T>(path: string, file: Blob) => write<T>(path, file),
     socket: () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}/ws`,
   };
 };

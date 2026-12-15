@@ -44,7 +44,7 @@ export function ChannelProvider({ me, children }: { me: Me; children: ReactNode 
     };
   }, [me, key]);
   if (!value) return <>{children}</>;
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider key={value.channel.key} value={value}>{children}</Ctx.Provider>;
 }
 
 export function useChannel() {

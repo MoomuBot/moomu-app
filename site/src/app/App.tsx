@@ -1,24 +1,28 @@
-import { useEffect, useState } from 'react';
+import { Component, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
 import { me as fetchMe, type Me } from '@/app/api';
 import { go, usePath } from '@/app/router';
 import { useToast } from '@/app/toasts';
-import { PublicMarketplace } from '@/app/dash/overlays/Marketplace';
-import { SellerIntro } from '@/app/dash/overlays/SellerStudio';
-import { Dashboard } from '@/app/dash/Dashboard';
-import { Channel, type ChannelTab } from '@/app/pages/channel/Channel';
-import { ChatStatsPage, ChatTop } from '@/app/pages/channel/ChatStats';
-import { Store } from '@/app/pages/channel/Store';
-import { Device } from '@/app/pages/Device';
+import type { ChannelTab } from '@/app/pages/channel/Channel';
 import { Landing } from '@/app/pages/Landing';
-import { Privacy, Terms } from '@/app/pages/Legal';
-import { NotFound } from '@/app/pages/NotFound';
-import { SignIn } from '@/app/pages/SignIn';
-import { Tip } from '@/app/pages/Tip';
+
+const PublicMarketplace = lazy(() => import('./dash/overlays/Marketplace').then(m => ({ default: m.PublicMarketplace })));
+const SellerIntro = lazy(() => import('./dash/overlays/SellerStudio').then(m => ({ default: m.SellerIntro })));
+const Dashboard = lazy(() => import('./dash/Dashboard').then(m => ({ default: m.Dashboard })));
+const Channel = lazy(() => import('./pages/channel/Channel').then(m => ({ default: m.Channel })));
+const ChatStatsPage = lazy(() => import('./pages/channel/ChatStats').then(m => ({ default: m.ChatStatsPage })));
+const ChatTop = lazy(() => import('./pages/channel/ChatStats').then(m => ({ default: m.ChatTop })));
+const Store = lazy(() => import('./pages/channel/Store').then(m => ({ default: m.Store })));
+const Device = lazy(() => import('./pages/Device').then(m => ({ default: m.Device })));
+const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Privacy })));
+const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })));
+const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.NotFound })));
+const SignIn = lazy(() => import('./pages/SignIn').then(m => ({ default: m.SignIn })));
+const Tip = lazy(() => import('./pages/Tip').then(m => ({ default: m.Tip })));
 
 /** undefined while checking, null when signed out. */
 export type Session = Me | null | undefined;
 
-// A channel name: a Twitch login, or the name a Kick or YouTube channel goes by.
+// A public channel name on any supported platform.
 const NAME = '([A-Za-z0-9_.-]{1,30})';
 const STORE = new RegExp(`^/s/${NAME}/?$`);
 const TIP = new RegExp(`^/tip/${NAME}/?$`);
@@ -26,6 +30,24 @@ const STATS = new RegExp(`^/c/${NAME}/?$`);
 const CHANNEL = new RegExp(`^/${NAME}(?:/(leaderboard|commands|songs|games))?/?$`);
 /** First path words the site uses itself, so they are never channel pages. */
 const RESERVED = new Set(['app', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health', 'fonts', 'brand']);
+
+// An open tab can outlive a deployment. Offer a refresh if a requested
+// module is gone, without automatically discarding work in another tab.
+class PageBoundary extends Component<{ children: ReactNode; path: string }, { failed: string | null }> {
+  state = { failed: null as string | null };
+  static getDerivedStateFromError() { return { failed: location.pathname }; }
+  componentDidUpdate(prev: { path: string }) {
+    if (this.state.failed && this.props.path !== prev.path) this.setState({ failed: null });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <main role="alert" className="mx-auto flex min-h-dvh max-w-md flex-col items-start justify-center gap-4 p-6">
+      <h1 className="text-xl font-semibold">This page couldn’t load.</h1>
+      <p className="text-muted-foreground">Check your connection and refresh to get the latest version of Moomu.</p>
+      <button type="button" className="min-h-11 rounded-full bg-foreground px-5 text-background" onClick={() => location.reload()}>Refresh page</button>
+    </main>;
+  }
+}
 
 export function App() {
   const path = usePath();
@@ -48,6 +70,12 @@ export function App() {
     if (q.has('signin') && path !== '/signin') go(`/signin${location.search}`, { replace: true });
   }, [path]);
 
+  return <PageBoundary path={path}><Suspense fallback={<div role="status" className="grid min-h-dvh place-items-center text-sm text-muted-foreground">Loading…</div>}>
+    <CurrentPage path={path} me={me} />
+  </Suspense></PageBoundary>;
+}
+
+function CurrentPage({ path, me }: { path: string; me: Session }) {
   const signedIn = !!me;
   if (path === '/marketplace') return <PublicMarketplace signedIn={signedIn} />;
   if (path === '/marketplace/sell') return <SellerIntro signedIn={signedIn}/>;

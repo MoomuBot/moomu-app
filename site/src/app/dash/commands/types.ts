@@ -36,11 +36,19 @@ export interface BotView {
   timerPlatforms?: TimerPlatform[];
   live: boolean;
   builtins: Builtin[];
+  activeChats?: Platform[];
+  commandPlatforms?: Record<string, Platform[]>;
   permissions: { commands: Permission; moderation: Permission | 'notMod' | 'botMissing' };
   ask: { settings: AskSettings; keyHint?: string; keyLost?: boolean };
   chatbot: ChatbotSettings;
   shoutout: { settings: ShoutoutSettings; native?: 'ok' | 'missing' | 'notMod' };
   translate: { settings: TranslateSettings };
 }
+/** Filter only the visible library. Keep all built-in settings on save. */
+export function availableChats(view: BotView, name: string): Platform[] {
+  const supported = view.commandPlatforms?.[name] ?? [];
+  return (view.activeChats ?? []).filter((p) => !supported.length || supported.includes(p));
+}
+
 export interface Quote { id: number; text: string; by: string; game: string; at: number }
 export interface BotTry { reply?: string; skip?: 'notACommand' | 'unknown' | 'off' | 'level' | 'cooldown'; command?: string }

@@ -1,7 +1,8 @@
 //! `/v1/channels/{key}/team`: the owner adds people to help run the channel.
 //!
-//! The team lives in the directory (see `account`), keyed by Twitch user, so
-//! someone can be added before they ever sign in to Moomu. Each change is
+//! The team lives in the directory (see `account`), keyed by platform and
+//! immutable identity. The dashboard verifies an opaque ID shared by the
+//! recipient. Old Twitch invites can predate a first sign-in. Each change is
 //! copied into the teammate's own account at once when they have one, and
 //! again at every sign in, so ordinary requests never ask the directory.
 
@@ -9,15 +10,27 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use worker::*;
 
-use crate::account::{
-    ChannelOnly, Membership, Person, TeamChange, TeamMember, TeamPut, TeamRemove,
-};
+use crate::account::{ChannelOnly, Membership, Person, TeamChange, TeamPut, TeamRemove, TeamRole};
 use crate::auth;
 use crate::twitch_api::App;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AddRequest {
+    #[serde(default)]
     login: String,
+    team_id: Option<String>,
+    role: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewRequest {
+    team_id: String,
+}
+
+#[derive(Deserialize)]
+struct RoleRequest {
     role: String,
 }
 
@@ -43,21 +56,14 @@ fn person(v: &Value) -> Option<Person> {
 
 /// The team, as the owner's page shows it.
 pub async fn list(env: &Env, key: &str) -> Result<Response> {
-    let mut res = auth::post(
+    auth::post(
         &directory(env)?,
         "/team/list",
         &ChannelOnly {
             channel: key.into(),
         },
     )
-    .await?;
-    let team: Vec<TeamMember> = res.json().await?;
-    let mut out = Response::from_json(&json!({
-        "team": team,
-        "max": moomu_core::team::MAX_TEAM,
-    }))?;
-    out.headers_mut().set("Cache-Control", "no-store")?;
-    Ok(out)
+    .await
 }
 
 /// Tell the teammate's account, if they have one.
@@ -87,14 +93,111 @@ async fn apply(env: &Env, change: TeamChange, remove: bool) -> Result<()> {
     Ok(())
 }
 
-/// Add someone by their Twitch name, or change their role.
-///
-/// `own` is the owner as their channel shows them, for a channel made with
-/// Kick or YouTube (Twitch has no account for them to look up).
+/// Look up only a channel's verified owner. Do not resolve by mutable
+/// handles, linked channels, membership, or display name.
+async fn profile(env: &Env, channel: &str) -> Result<Option<Person>> {
+    if !crate::valid_key(channel) {
+        return Ok(None);
+    }
+    let Some((platform, id)) = channel.split_once(':') else {
+        return Ok(None);
+    };
+    let Some(account) = auth::lookup_account(env, platform, id).await? else {
+        return Ok(None);
+    };
+    let mut result = auth::post(
+        &auth::account(env, &account)?,
+        "/team/profile",
+        &ChannelOnly {
+            channel: channel.into(),
+        },
+    )
+    .await?;
+    if result.status_code() != 200 {
+        return Ok(None);
+    }
+    let person: Person = result.json().await?;
+    Ok((person.id == id).then_some(person))
+}
+
+async fn resolve(env: &Env, code: &str) -> Result<Option<String>> {
+    if !code
+        .strip_prefix("team-")
+        .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Ok(None);
+    }
+    let mut res = auth::post(&directory(env)?, "/team/resolve", &code).await?;
+    res.json().await
+}
+
+pub async fn preview(mut req: Request, env: &Env, key: &str) -> Result<Response> {
+    let Ok(body) = req.json::<PreviewRequest>().await else {
+        return Response::error("Send a team ID", 400);
+    };
+    let code = body.team_id.trim();
+    let Some(id) = resolve(env, code).await? else {
+        return Response::error(
+            "No account found. Ask them to copy their ID from Settings → Team.",
+            404,
+        );
+    };
+    if id == key {
+        return Response::error("You own this channel already", 400);
+    }
+    let Some(member) = profile(env, &id).await? else {
+        return Response::error(
+            "No account found. Ask them to copy their ID from Settings → Team.",
+            404,
+        );
+    };
+    let mut res = Response::from_json(
+        &json!({"teamId":code,"platform":id.split_once(':').map(|(p,_)|p),"login":member.login,"name":member.name,"avatar":member.avatar}),
+    )?;
+    res.headers_mut().set("Cache-Control", "no-store")?;
+    Ok(res)
+}
+
+/// Verify again when granting access. The browser supplies no profile data.
 pub async fn add(mut req: Request, env: &Env, key: &str, own: Option<Person>) -> Result<Response> {
     let Ok(body) = req.json::<AddRequest>().await else {
-        return Response::error("Send a Twitch name and a role", 400);
+        return Response::error("Send a team ID and a role", 400);
     };
+    if let Some(team_id) = body.team_id.as_deref() {
+        let code = team_id.trim();
+        let Some(id) = resolve(env, code).await? else {
+            return Response::error("No team ID found", 404);
+        };
+        if id == key {
+            return Response::error("You own this channel already", 400);
+        }
+        let Some(member) = profile(env, &id).await? else {
+            return Response::error("No team ID found", 404);
+        };
+        let owner = match own {
+            Some(owner) => owner,
+            None => match profile(env, key).await? {
+                Some(owner) => owner,
+                None => return Response::error("No channel found", 404),
+            },
+        };
+        let Some((platform, _)) = id.split_once(':') else {
+            return Response::error("No team ID found", 404);
+        };
+        return put(
+            env,
+            TeamPut {
+                channel: key.into(),
+                platform: platform.into(),
+                team_id: Some(code.into()),
+                owner,
+                member,
+                role: body.role,
+            },
+        )
+        .await;
+    }
+    // Compatibility for clients that invite a Twitch login before it has a Moomu account.
     let Some(login) =
         moomu_core::loyalty::login_arg(&body.login).filter(|l| l.len() <= 25 && l.is_ascii())
     else {
@@ -121,15 +224,56 @@ pub async fn add(mut req: Request, env: &Env, key: &str, own: Option<Person>) ->
     let Some(member) = people.iter().find(|p| p.login == login).cloned() else {
         return Response::error(format!("No Twitch account is called {login}"), 404);
     };
-    if member.id == owner.id {
+    if member.id == owner_id {
         return Response::error("You own this channel already", 400);
     }
+    put(
+        env,
+        TeamPut {
+            channel: key.into(),
+            platform: "twitch".into(),
+            team_id: None,
+            owner,
+            member,
+            role: body.role,
+        },
+    )
+    .await
+}
+
+async fn put(env: &Env, t: TeamPut) -> Result<Response> {
+    let mut res = auth::post(&directory(env)?, "/team/put", &t).await?;
+    if res.status_code() != 200 {
+        return Ok(res);
+    }
+    apply(env, res.json().await?, false).await?;
+    list(env, &t.channel).await
+}
+
+fn target(key: &str, id: &str) -> Option<TeamRemove> {
+    // Legacy membership URLs use a bare Twitch user ID.
+    let (platform, id) = id.split_once(':').unwrap_or(("twitch", id));
+    if !crate::valid_key(&format!("{platform}:{id}")) {
+        return None;
+    }
+    Some(TeamRemove {
+        channel: key.into(),
+        platform: platform.into(),
+        id: id.into(),
+    })
+}
+
+pub async fn role(mut req: Request, env: &Env, key: &str, id: &str) -> Result<Response> {
+    let Some(member) = target(key, id) else {
+        return Response::error("No such member", 404);
+    };
+    let Ok(body) = req.json::<RoleRequest>().await else {
+        return Response::error("Pick a role", 400);
+    };
     let mut res = auth::post(
         &directory(env)?,
-        "/team/put",
-        &TeamPut {
-            channel: key.into(),
-            owner,
+        "/team/role",
+        &TeamRole {
             member,
             role: body.role,
         },
@@ -143,15 +287,10 @@ pub async fn add(mut req: Request, env: &Env, key: &str, own: Option<Person>) ->
 }
 
 pub async fn remove(env: &Env, key: &str, id: &str) -> Result<Response> {
-    let mut res = auth::post(
-        &directory(env)?,
-        "/team/remove",
-        &TeamRemove {
-            channel: key.into(),
-            id: id.into(),
-        },
-    )
-    .await?;
+    let Some(member) = target(key, id) else {
+        return Response::error("No such member", 404);
+    };
+    let mut res = auth::post(&directory(env)?, "/team/remove", &member).await?;
     if res.status_code() != 200 {
         return Ok(res);
     }
@@ -160,11 +299,15 @@ pub async fn remove(env: &Env, key: &str, id: &str) -> Result<Response> {
 }
 
 /// At sign in: copy the channels this person helps run into their account.
-pub async fn sync(env: &Env, account_id: &str, person: Person, channel: String) -> Result<()> {
+pub async fn sync(env: &Env, account_id: &str, person: Person, platform: &str) -> Result<()> {
     let mut res = auth::post(
         &directory(env)?,
         "/team/sign-in",
-        &crate::account::TeamSignIn { person, channel },
+        &crate::account::TeamSignIn {
+            person,
+            platform: platform.into(),
+            account_id: account_id.into(),
+        },
     )
     .await?;
     if res.status_code() != 200 {

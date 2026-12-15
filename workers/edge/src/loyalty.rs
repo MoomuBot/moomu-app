@@ -443,15 +443,23 @@ impl ChannelDo {
                AND user_id NOT LIKE 'youtube:%' OR at < ?",
             vec![((now - PRESENT_MS) as f64).into()],
         )?;
-        let active: Vec<&ActiveRow> = seen.iter().filter(|a| a.at as i64 >= since).collect();
+        let active: std::collections::HashSet<&str> = seen
+            .iter()
+            .filter(|a| a.at as i64 >= since)
+            .map(|a| a.user_id.as_str())
+            .collect();
         let mut watching: Vec<Actor> = self.chatters().await.unwrap_or_else(|e| {
             console_error!("Could not read the chatter list: {e}");
             Vec::new()
         });
+        // The chat list and recently active viewers overlap. Avoid scanning
+        // the entire combined audience twice per chatter on every payout.
+        let mut present_ids = std::collections::HashSet::new();
+        watching.retain(|w| present_ids.insert(w.id.clone()));
         for a in &seen {
             let present = Platform::of_user_id(&a.user_id) != Platform::Twitch
                 && a.at as i64 >= now - PRESENT_MS;
-            if (present || a.at as i64 >= since) && !watching.iter().any(|w| w.id == a.user_id) {
+            if (present || a.at as i64 >= since) && present_ids.insert(a.user_id.clone()) {
                 watching.push(Actor {
                     id: a.user_id.clone(),
                     login: a.login.clone(),
@@ -463,7 +471,7 @@ impl ChannelDo {
         let minutes = (self.tick_ms() / 60_000).max(1);
         for w in watching.iter().filter(|w| self.earns(&w.id)) {
             self.add_watch(w, minutes, false)?;
-            let chatted = active.iter().any(|a| a.user_id == w.id);
+            let chatted = active.contains(w.id.as_str());
             let pay = i64::from(s.watch) + if chatted { i64::from(s.active) } else { 0 };
             if pay > 0 {
                 self.credit(w, pay, WATCH_REASON, now)?;

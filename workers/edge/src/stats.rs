@@ -47,6 +47,8 @@ struct Day {
 struct Ranked {
     name: String,
     amount: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    platform: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -65,6 +67,8 @@ struct Sample {
 
 #[derive(Deserialize)]
 struct KindRow {
+    #[serde(default)]
+    platform: Option<String>,
     d: f64,
     kind: String,
     n: f64,
@@ -73,6 +77,10 @@ struct KindRow {
 
 #[derive(Deserialize)]
 struct CountRow {
+    #[serde(default)]
+    platform: Option<String>,
+    #[serde(default)]
+    lines: f64,
     d: f64,
     n: f64,
 }
@@ -93,6 +101,8 @@ struct CellRow {
 struct NameRow {
     name: Option<String>,
     amount: f64,
+    #[serde(default)]
+    platform: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +112,9 @@ struct BodyRow {
 
 #[derive(Deserialize)]
 struct FirstRow {
+    platform: Option<String>,
+    current_count: f64,
+    previous_count: f64,
     now: f64,
     before: f64,
 }
@@ -145,13 +158,13 @@ fn sum_into(t: &mut Totals, d: &Totals) {
 
 impl ChannelDo {
     /// How many different people chatted between two times.
-    fn distinct_chatters(&self, from: i64, to: i64) -> Result<u64> {
+    fn distinct_chatters(&self, chat: &str, from: i64, to: i64) -> Result<u64> {
         Ok(self
             .sql
             .exec(
                 &format!(
                     "SELECT 0 AS d, COUNT(DISTINCT json_extract(body, '$.actor.id')) AS n
-                 FROM {REAL_EVENTS} WHERE kind = 'chat' AND received_at >= ? AND received_at < ?"
+                 FROM {chat} AND received_at >= ? AND received_at < ?"
                 ),
                 vec![(from as f64).into(), (to as f64).into()],
             )?
@@ -164,7 +177,32 @@ impl ChannelDo {
     /// `getTimezoneOffset()`, so days and hours follow the streamer's clock.
     /// `end` is how many days before today the range stops (0 is up to
     /// now), for custom ranges such as last month.
-    pub(crate) fn stats(&self, days: i64, tz: i64, end: i64) -> Result<serde_json::Value> {
+    pub(crate) fn stats(
+        &self,
+        days: i64,
+        tz: i64,
+        end: i64,
+        overview: bool,
+    ) -> Result<serde_json::Value> {
+        // Keep chat metadata in a narrow covering index. Building it lazily
+        // avoids a full history migration on unrelated cold starts. Every
+        // query still works on the event log if indexing isn't available.
+        let indexed = self
+            .sql
+            .exec(
+                "CREATE INDEX IF NOT EXISTS chat_analytics ON events(received_at,
+                json_extract(body, '$.actor.id'), json_extract(body, '$.actor.displayName'),
+                json_extract(body, '$.platform'))
+             WHERE kind = 'chat' AND instr(event_id, ':test:') = 0",
+                None,
+            )
+            .is_ok();
+        let chat = if indexed {
+            "events INDEXED BY chat_analytics WHERE kind = 'chat' AND instr(event_id, ':test:') = 0"
+        } else {
+            "events WHERE kind = 'chat' AND instr(event_id, ':test:') = 0"
+        };
+        let mut split = std::collections::BTreeMap::<String, Totals>::new();
         let end = end.clamp(0, 3660);
         let tz_ms = tz.clamp(-24 * 60, 24 * 60) * 60_000;
         let now = Date::now().as_millis() as i64;
@@ -202,11 +240,12 @@ impl ChannelDo {
             .sql
             .exec(
                 &format!("SELECT CAST((received_at - ?1) / 86400000 AS INTEGER) AS d,
-                        kind, COUNT(*) AS n, COALESCE({EVENT_SUM}, 0) AS amount
+                        kind, json_extract(body,'$.platform') AS platform, COUNT(*) AS n, COALESCE({EVENT_SUM}, 0) AS amount
                  FROM {REAL_EVENTS} WHERE received_at >= ?1 AND received_at < ?2
-                   AND kind IN ('follow', 'subscriber', 'communityGift', 'cheer', 'raid', 'tip', 'redemption', 'chat')
-                 GROUP BY d, kind"),
-                vec![(prev as f64).into(), (to as f64).into()],
+                   AND kind IN ('follow', 'subscriber', 'communityGift', 'cheer', 'raid', 'tip', 'redemption')
+                   AND (?3 = 0 OR kind NOT IN ('cheer','tip'))
+                 GROUP BY d, kind, platform"),
+                vec![(prev as f64).into(), (to as f64).into(), i64::from(overview).into()],
             )?
             .to_array()?;
         // Both periods in one list (from = prev + days * DAY), split below.
@@ -230,23 +269,46 @@ impl ChannelDo {
         for r in rows.iter().chain(&history) {
             if let Some(d) = all.get_mut(r.d.max(0.0) as usize) {
                 add(&mut d.totals, &r.kind, r.n as u64, r.amount);
+                if r.d >= days as f64 {
+                    if let Some(p) = &r.platform {
+                        add(
+                            split.entry(p.clone()).or_default(),
+                            &r.kind,
+                            r.n as u64,
+                            r.amount,
+                        );
+                    }
+                }
             }
         }
+        // OFFSET 0 prevents SQLite from flattening these projections into
+        // GROUP BY. Otherwise its sorter copies the entire raw event JSON for
+        // every message, even though the index supplies all the fields.
+        let identities = format!(
+            "SELECT received_at, json_extract(body,'$.platform') AS platform,
+                json_extract(body,'$.actor.id') AS actor FROM {chat}"
+        );
         let chatters: Vec<CountRow> = self
             .sql
             .exec(
                 &format!(
                     "SELECT CAST((received_at - ?1) / 86400000 AS INTEGER) AS d,
-                        COUNT(DISTINCT json_extract(body, '$.actor.id')) AS n
-                 FROM {REAL_EVENTS} WHERE kind = 'chat' AND received_at >= ?1 AND received_at < ?2
-                 GROUP BY d"
+                        platform, COUNT(*) AS lines, COUNT(DISTINCT actor) AS n
+                 FROM ({identities} AND received_at >= ?1 AND received_at < ?2 LIMIT -1 OFFSET 0)
+                 GROUP BY d, platform"
                 ),
                 vec![(prev as f64).into(), (to as f64).into()],
             )?
             .to_array()?;
         for c in &chatters {
             if let Some(d) = all.get_mut(c.d.max(0.0) as usize) {
-                d.totals.chatters = c.n as u64;
+                d.totals.chatters += c.n as u64;
+                d.totals.chat += c.lines as u64;
+                if c.d >= days as f64 {
+                    if let Some(p) = &c.platform {
+                        split.entry(p.clone()).or_default().chat += c.lines as u64;
+                    }
+                }
             }
         }
         let series = all.split_off(days as usize);
@@ -255,26 +317,62 @@ impl ChannelDo {
         for d in &before {
             sum_into(&mut previous, &d.totals);
         }
-        previous.chatters = self.distinct_chatters(prev, from)?;
         let mut totals = Totals::default();
         for d in &series {
             sum_into(&mut totals, &d.totals);
         }
-        totals.chatters = self.distinct_chatters(from, to)?;
 
+        // One pass over compact chat identities supplies unique viewers in
+        // both periods and the number whose first ever line was in each one.
+        let firsts: Vec<FirstRow> = self
+            .sql
+            .exec(
+                &format!(
+                    "SELECT platform, SUM(first_at >= ?1) AS now,
+                SUM(first_at >= ?2 AND first_at < ?1) AS before,
+                SUM(current_count) AS current_count, SUM(previous_count) AS previous_count
+             FROM (SELECT platform,
+                      MIN(received_at) AS first_at, MAX(received_at >= ?1) AS current_count,
+                      MAX(received_at >= ?2 AND received_at < ?1) AS previous_count
+                FROM ({identities} AND received_at < ?3 LIMIT -1 OFFSET 0)
+                WHERE actor IS NOT NULL GROUP BY platform, actor)
+             GROUP BY platform"
+                ),
+                vec![from.into(), prev.into(), to.into()],
+            )?
+            .to_array()?;
+        let (mut new_chatters, mut prev_new_chatters) = (0u64, 0u64);
+        for r in firsts {
+            totals.chatters += r.current_count as u64;
+            previous.chatters += r.previous_count as u64;
+            new_chatters += r.now as u64;
+            prev_new_chatters += r.before as u64;
+            if let Some(p) = r.platform {
+                split.entry(p).or_default().chatters = r.current_count as u64;
+            }
+        }
         let range = || vec![(from as f64).into(), (to as f64).into()];
         let ranked = |kind: &str, sum: bool, limit: u32| -> Result<Vec<Ranked>> {
-            let what = if sum { EVENT_SUM } else { "COUNT(*)" };
+            let (source, what) = if kind == "chat" {
+                (chat.to_string(), "1")
+            } else {
+                (format!("{REAL_EVENTS} WHERE kind = ?1"), "COALESCE(json_extract(body,'$.raw.baseAmount'),json_extract(body,'$.amount'),0)")
+            };
+            let aggregate = if sum { "SUM(value)" } else { "COUNT(*)" };
             let rows: Vec<NameRow> = self
                 .sql
                 .exec(
                     &format!(
-                        "SELECT MAX(json_extract(body, '$.actor.displayName')) AS name, {what} AS amount
-                         FROM {REAL_EVENTS} WHERE kind = ? AND received_at >= ? AND received_at < ?
-                           AND json_extract(body, '$.actor.id') IS NOT NULL
-                         GROUP BY json_extract(body, '$.actor.id') ORDER BY amount DESC LIMIT {limit}"
+                        "SELECT MAX(display_name) AS name, platform, {aggregate} AS amount
+                     FROM (SELECT json_extract(body,'$.actor.displayName') AS display_name,
+                             json_extract(body,'$.actor.id') AS actor,
+                             json_extract(body,'$.platform') AS platform, {what} AS value
+                           FROM {source} AND received_at >= ?2 AND received_at < ?3
+                           LIMIT -1 OFFSET 0)
+                     WHERE actor IS NOT NULL GROUP BY platform, actor
+                     ORDER BY amount DESC, platform, actor LIMIT {limit}"
                     ),
-                    vec![kind.into(), (from as f64).into(), (to as f64).into()],
+                    vec![kind.into(), from.into(), to.into()],
                 )?
                 .to_array()?;
             Ok(rows
@@ -283,11 +381,68 @@ impl ChannelDo {
                     Some(Ranked {
                         name: r.name?,
                         amount: r.amount,
+                        platform: r.platform,
                     })
                 })
                 .filter(|r| r.amount > 0.0)
                 .collect())
         };
+
+        if overview {
+            // Only the eight visible recaps. Live metrics used to trigger a
+            // second request and two full recaps, including unused rankings.
+            let live_start = if end == 0 {
+                self.live_session()?.map(|s| s.started_at)
+            } else {
+                None
+            };
+            let mut streams = Vec::with_capacity(8);
+            if let Some(started_at) = live_start {
+                let mut live = Recap {
+                    started_at,
+                    chatters: self.distinct_chatters(chat, started_at, to)?,
+                    follows: self
+                        .sql
+                        .exec(
+                            &format!(
+                                "SELECT 0 AS d, COUNT(*) AS n FROM {REAL_EVENTS}
+                       WHERE kind='follow' AND received_at>=? AND received_at<?"
+                            ),
+                            vec![started_at.into(), to.into()],
+                        )?
+                        .one::<CountRow>()?
+                        .n as u64,
+                    ..Recap::default()
+                };
+                self.add_viewers(&mut live, None)?;
+                streams.push(live);
+            }
+            for item in self.sql.exec(
+                "SELECT body FROM stream_recaps WHERE started_at>=? AND started_at<? ORDER BY started_at DESC LIMIT ?",
+                vec![from.into(),to.into(),(8_i64-streams.len() as i64).into()])?.to_array::<BodyRow>()? {
+                if let Ok(mut s)=serde_json::from_str::<Recap>(&item.body) {
+                    if s.peak_viewers.is_none() { self.add_viewers(&mut s, None)?; }
+                    streams.push(s);
+                }
+            }
+            let by_platform = split
+                .into_iter()
+                .filter(|(p, _)| {
+                    Platform::parse(p).is_some_and(|p| Platform::SWITCHABLE.contains(&p))
+                })
+                .map(|(p, t)| {
+                    let mut v = serde_json::json!(t);
+                    v["platform"] = serde_json::Value::String(p);
+                    v
+                })
+                .collect::<Vec<_>>();
+            return Ok(serde_json::json!({
+              "days":days,"end":end,"from":from,"series":series,"previousSeries":before,
+              "totals":totals,"previous":previous,"newChatters":new_chatters,
+              "topChatters":ranked("chat",false,10)?,"topGifters":ranked("communityGift",true,10)?,
+              "topRaiders":ranked("raid",true,10)?,"streams":streams,"byPlatform":by_platform
+            }));
+        }
 
         // The first word of chat lines that start with "!".
         let commands: Vec<Ranked> = self
@@ -307,6 +462,7 @@ impl ChannelDo {
                 Some(Ranked {
                     name: r.name?,
                     amount: r.amount,
+                    platform: None,
                 })
             })
             .collect();
@@ -335,21 +491,6 @@ impl ChannelDo {
                 heat[w][h] = c.n as u64;
             }
         }
-
-        // First time chatters: people whose first message ever falls in the range.
-        let firsts: Vec<FirstRow> = self
-            .sql
-            .exec(
-                &format!("SELECT COALESCE(SUM(first >= ?1), 0) AS now, COALESCE(SUM(first >= ?2 AND first < ?1), 0) AS before
-                 FROM (SELECT MIN(received_at) AS first FROM {REAL_EVENTS} WHERE kind = 'chat'
-                       AND json_extract(body, '$.actor.id') IS NOT NULL
-                       GROUP BY json_extract(body, '$.actor.id'))"),
-                vec![(from as f64).into(), (prev as f64).into()],
-            )?
-            .to_array()?;
-        let (new_chatters, prev_new_chatters) = firsts
-            .first()
-            .map_or((0, 0), |f| (f.now as u64, f.before as u64));
 
         // The period before, for streams and viewers.
         let prev_viewers = self

@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS identities (
     account_id       TEXT NOT NULL,
     PRIMARY KEY (platform, platform_user_id)
 );
+CREATE INDEX IF NOT EXISTS account_identities ON identities (account_id);
 CREATE TABLE IF NOT EXISTS devices (
     device_hash  TEXT PRIMARY KEY,
     user_code    TEXT NOT NULL UNIQUE,
@@ -106,6 +107,11 @@ CREATE TABLE IF NOT EXISTS team (
     PRIMARY KEY (channel, platform, platform_user_id)
 );
 CREATE INDEX IF NOT EXISTS team_member ON team (platform, platform_user_id);
+CREATE TABLE IF NOT EXISTS team_ids (
+    channel      TEXT PRIMARY KEY,
+    account_id   TEXT NOT NULL,
+    code         TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS stripe_accounts (
     account TEXT PRIMARY KEY,
     channel TEXT NOT NULL
@@ -117,6 +123,8 @@ CREATE TABLE IF NOT EXISTS chat_board (
     total   INTEGER NOT NULL,
     updated INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS chat_board_login ON chat_board(login);
+CREATE INDEX IF NOT EXISTS chat_board_top ON chat_board(total DESC, login);
 CREATE TABLE IF NOT EXISTS platform_links (
     platform         TEXT NOT NULL,
     platform_user_id TEXT NOT NULL,
@@ -577,6 +585,28 @@ impl DurableObject for AccountDo {
                     sealed_tokens: tokens,
                 })
             }
+            (Method::Post, "/team/profile") => {
+                let c: ChannelOnly = req.json().await?;
+                let account = self.me()?;
+                if account.role(&c.channel) != Some(Role::Owner) {
+                    return Response::error("No team ID found", 404);
+                }
+                // A linked login can help manage this channel. Only the
+                // original owner identity may represent it in an invitation.
+                let Some(identity) = account
+                    .identities
+                    .into_iter()
+                    .find(|i| c.channel == format!("{}:{}", i.platform, i.id))
+                else {
+                    return Response::error("No team ID found", 404);
+                };
+                Response::from_json(&Person {
+                    id: identity.id,
+                    login: identity.login,
+                    name: identity.display_name,
+                    avatar: identity.avatar,
+                })
+            }
             (Method::Post, "/memberships/put") => {
                 let m: Membership = req.json().await?;
                 self.put_membership(&m)?;
@@ -846,6 +876,12 @@ impl DurableObject for DirectoryDo {
     fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, DIRECTORY_SCHEMA);
+        // Keep the public image with the stats report so /c needs no
+        // platform API calls. Older boards gain it on the next report.
+        let _ = sql.exec(
+            "ALTER TABLE chat_board ADD COLUMN avatar TEXT NOT NULL DEFAULT ''",
+            None,
+        );
         apply_schema(&sql, crate::login_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_billing::SCHEMA);
@@ -898,18 +934,26 @@ impl DurableObject for DirectoryDo {
                     channel: String,
                     login: String,
                     name: String,
+                    #[serde(default)]
+                    avatar: String,
                     total: f64,
                 }
                 let r: Report = req.json().await?;
+                let avatar = if r.avatar.starts_with("https://") {
+                    r.avatar
+                } else {
+                    String::new()
+                };
                 self.sql.exec(
-                    "INSERT OR REPLACE INTO chat_board (channel, login, name, total, updated)
-                     VALUES (?, ?, ?, ?, ?)",
+                    "INSERT OR REPLACE INTO chat_board (channel, login, name, total, updated, avatar)
+                     VALUES (?, ?, ?, ?, ?, ?)",
                     vec![
                         r.channel.into(),
                         r.login.into(),
                         r.name.into(),
                         r.total.into(),
                         (Date::now().as_millis() as f64).into(),
+                        avatar.into(),
                     ],
                 )?;
                 Response::ok("ok")
@@ -917,16 +961,25 @@ impl DurableObject for DirectoryDo {
             "/chat/top" => {
                 #[derive(Deserialize, Serialize)]
                 struct Row {
-                    channel: String,
                     login: String,
                     name: String,
+                    avatar: String,
                     total: f64,
                 }
+                // Only link owners of public handles, including the existing
+                // public_channel precedence when two channels share a name.
                 let rows = self
                     .sql
                     .exec(
-                        "SELECT channel, login, name, total FROM chat_board
-                         WHERE total > 0 ORDER BY total DESC LIMIT 50",
+                        "SELECT b.login, b.name, b.avatar, b.total FROM chat_board b
+                         WHERE b.total > 0 AND (
+                            b.channel LIKE 'twitch:%' OR (
+                                EXISTS (SELECT 1 FROM handles h
+                                        WHERE h.login = b.login AND h.channel = b.channel)
+                                AND NOT EXISTS (SELECT 1 FROM chat_board t
+                                                WHERE t.login = b.login AND t.channel LIKE 'twitch:%')
+                            )
+                         ) ORDER BY b.total DESC, b.login LIMIT 50",
                         None,
                     )?
                     .to_array::<Row>()?;
@@ -934,9 +987,21 @@ impl DurableObject for DirectoryDo {
             }
             "/team/list" => {
                 let c: ChannelOnly = req.json().await?;
-                Response::from_json(&self.team_list(&c.channel)?)
+                let mut res = Response::from_json(&serde_json::json!({
+                    "team": self.team_list(&c.channel)?,
+                    "teamId": self.team_id(&c.channel)?,
+                    "max": moomu_core::team::MAX_TEAM,
+                }))?;
+                res.headers_mut().set("Cache-Control", "no-store")?;
+                Ok(res)
+            }
+            "/team/resolve" => {
+                let code = req.json::<String>().await?;
+                let found = self.team_channel(&code)?;
+                Response::from_json(&found)
             }
             "/team/put" => self.team_put(req.json().await?),
+            "/team/role" => self.team_role(req.json().await?),
             "/team/remove" => self.team_remove(req.json().await?),
             "/team/sign-in" => self.team_sign_in(req.json().await?),
             "/platform/put" => {
@@ -1160,6 +1225,7 @@ struct DeviceRow {
 #[serde(rename_all = "camelCase")]
 pub struct TeamMember {
     pub id: String,
+    pub platform: String,
     pub login: String,
     pub name: String,
     pub avatar: String,
@@ -1169,7 +1235,7 @@ pub struct TeamMember {
     pub joined: bool,
 }
 
-/// A Twitch user as Helix describes them.
+/// Public fields only. IDs are local to the specified platform.
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Person {
@@ -1183,6 +1249,9 @@ pub struct Person {
 #[serde(rename_all = "camelCase")]
 pub struct TeamPut {
     pub channel: String,
+    pub platform: String,
+    /// Legacy Twitch invites can predate the recipient's first sign-in.
+    pub team_id: Option<String>,
     pub owner: Person,
     pub member: Person,
     pub role: String,
@@ -1192,7 +1261,14 @@ pub struct TeamPut {
 #[serde(rename_all = "camelCase")]
 pub struct TeamRemove {
     pub channel: String,
+    pub platform: String,
     pub id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct TeamRole {
+    pub member: TeamRemove,
+    pub role: String,
 }
 
 /// The teammate's account, if they have one, to update their memberships.
@@ -1207,12 +1283,13 @@ pub struct TeamChange {
 #[serde(rename_all = "camelCase")]
 pub struct TeamSignIn {
     pub person: Person,
-    /// The channel this person owns.
-    pub channel: String,
+    pub platform: String,
+    pub account_id: String,
 }
 
 #[derive(Deserialize)]
 struct TeamRow {
+    platform: String,
     platform_user_id: String,
     login: String,
     name: String,
@@ -1231,6 +1308,18 @@ struct MemberOfRow {
     channel_avatar: String,
 }
 
+impl From<MemberOfRow> for Membership {
+    fn from(r: MemberOfRow) -> Self {
+        Self {
+            channel: r.channel,
+            role: r.role,
+            name: r.channel_name,
+            login: r.channel_login,
+            avatar: r.channel_avatar,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct DroppedRow {
     account_id: String,
@@ -1238,13 +1327,13 @@ struct DroppedRow {
 }
 
 impl DirectoryDo {
-    fn account_of(&self, id: &str) -> Result<Option<String>> {
+    fn account_of(&self, platform: &str, id: &str) -> Result<Option<String>> {
         Ok(self
             .sql
             .exec(
                 "SELECT account_id AS value FROM identities
-                 WHERE platform = 'twitch' AND platform_user_id = ?",
-                vec![id.into()],
+                 WHERE platform = ? AND platform_user_id = ?",
+                vec![platform.into(), id.into()],
             )?
             .to_array::<TextRow>()?
             .into_iter()
@@ -1252,11 +1341,54 @@ impl DirectoryDo {
             .map(|r| r.value))
     }
 
+    /// Random IDs prevent profile lookup by guessing numeric platform IDs.
+    /// Issuing one never changes who has access to a channel.
+    fn team_id(&self, channel: &str) -> Result<Option<String>> {
+        let Some((platform, id)) = channel.split_once(':') else {
+            return Ok(None);
+        };
+        let Some(account) = self.account_of(platform, id)? else {
+            return Ok(None);
+        };
+        let existing = self
+            .sql
+            .exec(
+                "SELECT code AS value FROM team_ids WHERE channel = ? AND account_id = ?",
+                vec![channel.into(), account.as_str().into()],
+            )?
+            .to_array::<TextRow>()?;
+        if let Some(row) = existing.into_iter().next() {
+            return Ok(Some(row.value));
+        }
+        let code = format!("team-{}", crate::util::random_hex(16)?);
+        self.sql.exec(
+            "INSERT INTO team_ids (channel, account_id, code) VALUES (?, ?, ?)
+             ON CONFLICT(channel) DO UPDATE SET account_id = excluded.account_id, code = excluded.code",
+            vec![channel.into(), account.into(), code.as_str().into()],
+        )?;
+        Ok(Some(code))
+    }
+
+    fn team_channel(&self, code: &str) -> Result<Option<String>> {
+        Ok(self
+            .sql
+            .exec(
+                "SELECT t.channel AS value FROM team_ids t JOIN identities i
+             ON i.account_id = t.account_id AND t.channel = i.platform || ':' || i.platform_user_id
+             WHERE t.code = ?",
+                vec![code.into()],
+            )?
+            .to_array::<TextRow>()?
+            .into_iter()
+            .next()
+            .map(|row| row.value))
+    }
+
     fn team_list(&self, channel: &str) -> Result<Vec<TeamMember>> {
         Ok(self
             .sql
             .exec(
-                "SELECT t.platform_user_id, t.login, t.name, t.avatar, t.role, t.added_at,
+                "SELECT t.platform, t.platform_user_id, t.login, t.name, t.avatar, t.role, t.added_at,
                         CASE WHEN i.account_id IS NULL THEN 0 ELSE 1 END AS joined
                  FROM team t LEFT JOIN identities i
                    ON i.platform = t.platform AND i.platform_user_id = t.platform_user_id
@@ -1266,7 +1398,10 @@ impl DirectoryDo {
             .to_array::<TeamRow>()?
             .into_iter()
             .map(|r| TeamMember {
-                id: r.platform_user_id,
+                // Existing API clients use bare numeric Twitch IDs.
+                id: if r.platform == "twitch" { r.platform_user_id }
+                    else { format!("{}:{}", r.platform, r.platform_user_id) },
+                platform: r.platform,
                 login: r.login,
                 name: r.name,
                 avatar: r.avatar,
@@ -1282,12 +1417,59 @@ impl DirectoryDo {
         if Role::parse(&t.role).is_none_or(|r| r == Role::Owner) {
             return Response::error("Pick Editor, Moderator or Viewer", 400);
         }
+        if let Some(code) = &t.team_id {
+            let expected = format!("{}:{}", t.platform, t.member.id);
+            if self.team_channel(code)?.as_deref() != Some(expected.as_str()) {
+                return Response::error("No team ID found", 404);
+            }
+        }
+        let account_id = self.account_of(&t.platform, &t.member.id)?;
+        if let Some(account) = account_id.as_deref() {
+            let Some((home, owner)) = t.channel.split_once(':') else {
+                return Response::error("No such channel", 404);
+            };
+            if self.account_of(home, owner)?.as_deref() == Some(account) {
+                return Response::error("You own this channel already", 400);
+            }
+            // Two identities on a single account must not have independent
+            // grants. Removing just one could otherwise restore the other.
+            let existing = self
+                .sql
+                .exec(
+                    "SELECT 1 AS value FROM team t JOIN identities i
+                   ON i.platform = t.platform AND i.platform_user_id = t.platform_user_id
+                 WHERE t.channel = ? AND i.account_id = ?
+                   AND (t.platform != ? OR t.platform_user_id != ?) LIMIT 1",
+                    vec![
+                        t.channel.as_str().into(),
+                        account.into(),
+                        t.platform.as_str().into(),
+                        t.member.id.as_str().into(),
+                    ],
+                )?
+                .to_array::<serde_json::Value>()?;
+            if !existing.is_empty() {
+                return Response::error("This person is already on the team", 409);
+            }
+        } else if t.team_id.is_some() || t.platform != "twitch" {
+            return Response::error("No team ID found", 404);
+        }
         let known = self.sql.exec(
-            "SELECT login AS value FROM team WHERE channel = ? AND platform = 'twitch'
+            "SELECT login AS value FROM team WHERE channel = ? AND platform = ?
              AND platform_user_id = ?",
-            vec![t.channel.clone().into(), t.member.id.clone().into()],
+            vec![
+                t.channel.as_str().into(),
+                t.platform.as_str().into(),
+                t.member.id.as_str().into(),
+            ],
         )?;
         let is_new = known.to_array::<TextRow>()?.is_empty();
+        if !is_new && t.team_id.is_some() {
+            return Response::error(
+                "This person is already on the team. Change their role below.",
+                409,
+            );
+        }
         if is_new && self.team_list(&t.channel)?.len() >= moomu_core::team::MAX_TEAM {
             return Response::error(
                 format!(
@@ -1300,13 +1482,14 @@ impl DirectoryDo {
         self.sql.exec(
             "INSERT INTO team (channel, platform, platform_user_id, login, name, avatar, role,
                                added_at, channel_name, channel_login, channel_avatar)
-             VALUES (?, 'twitch', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(channel, platform, platform_user_id) DO UPDATE SET
                 login = excluded.login, name = excluded.name, avatar = excluded.avatar,
                 role = excluded.role, channel_name = excluded.channel_name,
                 channel_login = excluded.channel_login, channel_avatar = excluded.channel_avatar",
             vec![
                 t.channel.clone().into(),
+                t.platform.into(),
                 t.member.id.clone().into(),
                 t.member.login.into(),
                 t.member.name.into(),
@@ -1319,7 +1502,7 @@ impl DirectoryDo {
             ],
         )?;
         Response::from_json(&TeamChange {
-            account_id: self.account_of(&t.member.id)?,
+            account_id,
             membership: Membership {
                 channel: t.channel,
                 role: t.role,
@@ -1330,20 +1513,43 @@ impl DirectoryDo {
         })
     }
 
+    fn team_role(&self, update: TeamRole) -> Result<Response> {
+        if Role::parse(&update.role).is_none_or(|r| r == Role::Owner) {
+            return Response::error("Pick Editor, Moderator or Viewer", 400);
+        }
+        let t = update.member;
+        let mut changed = self.sql.exec(
+            "UPDATE team SET role = ? WHERE channel = ? AND platform = ? AND platform_user_id = ?
+             RETURNING channel, role, channel_name, channel_login, channel_avatar",
+            vec![update.role.into(), t.channel.into(), t.platform.as_str().into(), t.id.as_str().into()]
+        )?.to_array::<MemberOfRow>()?;
+        let Some(row) = changed.pop() else {
+            return Response::error("They are not on the team", 404);
+        };
+        Response::from_json(&TeamChange {
+            account_id: self.account_of(&t.platform, &t.id)?,
+            membership: row.into(),
+        })
+    }
+
     fn team_remove(&self, t: TeamRemove) -> Result<Response> {
         let gone = self
             .sql
             .exec(
-                "DELETE FROM team WHERE channel = ? AND platform = 'twitch'
+                "DELETE FROM team WHERE channel = ? AND platform = ?
                  AND platform_user_id = ? RETURNING login AS value",
-                vec![t.channel.clone().into(), t.id.clone().into()],
+                vec![
+                    t.channel.as_str().into(),
+                    t.platform.as_str().into(),
+                    t.id.as_str().into(),
+                ],
             )?
             .to_array::<TextRow>()?;
         if gone.is_empty() {
             return Response::error("They are not on the team", 404);
         }
         Response::from_json(&TeamChange {
-            account_id: self.account_of(&t.id)?,
+            account_id: self.account_of(&t.platform, &t.id)?,
             membership: Membership {
                 channel: t.channel,
                 role: String::new(),
@@ -1358,13 +1564,17 @@ impl DirectoryDo {
     /// teams, and list the channels they help run.
     fn team_sign_in(&self, t: TeamSignIn) -> Result<Response> {
         let p = &t.person;
+        if self.account_of(&t.platform, &p.id)?.as_deref() != Some(t.account_id.as_str()) {
+            return Response::error("This sign-in is no longer connected", 409);
+        }
         self.sql.exec(
             "UPDATE team SET login = ?, name = ?, avatar = ?
-             WHERE platform = 'twitch' AND platform_user_id = ?",
+             WHERE platform = ? AND platform_user_id = ?",
             vec![
                 p.login.clone().into(),
                 p.name.clone().into(),
                 p.avatar.clone().into(),
+                t.platform.as_str().into(),
                 p.id.clone().into(),
             ],
         )?;
@@ -1375,25 +1585,20 @@ impl DirectoryDo {
                 p.login.clone().into(),
                 p.name.clone().into(),
                 p.avatar.clone().into(),
-                t.channel.into(),
+                format!("{}:{}", t.platform, p.id).into(),
             ],
         )?;
         let list: Vec<Membership> = self
             .sql
             .exec(
-                "SELECT channel, role, channel_name, channel_login, channel_avatar FROM team
-                 WHERE platform = 'twitch' AND platform_user_id = ? ORDER BY added_at",
-                vec![p.id.clone().into()],
+                "SELECT t.channel, t.role, t.channel_name, t.channel_login, t.channel_avatar FROM team t
+                 JOIN identities i ON i.platform = t.platform AND i.platform_user_id = t.platform_user_id
+                 WHERE i.account_id = ? ORDER BY t.added_at",
+                vec![t.account_id.into()],
             )?
             .to_array::<MemberOfRow>()?
             .into_iter()
-            .map(|r| Membership {
-                channel: r.channel,
-                role: r.role,
-                name: r.channel_name,
-                login: r.channel_login,
-                avatar: r.channel_avatar,
-            })
+            .map(Membership::from)
             .collect();
         Response::from_json(&list)
     }
@@ -1405,6 +1610,10 @@ impl DirectoryDo {
     fn forget(&self, f: Forget) -> Result<Response> {
         crate::market_billing::forget(&self.sql, &f.account_id)?;
         crate::market_store::forget(&self.sql, &f.account_id)?;
+        self.sql.exec(
+            "DELETE FROM team_ids WHERE account_id = ?",
+            vec![f.account_id.as_str().into()],
+        )?;
         for channel in &f.channels {
             for table in ["chat_board", "platform_links", "handles"] {
                 self.sql.exec(
@@ -1582,17 +1791,35 @@ impl DirectoryDo {
     }
 
     fn resolve(&self, r: ResolveRequest) -> Result<Response> {
-        // Both statements run with no await in between, so two sign ins at
+        // Statements run with no await in between, so two sign ins at
         // once cannot create two accounts for one identity.
-        self.sql.exec(
-            "INSERT INTO identities (platform, platform_user_id, account_id) VALUES (?, ?, ?)
-             ON CONFLICT(platform, platform_user_id) DO NOTHING",
-            vec![
-                r.platform.clone().into(),
-                r.platform_user_id.clone().into(),
-                r.new_account_id.clone().into(),
-            ],
-        )?;
+        let inserted = self
+            .sql
+            .exec(
+                "INSERT INTO identities (platform, platform_user_id, account_id) VALUES (?, ?, ?)
+             ON CONFLICT(platform, platform_user_id) DO NOTHING RETURNING account_id AS value",
+                vec![
+                    r.platform.clone().into(),
+                    r.platform_user_id.clone().into(),
+                    r.new_account_id.clone().into(),
+                ],
+            )?
+            .to_array::<TextRow>()?;
+        // Legacy Twitch invitations may predate sign-in. If that identity
+        // now joins an account already on a team, keep its established role.
+        // A second grant could otherwise survive removal or elevate access.
+        if r.platform == "twitch" && !inserted.is_empty() {
+            self.sql.exec(
+                "DELETE FROM team WHERE platform = 'twitch' AND platform_user_id = ?1
+                 AND channel IN (
+                    SELECT t.channel FROM team t JOIN identities i
+                      ON i.platform = t.platform AND i.platform_user_id = t.platform_user_id
+                    WHERE i.account_id = ?2 AND (i.platform != 'twitch' OR i.platform_user_id != ?1)
+                    UNION SELECT platform || ':' || platform_user_id FROM identities WHERE account_id = ?2
+                 )",
+                vec![r.platform_user_id.as_str().into(), r.new_account_id.as_str().into()],
+            )?;
+        }
         let account_id = self
             .sql
             .exec(

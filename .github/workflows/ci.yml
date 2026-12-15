@@ -59,6 +59,14 @@ jobs:
         run: node tools/youtube-relay.mjs
       - name: Verify timers across simulated Twitch, Kick and YouTube chats
         run: node tools/timer-platforms.mjs
+      - name: Verify channel analytics and range comparisons
+        run: node tools/analytics.mjs
+      - name: Verify team access across streaming identities
+        run: node tools/team-platforms.mjs
+      - name: Verify chat reports across streaming identities
+        run: node tools/chat-platforms.mjs
+      - name: Verify chat commands and moderation on each platform
+        run: node tools/command-platforms.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

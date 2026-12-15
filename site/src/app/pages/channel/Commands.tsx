@@ -1,13 +1,14 @@
 // Every chat command the channel's bot answers, searchable, with who can use it.
 import { useMemo, useState } from 'react';
-import { call } from '@/app/api';
+import { call, type Platform } from '@/app/api';
+import { Named } from '@/app/brand/platforms';
 import { Input } from '@/components/motion/input';
 import { cn } from '@/lib/utils';
 import { Card, Empty, Missing, Waiting, num, ready, useLoad } from './shared';
 
 type Level = 'everyone' | 'follower' | 'subscriber' | 'vip' | 'moderator' | 'broadcaster';
-interface Command { name: string; aliases: string[]; text: string; usage: string; level: Level; cooldown: number; builtin: boolean }
-interface Commands { channel: string; login: string; commands: Command[]; counters: { name: string; label: string; value: number }[] }
+interface Command { platforms?: Platform[]; name: string; aliases: string[]; text: string; usage: string; level: Level; cooldown: number; builtin: boolean }
+interface Commands { platforms?: Platform[]; channel: string; login: string; commands: Command[]; counters: { name: string; label: string; value: number }[] }
 
 const WHO: Record<string, string> = {
   everyone: 'Everyone', follower: 'Followers', subscriber: 'Subscribers', vip: 'VIPs', moderator: 'Moderators', broadcaster: 'The streamer',
@@ -18,16 +19,20 @@ const FILTER_LABEL = { all: 'All', everyone: 'Anyone', subscriber: 'Subscribers'
 export function Commands({ login }: { login: string }) {
   const data = useLoad(() => call<Commands>('GET', `/v1/public/${encodeURIComponent(login)}/commands`), [login]);
   const [q, setQ] = useState('');
+  const [platform, setPlatform] = useState<Platform | null>(null);
+  const chats = ready(data) ? data.platforms : undefined;
+  const selected = platform && chats?.includes(platform) ? platform : null;
   const [who, setWho] = useState<(typeof FILTERS)[number]>('all');
 
   const list = useMemo(() => {
     if (!ready(data)) return [];
     const s = q.trim().toLowerCase().replace(/^!/, '');
     return data.commands
+      .filter((c) => !selected || c.platforms?.includes(selected))
       .filter((c) => who === 'all' || c.level === who || (who === 'moderator' && c.level === 'broadcaster'))
       .filter((c) => !s || c.name.toLowerCase().includes(s) || c.aliases.some((a) => a.toLowerCase().includes(s)) || c.text.toLowerCase().includes(s))
       .sort((a, b) => (a.name === 'ask' ? -1 : b.name === 'ask' ? 1 : a.name.localeCompare(b.name)));
-  }, [data, q, who]);
+  }, [data, q, who, selected]);
 
   if (data === null) return <Waiting label="Loading the commands" />;
   if (!ready(data)) return <Missing title="No commands" lead="This channel’s bot isn’t answering commands right now." />;
@@ -35,6 +40,16 @@ export function Commands({ login }: { login: string }) {
   return (
     <div className="flex flex-col gap-6">
       <Card title="Chat commands" lead="Type one in chat and the bot answers.">
+        {chats && chats.length > 1 && (
+          <div role="group" aria-label="Chat platform" className="flex flex-wrap gap-1">
+            {[null, ...chats].map((p) => (
+              <button key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setPlatform(p)}
+                className={cn('inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium', selected === p ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                {p ? <Named brand={p} /> : 'All chats'}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
           <Input label="Search" value={q} onChange={setQ} placeholder="!lurk" autoComplete="off" className="sm:flex-1" />
           <div role="group" aria-label="Who can use them" className="flex flex-wrap gap-2">
@@ -51,7 +66,10 @@ export function Commands({ login }: { login: string }) {
             {list.map((c) => (
               <li key={c.name} className="grid gap-2 py-4 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:gap-4">
                 <div className="min-w-0">
-                  <code className="font-mono text-base font-bold text-blue dark:text-brand-ink">!{c.usage || c.name}</code>
+                  <code className="font-mono text-base font-bold text-blue dark:text-brand-ink">{c.usage || `!${c.name}`}</code>
+                  {!selected && c.platforms && c.platforms.length !== chats?.length && (
+                    <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">{c.platforms.map((p) => <Named key={p} brand={p} />)}</div>
+                  )}
                   {c.aliases.length > 0 && <p className="truncate text-xs text-muted-foreground">also {c.aliases.map((a) => `!${a}`).join(', ')}</p>}
                 </div>
                 <p className="min-w-0 break-words text-sm leading-6">{c.text || (c.builtin ? 'Built into moomu.' : '')}</p>

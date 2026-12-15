@@ -13,7 +13,7 @@ import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
+import { BRANDS, Mark, Named, type Brand } from '@/app/brand/platforms';
 import { go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
@@ -72,6 +72,10 @@ type Tab = (typeof TABS)[number]['id'];
 const COOLDOWNS = [0, 10, 30, 60, 120, 300, 600, 1800, 3600];
 const MAX_REDEEMS = 50;
 const ALLOW_TWITCH = '/auth/twitch/start?scopes=redeems&next=/app/redeems?tab=platforms';
+const NATIVE = ['kick', 'twitch'] as const;
+const nativeMenus = (view: RedeemsView) => NATIVE.filter(platform => view[platform].linked);
+const allowed = (view: RedeemsView, platform: typeof NATIVE[number]) =>
+  platform === 'kick' ? view.kick.allowed : view.twitch.permission === 'ok';
 
 function cooldown(s: number) {
   if (s === 0) return 'No cooldown';
@@ -82,9 +86,10 @@ function cooldown(s: number) {
 
 /** Ids are the page's to make: letters and digits, which the server keeps. */
 const newId = () => `r${Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
-const blank = (): PointRedeem => ({
+const blank = (view: RedeemsView): PointRedeem => ({
   id: newId(), kind: 'plain', title: '', prompt: '', cost: 100, enabled: true, input: false, cooldown: 0,
-  twitch: true, kick: true, onTwitch: { id: '', error: '' }, onKick: { id: '', error: '' }, icon: '', iconOnly: false,
+  twitch: view.twitch.linked, kick: view.kick.linked,
+  onTwitch: { id: '', error: '' }, onKick: { id: '', error: '' }, icon: '', iconOnly: false,
 });
 const STARTERS: [string, number, string][] = [['Hydrate', 100, 'drop'], ['Stretch', 300, 'gem'], ['Pick the next song', 1000, 'note']];
 
@@ -101,14 +106,14 @@ function Glyph({ svg, className }: { svg: string; className?: string }) {
 function where(r: PointRedeem, view: RedeemsView): { text: string; bad: boolean } {
   const saved = view.settings.redeems.find((x) => x.id === r.id);
   if (!saved) return { text: 'Saving', bad: false };
-  const errs = [r.twitch && view.twitch.linked ? saved.onTwitch.error : '', r.kick && view.kick.linked ? saved.onKick.error : ''].filter(Boolean);
+  const errs = nativeMenus(view).map(p => p === 'kick' ? saved.onKick.error : saved.onTwitch.error).filter(Boolean);
   if (errs.length) return { text: errs.join(' '), bad: true };
   if (!r.enabled) return { text: 'Off, so viewers don’t see it', bad: false };
   const on = [
     r.kick && view.kick.linked && saved.onKick.id ? 'Kick' : '',
     r.twitch && view.twitch.linked && saved.onTwitch.id ? 'Twitch' : '',
   ].filter(Boolean);
-  return on.length ? { text: `On ${on.join(' and ')}`, bad: false } : { text: 'Not on a platform yet', bad: false };
+  return on.length ? { text: `On ${on.join(' and ')}`, bad: false } : { text: 'No active reward menu', bad: false };
 }
 
 const pick = (v: RedeemsView) => v.settings;
@@ -127,13 +132,13 @@ export function Redeems() {
 
   // Back from Kick after allowing rewards.
   useEffect(() => {
-    if (query.get('link') !== 'done') return;
+    if (query.get('link') !== 'done' || query.get('platform') !== 'kick') return;
     showToast({ title: 'Kick rewards allowed', status: 'success' });
     go(`${path}?tab=platforms`, { replace: true });
   }, [query, path, showToast]);
 
   return (
-    <Page title="Platform rewards" lead={<>Use Kick or Twitch channel points here. For points earned across platforms, open <a className="text-brand-ink" href="/app/points">Loyalty points</a>.</>} actions={<SaveState state={store.state} />}>
+    <Page title="Platform rewards" lead="Choose how viewers spend points in chat and in their channel’s reward menu." actions={<SaveState state={store.state} />}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of point redeems">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -166,7 +171,9 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   const shown = list.filter((r) => r.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const known = (r: PointRedeem) => s.redeems.some((x) => x.id === r.id);
   const svg = (r: PointRedeem) => view.icons.find((i) => i.id === iconOf(r))?.svg ?? '';
-  const nowhere = !view.twitch.linked && !view.kick.linked;
+  const menus = nativeMenus(view);
+  const chats = [...menus, ...(view.youtubeLinked ? ['youtube'] as const : [])];
+  const permissions = menus.filter(p => !allowed(view, p));
 
   const put = (r: PointRedeem) => set({ ...s, redeems: known(r) ? s.redeems.map((x) => (x.id === r.id ? r : x)) : [...s.redeems, r] });
   const remove = (r: PointRedeem) => {
@@ -178,17 +185,32 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
 
   return (
     <div className="flex flex-col gap-8">
-      {nowhere && (
-        <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-[60ch] text-sm leading-6">Link Kick or Twitch so these show up as rewards viewers can redeem.</p>
-          <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11 shrink-0">Link a platform</ButtonLink>
-        </div>
-      )}
-      <Section title={`Rewards · ${list.length}`}
+      <Section title="Chat rewards"
+        actions={<ButtonLink href="/app/points" variant={menus.length ? 'secondary' : 'primary'} className="min-h-11">Open loyalty store</ButtonLink>}>
+        {chats.length > 0 ? <>
+          <p className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+            {chats.map(p => <Named key={p} brand={p} />)}
+          </p>
+          <p className="max-w-[68ch] text-sm leading-6 text-muted-foreground">
+            With the store and bot on, viewers use <code>!store</code> to browse and <code>!redeem</code> to spend Moomu loyalty points in chat.
+            {view.youtubeLinked && ' Set up YouTube rewards here in the loyalty store.'}
+          </p>
+        </> : <p className="text-sm leading-6 text-muted-foreground">
+          {can.own ? <a className="font-medium text-brand-ink" href="/app/platforms">Connect a streaming account</a> : 'Ask the owner to connect a streaming account'} to accept redemptions in chat.
+        </p>}
+      </Section>
+      {(menus.length > 0 || list.length > 1 || tts?.enabled) && <Section title="Channel point rewards"
         actions={<>
           {list.length > 6 && <Input aria-label="Find a reward" placeholder="Find a reward" value={filter} onChange={setFilter} className="w-48" classNames={{ input: 'min-h-11' }} />}
-          <Button variant="primary" className="min-h-11" disabled={ro || s.redeems.length >= MAX_REDEEMS} onClick={() => setEditing(blank())}><Plus className="size-4" aria-hidden />New redeem</Button>
+          {menus.length > 0 && !ro && <Button variant="primary" className="min-h-11" disabled={s.redeems.length >= MAX_REDEEMS} onClick={() => setEditing(blank(view))}><Plus className="size-4" aria-hidden />New reward</Button>}
         </>}>
+        {menus.length > 0 ? <p className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
+          {menus.map(p => <Named key={p} brand={p} />)}
+        </p> : <Notice>These saved rewards have no connected channel point menu.</Notice>}
+        {permissions.length > 0 && <Notice>
+          {permissions.map(p => BRANDS[p].name).join(' and ')} {permissions.length === 1 ? 'needs' : 'need'} permission to sync rewards.{' '}
+          <a className="font-medium text-brand-ink" href="/app/redeems?tab=platforms">Review permissions</a>
+        </Notice>}
         <ul className="flex flex-col gap-2">
           {shown.map((r) => {
             const w = where(r, view);
@@ -206,13 +228,14 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
                   </span>
                 </button>
                 <span className="shrink-0 text-right font-semibold tabular-nums">{num(r.cost)}<span className="sr-only"> points</span></span>
-                <Switch checked={r.enabled} disabled={ro} ariaLabel={`${r.title} on`} onCheckedChange={(enabled) => put({ ...r, enabled })} />
+                <Switch checked={r.enabled} disabled={ro || (!menus.length && !r.enabled)} ariaLabel={`${r.title} on`}
+                  onCheckedChange={(enabled) => enabled && !menus.some(p => r[p]) ? setEditing({ ...r, enabled }) : put({ ...r, enabled })} />
               </li>
             );
           })}
         </ul>
         {list.length > 0 && filter && shown.length === 0 && <p className="text-sm text-muted-foreground">No reward is called that.</p>}
-        {list.length <= 1 && (
+        {!ro && menus.length > 0 && list.length <= 1 && (
           <div className="flex flex-col gap-4 rounded-3xl bg-card p-6">
             <div>
               <h3 className="font-semibold">Add a first reward</h3>
@@ -220,7 +243,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
             </div>
             <div className="flex flex-wrap gap-2">
               {STARTERS.map(([title, cost, icon]) => (
-                <button key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(), title, cost, icon })}
+                <button key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(view), title, cost, icon })}
                   className="flex min-h-11 items-center gap-2 rounded-full bg-muted px-4 text-sm transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   <span className="font-semibold">{title}</span><span className="tabular-nums opacity-70">{num(cost)}</span>
                 </button>
@@ -229,11 +252,11 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
           </div>
         )}
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
-          Redemptions also show under Activity. Rewards you made on Kick or Twitch yourself still show on the redeems overlay, with the gem icon.
+          These rewards use each platform’s own points. Redemptions appear in Activity and on the rewards overlay.
         </p>
-      </Section>
+      </Section>}
       {editing && (
-        <RedeemPanel key={editing.id} redeem={editing} isNew={!known(editing)} icons={view.icons} ro={ro} canTry={s.overlay.enabled}
+        <RedeemPanel key={editing.id} redeem={editing} isNew={!known(editing)} view={view} ro={ro} canTry={s.overlay.enabled}
           onClose={() => setEditing(null)}
           onSave={(r) => { put(r); setEditing(null); showToast({ title: known(r) ? `${r.title} saved` : `${r.title} added`, status: 'success' }); }}
           onDelete={known(editing) && editing.kind !== 'tts' ? () => remove(editing) : undefined} />
@@ -242,17 +265,20 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   );
 }
 
-function RedeemPanel({ redeem, isNew, icons, ro, canTry, onSave, onClose, onDelete }: {
-  redeem: PointRedeem; isNew: boolean; icons: RedeemIcon[]; ro: boolean; canTry: boolean; onSave: (r: PointRedeem) => void; onClose: () => void; onDelete?: () => void;
+function RedeemPanel({ redeem, isNew, view, ro, canTry, onSave, onClose, onDelete }: {
+  redeem: PointRedeem; isNew: boolean; view: RedeemsView; ro: boolean; canTry: boolean; onSave: (r: PointRedeem) => void; onClose: () => void; onDelete?: () => void;
 }) {
   const { api } = useChannel();
+  const { icons } = view;
+  const menus = nativeMenus(view);
   const showToast = useToast();
   const [d, setD] = useState(redeem);
   const [trying, setTrying] = useState(false);
   const set = (p: Partial<PointRedeem>) => setD((x) => ({ ...x, ...p }));
   const tts = redeem.kind === 'tts';
   const changed = isNew || JSON.stringify(d) !== JSON.stringify(redeem);
-  const ready = d.title.trim() !== '';
+  const needsMenu = d.enabled && !menus.some(p => d[p]);
+  const ready = d.title.trim() !== '' && !needsMenu;
   const submit = () => ready && onSave({ ...d, title: d.title.trim().replace(/\s+/g, ' '), prompt: d.prompt.trim() });
   const tryIt = async () => {
     setTrying(true);
@@ -266,7 +292,7 @@ function RedeemPanel({ redeem, isNew, icons, ro, canTry, onSave, onClose, onDele
     }
   };
   return (
-    <Panel open title={isNew ? 'New redeem' : redeem.title} onClose={onClose}
+    <Panel open title={isNew ? 'New reward' : redeem.title} onClose={onClose}
       footer={<>
         {onDelete && !ro && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete ${redeem.title}?` }} onDelete={onDelete} />}
         {!isNew && !tts && !ro && (
@@ -275,7 +301,7 @@ function RedeemPanel({ redeem, isNew, icons, ro, canTry, onSave, onClose, onDele
           </Button>
         )}
         <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add redeem' : 'Save'}</Button>
+        <Button variant="primary" className="min-h-11" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
       </>}>
       {tts && <p className="text-sm leading-6 text-muted-foreground">Viewers type a message when they redeem this, and moomu reads it aloud. How it reads is under Text to speech.</p>}
       <Input label="Name" value={d.title} maxLength={45} placeholder="Hydrate" disabled={ro} onChange={(title) => set({ title })} classNames={{ input: 'min-h-11' }} />
@@ -290,13 +316,14 @@ function RedeemPanel({ redeem, isNew, icons, ro, canTry, onSave, onClose, onDele
         </Setting>
         {!tts && <ToggleSetting title="Viewer adds a message" desc="Such as a song name." on={d.input} disabled={ro} onChange={(input) => set({ input })} />}
         {!tts && <ToggleSetting title="Show only the icon" desc="On stream: the icon, who redeemed it and the reward. Good for Hydrate or Stretch." on={d.iconOnly} disabled={ro} onChange={(iconOnly) => set({ iconOnly })} />}
-        <Setting title={<span className="inline-flex items-center gap-2"><Mark brand="kick" className="size-5" />On Kick</span>}>
-          <Switch checked={d.kick} disabled={ro} ariaLabel="On Kick" onCheckedChange={(kick) => set({ kick })} />
-        </Setting>
-        <Setting title={<span className="inline-flex items-center gap-2"><Mark brand="twitch" className="size-5" />On Twitch</span>}>
-          <Switch checked={d.twitch} disabled={ro} ariaLabel="On Twitch" onCheckedChange={(twitch) => set({ twitch })} />
-        </Setting>
-        <ToggleSetting title="Visible to viewers" on={d.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
+        {menus.map(p => (
+          <Setting key={p} title={<Named brand={p} />} desc={allowed(view, p) ? 'Channel point menu' : 'Needs permission under Platforms'}>
+            <Switch checked={d[p]} disabled={ro} ariaLabel={`On ${BRANDS[p].name}`} onCheckedChange={on => set({ [p]: on })} />
+          </Setting>
+        ))}
+        {view.youtubeLinked && <Setting title={<Named brand="youtube" />} desc="Chat rewards are managed separately in the loyalty store." />}
+        <ToggleSetting title="Visible to viewers" desc={needsMenu ? 'Select a connected reward menu or turn visibility off.' : undefined}
+          on={d.enabled} disabled={ro || (!menus.length && !d.enabled)} onChange={(enabled) => set({ enabled })} />
       </Settings>
       {icons.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -335,17 +362,20 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   const put = (p: Partial<RedeemOverlay>) => set({ ...s, overlay: { ...o, ...p } });
   const tts = s.redeems.find((r) => r.kind === 'tts');
   const plain = s.redeems.find((r) => r.kind !== 'tts');
-  const latest = useRef({ o, tts, plain, icons: view.icons, kick: view.kick.linked, twitch: view.twitch.linked });
-  latest.current = { o, tts, plain, icons: view.icons, kick: view.kick.linked, twitch: view.twitch.linked };
+  const latest = useRef({ o, tts, plain, view });
+  latest.current = { o, tts, plain, view };
 
   const play = useCallback((speak: boolean) => {
-    const { o: ov, tts: t, plain: p, icons } = latest.current;
+    const { o: ov, tts: t, plain: p, view: current } = latest.current;
+    const { icons } = current;
     const r = speak ? t : p;
+    const menus = nativeMenus(current).filter(platform => !r || r[platform]);
     const icon = r ? iconOf(r) : 'gem';
     const message = speak ? SAMPLE_TTS : r?.input && !r.iconOnly ? 'Hollow Knight please' : undefined;
     const reading = speak ? SAMPLE_TTS.length * 65 : 0;
     const id = stage.current?.play('redemption', {
-      name: 'Willow', reward: r?.title || 'Hydrate', cost: ov.showCost && r ? num(r.cost) : undefined, platform: r?.kick && !r.twitch ? 'kick' : r?.twitch && !r.kick ? 'twitch' : latest.current.kick ? 'kick' : latest.current.twitch ? 'twitch' : 'moomu', message,
+      name: 'Willow', reward: r?.title || 'Hydrate', cost: ov.showCost && r ? num(r.cost) : undefined,
+      platform: menus.length === 1 ? menus[0] : 'moomu', message,
       icon, iconSvg: icons.find((i) => i.id === icon)?.svg ?? '', iconOnly: !!r?.iconOnly, accent: ov.accent,
       durationMs: Math.min(30_000, speak ? Math.max(ov.durationMs, reading + 1900) : Math.max(ov.durationMs, (message?.length ?? 0) * 65 + 2000)),
       volume: ov.volume, tts: speak ? 'preview' : undefined, ttsDelayMs: 0, ttsMs: reading, ttsLead: 0,
@@ -548,33 +578,35 @@ function Platforms({ view }: { view: RedeemsView }) {
   };
   const t = view.twitch;
   const k = view.kick;
-  const rows: { brand: Brand; state: string; act?: ReactNode }[] = [
+  const rows: { brand: Brand; linked: boolean; state: string; act?: ReactNode }[] = [
     {
-      brand: 'twitch',
-      state: !t.linked ? 'Not linked.' : t.permission === 'ok' ? 'Channel points require an Affiliate or Partner channel.'
-        : t.permission === 'expired' ? 'Twitch stopped accepting moomu’s permission for channel points. Allow it again.' : 'Allow moomu to make your channel point rewards.',
-      act: !t.linked ? <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Link Twitch</ButtonLink>
-        : t.permission !== 'ok' && can.own ? <ButtonLink href={ALLOW_TWITCH} variant="secondary" className="min-h-11"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink> : undefined,
+      brand: 'kick', linked: k.linked,
+      state: k.allowed ? 'Moomu can manage your channel point rewards.' : 'Moomu needs permission to manage your channel point rewards.',
+      act: !k.allowed && can.own && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}>{busy ? 'Opening Kick…' : 'Allow on Kick'}</Button>,
     },
     {
-      brand: 'kick',
-      state: !k.linked ? 'Not linked.' : k.allowed ? '' : 'Allow moomu to make your Kick channel rewards.',
-      act: !k.linked ? <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Link Kick</ButtonLink>
-        : !k.allowed && can.own ? <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}><Mark brand="kick" className="size-5" />Allow on Kick</Button> : undefined,
+      brand: 'twitch', linked: t.linked,
+      state: t.permission === 'ok' ? 'Moomu can manage rewards on eligible channels.'
+        : t.permission === 'expired' ? 'Channel point permission expired. Allow access again.' : 'Moomu needs permission to manage your channel point rewards.',
+      act: t.permission !== 'ok' && can.own && <ButtonLink href={ALLOW_TWITCH} variant="secondary" className="min-h-11">Allow on Twitch</ButtonLink>,
     },
-    { brand: 'youtube', state: 'Use the loyalty store with !redeem in YouTube chat.' },
+    {
+      brand: 'youtube', linked: view.youtubeLinked,
+      state: 'Set up chat rewards with Moomu loyalty points and the !redeem command.',
+      act: <ButtonLink href="/app/points" variant="secondary" className="min-h-11">Open loyalty store</ButtonLink>,
+    },
   ];
   return (
     <Section title="Where viewers redeem" lead={can.own ? undefined : 'Only the channel owner can allow moomu on a platform.'}>
       <ul className="flex flex-col gap-2">
-        {rows.sort((a,b) => a.brand.localeCompare(b.brand)).map((r) => (
+        {rows.map((r) => (
           <li key={r.brand} className="flex flex-col gap-4 rounded-3xl bg-card p-4 sm:flex-row sm:items-center">
             <Mark brand={r.brand} chip className="size-11 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{BRANDS[r.brand].name}</p>
-              <p className="text-sm leading-6 text-muted-foreground">{r.state}</p>
+              <p className="font-semibold">{BRANDS[r.brand].name} <span className="ml-2 text-sm font-normal text-muted-foreground">{r.linked ? 'Connected' : 'Not connected'}</span></p>
+              {r.linked && <p className="text-sm leading-6 text-muted-foreground">{r.state}</p>}
             </div>
-            {r.act}
+            {r.linked ? r.act : can.own && <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Connect {BRANDS[r.brand].name}</ButtonLink>}
           </li>
         ))}
       </ul>

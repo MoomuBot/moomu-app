@@ -1,20 +1,22 @@
 // The points leaderboard, with a box to look anyone up by name. The channel
 // page shows it on its own tab; the store page shows it beside the rewards.
 import { type FormEvent, useState } from 'react';
-import { call } from '@/app/api';
+import { call, PLATFORM, type Platform } from '@/app/api';
+import { Mark } from '@/app/brand/platforms';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Card, Empty, Ranked, Waiting, Missing, ready, useLoad } from './shared';
+import type { Profile } from './Channel';
 
-export interface Viewer { name: string; balance: number; rank: number }
+export interface Viewer { name: string; balance: number; rank: number; platform?: Platform }
 export interface Store {
   channel: string; pointsName: string; storeOn: boolean;
   items: { number: number; name: string; description: string; cost: number; stock?: number | null; cooldown: number; input: boolean }[];
-  top: Viewer[]; viewer?: Viewer;
+  top: Viewer[]; viewer?: Viewer; viewers?: Viewer[]; profile?: Profile;
 }
 
-export const storeOf = (login: string, viewer?: string) =>
-  call<Store>('GET', `/v1/public/${encodeURIComponent(login)}${viewer ? `?viewer=${encodeURIComponent(viewer)}` : ''}`);
+export const storeOf = (login: string, options: { viewer?: string; profile?: boolean } = {}) =>
+  call<Store>('GET', `/v1/public/${encodeURIComponent(login)}${options.viewer ? `?viewer=${encodeURIComponent(options.viewer)}` : options.profile ? '?profile=1' : ''}`);
 
 export function Leaderboard({ login }: { login: string }) {
   const data = useLoad(() => storeOf(login), [login]);
@@ -23,21 +25,33 @@ export function Leaderboard({ login }: { login: string }) {
   return <Board login={login} data={data} />;
 }
 
+function ranked(viewers: Viewer[]) {
+  return viewers.map(({ name, platform, balance, rank }, i) => ({
+    key: `${platform}:${name}:${i}`, value: balance, rank,
+    label: <span className="flex min-w-0 items-center gap-2">
+      {platform && <Mark brand={platform} title={PLATFORM[platform]} />}
+      <span className="truncate">{name}</span>
+    </span>,
+  }));
+}
+
 export function Board({ login, data, className }: { login: string; data: Store; className?: string }) {
   const [who, setWho] = useState('');
-  const [found, setFound] = useState<Viewer | null | 'none'>(null);
+  const [found, setFound] = useState<Viewer[] | null | 'error'>(null);
   const [busy, setBusy] = useState(false);
   const name = data.pointsName || 'points';
+  const query = who.trim().replace(/^@+/, '');
 
   const look = async (e: FormEvent) => {
     e.preventDefault();
-    const q = who.trim().replace(/^@/, '');
-    if (!q) return;
+    if (!query || busy) return;
+    setFound(null);
     setBusy(true);
     try {
-      setFound((await storeOf(login, q)).viewer ?? 'none');
+      const result = await storeOf(login, { viewer: query });
+      setFound(result.viewers ?? (result.viewer?.rank ? [result.viewer] : []));
     } catch {
-      setFound('none');
+      setFound('error');
     } finally {
       setBusy(false);
     }
@@ -46,16 +60,18 @@ export function Board({ login, data, className }: { login: string; data: Store; 
   return (
     <Card className={className} title={`Most ${name}`} lead={`Viewers earn ${name} by watching and chatting. They’re free loyalty points with no cash value.`}>
       {data.top.length ? (
-        <Ranked unit={name} rows={data.top.map((v) => ({ key: v.name, label: v.name, value: v.balance, rank: v.rank }))} />
+        <Ranked unit={name} rows={ranked(data.top)} />
       ) : <Empty>Nobody has {name} yet.</Empty>}
       <form onSubmit={look} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <Input label="Look someone up" value={who} onChange={(v) => { setWho(v); setFound(null); }} placeholder="Their name" autoComplete="off" className="sm:flex-1" />
-        <Button type="submit" variant="secondary" size="lg" disabled={busy || !who.trim()} className="min-h-11">Find</Button>
+        <Input label="Find a viewer" value={who} onChange={(v) => { setWho(v); setFound(null); }} placeholder="Name or @handle" maxLength={100} readOnly={busy} autoComplete="off" className="sm:flex-1" />
+        <Button type="submit" variant="secondary" size="lg" disabled={busy || !query} className="min-h-11">{busy ? 'Finding…' : 'Find'}</Button>
       </form>
-      <p aria-live="polite" className="text-sm leading-6">
-        {found === 'none' && <span className="text-muted-foreground">Nobody by that name has {name} here.</span>}
-        {found && found !== 'none' && <><b>{found.name}</b> has <b className="tabular-nums">{found.balance.toLocaleString()}</b> {name}, in place <b className="tabular-nums">{found.rank.toLocaleString()}</b>.</>}
-      </p>
+      <div aria-live="polite" className="text-sm leading-6 empty:hidden">
+        {found === 'error' && <span>Couldn’t look up that viewer. Try again.</span>}
+        {Array.isArray(found) && (found.length
+          ? <Ranked unit={name} rows={ranked(found)} />
+          : <span className="text-muted-foreground">Nobody by that name has {name} here.</span>)}
+      </div>
     </Card>
   );
 }

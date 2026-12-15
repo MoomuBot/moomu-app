@@ -9,7 +9,8 @@ import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { Mark } from '@/app/brand/platforms';
+import { Mark, Named } from '@/app/brand/platforms';
+import { PLATFORM, type Platform } from '@/app/api';
 import { go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
@@ -37,6 +38,7 @@ interface View {
   presets: [Preset, { rules: Rules; exempt: Trust; steps: Steps; tuning: ModSettings['tuning'] }][];
 }
 interface Entry {
+  platform: Platform; canUndo: boolean;
   id: number; at: number; userId: string; user: string; rule: Rule; message: string;
   action: 'delete' | 'timeout' | 'ban'; seconds: number; result: 'done' | 'failed'; detail?: string; undoneAt?: number;
 }
@@ -176,7 +178,7 @@ export function Moderation() {
               {tab === 'filters' && <Filters s={s} ro={ro || s.preset === 'off'} tune={tune} />}
               {tab === 'lists' && <Lists s={s} ro={ro || s.preset === 'off'} set={set} tune={tune} />}
               {tab === 'timeouts' && <Timeouts s={s} ro={ro || s.preset === 'off'} set={set} tune={tune} />}
-              {tab === 'log' && <Log permission={view.permission} />}
+              {tab === 'log' && <Log />}
             </div>
           );
         }}
@@ -268,7 +270,7 @@ function TuneFields({ filter, s, ro, tune }: TuneProps) {
         {action.kind === 'ladder' && 'Removes the message, then times out chatters who keep going.'}
         {action.kind === 'remove' && 'Never times anyone out, and doesn’t count towards the timeouts.'}
         {action.kind === 'timeout' && 'From the first message. It counts towards the timeouts of the other filters.'}
-        {action.kind === 'ban' && 'From the first message. You can unban from the log.'}
+        {action.kind === 'ban' && 'From the first message. Check the log for available actions.'}
       </p>
     </div>
   );
@@ -514,7 +516,9 @@ function ago(at: number) {
   return new Date().toDateString() === d.toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
-function Log({ permission }: { permission: View['permission'] }) {
+function Log() {
+  const [lifting, setLifting] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const { api, can } = useChannel();
   const showToast = useToast();
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -524,12 +528,13 @@ function Log({ permission }: { permission: View['permission'] }) {
   const load = useCallback(async () => {
     try {
       const { entries: fresh } = await api.get<{ entries: Entry[] }>('moderation/log');
+      setError(null);
       if (first.current) setMore(fresh.length === 50);
       first.current = false;
       const oldest = fresh.at(-1)?.id ?? Infinity;
       setEntries((old) => [...fresh, ...(old ?? []).filter((e) => e.id < oldest)]);
     } catch {
-      setEntries((old) => old ?? []);
+      setError('Couldn’t load the moderation log. Refresh to try again.');
     }
   }, [api]);
 
@@ -551,23 +556,28 @@ function Log({ permission }: { permission: View['permission'] }) {
   };
 
   const lift = async (e: Entry) => {
+    if (lifting !== null || !e.canUndo) return;
+    setLifting(e.id);
     try {
       const done = await api.post<Entry>(`moderation/log/${e.id}/undo`);
       setEntries((list) => list?.map((x) => (x.id === e.id ? done : x)) ?? null);
-      showToast({ title: `${e.user} can chat again`, status: 'success' });
+      showToast({ title: `${e.user} can chat again on ${PLATFORM[e.platform]}`, status: 'success' });
     } catch (x) {
       showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
+    } finally {
+      setLifting(null);
     }
   };
 
   const now = Date.now();
   return (
-    <Section title="Log" lead="What MoomuBot removed, timed out or banned. Timeouts and bans can be lifted here."
+    <Section title="Log" lead="Review filtered messages and lift restrictions where the platform allows it."
       actions={<Button variant="ghost" className="min-h-11" onClick={() => void load()}><RefreshCw className="size-4" aria-hidden />Refresh</Button>}>
-      {entries === null && <p className="text-sm text-muted-foreground">Loading</p>}
-      {entries?.length === 0 && (
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {!error && entries === null && <p className="text-sm text-muted-foreground">Loading</p>}
+      {!error && entries?.length === 0 && (
         <p className="rounded-3xl bg-card p-6 text-sm leading-6 text-muted-foreground">
-          {permission === 'ok' ? 'Nothing yet. When a message breaks a filter, it shows here.' : 'Nothing yet. Allow moderation and pick a level, and what MoomuBot does shows here.'}
+          When a message breaks a filter, you’ll see it here with the chat it came from.
         </p>
       )}
       {!!entries?.length && (
@@ -581,6 +591,7 @@ function Log({ permission }: { permission: View['permission'] }) {
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">{e.user}</span>
+                    {e.platform && <Named brand={e.platform} className="text-xs text-muted-foreground" />}
                     <span className="rounded-full bg-muted px-2 py-1 text-xs font-medium">{NAMES[e.rule]}</span>
                   </div>
                   <p className="break-words text-sm leading-6 text-muted-foreground">{e.result === 'done' ? <s>{e.message}</s> : e.message}</p>
@@ -588,8 +599,9 @@ function Log({ permission }: { permission: View['permission'] }) {
                     {what}{e.undoneAt ? (e.action === 'ban' ? ' · unbanned' : ' · lifted') : ''} · <time dateTime={new Date(e.at).toISOString()}>{ago(e.at)}</time>
                   </p>
                 </div>
-                {active && can.moderate && (
-                  <Button variant="secondary" className="min-h-11 shrink-0 self-start sm:self-center" onClick={() => void lift(e)}>{e.action === 'ban' ? 'Unban' : 'Lift timeout'}</Button>
+                {active && e.platform === 'youtube' && e.action === 'timeout' && <span className="text-xs text-muted-foreground">YouTube timeouts expire automatically.</span>}
+                {active && e.canUndo && can.moderate && (
+                  <Button variant="secondary" className="min-h-11 shrink-0 self-start sm:self-center" disabled={lifting !== null} onClick={() => void lift(e)}>{lifting === e.id ? 'Lifting…' : e.action === 'ban' ? 'Unban' : 'Lift timeout'}</Button>
                 )}
               </li>
             );

@@ -10,12 +10,13 @@ use moomu_core::games::{
 };
 use moomu_core::loyalty::{grouped, LoyaltySettings};
 use moomu_core::Actor;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use worker::*;
 
-use crate::bot::sender;
+use crate::builtins::Chatter;
 use crate::channel::ChannelDo;
 use crate::community::Ask;
+use crate::giveaway::GameChat;
 use crate::util::random_bytes;
 
 /// `120` as "2 minutes", `45` as "45 seconds".
@@ -55,6 +56,14 @@ struct EntryRow {
     name: String,
 }
 
+#[derive(Serialize, Deserialize)]
+struct LiveRaffle {
+    #[serde(flatten)]
+    draw: Raffle,
+    // Old games can still pay out, but have no verified chat to notify.
+    origin: Option<GameChat>,
+}
+
 const STARTS: [&str; 6] = ["gamble", "roulette", "slots", "blackjack", "bj", "duel"];
 
 impl ChannelDo {
@@ -77,13 +86,13 @@ impl ChannelDo {
         trigger: &str,
         args: &[String],
         ask: &Ask<'_>,
-        who: Option<&Actor>,
-        user: &str,
+        chatter: &Chatter<'_>,
     ) -> Result<Option<String>> {
         let s = self.loyalty_settings()?;
         if trigger == "raffle" || trigger == "join" {
-            return self.raffle_reply(trigger, args, &s, ask, who, user).await;
+            return self.raffle_reply(trigger, args, &s, ask, chatter).await;
         }
+        let (who, user) = (chatter.actor, chatter.name);
         let Some(game) = Game::of(trigger) else {
             return Ok(None);
         };
@@ -369,8 +378,7 @@ impl ChannelDo {
         args: &[String],
         s: &LoyaltySettings,
         ask: &Ask<'_>,
-        who: Option<&Actor>,
-        user: &str,
+        chatter: &Chatter<'_>,
     ) -> Result<Option<String>> {
         let r = &s.raffle;
         if !s.enabled || !r.enabled {
@@ -379,12 +387,19 @@ impl ChannelDo {
         let Ask {
             level, now, dry, ..
         } = *ask;
-        let open = self.stored::<Raffle>("raffle")?.filter(|x| x.ends_at > now);
+        let user = chatter.name;
+        let open = self.stored::<LiveRaffle>("raffle")?;
         let name = s.name.as_str();
         if trigger == "join" {
-            let (false, Some(w), Some(_)) = (dry, who, open) else {
+            let (false, Some(w), Some(active)) = (dry, chatter.actor, open) else {
                 return Ok(None);
             };
+            if active.draw.ends_at <= now
+                || active.origin.is_none()
+                || self.game_chat(chatter.platform, now)? != active.origin
+            {
+                return Ok(None);
+            }
             if self.earns(&w.id) {
                 self.sql.exec(
                     "INSERT OR IGNORE INTO raffle_entries (user_id, login, name) VALUES (?, ?, ?)",
@@ -419,12 +434,18 @@ impl ChannelDo {
         }
         let secs = i64::from(r.duration);
         if !dry {
+            let Some(origin) = self.game_chat(chatter.platform, now)? else {
+                return Ok(None);
+            };
             self.sql.exec("DELETE FROM raffle_entries", None)?;
-            let raffle = Raffle {
-                amount,
-                started_at: now,
-                ends_at: now + secs * 1000,
-                reminded: false,
+            let raffle = LiveRaffle {
+                origin: Some(origin),
+                draw: Raffle {
+                    amount,
+                    started_at: now,
+                    ends_at: now + secs * 1000,
+                    reminded: false,
+                },
             };
             self.set_config("raffle", &serde_json::to_string(&raffle)?)?;
             self.schedule().await?;
@@ -438,9 +459,10 @@ impl ChannelDo {
 
     /// Post the running message halfway, then draw the winner at the end.
     pub(crate) async fn run_raffle(&self, now: i64) -> Result<()> {
-        let Some(mut r) = self.stored::<Raffle>("raffle")? else {
+        let Some(mut raffle) = self.stored::<LiveRaffle>("raffle")? else {
             return Ok(());
         };
+        let r = &mut raffle.draw;
         if r.next_at() > now {
             return Ok(());
         }
@@ -448,9 +470,10 @@ impl ChannelDo {
         let name = s.name.as_str();
         let line = if now < r.ends_at {
             r.reminded = true;
-            self.set_config("raffle", &serde_json::to_string(&r)?)?;
             let secs = (r.ends_at - now + 999) / 1000;
-            raffle_line(&s.raffle.running, r.amount, name, secs, "")
+            let reminder = raffle_line(&s.raffle.running, r.amount, name, secs, "");
+            self.set_config("raffle", &serde_json::to_string(&raffle)?)?;
+            reminder
         } else {
             self.clear_config("raffle")?;
             let entries = self.count("SELECT COUNT(*) AS n FROM raffle_entries", vec![])?;
@@ -481,9 +504,8 @@ impl ChannelDo {
             self.sql.exec("DELETE FROM raffle_entries", None)?;
             line
         };
-        if let Some(broadcaster) = self.broadcaster_id() {
-            let from = sender(&self.env, &broadcaster);
-            self.say(&broadcaster, &from, &line, now).await?;
+        if let Some(origin) = raffle.origin.filter(|_| s.enabled && s.raffle.enabled) {
+            self.post_game_line(&origin, &line).await?;
         }
         Ok(())
     }

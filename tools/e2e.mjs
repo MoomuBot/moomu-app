@@ -44,12 +44,14 @@ await check('the website sends its security headers and versioned files', async 
   assert.match(csp, /frame-ancestors 'none'/);
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
   const html = await res.text();
-  const js = html.match(/\/assets\/app\.js\?v=[0-9a-f]{12}/)?.[0];
-  assert.ok(js, 'index.html links a versioned app.js');
+  const js = html.match(/\/assets\/chunks\/app-[\w-]+\.js/)?.[0];
+  assert.ok(js, 'index.html links a versioned JS module');
   const asset = await fetch(BASE + js);
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get('cache-control'), /immutable/);
-  assert.equal((await fetch(`${BASE}/assets/app.js`)).headers.get('cache-control'), 'public, max-age=60');
+  assert.match(asset.headers.get('content-type'), /javascript/);
+  assert.equal((await fetch(BASE + '/assets/chunks/missing.js')).status, 404);
+  assert.equal((await fetch(BASE + '/assets/index.css')).headers.get('cache-control'), 'public, max-age=60');
 });
 
 await check('a bad signature is rejected with 403', async () => {
@@ -750,7 +752,7 @@ if (!fake || !usesFake) {
     });
     const sent = () => fake.state.chatSent.filter((m) => m.broadcaster_id === cid).map((m) => m.message);
     const view = await getJson(path);
-    assert.equal(Object.keys(view.settings.alerts).length, 32);
+    assert.equal(Object.keys(view.settings.alerts).length, 43);
     assert.ok(Object.values(view.settings.alerts).every((a) => !a.enabled), 'everything starts off');
     const on = (ids) => ({ ...view.settings, alerts: Object.fromEntries(Object.entries(view.settings.alerts)
       .map(([id, a]) => [id, { ...a, enabled: ids.includes(id) }])) });
@@ -1657,7 +1659,9 @@ if (!fake || !usesFake) {
     assert.deepEqual(acts().at(-1), { type: 'unban', broadcaster_id: tid, moderator_id: tid, user_id: '9002' });
     assert.equal((await post(`${path}/log/${entries[0].id}/undo`)).status, 409);
     const deleted = (await log()).find((e) => e.action === 'delete' && e.result === 'done');
-    assert.match(await (await post(`${path}/log/${deleted.id}/undo`)).text(), /cannot bring back/);
+    const irreversible = await post(`${path}/log/${deleted.id}/undo`);
+    assert.equal(irreversible.status, 409);
+    assert.match(await irreversible.text(), /Deleted messages cannot be restored/);
     assert.equal((await post(`${path}/log/999999/undo`)).status, 404);
 
     // Each filter can skip its own chatters and act on its own: regulars and
@@ -1827,7 +1831,9 @@ if (!fake || !usesFake) {
       assert.equal(page.channel, FAKE_USER.display_name);
       const place = page.top.findIndex((v) => v.name === 'Buyer') + 1;
       assert.ok(place > 0, 'Buyer is on the leaderboard');
-      assert.deepEqual(page.viewer, { name: 'Buyer', balance: 700, rank: place });
+      assert.deepEqual(page.viewer, { name: 'Buyer', balance: 700, rank: place, platform: 'twitch' });
+      assert.deepEqual(page.viewers, [page.viewer]);
+      assert.equal(page.top[place - 1].platform, 'twitch');
       assert.equal((await fetch(`${BASE}/v1/public/nobody_here`)).status, 404);
 
       const tried = await (await post(`${base}/bot/try`, { message: '!redeem 1', level: 'everyone' })).json();

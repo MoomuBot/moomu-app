@@ -14,7 +14,7 @@ import { Mark } from '@/app/brand/platforms';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { ago } from '../format';
-import { Choice, money, NumberBox, BrowserLink, Setting, Settings, seconds, ToggleSetting, useView, WHO, type Who } from '../kit';
+import { Choice, FOLLOW_RULE, money, NumberBox, BrowserLink, Setting, Settings, seconds, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { MediaPick, useMedia } from '../overlays/Media';
 import { Loading, Page, Section } from '../page';
 
@@ -234,7 +234,7 @@ function Clips({ view, v }: { view: MediaView; v: V }) {
       <Settings>
         <ToggleSetting title="Clips" desc="Viewers play a clip with !sound and its name, like !sound airhorn. Each plays over the video for up to a minute."
           on={c.enabled} disabled={ro} onChange={(on) => void set({ enabled: on }, on ? 'Clips are on' : 'Clips are off')} />
-        <Setting title="Who can play clips" desc="Tips play clips whoever sends them.">
+        <Setting title="Who can play clips" desc={c.who === 'followers' ? FOLLOW_RULE + ' Tips can still play clips.' : 'Tips play clips whoever sends them.'}>
           <Choice label="Who can play clips" value={c.who} options={WHO} disabled={ro} onChange={(w) => void set({ who: w })} />
         </Setting>
         <Setting title="Wait between clips" desc="For everyone but you and your moderators.">
@@ -320,7 +320,7 @@ function Rules({ view, v }: { view: MediaView; v: V }) {
       <Settings>
         <ToggleSetting title="Video requests" desc="Viewers ask with !vr and a YouTube link, or with a link in a tip."
           on={r.enabled} disabled={ro} onChange={(on) => set({ enabled: on }, on ? 'Video requests are on' : 'Video requests are off')} />
-        <Setting title="Who can ask" desc="Followers only works once moomu may read followers. You and your moderators can always ask.">
+        <Setting title="Who can ask" desc={r.who === 'followers' ? FOLLOW_RULE : 'You and your moderators can always ask.'}>
           <Choice label="Who can ask" value={r.who} options={WHO} disabled={ro} onChange={(w) => set({ who: w })} />
         </Setting>
         <Setting title={`Cost in ${view.pointsName}`}

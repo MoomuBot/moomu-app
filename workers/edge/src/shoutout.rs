@@ -8,7 +8,7 @@
 //! the chat line still posts, and the dashboard says what is missing.
 
 use moomu_core::shoutout::{self as core, line, native_due, ShoutoutSettings};
-use moomu_core::Event;
+use moomu_core::{Event, Platform};
 use serde::Serialize;
 use worker::*;
 
@@ -69,7 +69,78 @@ impl ChannelDo {
     }
 
     /// `!so @name`. With `ask.dry` (the test chat) it only says the line.
-    pub(crate) async fn so_command(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
+    pub(crate) async fn so_command(
+        &self,
+        platform: Platform,
+        args: &[String],
+        ask: &Ask<'_>,
+    ) -> Result<String> {
+        if platform != Platform::Twitch {
+            let Some(handle) = args
+                .first()
+                .map(|s| s.trim_start_matches('@'))
+                .filter(|h| !h.is_empty() && h.len() <= 128)
+            else {
+                return Ok("Shout someone out with !so @name.".into());
+            };
+            let Some(owner) = self.linked(platform)? else {
+                return Ok(format!("Connect {} to use shoutouts.", platform.label()));
+            };
+            let query = moomu_core::auth::encode(handle);
+            let url = match platform {
+                Platform::Kick => format!("{}/channels?slug={query}", self.kick_api()),
+                Platform::Youtube => format!(
+                    "{}/channels?part=snippet&forHandle={query}",
+                    self.youtube_api()
+                ),
+                _ => return Ok(String::new()),
+            };
+            let Some((200, v)) = self.platform_api(platform, Method::Get, &url, None).await? else {
+                return Ok(format!(
+                    "Couldn’t reach {}. Try again later.",
+                    platform.label()
+                ));
+            };
+            let missing = || format!("No channel found for @{handle} on {}.", platform.label());
+            let (id, name, link, category) = if platform == Platform::Kick {
+                let c = &v["data"][0];
+                let (Some(id), Some(slug)) = (
+                    c["broadcaster_user_id"].as_u64(),
+                    c["slug"]
+                        .as_str()
+                        .filter(|slug| slug.eq_ignore_ascii_case(handle)),
+                ) else {
+                    return Ok(missing());
+                };
+                (
+                    id.to_string(),
+                    slug,
+                    format!("kick.com/{}", moomu_core::auth::encode(slug)),
+                    c["category"]["name"].as_str(),
+                )
+            } else {
+                let c = &v["items"][0];
+                let (Some(id), Some(name)) = (c["id"].as_str(), c["snippet"]["title"].as_str())
+                else {
+                    return Ok(missing());
+                };
+                (
+                    id.to_owned(),
+                    name,
+                    format!("youtube.com/channel/{}", moomu_core::auth::encode(id)),
+                    None,
+                )
+            };
+            if id == owner.id {
+                return Ok("That's this channel. Shout out someone else with !so @name.".into());
+            }
+            return Ok(core::line_with_link(
+                &self.shoutout_settings()?.message,
+                name,
+                &link,
+                category,
+            ));
+        }
         Ok(
             match self
                 .shoutout_name(args.first().map(String::as_str), ask)
@@ -91,7 +162,13 @@ impl ChannelDo {
         let Some(login) = name.and_then(core::login) else {
             return Ok(Err("Shout someone out with !so @name.".into()));
         };
-        if self.channel_login()?.as_deref() == Some(login.as_str()) {
+        let Some(owner) = self.linked(Platform::Twitch)?.filter(|a| !a.needs_relink) else {
+            return Ok(Err("Connect Twitch to use a Twitch shoutout.".into()));
+        };
+        if !self.platform_on(Platform::Twitch)? {
+            return Ok(Err("Twitch is switched off.".into()));
+        }
+        if owner.login.eq_ignore_ascii_case(&login) {
             return Ok(Err(
                 "That's this channel. Shout out someone else with !so @name.".into(),
             ));
@@ -107,6 +184,11 @@ impl ChannelDo {
         let (Some(id), Some(found)) = (u["id"].as_str(), u["login"].as_str()) else {
             return Ok(Err(format!("Twitch has no one called {login}.")));
         };
+        if id == owner.id {
+            return Ok(Err(
+                "That's this channel. Shout out someone else with !so @name.".into(),
+            ));
+        }
         let target = Target {
             id: id.into(),
             login: found.into(),
@@ -152,7 +234,7 @@ impl ChannelDo {
         let Some(from) = self.broadcaster_id() else {
             return Ok(());
         };
-        if to == from || self.uptime_ms()?.is_none() {
+        if to == from || self.platform_uptime(Platform::Twitch)?.is_none() {
             return Ok(());
         }
         let one = format!("so:native:{to}");
@@ -206,7 +288,11 @@ impl ChannelDo {
     }
 
     async fn run_shoutouts_inner(&self, ev: &Event) -> Result<()> {
-        if ev.id.starts_with("moomu:test:") || !self.bot_settings()?.enabled {
+        if ev.platform != Platform::Twitch
+            || !self.platform_on(ev.platform)?
+            || ev.id.starts_with("moomu:test:")
+            || !self.bot_settings()?.enabled
+        {
             return Ok(());
         }
         let settings = self.shoutout_settings()?;
@@ -242,7 +328,7 @@ impl ChannelDo {
             if settings.streamers.is_empty() || a.id == broadcaster || a.id == from.id {
                 return Ok(());
             }
-            let start = self.uptime_ms()?.map(|up| now - up);
+            let start = self.platform_uptime(ev.platform)?.map(|up| now - up);
             let last = self.last_used(&format!("so:{}", a.login.to_lowercase()))?;
             if !settings.chat_due(&a.login, start, last) {
                 return Ok(());

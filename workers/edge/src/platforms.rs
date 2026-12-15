@@ -835,14 +835,19 @@ impl ChannelDo {
         SHOWN
             .iter()
             .map(|&p| {
+                let enabled = self.platform_on(p)?;
+                let mut account = self.linked(p)?;
+                if let Some(a) = &mut account {
+                    a.live = enabled && self.link_live(a)?;
+                }
                 Ok(PlatformView {
                     platform: p,
                     label: p.label(),
                     ready: p == Platform::Twitch || self.platform_client(p).is_some(),
                     capabilities: capabilities(p),
-                    account: self.linked(p)?,
+                    account,
                     can_edit_title: p == Platform::Kick && self.kick_can_edit()?,
-                    enabled: self.platform_on(p)?,
+                    enabled,
                     home: home == Some(p),
                 })
             })
@@ -951,6 +956,17 @@ impl ChannelDo {
         Ok(())
     }
 
+    // Kick reports live status during linking as well as in webhooks.
+    // YouTube maintains its own broadcast state. Only Twitch needs the log.
+    fn link_live(&self, link: &LinkedAccount) -> Result<bool> {
+        Ok(match link.platform {
+            Platform::Twitch => self
+                .live_session()?
+                .is_some_and(|s| s.has(Platform::Twitch)),
+            _ => link.live,
+        })
+    }
+
     /// The linked accounts that anyone may see, for the channel page.
     pub(crate) fn platforms_public(&self) -> Result<Vec<Value>> {
         let mut out = Vec::new();
@@ -965,7 +981,7 @@ impl ChannelDo {
                     "login": a.login,
                     "name": a.name,
                     "url": a.url,
-                    "live": a.live,
+                    "live": self.link_live(&a)?,
                 }));
             }
         }
@@ -1810,7 +1826,7 @@ impl ChannelDo {
         e: &Event,
         action: ModAction,
         reason: &str,
-    ) -> Result<std::result::Result<(), String>> {
+    ) -> Result<std::result::Result<Option<String>, String>> {
         let p = e.platform;
         let Some(account) = self.linked(p)? else {
             return Ok(Err(format!("{} is not linked.", p.label())));
@@ -1825,6 +1841,12 @@ impl ChannelDo {
             .as_ref()
             .map(|a| Platform::native_user_id(&a.id).to_string())
             .unwrap_or_default();
+        if user.is_empty()
+            || user == account.id
+            || (matches!(action, ModAction::Delete) && message_id.is_empty())
+        {
+            return Ok(Err("The message could not be identified.".into()));
+        }
         let got = match p {
             Platform::Kick => {
                 let api = self.kick_api();
@@ -1834,9 +1856,14 @@ impl ChannelDo {
                         self.platform_api(p, Method::Delete, &url, None).await?
                     }
                     ModAction::Timeout(_) | ModAction::Ban => {
+                        let (Ok(broadcaster), Ok(viewer)) =
+                            (account.id.parse::<u64>(), user.parse::<u64>())
+                        else {
+                            return Ok(Err("The Kick account could not be identified.".into()));
+                        };
                         let mut body = json!({
-                            "broadcaster_user_id": account.id.parse::<u64>().unwrap_or_default(),
-                            "user_id": user.parse::<u64>().unwrap_or_default(),
+                            "broadcaster_user_id": broadcaster,
+                            "user_id": viewer,
                             "reason": clip(reason, 100),
                         });
                         if let ModAction::Timeout(seconds) = action {
@@ -1899,7 +1926,16 @@ impl ChannelDo {
             }
         }
         Ok(match got {
-            Some((200..=299, _)) => Ok(()),
+            Some((200..=299, v)) => Ok(
+                if p == Platform::Youtube && matches!(action, ModAction::Ban) {
+                    v["id"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                } else {
+                    None
+                },
+            ),
             Some((401 | 403, _)) => Err(format!(
                 "{} did not allow it. Link {} again on the Platforms page.",
                 p.label(),

@@ -143,6 +143,11 @@ fn variables(text: &str) -> Result<Vec<&str>, String> {
 /// them, sentences that name `${game}` are left out, so the line never says
 /// "last playing" and then nothing.
 pub fn line(message: &str, name: &str, login: &str, game: Option<&str>) -> String {
+    line_with_link(message, name, &format!("twitch.tv/{login}"), game)
+}
+
+/// Render only the profile URL verified by the current chat's provider.
+pub fn line_with_link(message: &str, name: &str, link: &str, game: Option<&str>) -> String {
     let game = game.map(str::trim).filter(|g| !g.is_empty());
     let kept: String = match game {
         Some(_) => message.to_string(),
@@ -153,9 +158,9 @@ pub fn line(message: &str, name: &str, login: &str, game: Option<&str>) -> Strin
             .join(" "),
     };
     let text = kept
-        .replace("${name}", name)
-        .replace("${link}", &format!("twitch.tv/{login}"))
-        .replace("${game}", game.unwrap_or(""));
+        .replace("${link}", link)
+        .replace("${game}", game.unwrap_or(""))
+        .replace("${name}", name);
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     text.chars().take(MAX_REPLY).collect()
 }
@@ -195,6 +200,20 @@ pub fn native_due(now: i64, last_any: Option<i64>, last_target: Option<i64>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verified_links_and_display_names_are_literal() {
+        let s = line_with_link(
+            DEFAULT_MESSAGE,
+            "Maple ${link}",
+            "youtube.com/channel/UC123",
+            None,
+        );
+        assert_eq!(
+            s,
+            "Go show Maple ${link} some love at youtube.com/channel/UC123."
+        );
+    }
 
     #[test]
     fn the_line_names_the_streamer_and_their_game() {

@@ -8,6 +8,10 @@ macro_rules! web_file {
     };
 }
 
+fn page_chunk(path: &str) -> Option<&'static [u8]> {
+    include!(concat!(env!("OUT_DIR"), "/web/chunks.rs"))
+}
+
 /// Hashes of the page's inline scripts, for its Content-Security-Policy.
 const SCRIPT_HASHES: &str = include_str!(concat!(env!("OUT_DIR"), "/web/script-hashes.txt"));
 
@@ -48,11 +52,14 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
         "public, max-age=60"
     };
     let (body, kind, cache): (&[u8], &str, &str) = match path {
-        "/assets/app.js" => (
-            web_file!("assets/app.js"),
-            "text/javascript; charset=utf-8",
-            asset_cache,
-        ),
+        path if path.starts_with("/assets/chunks/") => match page_chunk(path) {
+            Some(bytes) => (
+                bytes,
+                "text/javascript; charset=utf-8",
+                "public, max-age=31536000, immutable",
+            ),
+            None => return Response::error("Asset not found", 404),
+        },
         "/assets/index.css" => (
             web_file!("assets/index.css"),
             "text/css; charset=utf-8",

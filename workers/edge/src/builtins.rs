@@ -38,6 +38,7 @@ const LOOKUP_TIMEOUT_MS: u32 = 5_000;
 
 /// Who typed the command.
 pub(crate) struct Chatter<'a> {
+    pub platform: Platform,
     /// `None` in the test chat.
     pub actor: Option<&'a Actor>,
     pub name: &'a str,
@@ -69,6 +70,10 @@ struct EmoteCache {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Filesay {
+    #[serde(default)]
+    owner: String,
+    #[serde(default)]
+    room: String,
     pub lines: Vec<String>,
     pub next: usize,
     pub at: i64,
@@ -156,7 +161,12 @@ impl ChannelDo {
     }
 
     pub(crate) fn channel_login(&self) -> Result<Option<String>> {
-        self.config("channel_login")
+        let p = self.home_chat();
+        // linked(Twitch) falls back to this function on older accounts.
+        if p == Platform::Twitch {
+            return self.config("channel_login");
+        }
+        Ok(self.linked(p)?.and_then(|a| crate::public_login(&a.login)))
     }
 
     /// Run a built-in command, if `trigger` names one that is not replaced by
@@ -176,10 +186,10 @@ impl ChannelDo {
         };
         let (b, s) = (*b, s.clone());
         let quotes_off = b.group == core::Group::Quotes && !settings.quotes.enabled;
-        if !s.enabled || quotes_off {
+        if !s.enabled || quotes_off || !core::platforms(b.name).contains(&who.platform) {
             return Ok(Some(Outcome::Skip(Skip::Off)));
         }
-        if let Some(skip) = self.builtin_gate(b.name, &s, ask)? {
+        if let Some(skip) = self.builtin_gate(who.platform, b.name, &s, ask)? {
             return Ok(Some(Outcome::Skip(skip)));
         }
         let text = self.run_builtin(b.name, settings, args, ask, who).await?;
@@ -195,6 +205,7 @@ impl ChannelDo {
     /// cooldowns.
     fn builtin_gate(
         &self,
+        platform: Platform,
         name: &str,
         s: &core::BuiltinSetting,
         ask: &Ask<'_>,
@@ -203,7 +214,7 @@ impl ChannelDo {
             return Ok(Some(Skip::Level));
         }
         if !ask.dry && ask.level < UserLevel::Moderator && s.cooldown > 0 {
-            let key = format!("b:{name}");
+            let key = format!("b:{}:{name}", platform.as_str());
             if self
                 .last_used(&key)?
                 .is_some_and(|t| ask.now - t < s.cooldown as i64 * 1000)
@@ -230,7 +241,7 @@ impl ChannelDo {
         let Some(s) = settings.builtins.iter().find(|s| s.name == "ask") else {
             return Ok(None);
         };
-        if self.builtin_gate("ask", s, ask)?.is_some() {
+        if self.builtin_gate(who.platform, "ask", s, ask)?.is_some() {
             return Ok(None);
         }
         let text = self.ask_reply(args, ask, who).await?;
@@ -246,6 +257,7 @@ impl ChannelDo {
         who: &Chatter<'_>,
     ) -> Result<String> {
         let channel = ask.channel;
+        let platform = who.platform;
         Ok(match name {
             "tip" => match (self.site()?, self.channel_login()?) {
                 (Some(site), Some(login)) if self.tips_open()? => {
@@ -277,12 +289,12 @@ impl ChannelDo {
                     format!("Commands: {}", list.join(", "))
                 }
             },
-            "uptime" => match self.uptime_ms()? {
+            "uptime" => match self.platform_uptime(platform)? {
                 Some(ms) => format!(
                     "{channel} has been live for {}.",
                     moomu_core::bot::duration_words(ms)
                 ),
-                None => match self.offline_since()? {
+                None => match self.offline_since(platform)? {
                     Some(at) => format!(
                         "{channel} is offline. The last stream ended {} ago.",
                         moomu_core::bot::duration_words(ask.now - at)
@@ -290,27 +302,26 @@ impl ChannelDo {
                     None => format!("{channel} is offline right now."),
                 },
             },
-            "game" | "title" => match self.channel_info().await? {
+            "game" | "title" => match self.channel_info(platform).await? {
                 Some(v) if name == "game" => match v["game_name"].as_str().filter(|g| !g.is_empty()) {
+                    Some(g) if platform == Platform::Youtube => format!("The last recorded YouTube category is {g}."),
                     Some(g) => format!("{channel} is playing {g}."),
-                    None => format!("{channel} has not picked a category."),
+                    None => format!("No category recorded on {}.",platform.label()),
                 },
                 Some(v) => match v["title"].as_str().filter(|t| !t.is_empty()) {
                     Some(t) => t.to_string(),
                     None => format!("{channel} has no title yet."),
                 },
-                None => "Twitch did not answer. Try again in a minute.".into(),
+                None => format!("No stream details are available on {} right now.", platform.label()),
             },
-            "gamesplayed" => self.games_played(channel)?,
+            "gamesplayed" => self.games_played(platform,channel)?,
             "followage" | "followsince" => self.follow(name, args, ask, who).await?,
             "watchtime" => {
                 let login = match args.first() {
                     Some(a) => a.trim_start_matches('@').to_lowercase(),
                     None => who.actor.map(|a| a.login.clone()).unwrap_or_else(|| who.name.to_lowercase()),
                 };
-                let on = who
-                    .actor
-                    .map_or(Platform::Twitch, |a| Platform::of_user_id(&a.id));
+                let on = platform;
                 match self.watch_by_login(&login, on)? {
                     Some((user, m)) if m > 0 => format!(
                         "{user} has spent {} watching {channel}.",
@@ -323,12 +334,7 @@ impl ChannelDo {
                 }
             }
             "accountage" | "accountsince" => self.account_age(name, args, ask, who).await?,
-            "ping" => format!(
-                "{} is here and listening in {channel}'s chat.",
-                sender(&self.env, &self.broadcaster_id().unwrap_or_default())
-                    .login
-                    .unwrap_or_else(|| "Moomu".into())
-            ),
+            "ping" => format!("Moomu is here and listening in {channel}'s chat."),
             "8ball" => {
                 if args.is_empty() {
                     "Ask the 8-ball a question, such as !8ball will it rain?".into()
@@ -420,7 +426,7 @@ impl ChannelDo {
             "emotes" => {
                 let reload = args.first().is_some_and(|a| a.eq_ignore_ascii_case("reload"))
                     && ask.level >= UserLevel::Moderator;
-                self.emotes(reload, ask).await?
+                self.emotes(platform, reload, ask).await?
             }
             "addcmd" | "editcmd" | "setcmd" | "delcmd" | "command" => {
                 let edit = match name {
@@ -450,24 +456,27 @@ impl ChannelDo {
                 if title.is_empty() {
                     return Ok("Change the title with !settitle and the new title.".into());
                 }
-                if title.chars().count() > MAX_TITLE {
-                    return Ok(format!("Titles can be up to {MAX_TITLE} characters."));
+                let max = if platform == Platform::Youtube { 100 } else { MAX_TITLE };
+                if title.chars().count() > max {
+                    return Ok(format!("Titles can be up to {max} characters."));
                 }
                 if ask.dry {
                     return Ok(format!("Title changed to: {title}"));
                 }
-                self.set_everywhere(Some(&title), None, &format!("Title changed to: {title}"))
+                self.set_everywhere(platform, ask.level, Some(&title), None, &format!("Title changed to: {title}"))
                     .await?
             }
-            "setgame" => self.set_game(args, ask).await?,
-            "so" => self.so_command(args, ask).await?,
+            "setgame" => self.set_game(platform, args, ask).await?,
+            "so" => self.so_command(platform, args, ask).await?,
             "permit" => {
-                let Some(login) = target_login(args.first()) else {
+                let Some(login) = (if platform == Platform::Kick {
+                    args.first().and_then(|v|crate::public_login(v))
+                } else {target_login(args.first())}) else {
                     return Ok("Permit someone with !permit @name.".into());
                 };
                 if !ask.dry {
                     // Stored as a time in the future: the rules skip them until then.
-                    self.mark_used(&format!("permit:{login}"), ask.now + PERMIT_S * 1000)?;
+                    self.mark_used(&format!("permit:{}:{login}", platform.as_str()), ask.now + PERMIT_S * 1000)?;
                 }
                 format!("{login} may skip the chat rules for {PERMIT_S} seconds.")
             }
@@ -494,13 +503,13 @@ impl ChannelDo {
                 let Some(url) = filesay_url(args.first()) else {
                     return Ok("Use !filesay with the address of a text file.".into());
                 };
-                self.filesay(&url, ask).await?
+                self.filesay(platform, &url, ask).await?
             }
             "filesaystop" => {
-                let running = self.config("filesay")?.is_some();
+                let key = filesay_key(platform);
+                let running = self.config(key)?.is_some();
                 if running && !ask.dry {
-                    self.sql
-                        .exec("DELETE FROM config WHERE key = 'filesay'", None)?;
+                    self.clear_filesay(key)?;
                 }
                 if running {
                     "Stopped !filesay.".into()
@@ -512,22 +521,20 @@ impl ChannelDo {
         })
     }
 
-    /// When the latest stream ended, if the channel is offline everywhere.
-    fn offline_since(&self) -> Result<Option<i64>> {
-        if self.uptime_ms()?.is_some() {
-            return Ok(None);
-        }
+    /// Only the current chat's latest lifecycle event determines its downtime.
+    fn offline_since(&self, platform: Platform) -> Result<Option<i64>> {
         let rows = self
             .sql
             .exec(
                 &format!(
                     "SELECT seq, received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
                      WHERE kind = 'other' AND event_id NOT LIKE '%:test:%'
+                       AND json_extract(body, '$.platform') = ?
                        AND json_extract(body, '$.rawType') IN {}
                      ORDER BY seq DESC LIMIT 1",
                     moomu_core::live::LIFECYCLE
                 ),
-                None,
+                Some(vec![platform.as_str().into()]),
             )?
             .to_array::<StreamRow>()?;
         Ok(rows
@@ -536,8 +543,39 @@ impl ChannelDo {
             .map(|r| r.at as i64))
     }
 
-    /// The channel's title and category from Twitch.
-    async fn channel_info(&self) -> Result<Option<Value>> {
+    async fn channel_info(&self, p: Platform) -> Result<Option<Value>> {
+        if p == Platform::Youtube {
+            // Reading chat already supplies the broadcast title. Don't spend
+            // another API request every time a viewer asks for it.
+            let state = self.youtube_state()?;
+            if state.broadcast_id.is_empty() {
+                return Ok(None);
+            }
+            let category = self
+                .current_info(p)?
+                .map(|i| i.category)
+                .unwrap_or_default();
+            return Ok(Some(json!({"title": state.title, "game_name": category})));
+        }
+        if p == Platform::Kick {
+            let Some(link) = self.linked(p)? else {
+                return Ok(None);
+            };
+            let url = format!("{}/channels", self.kick_api());
+            let Some((200, v)) = self.platform_api(p, Method::Get, &url, None).await? else {
+                return Ok(None);
+            };
+            let data = &v["data"][0];
+            if data["broadcaster_user_id"]
+                .as_u64()
+                .is_none_or(|id| id.to_string() != link.id)
+            {
+                return Ok(None);
+            }
+            return Ok(Some(
+                json!({"title":data["stream_title"],"game_name":data["category"]["name"]}),
+            ));
+        }
         let Some(id) = self.broadcaster_id() else {
             return Ok(None);
         };
@@ -551,14 +589,28 @@ impl ChannelDo {
     }
 
     /// Every category since the latest stream started, in order.
-    fn games_played(&self, channel: &str) -> Result<String> {
+    fn games_played(&self, p: Platform, channel: &str) -> Result<String> {
+        let (online_type, update_type, field) = match p {
+            Platform::Twitch => ("stream.online", "channel.update", "$.raw.category_name"),
+            Platform::Kick => (
+                "kick.stream.online",
+                "kick.livestream.metadata.updated",
+                "$.raw.metadata.category.name",
+            ),
+            Platform::Youtube => (
+                "youtube.stream.online",
+                moomu_core::stream_info::YOUTUBE_TYPE,
+                "$.raw.category_name",
+            ),
+            _ => return Ok(String::new()),
+        };
         let online = self
             .sql
             .exec(
                 "SELECT seq, received_at AS at, json_extract(body, '$.rawType') AS raw_type FROM events
-                 WHERE kind = 'other' AND json_extract(body, '$.rawType') = 'stream.online'
+                 WHERE kind = 'other' AND json_extract(body, '$.rawType') = ? AND event_id NOT LIKE '%:test:%'
                  ORDER BY seq DESC LIMIT 1",
-                None,
+                vec![online_type.into()],
             )?
             .to_array::<StreamRow>()?;
         let Some(start) = online.first() else {
@@ -570,15 +622,23 @@ impl ChannelDo {
             .sql
             .exec(
                 "SELECT value FROM (
-                   SELECT seq, json_extract(body, '$.raw.category_name') AS value FROM events
-                   WHERE kind = 'other' AND json_extract(body, '$.rawType') = 'channel.update' AND seq < ?
+                   SELECT seq, json_extract(body, ?1) AS value FROM events
+                   WHERE kind = 'other' AND json_extract(body, '$.rawType') = ?2 AND seq < ?3
+                     AND event_id NOT LIKE '%:test:%' AND ?4
                    ORDER BY seq DESC LIMIT 1)
                  UNION ALL
                  SELECT value FROM (
-                   SELECT seq, json_extract(body, '$.raw.category_name') AS value FROM events
-                   WHERE kind = 'other' AND json_extract(body, '$.rawType') = 'channel.update' AND seq > ?
+                   SELECT seq, json_extract(body, ?1) AS value FROM events
+                   WHERE kind = 'other' AND json_extract(body, '$.rawType') = ?2 AND seq > ?3
+                     AND event_id NOT LIKE '%:test:%'
                    ORDER BY seq)",
-                vec![start.into(), start.into()],
+                // YouTube categories belong to videos, not to the whole channel.
+                vec![
+                    field.into(),
+                    update_type.into(),
+                    start.into(),
+                    i64::from(p != Platform::Youtube).into(),
+                ],
             )?
             .to_array::<TextRow>()?;
         let mut games: Vec<String> = Vec::new();
@@ -587,7 +647,7 @@ impl ChannelDo {
                 games.push(g);
             }
         }
-        let when = if self.uptime_ms()?.is_some() {
+        let when = if self.platform_uptime(p)?.is_some() {
             "this stream"
         } else {
             "the last stream"
@@ -691,6 +751,46 @@ impl ChannelDo {
         ask: &Ask<'_>,
         who: &Chatter<'_>,
     ) -> Result<String> {
+        if who.platform == Platform::Youtube {
+            let filter = if let Some(arg) = args.first() {
+                format!(
+                    "forHandle={}",
+                    moomu_core::auth::encode(arg.trim_start_matches('@'))
+                )
+            } else if let Some(actor) = who.actor {
+                format!(
+                    "id={}",
+                    moomu_core::auth::encode(Platform::native_user_id(&actor.id))
+                )
+            } else {
+                return Ok(format!("Try !{name} @handle with a YouTube channel."));
+            };
+            let url = format!("{}/channels?part=snippet&{filter}", self.youtube_api());
+            let Some((200, v)) = self
+                .platform_api(who.platform, Method::Get, &url, None)
+                .await?
+            else {
+                return Ok("YouTube channel details are unavailable right now.".into());
+            };
+            let snippet = &v["items"][0]["snippet"];
+            let (Some(title), Some(at)) = (
+                snippet["title"].as_str(),
+                snippet["publishedAt"].as_str().and_then(parse_time),
+            ) else {
+                return Ok("No YouTube channel found. Try its @handle.".into());
+            };
+            return Ok(if name == "accountage" {
+                format!(
+                    "{title} started their YouTube channel {} ago.",
+                    age_words(at, core::utc_from_ms(ask.now))
+                )
+            } else {
+                format!(
+                    "{title} started their YouTube channel on {}.",
+                    date_words(at)
+                )
+            });
+        }
         let (id, user) = match self.who_is(args, who).await? {
             Ok(v) => v,
             Err(m) => return Ok(m),
@@ -761,14 +861,17 @@ impl ChannelDo {
         })
     }
 
-    async fn set_game(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
+    async fn set_game(&self, platform: Platform, args: &[String], ask: &Ask<'_>) -> Result<String> {
         let wanted = args.join(" ").trim().to_string();
         if wanted.is_empty() {
             return Ok("Change the category with !setgame and its name.".into());
         }
         // Twitch's list names the game, when the channel streams there.
         let mut twitch: Option<(String, String)> = None;
-        if self.broadcaster_id().is_some() {
+        if edits_platform(platform, ask.level, Platform::Twitch)
+            && self.platform_on(Platform::Twitch)?
+            && self.broadcaster_id().is_some()
+        {
             let app = App::new(&self.env).await?;
             let (status, v) = app
                 .helix(
@@ -803,24 +906,30 @@ impl ChannelDo {
             return Ok(format!("Category changed to {game}."));
         }
         let done = format!("Category changed to {game}.");
-        self.set_everywhere(None, Some((twitch, &game)), &done)
+        self.set_everywhere(platform, ask.level, None, Some((twitch, &wanted)), &done)
             .await
     }
 
-    /// Change the title or the category on every platform the channel
+    /// Broadcasters can change the title or category on every platform the channel
     /// streams on: Twitch, and a linked Kick and YouTube. `category` is
     /// Twitch's pick (if Twitch had one) and the name to look for elsewhere.
     /// The answer for chat: `done` when every platform took it, and which
     /// did not, and why, when one did not.
     async fn set_everywhere(
         &self,
+        platform: Platform,
+        level: UserLevel,
         title: Option<&str>,
         category: Option<(Option<(String, String)>, &str)>,
         done: &str,
     ) -> Result<String> {
+        let mut changed = done.to_string();
         let mut ok: Vec<Platform> = Vec::new();
         let mut failed: Vec<String> = Vec::new();
-        if self.broadcaster_id().is_some() && self.platform_on(Platform::Twitch)? {
+        if edits_platform(platform, level, Platform::Twitch)
+            && self.broadcaster_id().is_some()
+            && self.platform_on(Platform::Twitch)?
+        {
             let mut body = json!({});
             if let Some(t) = title {
                 body["title"] = json!(t);
@@ -842,14 +951,33 @@ impl ChannelDo {
             }
         }
         for p in [Platform::Kick, Platform::Youtube] {
-            if !self.platform_on(p)? {
+            if !edits_platform(platform, level, p) || !self.platform_on(p)? {
                 continue;
+            }
+            if p == Platform::Youtube {
+                if self.linked(p)?.is_none() {
+                    continue;
+                }
+                if level != UserLevel::Broadcaster && self.youtube_state()?.broadcast_id.is_empty()
+                {
+                    failed.push("YouTube has no active broadcast".into());
+                    continue;
+                }
+                if title.is_some_and(|s| s.chars().count() > 100) {
+                    failed.push("YouTube titles can have up to 100 characters".into());
+                    continue;
+                }
             }
             let name = category.as_ref().map(|(_, n)| *n);
             match self.platform_set_info(p, title, name).await? {
                 None => {}
                 Some(Ok(shown)) => {
                     ok.push(p);
+                    if let Some(game) = &shown {
+                        if p == platform || ok.len() == 1 {
+                            changed = format!("Category changed to {game}.");
+                        }
+                    }
                     if p == Platform::Youtube {
                         // Boxed: noting it runs the event path, which can run commands.
                         let note: std::pin::Pin<
@@ -863,7 +991,7 @@ impl ChannelDo {
                 Some(Err(m)) => failed.push(m),
             }
         }
-        Ok(everywhere_words(done, &ok, &failed))
+        Ok(everywhere_words(&changed, &ok, &failed))
     }
 
     /// `!clip`, or `!clip` and a title: everything after the command, as
@@ -871,7 +999,7 @@ impl ChannelDo {
     async fn clip(&self, args: &[String], ask: &Ask<'_>) -> Result<String> {
         let title: String = args.join(" ").trim().chars().take(CLIP_TITLE_MAX).collect();
         if ask.dry {
-            if self.uptime_ms()?.is_none() {
+            if self.platform_uptime(Platform::Twitch)?.is_none() {
                 return Ok("Clips can only be made while the stream is live.".into());
             }
             return Ok(if title.is_empty() {
@@ -886,7 +1014,7 @@ impl ChannelDo {
     /// Make a clip now, titled when `title` is not empty: whether Twitch
     /// made it, and the words for chat. Used by `!clip` and Stream Deck.
     pub(crate) async fn clip_now(&self, title: &str) -> Result<(bool, String)> {
-        if self.uptime_ms()?.is_none() {
+        if self.platform_uptime(Platform::Twitch)?.is_none() {
             return Ok((
                 false,
                 "Clips can only be made while the stream is live.".into(),
@@ -949,7 +1077,43 @@ impl ChannelDo {
         Ok(made)
     }
 
-    async fn emotes(&self, reload: bool, ask: &Ask<'_>) -> Result<String> {
+    async fn linked_emotes(&self, platform: Platform) -> Result<Vec<(&'static str, Vec<String>)>> {
+        let Some(owner) = self.linked(platform)? else {
+            return Ok(Vec::new());
+        };
+        let data = crate::chat_assets::build_for(&self.env, platform, &owner.id).await;
+        let Some(emotes) = data["emotes"].as_object() else {
+            return Ok(Vec::new());
+        };
+        let mut groups = std::collections::BTreeMap::new();
+        for (name, asset) in emotes {
+            let provider = match asset["provider"].as_str() {
+                Some("youtube") => "YouTube",
+                Some("7tv") => "7TV",
+                Some("bttv") => "BetterTTV",
+                Some("ffz") => "FrankerFaceZ",
+                _ => continue,
+            };
+            groups
+                .entry(provider)
+                .or_insert_with(Vec::new)
+                .push(name.clone());
+        }
+        Ok(groups.into_iter().collect())
+    }
+
+    async fn emotes(&self, platform: Platform, reload: bool, ask: &Ask<'_>) -> Result<String> {
+        if platform != Platform::Twitch {
+            let groups = self.linked_emotes(platform).await?;
+            return Ok(if groups.is_empty() {
+                format!(
+                    "No emote list available for {} right now.",
+                    platform.label()
+                )
+            } else {
+                emote_line(&groups)
+            });
+        }
         if !reload {
             if let Some(c) = self.fresh_emotes(ask.now)? {
                 return Ok(c.line);
@@ -971,10 +1135,19 @@ impl ChannelDo {
             .filter(|c| now - c.at < EMOTES_TTL_MS))
     }
 
-    /// The channel's emote codes for `!ask`'s prompt, Twitch's first, from
+    /// The current chat’s emote codes for `!ask`’s prompt, from
     /// the same cache as `!emotes`. A failed fetch gives none, so `!ask`
     /// still answers.
-    pub(crate) async fn emote_codes(&self, now: i64) -> Vec<String> {
+    pub(crate) async fn emote_codes(&self, platform: Platform, now: i64) -> Vec<String> {
+        if platform != Platform::Twitch {
+            return self
+                .linked_emotes(platform)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|(_, emotes)| emotes)
+                .collect();
+        }
         let cached = match self.fresh_emotes(now) {
             Ok(Some(c)) if c.groups.is_some() => Some(c),
             _ => match self.fetch_emotes(now).await {
@@ -1345,8 +1518,27 @@ impl ChannelDo {
         )
     }
 
-    async fn filesay(&self, url: &str, ask: &Ask<'_>) -> Result<String> {
-        if self.config("filesay")?.is_some() {
+    fn clear_filesay(&self, key: &str) -> Result<()> {
+        self.sql
+            .exec("DELETE FROM config WHERE key = ?", Some(vec![key.into()]))?;
+        Ok(())
+    }
+
+    async fn filesay(&self, platform: Platform, url: &str, ask: &Ask<'_>) -> Result<String> {
+        let key = filesay_key(platform);
+        let Some(owner) = self.linked(platform)? else {
+            return Ok("Connect this chat first.".into());
+        };
+        let room = if platform == Platform::Youtube {
+            let room = self.youtube_state()?.live_chat_id;
+            if room.is_empty() {
+                return Ok("YouTube live chat isn't active.".into());
+            }
+            room
+        } else {
+            String::new()
+        };
+        if self.config(key)?.is_some() {
             return Ok("A !filesay is already running. Stop it with !filesaystop.".into());
         }
         let Some((status, text)) = self.lookup(url, false).await else {
@@ -1367,8 +1559,10 @@ impl ChannelDo {
         let n = lines.len();
         if !ask.dry {
             self.set_config(
-                "filesay",
+                key,
                 &serde_json::to_string(&Filesay {
+                    owner: owner.id,
+                    room,
                     lines,
                     next: 0,
                     at: ask.now + FILESAY_GAP_MS,
@@ -1384,16 +1578,30 @@ impl ChannelDo {
 
     /// When the next `!filesay` line is due, for the alarm.
     pub(crate) fn next_filesay_at(&self) -> Result<Option<i64>> {
-        Ok(self
-            .config("filesay")?
-            .and_then(|v| serde_json::from_str::<Filesay>(&v).ok())
-            .map(|f| f.at))
+        let mut due: Option<i64> = None;
+        for p in Platform::SWITCHABLE {
+            if let Some(f) = self
+                .config(filesay_key(p))?
+                .and_then(|v| serde_json::from_str::<Filesay>(&v).ok())
+            {
+                due = Some(due.map_or(f.at, |at| at.min(f.at)));
+            }
+        }
+        Ok(due)
     }
 
-    /// Post the next `!filesay` line when it is due.
+    /// Post only in the account and, for YouTube, the live chat that started the job.
     pub(crate) async fn run_filesay(&self, now: i64) -> Result<()> {
+        for p in Platform::SWITCHABLE {
+            self.run_filesay_for(p, now).await?;
+        }
+        Ok(())
+    }
+
+    async fn run_filesay_for(&self, p: Platform, now: i64) -> Result<()> {
+        let key = filesay_key(p);
         let Some(mut f) = self
-            .config("filesay")?
+            .config(key)?
             .and_then(|v| serde_json::from_str::<Filesay>(&v).ok())
         else {
             return Ok(());
@@ -1401,32 +1609,50 @@ impl ChannelDo {
         if f.at > now {
             return Ok(());
         }
+        if !self.platform_on(p)?
+            || !self.bot_settings()?.enabled
+            || !self
+                .linked(p)?
+                .is_some_and(|a| !a.needs_relink && a.id == f.owner)
+            || (p == Platform::Youtube
+                && (f.room.is_empty() || self.youtube_state()?.live_chat_id != f.room))
+        {
+            return self.clear_filesay(key);
+        }
         let line = f.lines.get(f.next).cloned();
         f.next += 1;
         f.at = now + FILESAY_GAP_MS;
         if f.next >= f.lines.len() || line.is_none() {
-            self.sql
-                .exec("DELETE FROM config WHERE key = 'filesay'", None)?;
+            self.clear_filesay(key)?;
         } else {
-            self.set_config("filesay", &serde_json::to_string(&f)?)?;
+            self.set_config(key, &serde_json::to_string(&f)?)?;
         }
-        if let (Some(line), Some(broadcaster)) = (line, self.broadcaster_id()) {
-            let from = sender(&self.env, &broadcaster);
+        if let Some(line) = line {
+            let broadcaster = self.broadcaster_id().unwrap_or_default();
+            let mut from = sender(&self.env, &broadcaster);
+            from.platform = p;
             self.say(&broadcaster, &from, &line, now).await?;
         }
         Ok(())
     }
 
     /// Whether `!permit` lets this chatter skip the chat rules right now.
-    pub(crate) fn permitted(&self, login: &str, now: i64) -> Result<bool> {
+    pub(crate) fn permitted(&self, platform: Platform, login: &str, now: i64) -> Result<bool> {
         Ok(self
-            .last_used(&format!("permit:{}", login.to_lowercase()))?
+            .last_used(&format!(
+                "permit:{}:{}",
+                platform.as_str(),
+                login.to_lowercase()
+            ))?
             .is_some_and(|until| until > now))
     }
 
     /// Whether Moomu has the streamer's permission for commands that need
     /// one, for the dashboard.
     pub(crate) async fn builtin_permissions(&self) -> Result<Value> {
+        if !self.platform_on(Platform::Twitch)? || self.broadcaster_id().is_none() {
+            return Ok(json!({"commands":Permission::Missing, "moderation": Permission::Missing}));
+        }
         let state = |t: Token| match t {
             Token::Ok(_) => Permission::Ok,
             Token::No(p) => p,
@@ -1436,6 +1662,19 @@ impl ChannelDo {
             "moderation": self.mod_permission().await?,
         }))
     }
+}
+
+fn filesay_key(p: Platform) -> &'static str {
+    match p {
+        Platform::Twitch => "filesay",
+        Platform::Kick => "filesay:kick",
+        Platform::Youtube => "filesay:youtube",
+        _ => unreachable!("only chat platforms can start !filesay"),
+    }
+}
+
+fn edits_platform(origin: Platform, level: UserLevel, target: Platform) -> bool {
+    level == UserLevel::Broadcaster || origin == target
 }
 
 fn pick(list: &[&'static str]) -> &'static str {
@@ -1455,6 +1694,7 @@ pub(crate) struct PublicCommand {
     pub level: UserLevel,
     pub cooldown: u32,
     pub builtin: bool,
+    pub platforms: Vec<Platform>,
 }
 
 /// The public commands page's data.
@@ -1464,6 +1704,7 @@ pub(crate) struct PublicCommands {
     pub channel: String,
     pub login: String,
     pub commands: Vec<PublicCommand>,
+    pub platforms: Vec<Platform>,
     pub counters: Vec<moomu_core::community::Counter>,
 }
 
@@ -1475,6 +1716,7 @@ impl ChannelDo {
         if !settings.enabled {
             return Ok(None);
         }
+        let platforms = self.active_chats()?;
         let mut commands: Vec<PublicCommand> = settings
             .commands
             .iter()
@@ -1487,6 +1729,7 @@ impl ChannelDo {
                 level: c.level,
                 cooldown: c.cooldown,
                 builtin: false,
+                platforms: platforms.clone(),
             })
             .collect();
         // Without the streamer's AI key `!ask` stays quiet, so viewers are
@@ -1494,6 +1737,9 @@ impl ChannelDo {
         let ask_ready = self.has_ask_key()?;
         let translate_aliases = self.translate_settings()?.aliases;
         let chatbot = self.chatbot_settings()?;
+        let mentions = chatbot.mentions_on(true)
+            && platforms.contains(&Platform::Twitch)
+            && sender(&self.env, &self.broadcaster_id().unwrap_or_default()).kind == "moomu";
         let own = |list: &[String]| -> Vec<String> {
             list.iter()
                 .filter(|a| settings.find(a).is_none() && settings.counter(a).is_none())
@@ -1508,7 +1754,16 @@ impl ChannelDo {
             if !s.enabled || quotes_off || (b.name == "ask" && !ask_ready) {
                 continue;
             }
+            let supported = platforms
+                .iter()
+                .copied()
+                .filter(|p| core::platforms(b.name).contains(p))
+                .collect::<Vec<_>>();
+            if supported.is_empty() {
+                continue;
+            }
             commands.push(PublicCommand {
+                platforms: supported,
                 name: b.name.into(),
                 aliases: match b.name {
                     "translate" => own(&translate_aliases),
@@ -1516,8 +1771,15 @@ impl ChannelDo {
                     _ => b.aliases.iter().map(|a| a.to_string()).collect(),
                 },
                 // Viewers are told they can @ the bot only while it answers.
-                text: if b.name == "ask" && !chatbot.mentions_on(true) {
-                    core::ASK_ONLY.into()
+                text: if b.name == "ask" {
+                    if mentions {
+                        format!(
+                            "{}. On Twitch you can also mention the bot or reply to it.",
+                            core::ASK_ONLY
+                        )
+                    } else {
+                        core::ASK_ONLY.into()
+                    }
                 } else {
                     b.about.into()
                 },
@@ -1528,6 +1790,7 @@ impl ChannelDo {
             });
         }
         Ok(Some(PublicCommands {
+            platforms,
             channel: self.channel_name()?,
             login: self.channel_login()?.unwrap_or_default(),
             commands,

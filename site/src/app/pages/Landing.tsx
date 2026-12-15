@@ -52,7 +52,7 @@ function Tour() {
 }
 
 const apps = [
-  { name: 'Chat', id: 'chat', text: 'Read Twitch, Kick and YouTube together. Choose where to reply, find an emote and follow live polls without leaving chat.' },
+  { name: 'Chat', id: 'chat', text: 'Read Kick, Twitch and YouTube together. Choose where to reply, find an emote and follow live polls without leaving chat.' },
   { name: 'Control', id: 'control', text: 'Check viewers and uptime for each platform. Edit stream details, replay an alert or pause the queue while you’re live.' },
 ];
 const imports = [

@@ -6,6 +6,8 @@
 // fills in as you set it up and becomes the live count once it opens.
 import { type ReactNode, useState } from 'react';
 import { Trophy } from 'lucide-react';
+import { PLATFORM, type Platform } from '@/app/api';
+import { Mark, Named } from '@/app/brand/platforms';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
@@ -29,12 +31,31 @@ interface Giveaway {
 }
 interface GiveawaysView {
   current?: Giveaway; entries: { userId: string; name: string; tickets: number; at: number }[]; past: Giveaway[];
-  pointsOn: boolean; pointsName: string; botOn: boolean;
+  pointsOn: boolean; pointsName: string; botOn: boolean; announcements?: Platform[]; audienceRevision: string;
+}
+
+function ViewerPlatform({ id }: { id: string }) {
+  const brand = id.startsWith('kick:') ? 'kick' : id.startsWith('youtube:') ? 'youtube' : /^\d+$/.test(id) ? 'twitch' : undefined;
+  return brand ? <span className="inline-flex shrink-0 items-center" title={PLATFORM[brand]}>
+    <Mark brand={brand} className="size-4" /><span className="sr-only">{PLATFORM[brand]} </span>
+  </span> : null;
+}
+
+function Destinations({ view }: { view: GiveawaysView }) {
+  if (!view.botOn) return null;
+  if (!view.announcements?.length) return <Notice>
+    {view.current ? 'No chat can receive announcements right now. You can still finish the draw.' : 'No chat is ready. Check your connections and stream status.'}
+  </Notice>;
+  return <div className="flex flex-col gap-2 text-sm">
+    <p className="font-semibold">{view.current ? 'Announcements' : 'Announce and accept entries in'}</p>
+    <div className="flex flex-wrap gap-x-5 gap-y-2">{view.announcements.map(p => <Named key={p} brand={p} />)}</div>
+    {!view.current && <p className="leading-6 text-muted-foreground">These chats share one draw. Winners are announced in each chat that’s still available.</p>}
+  </div>;
 }
 
 const LEVELS: { value: Level; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
-  { value: 'subscriber', label: 'Subscribers, VIPs and mods' },
+  { value: 'subscriber', label: 'Subscribers, members and up' },
   { value: 'vip', label: 'VIPs and mods' },
   { value: 'moderator', label: 'Moderators only' },
 ];
@@ -53,7 +74,7 @@ export function Giveaways() {
   const tab = useQuery().get('tab') === 'past' ? 'past' : 'draw';
   const v = useView<GiveawaysView>('giveaways', 5000);
   return (
-    <Page title="giveaways">
+    <Page title="Giveaways">
       <Tabs value={tab} onValueChange={(t) => go(t === 'draw' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of giveaways">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -113,10 +134,13 @@ function Start({ view, onView }: { view: GiveawaysView; onView: (v: GiveawaysVie
   const set = (p: Partial<GiveawaySettings>) => setD((x) => ({ ...x, ...p }));
   const word = wordOf(d.keyword);
   const ro = !can.moderate;
+  const ready = !ro && !busy && !!d.prize.trim() && view.botOn && !!view.announcements?.length;
   const start = async () => {
+    if (!ready) return;
     setBusy(true);
     try {
-      onView(await api.post<GiveawaysView>('giveaways', { ...d, prize: d.prize.trim(), keyword: word }));
+      onView(await api.post<GiveawaysView>('giveaways', { ...d, prize: d.prize.trim(), keyword: word,
+        announcements: view.announcements, audienceRevision: view.audienceRevision }));
       showToast({ title: 'The giveaway is open', description: `Viewers can type !${word} now.`, status: 'success' });
     } catch (x) {
       showToast({ title: 'It didn’t start', description: (x as Error).message, status: 'error' });
@@ -129,27 +153,28 @@ function Start({ view, onView }: { view: GiveawaysView; onView: (v: GiveawaysVie
       <form className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); void start(); }}>
         <Input label="Prize" value={d.prize} maxLength={100} placeholder="A Steam key for Hollow Knight" disabled={ro} onChange={(prize) => set({ prize })} classNames={{ input: 'min-h-11' }} />
         <Settings>
-          <Setting title="Chat word" desc={`Viewers type !${word}. One entry each.`}>
+          <Setting title="Chat word" desc={`Viewers type !${word}. One entry per account.`}>
             <Input aria-label="Chat word" value={d.keyword} maxLength={26} disabled={ro} onChange={(keyword) => set({ keyword })} className="w-40" classNames={{ input: 'min-h-11' }} />
           </Setting>
           <Setting title="Who can enter">
             <Choice<Level> label="Who can enter" value={d.level} disabled={ro} className="w-56" onChange={(level) => set({ level })} options={LEVELS} />
           </Setting>
-          <Setting title="Subscriber odds" desc="Subscribers get more tickets in the draw.">
-            <Choice<number> label="Subscriber odds" value={d.subLuck} disabled={ro} className="w-40" onChange={(subLuck) => set({ subLuck })}
+          <Setting title="Bonus tickets" desc="Applies to subscribers, members, VIPs and moderators.">
+            <Choice<number> label="Bonus tickets" value={d.subLuck} disabled={ro} className="w-40" onChange={(subLuck) => set({ subLuck })}
               options={[1, 2, 3, 4, 5].map((n) => ({ value: n, label: n === 1 ? 'Equal odds' : `${n} times` }))} />
           </Setting>
           <Setting title="Entry cost" desc={view.pointsOn ? `In ${view.pointsName}. Zero makes it free.` : 'Turn points on to charge for entries.'}>
             <NumberBox label="Entry cost" value={d.cost} max={1_000_000} disabled={ro || !view.pointsOn} onCommit={(cost) => set({ cost })} />
           </Setting>
         </Settings>
-        {!can.moderate && <Notice>Only moderators can start a giveaway.</Notice>}
-        <Button type="submit" variant="primary" className="min-h-11 self-start" disabled={ro || busy || !d.prize.trim() || !view.botOn}>{busy ? 'Starting' : 'Start the giveaway'}</Button>
+        <Destinations view={view} />
+        {!can.moderate && <Notice>Only moderators, editors and the channel owner can start a giveaway.</Notice>}
+        <Button type="submit" variant="primary" className="min-h-11 self-start" disabled={!ready}>{busy ? 'Starting' : 'Start the giveaway'}</Button>
       </form>
       <Ticket prize={d.prize.trim()} word={word} lines={[
         ['Entry', d.cost && view.pointsOn ? `${num(d.cost)} ${view.pointsName}` : 'Free'],
         ['Who', levelLabel(d.level)],
-        ['Subscribers', d.subLuck === 1 ? 'Equal odds' : `${d.subLuck} times the odds`],
+        ['Bonus tickets', d.subLuck === 1 ? 'Equal odds' : `${d.subLuck}× tickets`],
       ]} />
     </div>
   );
@@ -198,11 +223,12 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
             {latest && (
               <div className="min-w-0 sm:text-right" aria-live="polite">
                 <p className="text-sm text-white/80">{g.winners.length > 1 ? `Winner ${latest.round}` : 'Winner'}</p>
-                <p key={latest.round} className="winner-in [overflow-wrap:anywhere] text-2xl font-bold">{latest.name}</p>
+                <p key={latest.round} className="winner-in [overflow-wrap:anywhere] text-2xl font-bold"><ViewerPlatform id={latest.userId} /> {latest.name}</p>
               </div>
             )}
           </div>
         </Ticket>
+        <Destinations view={view} />
         {can.moderate && (
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" className="min-h-11" disabled={busy || g.entries === 0 || g.winners.length >= g.entries} onClick={() => void act('draw')}>
@@ -221,6 +247,7 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
               {g.winners.map((w) => (
                 <li key={w.round} className="flex min-h-11 items-center gap-4 rounded-2xl bg-card px-4">
                   <span className="w-6 text-sm font-semibold tabular-nums text-muted-foreground">{w.round}</span>
+                  <ViewerPlatform id={w.userId} />
                   <span className="min-w-0 flex-1 truncate font-semibold">{w.name}</span>
                   <span className="shrink-0 text-sm text-muted-foreground">{when(w.at)}</span>
                 </li>
@@ -233,7 +260,7 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
             <ul className="flex flex-wrap gap-2">
               {view.entries.map((e) => (
                 <li key={e.userId} className={cn('inline-flex min-h-9 items-center gap-2 rounded-full bg-muted px-4 text-sm', g.winners.some((w) => w.userId === e.userId) && 'bg-foreground text-background')}>
-                  {e.name}{e.tickets > 1 && <span className="tabular-nums opacity-70">{e.tickets} tickets</span>}
+                  <ViewerPlatform id={e.userId} />{e.name}{e.tickets > 1 && <span className="tabular-nums opacity-70">{e.tickets} tickets</span>}
                 </li>
               ))}
             </ul>

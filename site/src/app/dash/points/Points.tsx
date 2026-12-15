@@ -1,4 +1,4 @@
-import { useEnabledPlatform } from '../kit';
+import type { PlatformView } from '../pages/Platforms';
 // /app/points: what viewers buy with their points, how they earn them, every
 // viewer's balance, and the chat games. Each tab saves as you go. What
 // viewers buy waits under Activity, Rewards, to be marked done.
@@ -233,7 +233,10 @@ function RewardPanel({ item, isNew, name, ro, onSave, onClose, onDelete }: {
 type Rule = 'watch' | 'active' | 'follow' | 'sub' | 'gift' | 'cheer';
 
 function Earning({ l }: { l: Loyalty }) {
-  const usesTwitch = useEnabledPlatform('twitch');
+  const { view: platforms } = useView<PlatformView[]>('platforms');
+  const active = platforms?.filter(p => p.account && p.enabled && !p.account.needsRelink);
+  const usesTwitch = active?.some(p => p.platform === 'twitch');
+  const currencies = active?.map(p => ({kick: 'Kicks', twitch: 'Bits', youtube: 'Jewels'})[p.platform]);
   const { can, channel } = useChannel();
   const { view, s, set } = l;
   const [nameText, setNameText] = useState(s.name);
@@ -242,10 +245,10 @@ function Earning({ l }: { l: Loyalty }) {
   const rules: { key: Rule; title: string; desc: string }[] = [
     { key: 'watch', title: 'Watching', desc: `For each viewer in chat, ${every} you’re live on any platform.` },
     { key: 'active', title: 'Chatting bonus', desc: `Extra for viewers who chatted, ${every}.` },
-    { key: 'follow', title: 'Following', desc: 'Given once.' },
-    { key: 'sub', title: 'Subscribing', desc: 'For each sub and resub.' },
-    { key: 'gift', title: 'Gifting subs', desc: 'For each sub gifted.' },
-    { key: 'cheer', title: 'Cheering', desc: 'For every 100 Twitch bits, Kick Kicks or YouTube Jewels.' },
+    ...(active?.some(p => p.capabilities.follows) ? [{ key: 'follow' as const, title: 'Following', desc: 'Once per viewer on channels that report follows.' }] : []),
+    { key: 'sub', title: 'Subscriptions and memberships', desc: 'For a new subscription, renewal, membership or member milestone.' },
+    { key: 'gift', title: 'Gift subscriptions and memberships', desc: 'For each one gifted.' },
+    { key: 'cheer', title: 'Virtual gifts', desc: currencies?.length ? `For every 100 ${new Intl.ListFormat('en', { type: 'disjunction' }).format(currencies)}.` : 'For every 100 units in a gift.' },
   ];
   const commitName = () => {
     const n = nameText.trim().slice(0, 20);

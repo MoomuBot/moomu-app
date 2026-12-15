@@ -576,7 +576,7 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         name: display_name,
         avatar,
     };
-    if let Err(e) = crate::team::sync(env, &resolved.account_id, person, channel.clone()).await {
+    if let Err(e) = crate::team::sync(env, &resolved.account_id, person, "twitch").await {
         console_error!("Could not list teams for {channel}: {e}");
     }
 
@@ -616,7 +616,7 @@ fn twitch_account(
 }
 
 /// The account that holds a platform identity, if any.
-async fn lookup_account(env: &Env, platform: &str, id: &str) -> Result<Option<String>> {
+pub(crate) async fn lookup_account(env: &Env, platform: &str, id: &str) -> Result<Option<String>> {
     let mut res = call(
         &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
         "/lookup",
@@ -662,6 +662,13 @@ async fn save_identity(
     channel: &str,
     identity: IdentityRecord,
 ) -> Result<()> {
+    let platform = identity.platform.clone();
+    let person = crate::account::Person {
+        id: identity.platform_user_id.clone(),
+        login: identity.login.clone(),
+        name: identity.display_name.clone(),
+        avatar: identity.avatar.clone(),
+    };
     let res = call(
         &account_stub(env, account_id)?,
         "/link",
@@ -677,6 +684,9 @@ async fn save_identity(
             "could not save the account ({})",
             res.status_code()
         )));
+    }
+    if let Err(e) = crate::team::sync(env, account_id, person, &platform).await {
+        console_error!("Could not refresh team memberships: {e}");
     }
     Ok(())
 }

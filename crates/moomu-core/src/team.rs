@@ -1,13 +1,13 @@
 //! Team access: people the owner lets help run a channel.
 //!
-//! Each teammate signs in with their own Twitch account and gets one role:
+//! Each teammate signs in to their own Moomu account and gets one role:
 //!
-//! * **Editor** changes everything the owner can, except the team itself and
-//!   the overlay link (a new link would break the owner's OBS).
+//! * **Editor** edits channel settings and can read the overlay link. Owner
+//!   actions such as managing team access and rotating the link stay private.
 //! * **Moderator** runs the live parts: the alert queue, moderation's log,
 //!   viewers' points, the store queue, giveaways, quotes and counters.
 //!   Everything else is read only.
-//! * **Viewer** sees every page and changes nothing.
+//! * **Viewer** has read-only access to the shared dashboard.
 //!
 //! [`allows`] is the single rule the Worker checks on every channel request,
 //! so the dashboard hiding a button is a courtesy, never the protection.
@@ -70,7 +70,7 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         // The Discord channel Moomu posts in is the owner's to choose.
         ["discord", "connect" | "webhook" | "disconnect"] => false,
         ["discord", "videos", "connect" | "webhook" | "disconnect"] => false,
-        // Linked Kick, YouTube and TikTok accounts are the owner's own.
+        // Linked streaming accounts are the owner's own.
         ["platforms", ..] if post => false,
         _ if !post => true,
         _ if role == Role::Editor => true,
@@ -123,6 +123,8 @@ mod tests {
         assert!(can(Role::Owner, true, "overlay/rotate"));
         for r in [Role::Viewer, Role::Moderator, Role::Editor] {
             assert!(!can(r, false, "team"), "{r:?}");
+            assert!(!can(r, true, "team/preview"), "{r:?}");
+            assert!(!can(r, true, "team/youtube:UCexample/role"), "{r:?}");
             assert!(!can(r, true, "team/123/remove"), "{r:?}");
             assert!(!can(r, true, "overlay/rotate"), "{r:?}");
             assert!(can(r, false, "history"), "{r:?}");

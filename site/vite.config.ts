@@ -30,17 +30,18 @@ export default defineConfig({
       '@widgets': fileURLToPath(new URL('../widgets', import.meta.url)),
     },
   },
-  // Fixed file names: the Worker embeds these exact files (workers/edge/build.rs).
+  // Every module, including the shared entry, has one canonical, immutable URL.
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    cssCodeSplit: false,
     sourcemap: false,
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/app.js',
-        chunkFileNames: 'assets/[name].js',
-        assetFileNames: 'assets/[name][extname]',
+        entryFileNames: 'assets/chunks/app-[hash].js',
+        chunkFileNames: 'assets/chunks/[name]-[hash].js',
+        assetFileNames: (asset) => asset.names.some(n => n.endsWith('.css')) ? 'assets/index.css' : 'assets/[name][extname]',
       },
     },
   },

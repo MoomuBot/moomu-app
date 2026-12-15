@@ -189,7 +189,7 @@ function RafflePanel({ raffle, ro, onClose, onSave }: { raffle: RaffleSettings; 
         <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
         <Button variant="primary" className="min-h-11" disabled={ro || !changed} onClick={() => onSave(d)}>Save</Button>
       </>}>
-      <p className="text-sm leading-6">A moderator types <code className="rounded-lg bg-muted px-2 py-1 font-mono">!raffle 1000</code></p>
+      <p className="text-sm leading-6">A moderator starts a raffle with <code className="rounded-lg bg-muted px-2 py-1 font-mono">!raffle 1000</code>. Viewers type <code>!join</code> in that same chat. Only that chat receives the reminder and winner announcement.</p>
       <Settings>
         <Setting title="Seconds open"><NumberBox label="Seconds open" value={d.duration} min={10} max={3600} disabled={ro} onCommit={(duration) => setD({ ...d, duration })} /></Setting>
         <Setting title="Largest amount"><NumberBox label="Largest amount" value={d.maxAmount} min={1} max={MAX_BET} disabled={ro} onCommit={(maxAmount) => setD({ ...d, maxAmount })} /></Setting>

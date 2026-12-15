@@ -458,13 +458,18 @@ impl ChannelDo {
         };
         if ask.level < need {
             let who = match who_may {
-                SongWho::Subscriber => "subscribers, VIPs and moderators",
+                SongWho::Subscriber => "subscribers, members, VIPs and moderators",
                 SongWho::Vip => "VIPs and moderators",
                 _ => "moderators",
             };
             return Ok(Some(format!("{what} are for {who} right now.")));
         }
         if who_may == SongWho::Followers && ask.level < UserLevel::Subscriber && !by_id.is_empty() {
+            if moomu_core::Platform::of_user_id(by_id) != moomu_core::Platform::Twitch {
+                return Ok(Some(format!(
+                    "{what} here are limited to subscribers, members, VIPs and moderators."
+                )));
+            }
             match self.follows(by_id).await? {
                 Some(true) => {}
                 Some(false) => return Ok(Some(format!("Follow the channel to use {what}."))),
@@ -522,7 +527,11 @@ impl ChannelDo {
         let at = format!("@{}", who.name);
         let by_id = who.actor.map(|a| a.id.as_str()).unwrap_or("");
         let is_mod = ask.level >= UserLevel::Moderator;
-        let live_ok = !s.live_only || is_mod || self.uptime_ms()?.is_some();
+        let live_ok = !s.live_only
+            || is_mod
+            || self
+                .live_session()?
+                .is_some_and(|session| session.has(who.platform));
         let text = match name {
             "vr" => {
                 if !s.videos.enabled {

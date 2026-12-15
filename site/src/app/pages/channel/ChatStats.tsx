@@ -1,21 +1,23 @@
 // Chat stats: /c lists the busiest chats on moomu, /c/{login} shows one
 // channel's messages, top chatters, emotes, commands and hashtags.
 import { type FormEvent, useEffect, useState } from 'react';
-import { call } from '@/app/api';
+import { call, PLATFORM, type Platform } from '@/app/api';
+import { Mark, Named } from '@/app/brand/platforms';
 import { A, go } from '@/app/router';
 import { Avatar } from '@/app/ui/avatar';
 import { SiteFrame } from '@/app/ui/site';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { ChannelSection } from './Channel';
+import { ChannelSection, type Profile } from './Channel';
 import { Card, Empty, Missing, Ranked, Waiting, num, ready, useLoad } from './shared';
 
 interface Emote { id: string; name: string; uses: number; url: string }
 interface Stats {
-  channel: { login: string; name: string; avatar: string; banner: string };
+  channel: Profile;
   since: number | null; total: number; perSecond: number | null; live: boolean;
-  chatters: { login: string; name: string; messages: number }[];
-  emotes: { twitch: Emote[]; '7tv': Emote[]; bttv: Emote[]; ffz: Emote[] };
+  sources?: { platform: Platform; messages: number }[];
+  chatters: { login: string; name: string; platform?: Platform | null; messages: number }[];
+  emotes: Partial<Record<Platform | '7tv' | 'bttv' | 'ffz', Emote[]>>;
   commands: { name: string; uses: number }[];
   hashtags: { name: string; uses: number }[];
   imported: { messages: number; chatters: number } | null;
@@ -23,7 +25,8 @@ interface Stats {
 interface Top { login: string; name: string; avatar?: string; total: number }
 
 const EMOTES: { id: keyof Stats['emotes']; label: string }[] = [
-  { id: 'twitch', label: 'Twitch emotes' }, { id: '7tv', label: '7TV emotes' }, { id: 'bttv', label: 'BTTV emotes' }, { id: 'ffz', label: 'FFZ emotes' },
+  { id: 'kick', label: 'Kick emotes' }, { id: 'twitch', label: 'Twitch emotes' }, { id: 'youtube', label: 'YouTube emoji' },
+  { id: '7tv', label: '7TV emotes' }, { id: 'bttv', label: 'BTTV emotes' }, { id: 'ffz', label: 'FFZ emotes' },
 ];
 
 function rate(n: number | null): string {
@@ -89,15 +92,21 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
   }
 
   const since = data.since ? new Date(data.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null;
-  const emotes = EMOTES.filter((e) => data.emotes[e.id].length > 0);
+  const emotes = EMOTES.filter((e) => data.emotes[e.id]?.length);
 
   return (
-    <ChannelSection login={login} signedIn={signedIn} tab="stats">
+    <ChannelSection login={login} signedIn={signedIn} tab="stats" profile={data.channel}>
       <div className="flex flex-col gap-10">
         <section className="flex flex-wrap gap-6 justify-between items-end">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Messages</p>
             <p className="text-5xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl">{num(data.total)}</p>
+            {!!data.sources?.length && <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Messages counted by Moomu">
+              {data.sources.map(({ platform, messages }) => <div key={platform} className="flex items-center gap-2">
+                <dt className="text-muted-foreground"><Named brand={platform}/></dt>
+                <dd className="font-semibold tabular-nums">{num(messages)}</dd>
+              </div>)}
+            </dl>}
             <p className="mt-2 max-w-[56ch] text-sm leading-6 text-muted-foreground">
               {data.imported
                 ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted before moomu${since ? `, then moomu’s count since ${since}` : ''}.`
@@ -111,12 +120,19 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
         </section>
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Top chatters">
-            {data.chatters.length ? <Ranked unit="messages" rows={data.chatters.map((x) => ({ key: x.login, label: x.name, value: x.messages }))} /> : <Empty>No chatters yet.</Empty>}
+            {data.chatters.length ? <Ranked unit="messages" rows={data.chatters.map((x, rank) => ({
+              key: `${x.platform ?? 'import'}:${x.login}:${rank}`,
+              label: <span className="flex min-w-0 items-center gap-2">
+                {x.platform && <Mark brand={x.platform} title={PLATFORM[x.platform]} className="size-4 shrink-0"/>}
+                <span className="truncate">{x.name || x.login}</span>
+                {x.platform === null && <span className="text-xs font-normal text-muted-foreground">Imported</span>}
+              </span>, value: x.messages,
+            }))} /> : <Empty>No chatters yet.</Empty>}
           </Card>
           <div className="flex flex-col gap-6">
             {emotes.map((e) => (
               <Card key={e.id} title={e.label}>
-                <Ranked unit="uses" rows={data.emotes[e.id].map((x) => ({ key: x.id, label: x.name, value: x.uses, img: x.url }))} />
+                <Ranked unit="uses" rows={(data.emotes[e.id] ?? []).map((x) => ({ key: x.id, label: x.name, value: x.uses, img: x.url }))} />
               </Card>
             ))}
             {data.commands.length > 0 && (

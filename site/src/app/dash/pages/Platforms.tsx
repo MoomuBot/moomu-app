@@ -32,9 +32,9 @@ const ROWS: { key: keyof Caps; label: string }[] = [
 ];
 
 const ABOUT: Record<P, string> = {
-  kick: 'Brings in Kick chat, follows, subs and Kicks. Commands, timers and moderation work in Kick chat too.',
-  twitch: 'Brings in Twitch chat, follows, subs, bits, raids and channel points. Commands, timers and moderation work in Twitch chat too.',
-  youtube: 'Brings in live chat, memberships and Super Chats while you stream. Replies post as your YouTube channel.',
+  kick: 'Use commands, timers and moderation in chat. Receive follows, subs, gifts, Kicks and channel point redemptions.',
+  twitch: 'Use commands, timers and moderation in chat. Receive follows, subs, gifts, Bits, raids and channel point redemptions.',
+  youtube: 'Use commands, timers and moderation in live chat. Receive memberships, gifts, Super Chats and Super Stickers. Replies use your channel.',
 };
 
 const FAIL: Record<string, string> = {

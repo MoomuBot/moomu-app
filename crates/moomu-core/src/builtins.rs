@@ -14,6 +14,19 @@ use chrono::{DateTime, Datelike, Months, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::bot::{UserLevel, MAX_COOLDOWN_S, MAX_REPLY};
+use crate::Platform;
+
+/// One policy for execution, the editor and the public command directory.
+/// Unsupported commands must stop before a cooldown or provider call.
+pub fn platforms(name: &str) -> &'static [Platform] {
+    use Platform::{Kick, Twitch, Youtube};
+    match name {
+        "clip" | "followage" | "followsince" | "nuke" | "vanish" | "votekick" => &[Twitch],
+        "accountage" | "accountsince" => &[Twitch, Youtube],
+        "permit" => &[Kick, Twitch],
+        _ => &[Kick, Twitch, Youtube],
+    }
+}
 
 /// Which part of the dashboard list a command sits in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +128,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "ask",
         Fun,
-        "Ask an AI a question and it answers in chat. Chat can also @ the bot or reply to it",
+        ASK_ONLY,
         "!ask why is the sky blue?",
         Everyone,
         30,
@@ -188,7 +201,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "gamesplayed",
         Info,
-        "Every category of the current or latest stream",
+        "Categories recorded in this chat’s current or latest stream",
         "!gamesplayed",
         Everyone,
         10,
@@ -226,7 +239,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "accountage",
         Info,
-        "How old someone's Twitch account is",
+        "How old someone’s account is on this platform",
         "!accountage or !accountage @name",
         Everyone,
         5,
@@ -234,7 +247,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "accountsince",
         Info,
-        "The date someone made their Twitch account",
+        "The date someone joined this platform",
         "!accountsince or !accountsince @name",
         Everyone,
         5,
@@ -312,7 +325,7 @@ pub const BUILTINS: &[Builtin] = &[
     b(
         "emotes",
         Fun,
-        "The channel's Twitch, 7TV, BetterTTV and FrankerFaceZ emotes. Moderators reload them with !emotes reload.",
+        "Lists available emotes for this chat",
         "!emotes",
         Everyone,
         30,
@@ -439,7 +452,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "so",
             Stream,
-            "Shouts out another streamer with what they last played, plus Twitch's own shoutout while live. Can also shout out raiders and streamers you pick",
+            "Shares a link to another creator on this platform. Includes their category when available.",
             "!so @name",
             Moderator,
             0,
@@ -451,7 +464,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "settitle",
             Stream,
-            "Changes the stream's title",
+            "Changes the title here. When the streamer runs it, updates every connected platform that’s on.",
             "!settitle New title",
             Moderator,
             0,
@@ -463,7 +476,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "setgame",
             Stream,
-            "Changes the stream's category",
+            "Changes the category here. When the streamer runs it, updates every connected platform that’s on.",
             "!setgame Minecraft",
             Moderator,
             0,
@@ -487,7 +500,7 @@ pub const BUILTINS: &[Builtin] = &[
         ..b(
             "nuke",
             Moderation,
-            "Like Fossabot: acts on every message in the scrollback that has the phrase or matches /regex/, by deleting it or timing out or banning its sender. -r= keeps catching new ones for a while",
+            "Deletes matching messages or times out or bans their senders. Use -r= to keep filtering new messages.",
             "!nuke bad phrase 3m 10m, !nuke /regex/ 2m ban or !nuke phrase -r=5m 3m delete",
             Moderator,
             0,
@@ -1221,6 +1234,37 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn providers_match_command_capabilities() {
+        use Platform::{Kick, Twitch, Youtube};
+        for restricted in [
+            "clip",
+            "followage",
+            "followsince",
+            "nuke",
+            "votekick",
+            "vanish",
+        ] {
+            assert_eq!(platforms(restricted), &[Twitch]);
+        }
+        assert_eq!(platforms("permit"), &[Kick, Twitch]);
+        assert_eq!(platforms("accountage"), &[Twitch, Youtube]);
+        for shared in [
+            "uptime",
+            "title",
+            "game",
+            "gamesplayed",
+            "settitle",
+            "setgame",
+            "so",
+            "filesay",
+            "ask",
+            "emotes",
+        ] {
+            assert_eq!(platforms(shared), &[Kick, Twitch, Youtube]);
+        }
     }
 
     #[test]

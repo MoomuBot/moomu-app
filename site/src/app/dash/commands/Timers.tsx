@@ -46,15 +46,17 @@ function next(st: TimerStatus | undefined, now: number) {
 function TimerProgress({ view, timer, now }: { view: BotView; timer: BotTimer; now: number }) {
   if (!timer.enabled) return <span>Timer off</span>;
   if (!view.settings.enabled) return <span>Bot off</span>;
-  if (!view.timerPlatforms) return <span>{next(view.timers.find(t => t.id === timer.id), now)}</span>;
+  if (!view.timerPlatforms) return <span>Chat status unavailable</span>;
   if (!view.timerPlatforms.length) return <span>No linked chats</span>;
-  return view.timerPlatforms.map(({ platform, timers }) => (
+  return alphabetic(view.timerPlatforms).map(({ platform, timers }) => (
     <span key={platform} className="inline-flex items-center gap-1.5">
       <Named brand={platform} className="font-medium text-foreground" />
       {next(timers.find(t => t.id === timer.id), now)}
     </span>
   ));
 }
+
+const alphabetic = (chats: TimerPlatform[]) => [...chats].sort((a, b) => a.platform.localeCompare(b.platform));
 
 const blank = (): BotTimer => ({ id: '', name: '', message: '', interval: 15, lines: 5, liveOnly: true, enabled: true });
 
@@ -107,7 +109,8 @@ export function Timers({ bot }: { bot: Bot }) {
         </ul>
       )}
       <TimerPanel key={String(open)} open={editing !== undefined} timer={editing ?? blank()} isNew={open === 'new'} ro={!can.edit}
-        platforms={view.timerPlatforms} canSend={s.enabled && !!editing?.enabled} onSend={sendNow} onClose={() => setOpen(null)}
+        platforms={view.timerPlatforms && alphabetic(view.timerPlatforms)} now={now}
+        canSend={s.enabled && !!editing?.enabled} onSend={sendNow} onClose={() => setOpen(null)}
         onDelete={async () => { if (editing?.id && await save({ ...s, timers: s.timers.filter(t => t.id !== open) }, `Deleted ${editing.name}`, s)) setOpen(null); }}
         onSave={async (t) => {
           const timers = open === 'new' ? [...s.timers, t] : s.timers.map(x => x.id === open ? t : x);
@@ -117,8 +120,8 @@ export function Timers({ bot }: { bot: Bot }) {
   );
 }
 
-function TimerPanel({ open, timer, isNew, ro, platforms, canSend, onSend, onSave, onDelete, onClose }: {
-  open: boolean; timer: BotTimer; isNew: boolean; ro: boolean; platforms?: TimerPlatform[]; canSend: boolean;
+function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, onSave, onDelete, onClose }: {
+  open: boolean; timer: BotTimer; isNew: boolean; ro: boolean; platforms?: TimerPlatform[]; now: number; canSend: boolean;
   onSend: (platform: Platform) => Promise<void>; onSave: (t: BotTimer) => Promise<void>; onDelete: () => Promise<void>; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(timer);
@@ -128,7 +131,6 @@ function TimerPanel({ open, timer, isNew, ro, platforms, canSend, onSend, onSave
   const set = (p: Partial<BotTimer>) => setDraft((d) => ({ ...d, ...p }));
   const ready = !!draft.name.trim() && !!draft.message.trim();
   const changed = isNew || JSON.stringify(draft) !== JSON.stringify(timer);
-  const twitch = !platforms || platforms.some(p => p.platform === 'twitch');
   const blocked = !canSend ? 'Turn the bot and this timer on first' : changed ? 'Save changes before posting'
     : !platforms?.some(p => p.canSend) ? 'No chat is available right now' : undefined;
   const send = async (platform: Platform) => {
@@ -175,15 +177,31 @@ function TimerPanel({ open, timer, isNew, ro, platforms, canSend, onSend, onSave
             <Choice label="Viewer messages per chat" value={draft.lines} disabled={ro} onChange={(lines) => set({ lines })}
               options={withValue(LINES, draft.lines).map((n) => ({ value: n, label: n === 0 ? 'Time only' : n === 1 ? '1 message' : `${n} messages` }))} />
           </Setting>
-          {twitch && <Setting title="Only while live on Twitch" desc={platforms && platforms.length > 1 ? 'Kick and YouTube timers always wait for a live stream.' : undefined}>
-            <Switch checked={draft.liveOnly} disabled={ro} ariaLabel="Only while live on Twitch" onCheckedChange={(liveOnly) => set({ liveOnly })} />
-          </Setting>}
         </Settings>
-        <p className="text-sm leading-6 text-muted-foreground">
-          {!twitch && 'Timers only post while you’re live on that platform. '}
-          {draft.lines > 0 && 'After five minutes of silence, the timer waits for a viewer to write again. '}
-          Timers in the same chat stay at least 30 seconds apart.
-        </p>
+        <fieldset className="min-w-0">
+          <legend className="font-semibold">Automatic posts</legend>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            Each chat has its own countdown. {draft.lines > 0 && 'After five minutes of silence, that chat waits for a new viewer message. '}
+            Timers in the same chat stay at least 30 seconds apart.
+          </p>
+          {platforms?.length ? <Settings>
+            {platforms.map(({ platform, timers }) => {
+              const status = !changed && next(timers.find(t => t.id === timer.id), now);
+              // Only persistent chat supports scheduling outside a live stream.
+              const offline = platform === 'twitch';
+              return (
+                <Setting key={platform} title={<Named brand={platform} />} desc={status || undefined}>
+                  {offline && !ro ? <Choice<'live' | 'any'> label={`When to post on ${PLATFORM[platform]}`}
+                    value={draft.liveOnly ? 'live' : 'any'} onChange={mode => set({ liveOnly: mode === 'live' })}
+                    options={[{ value: 'live', label: 'Live only' }, { value: 'any', label: 'Live and offline' }]} />
+                    : <span className="text-sm font-medium">{offline && !draft.liveOnly ? 'Live and offline' : 'Live only'}</span>}
+                </Setting>
+              );
+            })}
+          </Settings> : <p className="mt-3 text-sm">
+            {platforms ? 'No chats linked. Connect a platform before this timer can post.' : 'Chat status unavailable. Reload to check your connections.'}
+          </p>}
+        </fieldset>
       </form>
     </Panel>
   );

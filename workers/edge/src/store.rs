@@ -5,7 +5,7 @@
 use moomu_core::alerts::Invalid;
 use moomu_core::loyalty::grouped;
 use moomu_core::store::{clean_input, StoreItem, StoreSettings, MAX_INPUT};
-use moomu_core::Actor;
+use moomu_core::{Actor, Platform};
 use serde::{Deserialize, Serialize};
 use worker::*;
 
@@ -78,7 +78,7 @@ pub struct StoreView {
     pub points_on: bool,
     pub points_name: String,
     pub bot_on: bool,
-    /// The streamer's Twitch login, once Twitch has sent it, for the public page.
+    /// The streamer's handle for the public page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub login: Option<String>,
     pub pending: i64,
@@ -92,6 +92,10 @@ pub struct PublicStore {
     pub points_name: String,
     pub items: Vec<PublicItem>,
     pub top: Vec<PublicViewer>,
+    /// A handle can belong to different viewers on different platforms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viewers: Option<Vec<PublicViewer>>,
+    /// The most recently active match for older clients.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer: Option<PublicViewer>,
     /// True when the store is off and only the leaderboard is shown.
@@ -112,18 +116,32 @@ pub struct PublicItem {
     pub input: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicViewer {
     pub name: String,
     pub balance: i64,
     pub rank: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
 }
 
 #[derive(Deserialize)]
 struct BalanceRow {
+    user_id: String,
     name: String,
     balance: f64,
+}
+
+impl BalanceRow {
+    fn public(self, rank: i64) -> PublicViewer {
+        PublicViewer {
+            name: self.name,
+            balance: self.balance as i64,
+            rank,
+            platform: Some(Platform::of_user_id(&self.user_id)),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -510,37 +528,54 @@ impl ChannelDo {
         let top: Vec<BalanceRow> = self
             .sql
             .exec(
-                "SELECT name, balance FROM points WHERE balance > 0
-                 ORDER BY balance DESC, updated_at LIMIT 10",
+                "SELECT user_id, name, balance FROM points WHERE balance > 0
+                 ORDER BY balance DESC, updated_at, user_id LIMIT 10",
                 None,
             )?
             .to_array()?;
         let mut rank = 0;
+        let mut previous = None;
         let top = top
             .into_iter()
-            .map(|r| {
-                rank += 1;
-                PublicViewer {
-                    name: r.name,
-                    balance: r.balance as i64,
-                    rank,
+            .enumerate()
+            .map(|(i, r)| {
+                if previous != Some(r.balance) {
+                    rank = i as i64 + 1;
+                    previous = Some(r.balance);
                 }
+                r.public(rank)
             })
             .collect();
-        let viewer = match viewer.and_then(moomu_core::loyalty::login_arg) {
-            Some(login) => match self.viewer_by_login(&login, None)? {
-                Some(v) => Some(PublicViewer {
-                    rank: self.rank(v.balance)?,
-                    name: v.name,
-                    balance: v.balance,
-                }),
-                None => Some(PublicViewer {
-                    name: login,
-                    balance: 0,
-                    rank: 0,
-                }),
-            },
-            None => None,
+        let query = viewer
+            .map(|v| v.trim().trim_start_matches('@'))
+            .filter(|q| !q.is_empty());
+        let (viewer, viewers) = if let Some(q) = query {
+            // Keep punctuation and Unicode, including Kick slugs and YouTube
+            // display names. Both exact-match paths have an index.
+            let login = q.to_lowercase();
+            let rows = self
+                .sql
+                .exec(
+                    "SELECT user_id, name, balance FROM points
+                 WHERE login = ? OR name = ? COLLATE NOCASE
+                 ORDER BY (login = ?) DESC, updated_at DESC, user_id LIMIT 10",
+                    vec![login.as_str().into(), q.into(), login.as_str().into()],
+                )?
+                .to_array::<BalanceRow>()?;
+            let mut matches = Vec::with_capacity(rows.len());
+            for r in rows {
+                let rank = self.rank(r.balance as i64)?;
+                matches.push(r.public(rank));
+            }
+            let first = matches.first().cloned().unwrap_or(PublicViewer {
+                name: login,
+                balance: 0,
+                rank: 0,
+                platform: None,
+            });
+            (Some(first), Some(matches))
+        } else {
+            (None, None)
         };
         Ok(Some(PublicStore {
             channel: self.channel_name()?,
@@ -548,6 +583,7 @@ impl ChannelDo {
             items,
             top,
             viewer,
+            viewers,
             store_on: s.enabled,
         }))
     }

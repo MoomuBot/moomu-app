@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS mod_log (
     seconds   INTEGER NOT NULL,
     result    TEXT NOT NULL,
     detail    TEXT,
+    target    TEXT,
     undone_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS quotes (
@@ -193,6 +194,7 @@ CREATE TABLE IF NOT EXISTS points (
 );
 CREATE INDEX IF NOT EXISTS points_balance ON points(balance DESC);
 CREATE INDEX IF NOT EXISTS points_login ON points(login);
+CREATE INDEX IF NOT EXISTS points_name ON points(name COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS points_ledger (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -420,8 +422,6 @@ pub struct ChannelDo {
     /// Tokens being renewed right now, by grant or platform, so two requests
     /// never renew the same one at once. Memory only.
     pub(crate) refreshing: RefCell<std::collections::HashSet<String>>,
-    /// When the last moderation notice went to chat.
-    pub(crate) last_notice: Cell<i64>,
     /// Highest seq in the log. Kept in memory so assigning the next one needs no read.
     head: Cell<u64>,
     pub(crate) discord_sending: Cell<bool>,
@@ -434,6 +434,8 @@ pub struct ChannelDo {
     tip_modes_checked: Cell<bool>,
     /// The channel's third party emote names, for chat stats.
     pub(crate) emote_map: crate::chat_stats::EmoteMap,
+    /// Hydrate public platform counts from existing user rows on first view.
+    pub(crate) chat_sources: Cell<Option<crate::chat_stats::SourceTotals>>,
     /// When the chat total last went to the directory.
     pub(crate) chat_reported: Cell<f64>,
     pub(crate) youtube_feed: RefCell<crate::youtube_feed::Feed>,
@@ -454,6 +456,8 @@ impl DurableObject for ChannelDo {
             sql.exec(stmt, None).expect("schema");
         }
         crate::tips::migrate(&sql);
+        // The linked account and provider-specific ban id are private to the undo route.
+        let _ = sql.exec("ALTER TABLE mod_log ADD COLUMN target TEXT", None);
         // Older channels have no lanes yet: everything there is an alert.
         let _ = sql.exec(
             "ALTER TABLE alerts ADD COLUMN lane TEXT NOT NULL DEFAULT 'alert'",
@@ -489,13 +493,13 @@ impl DurableObject for ChannelDo {
             tests_cleared: Cell::new(false),
             tip_modes_checked: Cell::new(false),
             emote_map: RefCell::new(None),
+            chat_sources: Cell::new(None),
             chat_reported: Cell::new(0.0),
             youtube_feed: RefCell::default(),
             env,
             bot: RefCell::new(None),
             tokens: RefCell::new(std::collections::HashMap::new()),
             refreshing: RefCell::new(std::collections::HashSet::new()),
-            last_notice: Cell::new(0),
         }
     }
 
@@ -545,8 +549,14 @@ impl DurableObject for ChannelDo {
                 (Some(Access::Owner), _) | (Some(Access::Overlay), ["ws"]) => {}
                 _ => return Response::error("Unauthorized", 401),
             }
-            // The streamer's own calls, which can wait for Stripe a moment.
-            if !is_ws && !self.tip_modes_checked.replace(true) {
+            // Reconcile historical test tips before a read that includes
+            // payment data. Chat settings and unrelated pages need no Stripe I/O.
+            let needs_tips = matches!(
+                segs.first(),
+                Some(&"tips" | &"history" | &"streams" | &"events" | &"summary")
+            ) || (segs.as_slice() == ["stats"]
+                && q.get("view").is_none_or(|v| v != "overview"));
+            if !is_ws && needs_tips && !self.tip_modes_checked.replace(true) {
                 self.check_tip_modes().await;
             }
         }
@@ -665,7 +675,8 @@ impl DurableObject for ChannelDo {
                 let days = q.get("days").and_then(|v| v.parse().ok()).unwrap_or(30);
                 let tz = q.get("tz").and_then(|v| v.parse().ok()).unwrap_or(0);
                 let end = q.get("end").and_then(|v| v.parse().ok()).unwrap_or(0);
-                Response::from_json(&self.stats(days, tz, end)?)
+                let overview = q.get("view").is_some_and(|v| v == "overview");
+                Response::from_json(&self.stats(days, tz, end, overview)?)
             }
             (Method::Post, ["media"]) => {
                 let name = q.get("name").cloned().unwrap_or_default();
@@ -884,7 +895,11 @@ impl DurableObject for ChannelDo {
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, ["platforms", rest @ ..]) => self.platforms_route(true, rest).await,
-            (Method::Get, ["public", "chatstats"]) => Response::from_json(&self.chat_stats()?),
+            (Method::Get, ["public", "chatstats"]) => {
+                let mut stats = self.chat_stats()?;
+                stats["channel"] = self.public_profile().await?;
+                Response::from_json(&stats)
+            }
             (Method::Get, ["public", "profile"]) => {
                 Response::from_json(&self.public_profile().await?)
             }
@@ -1076,6 +1091,11 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["public"]) => {
                 match self.public_store(q.get("viewer").map(String::as_str))? {
+                    Some(p) if q.get("profile").is_some_and(|v| v == "1") => {
+                        let mut store = serde_json::to_value(p)?;
+                        store["profile"] = self.public_profile().await?;
+                        Response::from_json(&store)
+                    }
                     Some(p) => Response::from_json(&p),
                     None => Response::error("This channel has no points", 404),
                 }
@@ -1144,7 +1164,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["giveaways"]) => Response::from_json(&self.giveaways_view()?),
             (Method::Post, ["giveaways"]) => {
-                let Ok(body) = req.json::<moomu_core::giveaway::GiveawaySettings>().await else {
+                let Ok(body) = req.json::<crate::giveaway::StartGiveaway>().await else {
                     return Response::error("That giveaway could not be read", 400);
                 };
                 match self.start_giveaway(body).await? {
@@ -1317,10 +1337,12 @@ impl DurableObject for ChannelDo {
                 }
                 self.state.storage().delete_alarm().await?;
                 self.head.set(0);
+                self.chat_sources.set(None);
+                self.chat_reported.set(0.0);
+                *self.emote_map.borrow_mut() = None;
                 *self.alert_settings.borrow_mut() = None;
                 *self.bot.borrow_mut() = None;
                 self.tokens.borrow_mut().clear();
-                self.last_notice.set(0);
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Get, ["overlay-token"]) => {

@@ -97,6 +97,12 @@ impl ChannelDo {
     }
 
     async fn run_chat_alerts_inner(&self, ev: &Event) -> Result<()> {
+        if ev.id.contains(":test:")
+            || !Platform::SWITCHABLE.contains(&ev.platform)
+            || !self.platform_on(ev.platform)?
+        {
+            return Ok(());
+        }
         let settings = self.chat_alert_settings()?;
         let raw = &ev.raw;
         let t = ev.raw_type.as_str();
@@ -141,14 +147,12 @@ impl ChannelDo {
         if lines.is_empty() {
             return Ok(());
         }
-        let Some(broadcaster) = self.broadcaster_id() else {
+        let broadcaster = self.broadcaster_id().unwrap_or_default();
+        if ev.platform == Platform::Twitch && broadcaster.is_empty() {
             return Ok(());
-        };
-        let mut from = crate::bot::sender(&self.env, &broadcaster);
-        // Thank Kick and YouTube supporters in their own chat.
-        if matches!(ev.platform, Platform::Kick | Platform::Youtube) {
-            from.platform = ev.platform;
         }
+        let mut from = crate::bot::sender(&self.env, &broadcaster);
+        from.platform = ev.platform;
         let now = Date::now().as_millis() as i64;
         for line in lines {
             self.say(&broadcaster, &from, &line.text, now).await?;

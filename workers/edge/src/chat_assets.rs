@@ -1,8 +1,11 @@
-//! What an overlay needs to draw chat the way Twitch and the emote extensions
-//! do: Twitch's badge images, and the channel's 7TV, BetterTTV and
-//! FrankerFaceZ emotes with the global ones. Everything here is public, so the
-//! route needs no sign in. Each isolate keeps a channel's answer for an hour.
+//! Chat assets indexed by service and account ID. Numeric IDs used by Kick
+//! and Twitch can coincide. A link on one platform never supplies a different
+//! platform's badges or local emotes.
 
+mod youtube;
+
+use futures_util::future::{join, join3};
+use moomu_core::Platform;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -121,80 +124,168 @@ fn badges(out: &mut Map<String, Value>, v: &Value) {
     }
 }
 
-pub(crate) async fn build(env: &Env, user_id: &str) -> Value {
-    let mut b = Map::new();
+async fn twitch_badges(env: &Env, channel: &str) -> Map<String, Value> {
+    let mut out = Map::new();
     if let Ok(app) = App::new(env).await {
-        for path in [
-            "/chat/badges/global".to_string(),
-            format!("/chat/badges?broadcaster_id={user_id}"),
-        ] {
-            if let Ok((200, v)) = app.helix(Method::Get, &path, None).await {
-                badges(&mut b, &v);
+        let path = format!("/chat/badges?broadcaster_id={channel}");
+        let (global, channel) = join(
+            app.helix(Method::Get, "/chat/badges/global", None),
+            app.helix(Method::Get, &path, None),
+        )
+        .await;
+        for res in [global, channel] {
+            if let Ok((200, data)) = res {
+                badges(&mut out, &data);
             }
         }
     }
-    // Globals first, so the channel's own emotes win a shared name; 7TV last.
-    let mut e = Map::new();
-    ffz(
-        &mut e,
-        &get_json("https://api.betterttv.net/3/cached/frankerfacez/emotes/global").await,
-    );
-    bttv(
-        &mut e,
-        &get_json("https://api.betterttv.net/3/cached/emotes/global").await,
-    );
-    seventv(
-        &mut e,
-        &get_json("https://7tv.io/v3/emote-sets/global").await["emotes"],
-    );
-    ffz(
-        &mut e,
-        &get_json(&format!(
-            "https://api.betterttv.net/3/cached/frankerfacez/users/twitch/{user_id}"
-        ))
-        .await,
-    );
-    let channel = get_json(&format!(
-        "https://api.betterttv.net/3/cached/users/twitch/{user_id}"
-    ))
-    .await;
-    bttv(&mut e, &channel["sharedEmotes"]);
-    bttv(&mut e, &channel["channelEmotes"]);
-    seventv(
-        &mut e,
-        &get_json(&format!("https://7tv.io/v3/users/twitch/{user_id}")).await["emote_set"]
-            ["emotes"],
-    );
-    json!({ "badges": b, "emotes": e })
+    out
 }
 
-/// `GET /v1/chat-assets/{key}`.
-pub async fn chat_assets(env: &Env, key: &str) -> Result<Response> {
-    let user_id = key.split_once(':').map(|(_, id)| id).unwrap_or_default();
+pub(crate) fn youtube_image(id: &str) -> Option<String> {
+    youtube::CODES
+        .iter()
+        .find(|(code, _)| code.trim_matches(':') == id)
+        .map(|(_, key)| youtube::image(key, 48))
+}
+
+fn add_youtube(out: &mut Map<String, Value>) {
+    for &(code, key) in youtube::CODES {
+        emote(
+            out,
+            Some(code),
+            "youtube",
+            code.trim_matches(':'),
+            [24, 48, 96].map(|size| youtube::image(key, size)),
+        );
+    }
+}
+
+async fn extensions(p: Platform, user_id: &str) -> Map<String, Value> {
+    let mut e = Map::new();
+    let base = "https://api.betterttv.net/3/cached";
+    let better = format!("{base}/users/{}/{user_id}", p.as_str());
+    let seven = format!("https://7tv.io/v3/users/{}/{user_id}", p.as_str());
+    let global = format!("{base}/emotes/global");
+    let ffz_user = format!("{base}/frankerfacez/users/twitch/{user_id}");
+    let ffz_global = format!("{base}/frankerfacez/emotes/global");
+    // Follow the same provider mapping as Moomu Chat. Independent
+    // requests can overlap, but merge globals before channel overrides.
+    let ((b_global, s_global), (b_user, s_user), (f_global, f_user)) = join3(
+        join(
+            get_json(&global),
+            get_json("https://7tv.io/v3/emote-sets/global"),
+        ),
+        async {
+            match p {
+                Platform::Twitch => join(get_json(&better), get_json(&seven)).await,
+                Platform::Kick => (Value::Null, get_json(&seven).await),
+                Platform::Youtube => (get_json(&better).await, Value::Null),
+                _ => (Value::Null, Value::Null),
+            }
+        },
+        async {
+            if p == Platform::Twitch {
+                join(get_json(&ffz_global), get_json(&ffz_user)).await
+            } else {
+                (Value::Null, Value::Null)
+            }
+        },
+    )
+    .await;
+    ffz(&mut e, &f_global);
+    bttv(&mut e, &b_global);
+    seventv(&mut e, &s_global["emotes"]);
+    ffz(&mut e, &f_user);
+    bttv(&mut e, &b_user["sharedEmotes"]);
+    bttv(&mut e, &b_user["channelEmotes"]);
+    seventv(&mut e, &s_user["emote_set"]["emotes"]);
+    if p == Platform::Youtube {
+        add_youtube(&mut e);
+    }
+    e
+}
+
+async fn assets(env: &Env, key: &str, p: Platform, user_id: &str) -> String {
     let now = Date::now().as_millis() as f64;
-    let cached = CACHE.with(|c| {
+    if let Some(body) = CACHE.with(|c| {
         c.borrow()
             .get(key)
             .filter(|(_, at)| now - at < KEEP_MS)
             .map(|(b, _)| b.clone())
-    });
-    let body = match cached {
-        Some(b) => b,
-        None => {
-            let b = build(env, user_id).await.to_string();
-            CACHE.with(|c| {
-                let mut c = c.borrow_mut();
-                if c.len() >= MAX_CACHED {
-                    c.clear();
+    }) {
+        return body;
+    }
+    let (badges, emotes) = join(
+        async {
+            if p == Platform::Twitch {
+                twitch_badges(env, user_id).await
+            } else {
+                Map::new()
+            }
+        },
+        extensions(p, user_id),
+    )
+    .await;
+    let body = json!({"badges":badges,"emotes":emotes}).to_string();
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= MAX_CACHED {
+            c.retain(|_, (_, at)| now - *at < KEEP_MS);
+            if c.len() >= MAX_CACHED {
+                if let Some(oldest) = c
+                    .iter()
+                    .min_by(|(_, (_, a)), (_, (_, b))| a.total_cmp(b))
+                    .map(|(k, _)| k.clone())
+                {
+                    c.remove(&oldest);
                 }
-                c.insert(key.to_string(), (b.clone(), now));
-            });
-            b
+            }
         }
+        c.insert(key.to_owned(), (body.clone(), now));
+    });
+    body
+}
+
+pub(crate) async fn build_for(env: &Env, platform: Platform, user_id: &str) -> Value {
+    let key = format!("{}:{user_id}", platform.as_str());
+    if !crate::valid_key(&key) {
+        return Value::Null;
+    }
+    serde_json::from_str(&assets(env, &key, platform, user_id).await).unwrap_or_default()
+}
+
+/// `GET /v1/chat-assets/{key}`.
+pub async fn chat_assets(env: &Env, key: &str) -> Result<Response> {
+    let Some((p, user_id)) = key
+        .split_once(':')
+        .and_then(|(s, id)| Platform::parse(s).map(|p| (p, id)))
+    else {
+        return Response::error("Unknown channel", 404);
     };
-    let mut res = Response::ok(body)?;
+    let mut res = Response::ok(assets(env, key, p, user_id).await)?;
     let h = res.headers_mut();
     h.set("Content-Type", "application/json")?;
     h.set("Cache-Control", "public, max-age=3600")?;
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn youtube_shortcuts_use_known_native_images_and_override_extensions() {
+        let mut map = Map::new();
+        map.insert(":yt:".into(), json!({"provider":"bttv"}));
+        add_youtube(&mut map);
+        assert_eq!(map.len(), youtube::CODES.len());
+        for (name, v) in map {
+            assert_eq!(v["provider"], "youtube");
+            let id = v["id"].as_str().unwrap();
+            assert_eq!(name, format!(":{id}:"));
+            assert_eq!(youtube_image(id).as_deref(), v["urls"]["2"].as_str());
+        }
+        assert!(youtube_image("not_an_emote").is_none());
+    }
 }

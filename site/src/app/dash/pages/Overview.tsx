@@ -1,5 +1,7 @@
 // /app/analytics: how the channel is doing over a chosen range.
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { PLATFORM, type Platform } from '@/app/api';
+import { Mark, Named } from '@/app/brand/platforms';
 import { LineChart } from '@/components/charts/line-chart';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs';
@@ -13,7 +15,7 @@ interface Totals {
   follows: number; subs: number; gifted: number; bits: number; raids: number; raiders: number;
   tips: number; redemptions: number; chat: number; chatters: number;
 }
-interface Ranked { name: string; amount: number }
+interface Ranked { name: string; amount: number; platform?: Platform }
 interface Recap {
   startedAt: number; endedAt: number | null;
   follows: number; subs: number; gifted: number; bits: number; raids: number; raiders: number;
@@ -25,7 +27,8 @@ interface Stats {
   series: (Totals & { start: number })[];
   previousSeries: (Totals & { start: number })[];
   totals: Totals; previous: Totals;
-  topChatters: Ranked[]; topCheerers: Ranked[]; topGifters: Ranked[]; topRaiders: Ranked[];
+  topChatters: Ranked[]; topGifters: Ranked[]; topRaiders: Ranked[];
+  byPlatform: (Totals & { platform: Platform })[];
   streams: Recap[];
   newChatters: number;
 }
@@ -38,15 +41,27 @@ const RANGES = [
 ] as const;
 
 const SAVED = 'moomu.overview.range';
+type ChannelAPI = ReturnType<typeof useChannel>['api'];
+type Snapshot = { at: number; path: string; data: Stats };
+const recent = new WeakMap<ChannelAPI, Map<number, Snapshot>>();
+
+// A short return visit or range toggle reuses at most four snapshots for
+// this workspace. A new channel, date or time zone always requests fresh data.
+async function overview(api: ChannelAPI, days: number, tz: number) {
+  const path = `stats?days=${days}&end=0&tz=${tz}&view=overview`;
+  const cache = recent.get(api) ?? new Map<number, Snapshot>();
+  recent.set(api, cache);
+  const hit = cache.get(days);
+  if (hit?.path === path && Date.now() - hit.at < 15_000 && new Date(hit.at).toDateString() === new Date().toDateString()) return hit.data;
+  const data = await api.get<Stats>(path);
+  cache.set(days, { at: Date.now(), path, data });
+  return data;
+}
 
 export function Overview() {
-  const { channel, api } = useChannel();
   const [range, setRange] = useState<string>(() => localStorage.getItem(SAVED) ?? '30');
   const days = RANGES.find((r) => r.id === range)?.days ?? 30;
   const tz = new Date().getTimezoneOffset();
-
-  const stats = useLoad(() => api.get<Stats>(`stats?days=${days}&end=0&tz=${tz}`), [channel.key, days]);
-  const live = useLoad(() => api.get<{ live: Recap | null }>('streams'), [channel.key]);
 
   const pick = (id: string) => {
     setRange(id);
@@ -67,13 +82,20 @@ export function Overview() {
       </Tabs>
     }>
 
-      {live.data?.live && <OnAir recap={live.data.live} />}
-
-      <Loading data={stats.data} error={stats.error} retry={stats.reload}>
-        {(s) => <Body s={s} compare={days !== 0} />}
-      </Loading>
+      <Report key={`${days}:${tz}`} days={days} tz={tz} />
     </Page>
   );
+}
+
+function Report({ days, tz }: { days: number; tz: number }) {
+  const { api } = useChannel();
+  const stats = useLoad(() => overview(api, days, tz), [api, days, tz]);
+  return <Loading data={stats.data} error={stats.error} retry={stats.reload}>
+    {(s) => <>
+      {s.streams[0]?.endedAt === null && <OnAir recap={s.streams[0]} />}
+      <Body s={s} compare={days !== 0} />
+    </>}
+  </Loading>;
 }
 
 function OnAir({ recap }: { recap: Recap }) {
@@ -89,6 +111,7 @@ function OnAir({ recap }: { recap: Recap }) {
 
 function Body({ s, compare }: { s: Stats; compare: boolean }) {
   const [metric, select] = useState('Chat messages');
+  const categories = useMemo(() => s.series.map((d) => shortDate(d.start)), [s.series]);
   const numbers = [
     { label: 'Chat messages', read: (d: Totals) => d.chat },
     { label: 'Chatters', read: (d: Totals) => d.chatters },
@@ -109,7 +132,8 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
     return <p className="text-muted-foreground">No recorded chat, subscriptions, follows, redemptions, raids or streams in this range.</p>;
   }
 
-  const categories = s.series.map((d) => shortDate(d.start));
+  const breakdown = active ? (s.byPlatform ?? []).filter(p => active.read(p) > 0) : [];
+  const other = active ? active.now - breakdown.reduce((sum, p) => sum + active.read(p), 0) : 0;
   const series = !active ? [] : [
     { id: 'now', name: active.label, color: 'var(--color-brand-ink)', values: s.series.map(active.read) },
     ...(compare && active.was > 0 ? [{ id: 'before', name: 'Previous period', color: 'var(--color-muted-foreground)', values: s.previousSeries.map(active.read) }] : []),
@@ -127,9 +151,15 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
         ))}
       </div>}
 
-      {s.series.length > 1 && active && (
+      {active && (
         <Section title={active.label + ' per day'} lead={active.label.startsWith('Chat') && s.newChatters > 0 ? `${s.newChatters.toLocaleString()} first-time chatters in this range.` : undefined}>
-          <LineChart key={active.label} series={series} categories={categories} variant="area" label={active.label + ' per day'} formatValue={(v) => Math.round(v).toLocaleString()} />
+          {breakdown.length > 0 && <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm tabular-nums sm:gap-x-6">
+            {breakdown.map(p => <li className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2" key={p.platform}>
+              <Named brand={p.platform} /><strong>{active.read(p).toLocaleString()}</strong>
+            </li>)}
+            {other > 0 && <li>Unattributed <strong>{other.toLocaleString()}</strong></li>}
+          </ul>}
+          {s.series.length > 1 && <LineChart key={active.label} series={series} categories={categories} variant="area" label={active.label + ' per day'} formatValue={(v) => Math.round(v).toLocaleString()} />}
         </Section>
       )}
 
@@ -188,8 +218,9 @@ function Ranks({ list, unit }: { list: Ranked[]; unit: string }) {
   return (
     <ol className="flex flex-col">
       {list.slice(0, 8).map((r, i) => (
-        <li key={r.name} className="flex items-center gap-4 border-b border-border py-3 last:border-none">
+        <li key={`${r.platform}:${r.name}:${i}`} className="flex items-center gap-3 border-b border-border py-3 last:border-none">
           <span className="w-6 text-sm font-bold tabular-nums text-muted-foreground">{i + 1}</span>
+          {r.platform && Object.hasOwn(PLATFORM, r.platform) && <Mark brand={r.platform} title={PLATFORM[r.platform]} />}
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{r.name}</span>
           <span className="text-sm tabular-nums text-muted-foreground">
             {r.amount.toLocaleString()} {unit}

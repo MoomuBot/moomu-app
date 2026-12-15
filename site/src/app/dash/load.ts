@@ -27,6 +27,7 @@ export function useLoad<T>(fetcher: () => Promise<T>, deps: DependencyList) {
   useEffect(() => {
     setData(undefined);
     void reload();
+    return () => { ++live.current; };
   }, [reload]);
 
   return { data, error, reload, set: setData };

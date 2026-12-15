@@ -161,6 +161,33 @@ impl ChannelDo {
         Ok(())
     }
 
+    /// Availability for scheduled messages, including game announcements.
+    pub(crate) fn scheduled_chat_blocked(
+        &self,
+        p: Platform,
+        live: bool,
+        needs_relink: bool,
+        now: i64,
+    ) -> Result<Option<&'static str>> {
+        Ok(if !self.platform_on(p)? {
+            Some("platform")
+        } else if needs_relink {
+            Some("relink")
+        } else if p != Platform::Twitch && !live {
+            Some("live")
+        } else if p == Platform::Youtube {
+            let state = self.youtube_state()?;
+            (state.broadcast_id.is_empty()
+                || state.live_chat_id.is_empty()
+                || state.daily
+                || state.limited_until > now
+                || state.check_broadcast_at <= now)
+                .then_some("unavailable")
+        } else {
+            None
+        })
+    }
+
     pub(crate) fn timer_platforms(
         &self,
         settings: &BotSettings,
@@ -198,23 +225,7 @@ impl ChannelDo {
             } else {
                 link.live
             };
-            let blocked = if !self.platform_on(p)? {
-                Some("platform")
-            } else if link.needs_relink {
-                Some("relink")
-            } else if p != Platform::Twitch && !live {
-                Some("live")
-            } else if p == Platform::Youtube {
-                let state = self.youtube_state()?;
-                (state.broadcast_id.is_empty()
-                    || state.live_chat_id.is_empty()
-                    || state.daily
-                    || state.limited_until > now
-                    || state.check_broadcast_at <= now)
-                    .then_some("unavailable")
-            } else {
-                None
-            };
+            let blocked = self.scheduled_chat_blocked(p, live, link.needs_relink, now)?;
             let local = rows.iter().filter(|r| r.platform == p);
             let last = local.clone().map(|r| r.last as i64).max().unwrap_or(0);
             let destination = Destination {

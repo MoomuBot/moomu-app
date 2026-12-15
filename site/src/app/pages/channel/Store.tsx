@@ -13,7 +13,7 @@ function every(m: number): string {
 }
 
 export function Store({ login, signedIn }: { login: string; signedIn: boolean }) {
-  const data = useLoad(() => storeOf(login), [login]);
+  const data = useLoad(() => storeOf(login, { profile: true }), [login]);
   useEffect(() => { document.title = ready(data) ? `${data.channel}’s ${data.pointsName} · moomu` : 'Rewards · moomu'; }, [data]);
 
   if (!ready(data)) {
@@ -27,7 +27,7 @@ export function Store({ login, signedIn }: { login: string; signedIn: boolean })
   }
   const pts = data.pointsName || 'points';
   return (
-    <ChannelSection login={login} signedIn={signedIn} tab="store">
+    <ChannelSection login={login} signedIn={signedIn} tab="store" profile={data.profile}>
       <div className="flex flex-col gap-6">
         <div className="max-w-2xl">
           <p className="text-base leading-7 text-muted-foreground">

@@ -25,6 +25,7 @@ pub const MAX_MESSAGE: usize = 500;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AlertInfo {
+    pub platform: Platform,
     pub id: &'static str,
     pub label: &'static str,
     pub default: &'static str,
@@ -48,11 +49,16 @@ const fn a(
     variables: &'static [&'static str],
 ) -> AlertInfo {
     AlertInfo {
+        platform: Platform::Twitch,
         id,
         label,
         default,
         variables,
     }
+}
+
+const fn on(platform: Platform, alert: AlertInfo) -> AlertInfo {
+    AlertInfo { platform, ..alert }
 }
 
 const USER: &[&str] = &["user"];
@@ -73,9 +79,10 @@ const STREAM: &[&str] = &["channel", "game", "title"];
 pub const GROUPS: &[Group] = &[
     Group {
         id: "subs",
-        title: "Subscription alerts",
+        title: "Subscriptions and memberships",
         desc: "",
         alerts: &[
+            on(Platform::Kick, a("kick_sub", "Subscription", "${user} just subscribed!", USER)),
             a("sub_1", "Tier 1", "/me ${user} just subscribed!", USER),
             a("sub_2", "Tier 2", "/me ${user} just subscribed with Tier 2!", USER),
             a("sub_3", "Tier 3", "/me ${user} just subscribed with Tier 3!", USER),
@@ -85,13 +92,15 @@ pub const GROUPS: &[Group] = &[
                 "/me ${user} just subscribed with Prime Gaming!",
                 USER,
             ),
+            on(Platform::Youtube, a("youtube_member", "New member", "Welcome to the channel, ${user}! Thanks for becoming a member.", USER)),
         ],
     },
     Group {
         id: "resubs",
-        title: "Resubscription alerts",
+        title: "Renewals and milestones",
         desc: "",
         alerts: &[
+            on(Platform::Kick, a("kick_renewal", "Renewal", "Thanks for renewing your subscription, ${user}!", RESUB)),
             a(
                 "resub_1",
                 "Tier 1",
@@ -116,6 +125,7 @@ pub const GROUPS: &[Group] = &[
                 "/me ${user} just resubscribed for ${months} months with Prime!",
                 RESUB,
             ),
+            on(Platform::Youtube, a("youtube_milestone", "Member milestone", "Thanks for ${months} months of membership, ${user}!", RESUB)),
         ],
     },
     Group {
@@ -145,9 +155,10 @@ pub const GROUPS: &[Group] = &[
     },
     Group {
         id: "mass",
-        title: "Mass gift subscription alerts",
-        desc: "If an alert is triggered, it will not send individual gifted sub alerts.",
+        title: "Gift bundles",
+        desc: "",
         alerts: &[
+            on(Platform::Kick, a("kick_gift", "Gift subscriptions", "${user} just gifted ${amount} subs!", MASS)),
             a("mass_1", "Tier 1", "/me ${user} just gifted ${amount} subs!", MASS),
             a(
                 "mass_2",
@@ -161,6 +172,18 @@ pub const GROUPS: &[Group] = &[
                 "/me ${user} just gifted ${amount} Tier 3 subs!",
                 MASS,
             ),
+            on(Platform::Youtube, a("youtube_gift", "Gift memberships", "Memberships gifted by ${user}: ${amount}. Thank you!", MASS)),
+        ],
+    },
+    Group {
+        id: "support",
+        title: "Kicks, Supers and Jewels",
+        desc: "",
+        alerts: &[
+            on(Platform::Kick, a("kicks", "Kicks", "Thanks for the ${amount} Kicks, ${user}!", MASS)),
+            on(Platform::Youtube, a("superchat", "Super Chat", "Thanks for the ${amount} Super Chat, ${user}!", MASS)),
+            on(Platform::Youtube, a("sticker", "Super Sticker", "Thanks for the ${amount} Super Sticker, ${user}!", MASS)),
+            on(Platform::Youtube, a("jewels", "Jewels", "Thanks for the ${amount} Jewels, ${user}!", MASS)),
         ],
     },
     Group {
@@ -322,12 +345,10 @@ pub const GROUPS: &[Group] = &[
         id: "follows",
         title: "Follower alerts",
         desc: "",
-        alerts: &[a(
-            "follow",
-            "Follow",
-            "/me ${user} just followed the stream!",
-            USER,
-        )],
+        alerts: &[
+            on(Platform::Kick, a("kick_follow", "Follow", "${user} just followed the stream!", USER)),
+            a("follow", "Follow", "/me ${user} just followed the stream!", USER),
+        ],
     },
     Group {
         id: "streaks",
@@ -424,9 +445,27 @@ fn variables(message: &str) -> Vec<&str> {
 }
 
 impl ChatAlertSettings {
-    /// Fill in every alert the stored settings do not have yet, off and with
-    /// its default message.
+    /// Split formerly shared rules once. Keep each creator's custom wording
+    /// and on/off choices. Newly supported events always start off.
     pub fn upgraded(mut self) -> Self {
+        for (new, old) in [
+            ("kick_follow", "follow"),
+            ("kick_sub", "sub_1"),
+            ("youtube_member", "sub_1"),
+            ("kick_renewal", "resub_1"),
+            ("youtube_milestone", "resub_1"),
+            ("kick_gift", "mass_1"),
+            ("youtube_gift", "mass_1"),
+        ] {
+            if !self.alerts.contains_key(new) {
+                if let Some(mut shared) = self.alerts.get(old).cloned() {
+                    if shared.message == info(old).unwrap().default {
+                        shared.message = info(new).unwrap().default.into();
+                    }
+                    self.alerts.insert(new.into(), shared);
+                }
+            }
+        }
         for g in GROUPS {
             for a in g.alerts {
                 self.alerts.entry(a.id.to_string()).or_insert(ChatAlert {
@@ -577,9 +616,7 @@ fn tier(raw: &str) -> &'static str {
     }
 }
 
-/// Chat alerts for Kick and YouTube follows, subs (memberships) and gifted
-/// subs, with the same messages as Twitch's tier 1. They post in the chat
-/// the event came from, where `/me` means nothing.
+/// Kick and YouTube each have their own switches, native names and amounts.
 fn other_platform_lines(settings: &ChatAlertSettings, ev: &Event) -> Vec<Line> {
     let user = ev
         .actor
@@ -587,19 +624,45 @@ fn other_platform_lines(settings: &ChatAlertSettings, ev: &Event) -> Vec<Line> {
         .map(|a| a.display_name.clone())
         .unwrap_or_else(|| "Someone".into());
     let amount = ev.amount.unwrap_or(0.0).max(0.0) as i64;
-    let (id, vars): (&'static str, Vec<(&str, String)>) = match ev.kind {
-        EventKind::Follow => ("follow", vec![("user", user)]),
-        EventKind::Subscriber if amount > 1 => (
-            "resub_1",
-            vec![("user", user), ("months", amount.to_string())],
-        ),
-        EventKind::Subscriber => ("sub_1", vec![("user", user)]),
-        EventKind::CommunityGift => (
-            "mass_1",
-            vec![("user", user), ("amount", amount.max(1).to_string())],
-        ),
+    let mut shown = amount.to_string();
+    let id = match (ev.platform, ev.kind, ev.raw_type.as_str()) {
+        (Platform::Kick, EventKind::Follow, _) => "kick_follow",
+        (Platform::Kick, EventKind::Subscriber, "kick.channel.subscription.renewal") => {
+            "kick_renewal"
+        }
+        (Platform::Kick, EventKind::Subscriber, _) => "kick_sub",
+        (Platform::Kick, EventKind::CommunityGift, _) => "kick_gift",
+        (Platform::Kick, EventKind::Cheer, "kick.kicks.gifted") => "kicks",
+        (Platform::Youtube, EventKind::Subscriber, "youtube.memberMilestoneChatEvent") => {
+            "youtube_milestone"
+        }
+        (Platform::Youtube, EventKind::Subscriber, _) => "youtube_member",
+        (Platform::Youtube, EventKind::CommunityGift, _) => "youtube_gift",
+        (Platform::Youtube, EventKind::Cheer, "youtube.giftEvent") => "jewels",
+        (
+            Platform::Youtube,
+            EventKind::Tip,
+            typ @ ("youtube.superChatEvent" | "youtube.superStickerEvent"),
+        ) => {
+            let Some(value) = ev.amount.filter(|n| n.is_finite() && *n > 0.) else {
+                return Vec::new();
+            };
+            shown = format!("{} {}", value, ev.currency.as_deref().unwrap_or(""))
+                .trim()
+                .to_string();
+            if typ == "youtube.superChatEvent" {
+                "superchat"
+            } else {
+                "sticker"
+            }
+        }
         _ => return Vec::new(),
     };
+    let vars = [
+        ("user", user),
+        ("months", amount.max(1).to_string()),
+        ("amount", shown),
+    ];
     let Some(m) = settings.on(id) else {
         return Vec::new();
     };
@@ -1008,13 +1071,14 @@ mod tests {
         };
         let lines = lines_for(&s, &e, &f);
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].alert, "follow");
+        assert_eq!(lines[0].alert, "kick_follow");
         assert!(!lines[0].text.starts_with("/me"));
         e.kind = EventKind::Subscriber;
         e.amount = Some(5.0);
         e.platform = Platform::Youtube;
+        e.raw_type = "youtube.memberMilestoneChatEvent".into();
         let lines = lines_for(&s, &e, &f);
-        assert_eq!(lines[0].alert, "resub_1");
+        assert_eq!(lines[0].alert, "youtube_milestone");
         assert!(lines[0].text.contains('5'), "{}", lines[0].text);
         e.kind = EventKind::Tip;
         assert!(lines_for(&s, &e, &f).is_empty());
@@ -1046,9 +1110,40 @@ mod tests {
     }
 
     #[test]
+    fn separate_messages_keep_old_preferences_and_do_not_enable_new_events() {
+        let mut s = ChatAlertSettings::default();
+        s.alerts.remove("youtube_member");
+        s.alerts.insert(
+            "sub_1".into(),
+            ChatAlert {
+                enabled: true,
+                message: "Welcome ${user}!".into(),
+            },
+        );
+        let s = s.upgraded();
+        assert!(s.alerts["youtube_member"].enabled);
+        assert_eq!(s.alerts["youtube_member"].message, "Welcome ${user}!");
+        assert!(!s.alerts["kick_sub"].enabled);
+        assert!(!s.alerts["superchat"].enabled);
+        let mut tip = ev("youtube.superChatEvent", json!({}));
+        tip.kind = EventKind::Tip;
+        tip.platform = Platform::Youtube;
+        tip.currency = Some("CAD".into());
+        tip.amount = Some(4.99);
+        assert!(texts(&s, &tip, &Facts::default()).is_empty());
+        assert!(texts(&all_on(), &tip, &Facts::default())[0].contains("4.99 CAD"));
+        tip.platform = Platform::Kick;
+        assert!(texts(&all_on(), &tip, &Facts::default()).is_empty());
+        tip.kind = EventKind::Cheer;
+        tip.amount = Some(120.);
+        tip.raw_type = "kick.kicks.gifted".into();
+        assert!(texts(&all_on(), &tip, &Facts::default())[0].contains("120 Kicks"));
+    }
+
+    #[test]
     fn defaults_are_off_short_and_valid() {
         let s = ChatAlertSettings::default();
-        assert_eq!(s.alerts.len(), 32);
+        assert_eq!(s.alerts.len(), 43);
         assert!(s.alerts.values().all(|a| !a.enabled));
         assert_eq!((s.raid_min, s.bits_min, s.watch_streak_min), (5, 100, 2));
         assert_eq!(s.charity_min, 0.0);

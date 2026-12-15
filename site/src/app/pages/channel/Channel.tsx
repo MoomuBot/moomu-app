@@ -47,9 +47,17 @@ export function Channel({ login, tab, signedIn }: { login: string; tab: ChannelT
 type SectionName = ChannelTab | 'store' | 'stats';
 
 // Direct store and chat links can still work when the profile is unavailable.
-export function ChannelSection({ login, tab, signedIn, children }: {
-  login: string; tab: 'store' | 'stats'; signedIn: boolean; children: ReactNode;
-}) {
+interface SectionProps { login: string; tab: 'store' | 'stats'; signedIn: boolean; children: ReactNode; profile?: Profile }
+
+export function ChannelSection(props: SectionProps) {
+  // Direct stats and rewards links include the profile. Fall back for older
+  // cached responses.
+  const { profile, tab, signedIn, children } = props;
+  if (profile && typeof profile.description === 'string') return <ChannelLayout p={profile} tab={tab} signedIn={signedIn}>{children}</ChannelLayout>;
+  return <LoadSection {...props} />;
+}
+
+function LoadSection({ login, tab, signedIn, children }: SectionProps) {
   const p = useLoad(() => call<Profile>('GET', '/v1/public/' + enc(login) + '/profile'), [login]);
   if (!ready(p)) return <SiteFrame signedIn={signedIn} wide>
     {p === null ? <Waiting label="Loading the channel"/> : <><A href={'/' + enc(login)}>← Back to {login}</A>{children}</>}

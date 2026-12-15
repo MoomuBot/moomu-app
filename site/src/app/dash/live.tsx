@@ -54,7 +54,7 @@ interface Live {
 
 const Ctx = createContext<Live | null>(null);
 
-export function LiveProvider({ children }: { children: ReactNode }) {
+export function LiveProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const { channel, api } = useChannel();
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [queue, setQueue] = useState<AlertQueue | null>(null);
@@ -74,12 +74,16 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     setQueue(null);
     setLoaded(false);
     setConnected(false);
+    setMore(false);
+    setFreshFrom(Number.MAX_SAFE_INTEGER);
+    if (!active) return;
 
     const open = () => {
       if (stopped) return;
       ws = new WebSocket(api.socket());
       ws.onopen = () => ws?.send(JSON.stringify({ type: 'hello', role: 'feed', lastSeq: seen }));
       ws.onmessage = (m) => {
+        if (stopped) return;
         const f = JSON.parse(String(m.data));
         if (f.type === 'event' && f.kind !== 'chat') {
           if (f.seq <= seen) return;
@@ -129,7 +133,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       clearInterval(ping);
       ws?.close(1000);
     };
-  }, [api, channel.key]);
+  }, [active, api, channel.key]);
 
   const loadMore = useCallback(async () => {
     const last = events[events.length - 1];

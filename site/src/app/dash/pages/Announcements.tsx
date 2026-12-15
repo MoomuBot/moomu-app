@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
-import { Mark } from '@/app/brand/platforms';
+import { Mark, Named } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
@@ -19,12 +19,12 @@ import { ChatPreview } from '../commands/parts';
 
 interface ChatAlert { enabled: boolean; message: string }
 interface ChatSettings { alerts: Record<string, ChatAlert>; raidMin: number; bitsMin: number; charityMin: number; watchStreakMin: number; adAutomatic: boolean }
-interface Info { id: string; label: string; default: string; variables: string[] }
+interface Info { id: string; label: string; default: string; variables: string[]; platform: PlatformView['platform'] }
 interface Group { id: string; title: string; desc: string; alerts: Info[] }
 interface View { settings: ChatSettings; groups: Group[]; needsGrant: string[]; permission: 'ok' | 'missing' | 'expired'; sender: { kind: 'moomu' | 'streamer'; login?: string } }
 
 // The moments that also play an alert on stream come first, in the Alerts page's order.
-const FIRST = ['follows', 'subs', 'resubs', 'gifts', 'mass', 'bits', 'raids'];
+const FIRST = ['follows', 'subs', 'resubs', 'mass', 'gifts', 'support', 'bits', 'raids'];
 const rank = (id: string) => (FIRST.includes(id) ? FIRST.indexOf(id) : FIRST.length);
 const ALLOW = '/auth/twitch/start?scopes=alerts&next=/app/announcements';
 const MAX = 500;
@@ -53,6 +53,9 @@ export function Announcements() {
   const [draft, setDraft] = useState<ChatSettings | undefined>();
   const [state, setState] = useState<'saved' | 'saving' | 'waiting' | null>(null);
   const sent = useRef<string>('');
+  const writes = useRef(Promise.resolve());
+  const queued = useRef(0);
+  const { api, set: accept } = v;
 
   useEffect(() => {
     if (v.view && !draft) { setDraft(v.view.settings); sent.current = JSON.stringify(v.view.settings); }
@@ -65,22 +68,29 @@ export function Announcements() {
   useEffect(() => {
     if (!draft || !can.edit) return;
     const body = JSON.stringify(draft);
-    if (body === sent.current) return;
+    if (body === sent.current && queued.current === 0) { setState(null); return; }
     if (!valid) { setState('waiting'); return; }
     setState('saving');
-    const t = window.setTimeout(async () => {
-      try {
-        const r = await v.api.post<View>('chat-alerts', draft);
-        sent.current = body;
-        v.set(r);
-        setState('saved');
-      } catch (x) {
-        setState(null);
-        showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-      }
+    let current = true;
+    const t = window.setTimeout(() => {
+      ++queued.current;
+      writes.current = writes.current.then(async () => {
+        try {
+          const r = await api.post<View>('chat-alerts', draft);
+          sent.current = body;
+          if (current) { accept(r); setState('saved'); }
+        } catch (x) {
+          if (current) {
+            setState(null);
+            showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
+          }
+        } finally {
+          --queued.current;
+        }
+      });
     }, 700);
-    return () => window.clearTimeout(t);
-  }, [draft, valid, can.edit, v, showToast]);
+    return () => { current = false; window.clearTimeout(t); };
+  }, [draft, valid, can.edit, api, accept, showToast]);
 
   const status = state === 'saving' ? 'Saving' : state === 'waiting' ? 'Fix the message to save' : state === 'saved' ? 'Saved' : null;
 
@@ -89,18 +99,12 @@ export function Announcements() {
       actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
       <Loading data={platforms.view && v.view && draft ? { view: v.view, s: draft } : undefined} error={platforms.error || v.error} retry={platforms.error ? platforms.reload : v.reload}>
         {({ view, s }) => {
-          // Keep all saved rules in the draft. Filter only the editor, matching
-          // other_platform_lines in moomu-core/src/chat_alerts.rs.
+          // The server declares one destination per rule. Keep inactive rules
+          // intact when saving a different platform's copy.
           const groups = view.groups.map(g => {
-            const alerts = g.alerts.filter(a => usesTwitch || active.some(p =>
-              a.id === 'follow' ? p.capabilities.follows :
-              p.capabilities.subs && ['sub_1', 'resub_1', 'mass_1'].includes(a.id)
-            ));
-            if (!usesTwitch) {
-              const titles: Record<string,string> = { subs: 'New subscriptions and memberships', resubs: 'Renewals', mass: 'Gift subscriptions and memberships' };
-              return { ...g, alerts, title: titles[g.id] ?? g.title, desc: '' };
-            }
-            return { ...g, alerts };
+            const alerts = g.alerts.filter(a => active.some(p => p.platform === a.platform));
+            const title = g.id === 'support' ? [...new Set(alerts.map(a => ['superchat','sticker'].includes(a.id) ? 'Supers' : a.label))].join(' · ') : g.title;
+            return { ...g, alerts, title };
           }).filter(g => g.alerts.length).sort((a, b) => rank(a.id) - rank(b.id));
           const group = groups.find((g) => g.id === open) ?? groups[0];
           const pick = (id: string) => go(`${path}?open=${id}`, { replace: true });
@@ -137,11 +141,13 @@ export function Announcements() {
                       <h2 id="moment-title" className="text-xl font-bold tracking-[-0.02em]">{name(group)}</h2>
                       {group.desc && <p className="mt-1 max-w-[60ch] text-sm leading-6 text-muted-foreground">{group.desc}</p>}
                     </div>
-                    <Switch checked={onCount(group) > 0} disabled={!can.edit} ariaLabel={`${name(group)} in chat`} onCheckedChange={(on) => setGroup(group, on)} />
+                    {group.alerts.length === 1
+                      ? <Switch checked={onCount(group) > 0} disabled={!can.edit} ariaLabel={`${name(group)} in chat`} onCheckedChange={(on) => setGroup(group, on)} />
+                      : <span className="shrink-0 text-sm text-muted-foreground">{onCount(group)} of {group.alerts.length} on</span>}
                   </div>
                   {group.alerts.map((a) => s.alerts[a.id] && (
                     <Message key={a.id} info={a} alert={s.alerts[a.id]} many={group.alerts.length > 1} ro={!can.edit}
-                      sender={usesTwitch && view.sender.kind === 'moomu' ? 'MoomuBot' : channel.name}
+                      sender={a.platform !== 'youtube' && view.sender.kind === 'moomu' ? 'MoomuBot' : active.find(p => p.platform === a.platform)?.account?.name || channel.name}
                       onChange={(p) => setDraft({ ...s, alerts: { ...s.alerts, [a.id]: { ...s.alerts[a.id], ...p } } })} />
                   ))}
                   <Extras group={group.id} s={s} ro={!can.edit} set={(p) => setDraft({ ...s, ...p })} />
@@ -159,7 +165,8 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
   const ref = useRef<HTMLTextAreaElement>(null);
   const id = `msg-${info.id}`;
   const bad = problem(info, alert.message);
-  const example = alert.message.replace(/\$\{([^}]*)\}/g, (_, x: string) => SAMPLES[x.trim()] ?? `[${x.trim()}]`);
+  const samples: Record<string,string> = { ...SAMPLES, amount: ['superchat','sticker'].includes(info.id) ? '4.99 USD' : SAMPLES.amount };
+  const example = alert.message.replace(/^\/me\s+/, '').replace(/\$\{([^}]*)\}/g, (_, x: string) => samples[x.trim()] ?? `[${x.trim()}]`);
   const insert = (v: string) => {
     const el = ref.current;
     const text = `\${${v}}`;
@@ -171,7 +178,7 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
   return (
     <div className={cn('flex flex-col gap-4', many && 'border-t border-border pt-8 first-of-type:border-t-0 first-of-type:pt-0')}>
       <div className="flex min-h-11 items-center justify-between gap-4">
-        <label htmlFor={id} className="font-semibold">{many ? info.label : 'Message'}</label>
+        <label htmlFor={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold"><Named brand={info.platform} /><span className="font-normal text-muted-foreground">{many ? info.label : 'Message'}</span></label>
         <div className="flex items-center gap-2">
           {!ro && alert.message !== info.default && (
             <Button variant="ghost" className="min-h-11" onClick={() => onChange({ message: info.default })}><RotateCcw className="size-4" aria-hidden />Default</Button>

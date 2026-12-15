@@ -1,12 +1,12 @@
 # The Moomu website
 
-Moomu is a website, not a desktop window. It has two parts, served by the same Worker from one origin.
+Moomu’s public site and creator dashboard share one Worker and one origin. The browser loads each tool as needed. Content hashes in the module URLs let the browser reuse unchanged code across visits.
 
 ![Landing page](site/landing.png)
 
 ## The landing page, `/`
 
-What Moomu is, what it does, and three steps to start, with Continue with Twitch at the top and bottom. If a sign in fails, the reason shows under the button. Signed in visitors see Open dashboard instead. Unknown pages show a short Page not found.
+The landing page introduces the dashboard, Chat and Control. Sign in opens a choice of accounts. Signed-in visitors can go straight to the dashboard.
 
 ## Other public pages
 
@@ -40,7 +40,7 @@ Email goes through Cloudflare Email Service (the `EMAIL` send_email binding, fro
 
 ## Deleting an account
 
-Settings, Delete account, then type the Twitch name to confirm. `POST /v1/account/delete` (browser session and same origin only; the body is `{"confirm": "<twitch login>"}`):
+In Settings, open Account deletion and type the login shown in the confirmation field. `POST /v1/account/delete` requires a same-origin browser session and a body of `{"confirm": "<login>"}`.
 
 1. Asks Twitch to stop every EventSub subscription for the user. If Twitch does not confirm, nothing is deleted and the page says to try again.
 2. Erases the account (identities, sessions, API tokens), every channel it owns (events, alerts, settings, goal, overlay links; open overlays are closed) and its directory entries, so signing in again starts a fresh account. It leaves every team it was on, and its own channels' teams lose access at once.
@@ -48,23 +48,23 @@ Settings, Delete account, then type the Twitch name to confirm. `POST /v1/accoun
 
 ## The dashboard, `/app`
 
-A slim icon rail with the pages (a label shows on hover) and Settings at the bottom, and a bar on top with the page name, page search (Ctrl K or Cmd K), back and forward, and the signed in channel, whose avatar glows red while the channel is live. A quiet Reconnecting note shows only if the live connection drops for more than a few seconds. On phones the rail becomes a drawer with labels behind a menu button. Every page has its own address, so links, reloads and the back button work. Visiting `/app` signed out goes to the landing page, and signing in lands on `/app`.
+Use the sidebar or the tool search (Ctrl K or Cmd K) to navigate. Switching channels resets the page’s requests, data and controls. Only pages that show live events or playback controls subscribe to the channel feed.
 
 | Page | Path | What it is for |
 | --- | --- | --- |
-| Overview | `/app` | The last 24 hours (followers, subs, bits, raids, each with a 7 day trend line), a setup checklist until the overlay and a test alert are done, the last stream (viewers, followers, subs, bits, raids and chat in one grid, then who sent the most messages, bits and gifted subs), recent activity and alert controls. The dashboard has no live chat view; chat stays in Twitch and on the chat overlay. |
-| Stats | `/app/stats` | 7, 30 or 90 days or a year, every number against the period before. Growth first: followers gained, subs and gifts, average viewers and new chatters (first message ever), each with a sparkline. Then a grid of everything else: peak viewers, hours live, streams, average stream length, followers per hour live, new and gifted subs, bits, raids and raid viewers, chat messages, people who chatted, returning chatters, messages per chatter and redemptions. One daily chart with a metric picker and the period before drawn behind each bar. Tabs: every stream side by side (sortable), viewers over time (sampled every 5 minutes while live), top chatters, cheerers, gifters and raiders, and when chat is busiest plus the commands used most. Export CSV downloads the daily numbers. Worked out by `GET .../stats?days=&tz=`. |
+| Home | `/app` | Check connections, recent activity and pending rewards. Replay alerts, follow setup links or open the public channel page. |
+| Analytics | `/app/analytics` | Compare 7, 30 or 90 days with the preceding period or choose All time. Pick a metric for the daily chart and per-platform totals. Community leaders show the originating chat. The latest eight streams include the current one while live. |
 | Activity | `/app/activity` | Every event, newest first, with filters by kind, search by name or message, and Show older. Search runs on the server, so it covers all history. |
 | Alerts | `/app/alerts` | Mute, pause and skip; alert types (on or off, minimum amount, time on screen, label and message, with a live preview); a test alert for each kind; Replay on recent alerts. |
 | Overlays | `/app/overlay` | Every overlay as a card with a live preview, Copy link and Edit. Each overlay is one element that fills its own OBS Browser Source; size and place it in OBS. Alerts (pill alerts) and Chat are built in and always there; New overlay adds a copy of either or your own code. Editing an overlay shows it at 1920 by 1080 with Try it buttons, its settings as a form grouped like the widget's fields, sounds (play an uploaded sound on every alert, a follow, a sub, a chat message and so on), and the code for your own overlays. Saved as you go. Each overlay has its own Resolution choice in its editor (720p, 1080p, 1440p, 4K), for the OBS canvas it goes on, and its card names it when it is not 1080p: at anything but 1080p the overlay page lays the overlay out at 1920 by 1080, as the preview shows it, and scales it to the Browser Source, so a 2560 by 1440 source draws it sharp instead of OBS stretching a 1080p picture. 1080p, the default, fills the source as before. Links: the plain overlay link is Alerts, `&widget=chat` is Chat, `&overlay=<id>` any other; links made earlier, including `&scene`, keep working. |
-| Chat bot | `/app/bot` | Turn the bot on, then tabs for your commands (with search and Show all past 12), built-in commands, games (!gamble, !roulette, !slots, !blackjack, !duel and !raffle, each with who can play, a cooldown per viewer and for everyone, smallest and largest bet, what it pays, and the average payback worked out from the odds), timers, counters, quotes and a test chat that shows what the bot would answer. The tab is kept in the address (`#timers`). |
-| Chat alerts | `/app/chat-alerts` | The bot announces subs, resubs, gifted and mass gifted subs, raids, bits, charity donations, ad breaks, hype trains, going live, game and title changes, predictions, polls, follows and watch streaks in chat. Each has a switch, a message of up to 500 characters with its `${variables}`, and minimums for raids, bits, charity and watch streaks. Everything starts off. YouTube and Kick tabs say coming soon. Charity, ads, hype trains, predictions and polls need Allow alerts (`/auth/twitch/start?scopes=alerts`). |
+| Chat bot | `/app/commands` | Configure replies, built-in commands, timers and chat tools. Filter by platform and test commands in the selected chat. Timer progress belongs to each individual chat. |
+| Announcements | `/app/announcements` | Edit messages for the connected chats that support each event. Previous shared messages are carried over to the matching platform rules. Kicks, Super Chats, Super Stickers and Jewels each have an optional, initially disabled rule. |
 | Moderation | `/app/moderation` | How strict chat rules are (Off, Relaxed, Standard, Strict or Custom), each rule with its limits, banned words and allowed sites, a box to try a message, and the log of what Moomu did with Lift timeout. |
 | Loyalty | `/app/loyalty` | Turn points on, name them, set what each way of earning pays, the chat commands, a link to the games on the Chat bot page, and every viewer with their balance, history and a way to add or take away points. |
 | Store | `/app/store` | The queue of redemptions waiting (Done, Refund, and History with Not done), the rewards with their cost, stock, wait and message, opening the store, and the public page's link. |
 | Giveaways | `/app/giveaways` | Starting a giveaway (prize, chat word, who can enter, subscriber luck, entry cost), the current one with its entries, Close entries, Draw a winner, Draw another, Finish and Cancel, and past giveaways with the seed that proves each draw. |
 | Discord | `/app/discord` | Connect a Discord channel (Connect Discord, or paste a webhook link), the go-live post (message with `{name}`, `{title}`, `{category}`, `{platforms}`, `{link}`, who to ping: nobody, @here, @everyone, a role from the server or a custom ping, the headline: the stream title shortened to fit, your own text or none, which platforms, and the card's labels), a switch and the words for the update when the stream ends, a switch, the words and how long a stream must run for the recap (both with `{duration}` too), New YouTube videos (a switch, the go-live channel or another one picked the same way, the message with `{name}`, `{title}`, `{link}`, its own ping and footer, and its own test post; Moomu looks for uploads every 15 minutes, never posts videos from before it was turned on, and leaves live streams to the go-live post), Send a test post, and a preview of the live, ended, recap and video posts. One post per stream: a second platform going live edits it, it turns grey when the stream ends, and the recap follows five minutes later. |
-| Settings | `/app/settings` | The account and Sign out, the team (owner only), the theme (Dark, Light or System), connected apps, which Twitch events reach Moomu, and Delete account. |
+| Settings | `/app/settings` | Manage the account, team, theme, sign-in methods and connected apps. Connection settings for each streaming account are under `/app/platforms`. |
 
 ![Overview](site/overview.png)
 ![Activity](site/activity.png)
@@ -170,7 +170,7 @@ Every channel has these without writing a reply (the list is `moomu_core::builti
 * **Fun:** `!8ball`, `!dadjoke`, `!fact`, `!dictionary`, `!urbandictionary` (off at first, its answers can be rude), `!emotes` (Twitch, 7TV, BetterTTV and FrankerFaceZ; moderators type `!emotes reload`).
 * **Commands and counters** (moderators): `!addcmd`, `!editcmd`, `!setcmd`, `!delcmd`, `!command add|edit|set|delete|on|off|show`, and `!count` for counters. Built-in names cannot be added or deleted from chat.
 * **Quotes:** `!quote`, `!addquote`, `!editquote`, `!deletequote` (also `!delquote`). The Quotes switch on the Bot page still turns them all off.
-* **Your stream:** `!clip`, `!settitle`, `!setgame`. `!settitle` and `!setgame` change every platform that is linked and switched on (Twitch, Kick once title edits are allowed, YouTube), and the reply names any that refused. These and the follow commands need the streamer's **Allow** on the Bot page (Twitch scopes `clips:edit`, `channel:manage:broadcast` and `moderator:read:followers`, kept as the `commands` grant).
+* **Stream settings** – `!clip` requires Twitch. A broadcaster’s `!settitle` or `!setgame` can update all connected, enabled destinations that allow that edit. A moderator can only update the chat that issued the command. The reply reports any destination that refused the change.
 * **Moderation:** `!permit` (skip the chat rules for 60 seconds), `!nuke` (works like Fossabot's: `!nuke <phrase or /regex/> [-r=5m] <scrollback> <timeout, delete or ban>`, such as `!nuke bad phrase 3m 10m`; scrollback up to 10 minutes, `-r=` radiation up to an hour catches new matching messages too; moderators are left alone; nothing is said in chat, and every action lands in the Moderation log, where timeouts can be lifted and bans undone), `!vanish`, `!votekick` (off at first; 5 votes in a minute time someone out for 5 minutes), `!filesay` (the streamer only by default; up to 25 lines, one every 2 seconds) and `!filesaystop`. All but the last two need Allow moderation.
 
 Song request and media queue commands are left out on purpose. Settings saved before built-ins existed are upgraded on first read: the old default `!commands` and `!uptime` replies make way for the built-in ones, and the quote commands take the old "who can add quotes" level.
@@ -195,7 +195,7 @@ Off until the streamer picks a preset. Each chat line is checked in the channel'
 * **Links** are anything with `http`, `www.` or a common top level domain (`spam.xyz`, `bit.ly/x`); `ok.so` and `v1.2.3` are chat. Allowed sites and their subdomains pass. **Banned words** match whole words and phrases, ignoring capitals. **Caps and symbols** ignore emotes, using the fragments Twitch sends.
 * **Notices.** Optionally the bot says why, such as "@Maple, links are not allowed here (message removed).", at most one every 10 seconds so a spam wave does not become a wall of notices.
 * **Permission.** Twitch lets only a moderator remove messages and time people out, with their own token. Sign in asks for no more than before; Allow moderation goes to Twitch once more with `moderator:manage:chat_messages` and `moderator:manage:banned_users`. Those tokens are stored as a separate grant (encrypted), so a later plain sign in does not take moderation away. The channel refreshes the token when it runs out. When Twitch stops accepting a permission (moderation, clips and title, the chat list or announcements), a notice at the top of every dashboard page names what stopped working, and its Allow again on Twitch button asks for just those and returns to the same page, which then says the permission is back. Chat replies that hit a lost permission give the one-tap link `/app/reconnect?for=<permission>`: signed in, it goes straight to Twitch for every permission of the person's own channel that Twitch stopped accepting (and the named one if it was never allowed), then back to the dashboard; signed out, it signs in first. `GET /v1/channels/:key/permissions` reports each permission's state.
-* **The log** keeps the last 500 actions. A timeout can be lifted while it lasts, which also forgives that strike. Twitch cannot bring back a removed message, and the page says so.
+* **Moderation history** – Each entry identifies the chat where the action happened. Undo is available only when Moomu can reverse it on the same account. Deleted messages stay deleted. YouTube timeouts expire on their own.
 
 `GET` and `POST /v1/channels/{key}/moderation` hold the settings, `POST .../moderation/try` checks a message, `GET .../moderation/log` and `POST .../moderation/log/{id}/undo` are the log.
 
@@ -224,7 +224,7 @@ Once points are on, viewers can bet them in chat. Every game starts on, and each
 - `!blackjack 100` (or `!bj`), then `!hit` or `!stand`. The bet is taken at the deal. Blackjack pays 3 to 2 and the dealer stands on 17. A hand left for 2 minutes stands on the viewer's next blackjack command.
 - `!duel @name 100`: the other viewer has 2 minutes to `!accept` or `!deny`. Both need the bet; the winner takes it.
 
-`!raffle` works like StreamElements': a moderator types `!raffle` (for the maximum amount) or `!raffle 1000`, viewers type `!join`, and when the time is up one of them wins points that Moomu creates. The Raffle card on the Loyalty page has its switch (on by default) and, under Edit, the duration (30 seconds), the maximum amount (3,000) and the start, running and end messages with `{points}`, `{pointsname}`, `{time}` and `{winner}`. The running message goes out halfway through raffles of 20 seconds or more. Its changes save by themselves. A giveaway open with the keyword `join` takes `!join` first, so new giveaways start with `enter`.
+A moderator starts a raffle with `!raffle` (the configured maximum amount) or `!raffle 1000`. Viewers enter with `!join` in that same chat. Only that chat receives the halfway reminder and winner announcement. If it becomes unavailable, the draw still awards the winner their points. The Raffle card under Loyalty points → Games controls the duration (30 seconds by default), maximum amount (3,000 by default) and messages. The templates support `{points}`, `{pointsname}`, `{time}` and `{winner}`. Raffles of 20 seconds or longer get a halfway reminder.
 
 The game words count as Moomu's own, so a giveaway cannot use them. A custom command with the same name still wins.
 
@@ -235,7 +235,7 @@ Rewards viewers buy with loyalty points. Closed until the streamer opens it, and
 * **Rewards** have a name, a cost (1 to 10,000,000), an optional description, an optional limited stock, a wait per viewer between buys (none up to a week), and optionally a message the viewer must add, such as a song name. A reward can be hidden without deleting it. Names cannot start with a number, since chat reads that as a reward's place in the list.
 * **In chat**, `!store` (or `!rewards`) lists them with their numbers and the public page's link; `!redeem 2` or `!redeem song request` buys one, with the message after it. Moomu answers when the reward is sold out, the viewer must still wait, the message is missing, or the viewer has too few points, and otherwise takes the points and says so.
 * **The queue** on the Store page lists what is waiting, oldest first, with the viewer's message. Done moves it to History (with Undo), and Refund gives the points back and returns a limited reward to the stock.
-* **The public page** at `/s/{twitch name}` shows the rewards, the top ten, and lets a viewer look up their points. It works for any channel with points on, and says so plainly otherwise.
+* **The public page** at `/s/{channel}` shows rewards and standings for channels with points turned on. Search results distinguish viewers with the same name on different platforms.
 
 `GET` and `POST /v1/channels/{key}/loyalty/store` hold the rewards, `GET .../loyalty/redemptions?status=pending|done` is the queue and history, and `POST .../loyalty/redemptions/{id}/done`, `.../reopen` and `.../refund` settle one. `GET /v1/public/{login}` is the public page's data and needs no sign in.
 
@@ -244,10 +244,10 @@ Rewards viewers buy with loyalty points. Closed until the streamer opens it, and
 
 ## Giveaways
 
-Viewers enter with a word in chat, and the streamer draws when ready. One giveaway runs at a time.
+Viewers enter with a word in chat, and the streamer draws when ready. One giveaway runs at a time. The dashboard shows which chats will participate before the draw opens. Those chats share one draw. A chat connected later cannot join the same giveaway. Winner mentions stay in the winner's chat and the other chats see their name and platform.
 
 * **Starting one** takes a prize, the chat word (such as `join`, so viewers type `!join`), who can enter (everyone, subscribers, VIPs or moderators), subscriber luck (subscribers, VIPs and moderators get up to 5 tickets instead of 1), and an entry cost in loyalty points (needs points on). Words Moomu already answers to, such as a command, a counter, `points` or `redeem`, are refused. Moomu posts the giveaway in chat when the bot is on.
-* **Entries** are silent so chat stays readable: one per viewer, the streamer never enters, and a viewer short of points is told once. The page shows the newest 500 and refreshes every few seconds. Up to 50,000 entries are taken.
+* **Entries** are silent so chat stays readable. Each platform account can enter once. The streamer cannot enter. A viewer short of points is told once. The page shows the newest 500 and refreshes every few seconds. Up to 50,000 entries are taken.
 * **Drawing** closes entries and posts the winner in chat. Draw another picks again, never someone who already won. Finish ends it. Cancel, before anyone wins, gives every entry cost back.
 * **Fair draws.** When a giveaway opens, Moomu picks a secret seed and shows its SHA-256 hash. The seed itself is shown after the first draw, so anyone can check it matches the hash and was fixed before anyone entered. Winner number N is found by hashing `seed:N` with SHA-256, reading the first 8 bytes as a number (big endian), taking it modulo the total tickets, and counting through the entries in the order they came in, skipping earlier winners.
 * The last 50 giveaways are kept with their winners and seeds.
@@ -258,16 +258,15 @@ Viewers enter with a word in chat, and the streamer draws when ready. One giveaw
 
 ## Team
 
-The owner adds people who help run the channel. Each signs in to Moomu with their own Twitch account and finds the channel next to their own, in a channel picker at the bottom of the sidebar.
+Each teammate signs in to Moomu with their own Kick, Twitch or YouTube account. The channels they help run appear alongside their own in the channel picker.
 
 ![The team card on Settings: an editor, a moderator and a viewer](site/team.png)
 
-* **Roles.** An **Editor** changes everything except the team and the overlay link (a new link would break the owner's OBS). A **Moderator** runs the live parts: the alert queue (pause, mute, skip, replay), lifting timeouts, adding and taking away points, the store queue, giveaways, quotes, counters and the test chats. Everything else is read only for them. A **Viewer** sees every page and changes nothing. Up to 25 people.
-* **Adding someone** takes their Twitch name and a role, on Settings. They can be added before they ever sign in to Moomu. Changing a role or removing someone applies on their next click, with no sign out needed.
-* **What teammates see.** A line at the top of every page says what their role can do, settings they cannot change are greyed out, and the overlay page explains why its links stay with the owner and editors. Permissions that only the owner can give Twitch, such as Allow moderation, are left to the owner.
-* **The server decides.** Every channel request is checked against the role (`moomu_core::team::allows`), so hiding a button is a courtesy, not the protection.
+* **Roles** include Editor, Moderator and Viewer. An editor can edit commands, alerts and overlays, and read the private overlay link. Moderators run live queues, adjust points and manage giveaways, quotes and counters. Viewers have read-only access to the shared dashboard. Only the owner can manage the team, connect accounts or rotate the overlay link.
+* **Adding someone** starts in Settings → Team. Ask them for the team ID shown on their own channel. Enter it, check their profile and platform, then select a role and add them. Each team can have up to 25 people. Existing invitations remain valid.
+* **Access changes** take effect on the next request. Every channel request is checked against the role (`moomu_core::team::allows`).
 
-The team is stored in the directory, keyed by Twitch user, and each teammate's account keeps a copy of its roles, refreshed at every sign in and on every change, so ordinary requests never ask the directory. `GET /v1/channels/{key}/team`, `POST .../team` (`{"login": "name", "role": "editor"}`) and `POST .../team/{id}/remove` manage it, for the owner only.
+The directory keys team membership by platform and user ID. Each account keeps a copy of its roles, refreshed at sign-in and on each change. The [team API](api.md) is owner-only. Deleting an account invalidates its team ID.
 
 ## Widgets
 

@@ -4,13 +4,15 @@
 //
 //   node tools/live-check.mjs https://moomu.live haruxee
 
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 // The homepage must link this release's script, so a deploy whose Worker did
 // not take is caught. The build writes it to site/dist before deploying.
-const script = readFileSync(new URL('../site/dist/assets/app.js', import.meta.url));
-const version = createHash('sha256').update(script).digest('hex').slice(0, 12);
+const dir = new URL('../site/dist/assets/chunks/', import.meta.url);
+const chunks = readdirSync(dir);
+const version = chunks.find(name => /^app-[\w-]+\.js$/.test(name));
+const dashboard = chunks.find(name => /^Dashboard-[\w-]+\.js$/.test(name));
+if (!version || !dashboard) throw Error('Build the site before verifying the deployment.');
 
 const [site = 'https://moomu.live', login = 'haruxee'] = process.argv.slice(2);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +30,14 @@ async function once() {
   const home = await fetch(site + '/', { headers: { 'User-Agent': 'moomu-live-check' } });
   const page = await home.text();
   if (!home.ok) problems.push(`homepage answered ${home.status}`);
-  else if (!page.includes(`/assets/app.js?v=${version}`)) problems.push('homepage does not link this release\'s script yet');
+  else if (!page.includes('/assets/chunks/' + version)) problems.push('homepage does not link this release\'s script yet');
+  else await Promise.all([version, dashboard].map(async name => {
+    const res = await fetch(site + '/assets/chunks/' + name);
+    if (!res.ok || !res.headers.get('content-type')?.includes('javascript')
+        || !Buffer.from(await res.arrayBuffer()).equals(readFileSync(new URL(name,dir)))) {
+      problems.push(name + ' does not match this release');
+    }
+  }));
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');

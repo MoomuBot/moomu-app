@@ -288,6 +288,71 @@ try {
   await chat('youtube', 'two');
   sent('youtube');
   console.log('A YouTube-only creator can send timers after enough local activity.');
+
+  // Game messages use the same availability checks as scheduled posts.
+  // A creator opening a giveaway sees every participating chat before sending.
+  rejectKick = false;
+  sends.length = 0;
+  await call('bot', { enabled: true, timers: [] });
+  const draw = { prize: 'A ticket', keyword: 'enter' };
+  const solo = await call('giveaways');
+  assert.deepEqual(solo.announcements, ['youtube']);
+  await call('giveaways', draw, 409);
+  await call('giveaways', { ...draw, announcements: ['kick'], audienceRevision: solo.audienceRevision }, 409);
+  await call('giveaways', { ...draw, announcements: solo.announcements, audienceRevision: 'another-room' }, 409);
+  assert.deepEqual(sends, []);
+  const only = await call('giveaways', { ...draw, announcements: solo.announcements, audienceRevision: solo.audienceRevision });
+  await link('kick');
+  await event('kick', 'kick.stream.online');
+  await chat('kick', '!enter');
+  assert.equal((await call('giveaways')).current.entries, 0, 'a chat added later cannot join');
+  await chat('youtube', '!enter');
+  await call('giveaways/' + only.current.id + '/draw', {});
+  assert.deepEqual(sends.map(([p]) => p), ['youtube', 'youtube']);
+  await call('giveaways/' + only.current.id + '/end', {});
+
+  channel = 'twitch:' + ids.twitch;
+  at = start + 40 * 60_000;
+  await call('bot', { enabled: true, timers: [] });
+  await call('youtube-read', {});
+  sends.length = 0;
+  const all = ['kick', 'twitch', 'youtube'];
+  assert.deepEqual((await call('giveaways')).announcements, all);
+  const mixed = await call('giveaways', { ...draw, announcements: all, audienceRevision: (await call('giveaways')).audienceRevision });
+  assert.deepEqual(sends.map(([p]) => p), all);
+  await chat('kick', '!enter');
+  await call('platforms/twitch/off', {});
+  await call('giveaways/' + mixed.current.id + '/draw', {});
+  assert.deepEqual(sends.slice(3), [
+    ['kick', '@Viewer won A ticket! Congratulations!'],
+    ['youtube', 'Kick viewer Viewer won A ticket! Congratulations!'],
+  ]);
+  await call('giveaways/' + mixed.current.id + '/end', {});
+  await call('platforms/twitch/on', {});
+  console.log('Giveaways reached only the confirmed chats and mentioned the winner only on the correct platform.');
+
+  const loyalty = (await call('loyalty')).settings;
+  await call('loyalty', { ...loyalty, enabled: true, name: 'points' });
+  for (const platform of all) {
+    sends.length = 0;
+    await chat(platform, '!raffle 50', { owner: true });
+    await chat(platform === 'kick' ? 'youtube' : 'kick', '!join');
+    await tick(15_000);
+    if (platform !== 'twitch') await chat(platform, '!join');
+    await tick(15_000);
+    assert.deepEqual(sends.map(([p]) => p), [platform, platform, platform]);
+    assert.match(sends[2][1], platform === 'twitch' ? /nobody joined/ : /Viewer won 50/);
+  }
+  sends.length = 0;
+  await chat('kick', '!raffle 50', { owner: true });
+  await event('kick', 'kick.stream.offline');
+  await tick(30_000);
+  await chat('twitch', '!raffle 50', { owner: true });
+  await call('bot', { enabled: false, timers: [] });
+  await tick(30_000);
+  assert.deepEqual(sends.map(([p]) => p), ['kick', 'twitch']);
+  assert.deepEqual((await call('giveaways')).announcements, []);
+  console.log('Raffles stayed in the originating chat. A silent or unavailable bot did not redirect results.');
 } finally {
   await mf.dispose();
 }

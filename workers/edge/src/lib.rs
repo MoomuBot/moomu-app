@@ -20,8 +20,8 @@
 //!   * `GET overlay` gives the overlay link, `POST overlay/rotate` replaces it.
 //!   * `GET twitch` says which Twitch events are on, `POST twitch/subscribe`
 //!     turns them on again.
-//!   * `GET team`, `POST team` (`{login, role}`) and `POST team/{id}/remove`
-//!     manage the team (see `team`).
+//!   * `GET team`, `POST team/preview`, `POST team` (`{teamId, role}`) and
+//!     `POST team/{id}/{role|remove}` manage the team (see `team`).
 //!   * `GET platforms` lists Kick and YouTube with what each can do
 //!     and the linked account; `POST platforms/{p}/link` starts linking one
 //!     (gives the platform's page), `POST platforms/{p}/unlink` and
@@ -497,22 +497,20 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                     None => Response::error("Not found", 404),
                 },
                 (Method::Get, ["team"]) => team::list(&env, key).await,
+                (Method::Post, ["team", "preview"]) => team::preview(req, &env, key).await,
+                (Method::Post, ["team", id, "role"]) => team::role(req, &env, key, id).await,
                 (Method::Post, ["team"]) => {
-                    let own = if key.starts_with("twitch:") {
-                        None
-                    } else {
-                        auth::caller(&req, &env).await?.and_then(|s| {
-                            s.me.channels
-                                .iter()
-                                .find(|c| c.key == *key)
-                                .map(|c| account::Person {
-                                    id: key.split_once(':').map_or("", |(_, i)| i).into(),
-                                    login: c.login.clone(),
-                                    name: c.name.clone(),
-                                    avatar: c.avatar.clone(),
-                                })
-                        })
-                    };
+                    let own = auth::caller(&req, &env).await?.and_then(|s| {
+                        s.me.channels
+                            .iter()
+                            .find(|c| c.key == *key)
+                            .map(|c| account::Person {
+                                id: key.split_once(':').map_or("", |(_, i)| i).into(),
+                                login: c.login.clone(),
+                                name: c.name.clone(),
+                                avatar: c.avatar.clone(),
+                            })
+                    });
                     team::add(req, &env, key, own).await
                 }
                 (Method::Post, ["team", id, "remove"]) => team::remove(&env, key, id).await,
@@ -1347,8 +1345,7 @@ async fn public_chat_stats(env: &Env, login: &str) -> Result<Response> {
         .fetch_with_str("https://channel/public/chatstats")
         .await?;
     let mut v: serde_json::Value = res.json().await?;
-    v["channel"] =
-        json!({ "login": ch.login, "name": ch.name, "avatar": ch.avatar, "banner": ch.banner });
+    complete_public_profile(&mut v["channel"], ch);
     let mut out = Response::from_json(&v)?;
     out.headers_mut()
         .set("Cache-Control", "public, max-age=15")?;
@@ -1365,33 +1362,7 @@ async fn chat_top(env: &Env) -> Result<Response> {
             RequestInit::new().with_method(Method::Post),
         )?)
         .await?;
-    let mut rows: Vec<serde_json::Value> = res.json().await.unwrap_or_default();
-    let ids: Vec<String> = rows
-        .iter()
-        .filter_map(|r| r["channel"].as_str())
-        .map(|k| format!("id={}", broadcaster_id(k)))
-        .collect();
-    if !ids.is_empty() {
-        let app = twitch_api::App::new(env).await?;
-        if let Ok((200, v)) = app
-            .helix(Method::Get, &format!("/users?{}", ids.join("&")), None)
-            .await
-        {
-            for u in v["data"].as_array().into_iter().flatten() {
-                let key = format!("twitch:{}", u["id"].as_str().unwrap_or_default());
-                if let Some(r) = rows.iter_mut().find(|r| r["channel"] == key.as_str()) {
-                    r["avatar"] = u["profile_image_url"].clone();
-                    r["name"] = u["display_name"].clone();
-                    r["login"] = u["login"].clone();
-                }
-            }
-        }
-    }
-    for r in rows.iter_mut() {
-        if let Some(o) = r.as_object_mut() {
-            o.remove("channel");
-        }
-    }
+    let rows: Vec<serde_json::Value> = res.json().await?;
     let mut out = Response::from_json(&rows)?;
     out.headers_mut()
         .set("Cache-Control", "public, max-age=60")?;
@@ -1409,6 +1380,14 @@ async fn public_profile(env: &Env, login: &str) -> Result<Response> {
         .fetch_with_str("https://channel/public/profile")
         .await?;
     let mut v: serde_json::Value = res.json().await?;
+    complete_public_profile(&mut v, ch);
+    let mut out = Response::from_json(&v)?;
+    out.headers_mut()
+        .set("Cache-Control", "public, max-age=30")?;
+    Ok(out)
+}
+
+fn complete_public_profile(v: &mut serde_json::Value, ch: tips::PublicChannel) {
     v["login"] = json!(ch.login);
     v["name"] = json!(ch.name);
     v["avatar"] = json!(ch.avatar);
@@ -1420,44 +1399,43 @@ async fn public_profile(env: &Env, login: &str) -> Result<Response> {
         v["cover"] = json!(format!("/media/{}/{id}", ch.key));
     }
     v["description"] = json!(ch.description);
-    let mut out = Response::from_json(&v)?;
-    out.headers_mut()
-        .set("Cache-Control", "public, max-age=30")?;
-    Ok(out)
 }
 
-/// The public points page's data, for anyone: the channel's rewards and
-/// leaderboard. Twitch turns the login into the channel.
+/// The channel's public rewards and leaderboard.
 async fn public_store(req: &Request, env: &Env, login: &str) -> Result<Response> {
-    let key = match public_key(env, login).await? {
-        Ok(k) => k,
+    let ch = match public_channel(env, login).await? {
+        Ok(ch) => ch,
         Err(res) => return Ok(res),
     };
-    let viewer: String = req
-        .url()?
+    let url = req.url()?;
+    let include_profile = url.query_pairs().any(|(k, v)| k == "profile" && v == "1");
+    let viewer: String = url
         .query_pairs()
         .find(|(k, _)| k == "viewer")
-        .map(|(_, v)| v.chars().take(25).collect())
+        .filter(|(_, v)| v.chars().count() <= 100)
+        .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
-    let mut res = stub(env, &key)?
+    let mut res = stub(env, &ch.key)?
         .fetch_with_str(&format!(
-            "https://channel/public?viewer={}",
-            moomu_core::auth::encode(&viewer)
+            "https://channel/public?viewer={}&profile={}",
+            moomu_core::auth::encode(&viewer),
+            u8::from(include_profile),
         ))
         .await?;
     if res.status_code() != 200 {
         return Response::error("This channel has no points", 404);
     }
-    let body = res.text().await?;
-    let mut out = Response::ok(body)?;
+    let mut out = if include_profile {
+        let mut body: serde_json::Value = res.json().await?;
+        complete_public_profile(&mut body["profile"], ch);
+        Response::from_json(&body)?
+    } else {
+        Response::ok(res.text().await?)?
+    };
     out.headers_mut().set("Content-Type", "application/json")?;
     out.headers_mut()
         .set("Cache-Control", "public, max-age=15")?;
     Ok(out)
-}
-
-fn broadcaster_id(key: &str) -> &str {
-    key.split_once(':').map_or("", |(_, id)| id)
 }
 
 async fn twitch_status(env: &Env, key: &str) -> Result<Response> {

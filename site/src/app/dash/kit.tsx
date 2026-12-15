@@ -99,18 +99,28 @@ export function useView<T>(path: string, every?: number) {
   const [view, setView] = useState<T | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => api.get<T>(path).then((v) => { setView(v); setError(null); }, (x: Error) => setError(x.message)), [api, path]);
+  const generation = useRef(0);
+  const load = useCallback(() => {
+    const id = ++generation.current;
+    return api.get<T>(path).then(
+      (v) => { if (id === generation.current) { setView(v); setError(null); } },
+      (x: Error) => { if (id === generation.current) setError(x.message); },
+    );
+  }, [api, path]);
   useEffect(() => {
     setView(undefined);
+    setError(null);
     void load();
-    if (!every) return;
-    const t = window.setInterval(() => { if (!document.hidden) void load(); }, every);
-    return () => window.clearInterval(t);
+    const t = every ? window.setInterval(() => { if (!document.hidden) void load(); }, every) : undefined;
+    return () => { ++generation.current; window.clearInterval(t); };
   }, [load, every]);
 
   const run = useCallback(async (p: Promise<T>, done?: string) => {
     try {
-      setView(await p);
+      const result = await p;
+      ++generation.current;
+      setError(null);
+      setView(result);
       if (done) showToast({ title: done });
       return true;
     } catch (x) {
@@ -119,17 +129,24 @@ export function useView<T>(path: string, every?: number) {
     }
   }, [showToast]);
 
-  return { view, error, reload: load, run, set: setView, api };
+  const set = useCallback((next: Parameters<typeof setView>[0]) => {
+    ++generation.current;
+    setError(null);
+    setView(next);
+  }, []);
+  return { view, error, reload: load, run, set, api };
 }
 
 export type Who = 'everyone' | 'followers' | 'subscriber' | 'vip' | 'moderator';
 export const WHO: { value: Who; label: string }[] = [
   { value: 'everyone', label: 'Everyone' },
-  { value: 'followers', label: 'Followers and up' },
-  { value: 'subscriber', label: 'Subscribers and up' },
+  { value: 'followers', label: 'Followers where verifiable' },
+  { value: 'subscriber', label: 'Subscribers, members and up' },
   { value: 'vip', label: 'VIPs and up' },
   { value: 'moderator', label: 'Moderators' },
 ];
+
+export const FOLLOW_RULE = 'Twitch followers qualify with follower access. Kick and YouTube require a subscriber or member, VIP, or moderator.';
 
 export const seconds = (n: number) => (n < 60 ? `${n} seconds` : n % 60 === 0 ? `${n / 60} minute${n === 60 ? '' : 's'}` : `${Math.floor(n / 60)}m ${n % 60}s`);
 

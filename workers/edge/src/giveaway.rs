@@ -10,7 +10,7 @@ use moomu_core::alerts::Invalid;
 use moomu_core::bot::UserLevel;
 use moomu_core::giveaway::{pick, seed_hash, GiveawaySettings};
 use moomu_core::loyalty::grouped;
-use moomu_core::Actor;
+use moomu_core::{Actor, Platform};
 use serde::{Deserialize, Serialize};
 use worker::*;
 
@@ -23,6 +23,30 @@ const KEEP: i64 = 50;
 const MAX_ENTRIES: i64 = 50_000;
 /// Entries the dashboard is sent at once.
 const SHOW_ENTRIES: i64 = 500;
+
+#[derive(Deserialize)]
+pub(crate) struct StartGiveaway {
+    #[serde(flatten)]
+    settings: GiveawaySettings,
+    // Confirm both the platforms shown and the actual linked rooms.
+    announcements: Option<Vec<Platform>>,
+    #[serde(rename = "audienceRevision")]
+    audience_revision: Option<String>,
+}
+
+/// A new linked account or YouTube broadcast must never inherit a game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct GameChat {
+    platform: Platform,
+    account: String,
+    room: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Audience {
+    seed_hash: String,
+    chats: Vec<GameChat>,
+}
 
 #[derive(Deserialize)]
 struct GiveawayRow {
@@ -106,6 +130,8 @@ pub struct GiveawaysView {
     pub points_on: bool,
     pub points_name: String,
     pub bot_on: bool,
+    pub announcements: Vec<Platform>,
+    pub audience_revision: String,
 }
 
 fn level_name(l: UserLevel) -> &'static str {
@@ -185,6 +211,9 @@ impl ChannelDo {
 
     pub(crate) fn giveaways_view(&self) -> Result<GiveawaysView> {
         let current = self.current_row()?;
+        let chats = self.giveaway_chats(current.as_ref().map(|g| g.seed_hash.as_str()))?;
+        let audience_revision = seed_hash(&serde_json::to_string(&chats)?);
+        let announcements = chats.into_iter().map(|c| c.platform).collect();
         let entries = match &current {
             Some(c) => self
                 .sql
@@ -217,28 +246,105 @@ impl ChannelDo {
             points_on: points.enabled,
             points_name: points.name,
             bot_on: self.bot_settings()?.enabled,
+            announcements,
+            audience_revision,
         })
     }
 
-    /// Say something in chat when the bot is on. Never fails the caller.
-    async fn announce(&self, text: &str) {
-        let Ok(bot) = self.bot_settings() else { return };
-        let Some(broadcaster) = self.broadcaster_id() else {
+    pub(crate) fn game_chat(&self, platform: Platform, now: i64) -> Result<Option<GameChat>> {
+        if !Platform::SWITCHABLE.contains(&platform) {
+            return Ok(None);
+        }
+        let Some(link) = self.linked(platform)? else {
+            return Ok(None);
+        };
+        if self
+            .scheduled_chat_blocked(platform, link.live, link.needs_relink, now)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        let room = match platform {
+            Platform::Youtube => Some(self.youtube_state()?.live_chat_id),
+            _ => None,
+        };
+        Ok(Some(GameChat {
+            platform,
+            account: link.id,
+            room,
+        }))
+    }
+
+    fn audience(&self) -> Result<Option<Audience>> {
+        Ok(self
+            .config("giveaway_audience")?
+            .map(|s| serde_json::from_str(&s))
+            .transpose()?)
+    }
+
+    fn giveaway_chats(&self, seed_hash: Option<&str>) -> Result<Vec<GameChat>> {
+        let mut chats = Vec::new();
+        if !self.bot_settings()?.enabled {
+            return Ok(chats);
+        }
+        let audience = match seed_hash {
+            None => None,
+            Some(hash) => match self.audience()?.filter(|a| a.seed_hash == hash) {
+                Some(a) => Some(a),
+                // No recorded recipients for an old giveaway. Never guess.
+                None => return Ok(chats),
+            },
+        };
+        let now = Date::now().as_millis() as i64;
+        for platform in [Platform::Kick, Platform::Twitch, Platform::Youtube] {
+            if let Some(target) = self.game_chat(platform, now)? {
+                if audience.as_ref().is_none_or(|a| a.chats.contains(&target)) {
+                    chats.push(target);
+                }
+            }
+        }
+        Ok(chats)
+    }
+
+    pub(crate) async fn post_game_line(&self, target: &GameChat, text: &str) -> Result<()> {
+        let now = Date::now().as_millis() as i64;
+        if text.trim().is_empty()
+            || !self.bot_settings()?.enabled
+            || self.game_chat(target.platform, now)?.as_ref() != Some(target)
+        {
+            return Ok(());
+        }
+        let broadcaster = self.broadcaster_id().unwrap_or_default();
+        let mut from = crate::bot::sender(&self.env, &broadcaster);
+        from.platform = target.platform;
+        self.say(&broadcaster, &from, text, now).await
+    }
+
+    async fn announce(&self, hash: &str, text: &str, winner: Option<Platform>) {
+        let Ok(Some(audience)) = self.audience() else {
             return;
         };
-        if !bot.enabled {
+        if audience.seed_hash != hash {
             return;
         }
-        let from = crate::bot::sender(&self.env, &broadcaster);
-        let now = Date::now().as_millis() as i64;
-        if let Err(e) = self.say(&broadcaster, &from, text, now).await {
-            console_error!("The giveaway could not post: {e}");
+        for chat in audience.chats {
+            // An @mention on a different platform could ping a stranger.
+            let line = match winner.filter(|p| *p != chat.platform) {
+                Some(p) => format!("{} viewer {}", p.label(), text.trim_start_matches('@')),
+                None => text.to_owned(),
+            };
+            if let Err(e) = self.post_game_line(&chat, &line).await {
+                console_error!(
+                    "The giveaway could not post to {}: {e}",
+                    chat.platform.label()
+                );
+            }
         }
     }
 
     pub(crate) async fn start_giveaway(
         &self,
-        body: GiveawaySettings,
+        body: StartGiveaway,
     ) -> Result<std::result::Result<(), (u16, String)>> {
         if self.current_row()?.is_some() {
             return Ok(Err((
@@ -246,7 +352,7 @@ impl ChannelDo {
                 "A giveaway is already running. End it first.".into(),
             )));
         }
-        let s = match body.validated() {
+        let s = match body.settings.validated() {
             Ok(s) => s,
             Err(Invalid(m)) => return Ok(Err((400, m))),
         };
@@ -283,7 +389,27 @@ impl ChannelDo {
                 "Turn loyalty points on to charge for entries".into(),
             )));
         }
+        let chats = self.giveaway_chats(None)?;
+        let confirmed = match (body.announcements, body.audience_revision) {
+            (Some(requested), Some(revision)) => {
+                !requested.is_empty()
+                    && requested.into_iter().eq(chats.iter().map(|c| c.platform))
+                    && revision == seed_hash(&serde_json::to_string(&chats)?)
+            }
+            // Old clients only ever announced in Twitch chat. Never expand
+            // that audience when they have no confirmation UI.
+            (None, None) => chats.iter().all(|c| c.platform == Platform::Twitch),
+            _ => false,
+        };
+        if !confirmed {
+            return Ok(Err((
+                409,
+                "The available chats changed. Refresh and check the destinations before starting."
+                    .into(),
+            )));
+        }
         let seed = random_hex(32)?;
+        let hash = seed_hash(&seed);
         let now = Date::now().as_millis() as i64;
         self.sql.exec(
             "INSERT INTO giveaways (prize, keyword, level, cost, sub_luck, seed, seed_hash, status, opened_at, winners)
@@ -295,9 +421,16 @@ impl ChannelDo {
                 i64::from(s.cost).into(),
                 i64::from(s.sub_luck).into(),
                 seed.as_str().into(),
-                seed_hash(&seed).into(),
+                hash.as_str().into(),
                 now.into(),
             ],
+        )?;
+        self.set_config(
+            "giveaway_audience",
+            &serde_json::to_string(&Audience {
+                seed_hash: hash.clone(),
+                chats,
+            })?,
         )?;
         // Keep the newest giveaways and their entries.
         self.sql.exec(
@@ -321,10 +454,14 @@ impl ChannelDo {
         } else {
             String::new()
         };
-        self.announce(&format!(
-            "Giveaway: {}! Type !{} to enter.{cost}{who}",
-            s.prize, s.keyword
-        ))
+        self.announce(
+            &hash,
+            &format!(
+                "Giveaway: {}! Type !{} to enter.{cost}{who}",
+                s.prize, s.keyword
+            ),
+            None,
+        )
         .await;
         Ok(Ok(()))
     }
@@ -345,8 +482,16 @@ impl ChannelDo {
         }
         let id = row.id as i64;
         let g = self.giveaway_from(row)?;
-        if level < g.settings.level || Some(who.id.as_str()) == self.broadcaster_id().as_deref() {
+        if level < g.settings.level || level == UserLevel::Broadcaster || !self.earns(&who.id) {
             return Ok(None);
+        }
+        if let Some(audience) = self.audience()?.filter(|a| a.seed_hash == g.seed_hash) {
+            let Some(chat) = self.game_chat(Platform::of_user_id(&who.id), now)? else {
+                return Ok(None);
+            };
+            if !audience.chats.contains(&chat) {
+                return Ok(None);
+            }
         }
         let entered = self.count(
             "SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?",
@@ -421,10 +566,11 @@ impl ChannelDo {
                     return Ok(Err((409, "Entries are already closed".into())));
                 }
                 close("closed")?;
-                self.announce(&format!(
-                    "Entries are closed for {}. Good luck!",
-                    g.settings.prize
-                ))
+                self.announce(
+                    &g.seed_hash,
+                    &format!("Entries are closed for {}. Good luck!", g.settings.prize),
+                    None,
+                )
                 .await;
             }
             "draw" => {
@@ -469,10 +615,14 @@ impl ChannelDo {
                     "UPDATE giveaways SET winners = ? WHERE id = ?",
                     vec![serde_json::to_string(&winners)?.into(), id.into()],
                 )?;
-                self.announce(&format!(
-                    "@{} won {}! Congratulations!",
-                    entries[i].name, g.settings.prize
-                ))
+                self.announce(
+                    &g.seed_hash,
+                    &format!(
+                        "@{} won {}! Congratulations!",
+                        entries[i].name, g.settings.prize
+                    ),
+                    Some(Platform::of_user_id(&entries[i].user_id)),
+                )
                 .await;
             }
             "end" => {
@@ -516,10 +666,11 @@ impl ChannelDo {
                         )?;
                     }
                 }
-                self.announce(&format!(
-                    "The giveaway for {} was cancelled.",
-                    g.settings.prize
-                ))
+                self.announce(
+                    &g.seed_hash,
+                    &format!("The giveaway for {} was cancelled.", g.settings.prize),
+                    None,
+                )
                 .await;
             }
             _ => return Ok(Err((404, "Not found".into()))),

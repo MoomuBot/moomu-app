@@ -8,7 +8,9 @@ import { Button, ButtonLink } from "@/components/motion/button/base";
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
-import { Mark } from '@/app/brand/platforms';
+import { Mark, Named } from '@/app/brand/platforms';
+import type { Platform } from '@/app/api';
+import { availableChats } from './types';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
@@ -118,8 +120,12 @@ export function setBuiltin(bot: Bot, b: Builtin, patch: Partial<BuiltinSetting>,
 type Show = 'all' | 'mine' | 'builtin' | 'enabled' | 'disabled';
 
 function Library({ bot }: { bot: Bot }) {
-  const usesTwitch = useEnabledPlatform('twitch');
   const { view, save } = bot;
+  const [filter, setFilter] = useState<Platform | null>(null);
+  const chats = view.activeChats;
+  const selected = filter && chats?.includes(filter) ? filter : null;
+  const twitchEnabled = useEnabledPlatform('twitch');
+  const usesTwitch = (chats?.includes('twitch') ?? twitchEnabled) && (!selected || selected === 'twitch');
   const s = view.settings;
   const { can, channel } = useChannel();
   const query = useQuery();
@@ -140,11 +146,16 @@ function Library({ bot }: { bot: Bot }) {
   const matches = (on: boolean) => show === 'enabled' ? on : show === 'disabled' ? !on : true;
   const own = s.commands.map((c, i) => ({ c, i })).filter(({ c }) => matches(c.enabled) && hit(c.name, c.aliases, c.reply));
   // Music and media commands live on their own pages; !ask on the AI chatbot tab.
-  const builtins = view.builtins.filter((b) => b.group !== 'music' && b.group !== 'media' && b.name !== 'ask' && matches(mine(view, b).enabled) && hit(b.name, b.aliases, b.about));
+  const builtins = view.builtins.filter((b) => {
+    if (b.group === 'music' || b.group === 'media' || b.name === 'ask') return false;
+    const available = availableChats(view, b.name);
+    if (chats && !(selected ? available.includes(selected) : available.length)) return false;
+    return matches(mine(view, b).enabled) && hit(b.name, b.aliases, b.about);
+  });
   const editing = open === 'new' ? blank() : open !== null ? s.commands[open] : undefined;
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
-  const waiting = (needs: 'commands' | 'moderation') => usesTwitch && s.enabled && view.permissions[needs] !== 'ok' && view.permissions[needs] !== 'expired'
-    && view.builtins.some((b) => b.needs === needs && mine(view, b).enabled && !replaced(s, b.name));
+  const waiting = (needs: 'commands' | 'moderation') => usesTwitch && s.enabled && view.permissions[needs] !== 'ok'
+    && builtins.some((b) => b.needs === needs && mine(view, b).enabled && !replaced(s, b.name));
   const full = s.commands.length >= 100;
 
   return (
@@ -181,6 +192,16 @@ function Library({ bot }: { bot: Bot }) {
 
       {show !== 'mine' && (
         <Section title="Built-in commands" actions={<A href="/app/songs?tab=rules" className="text-sm font-semibold underline underline-offset-4">Song request commands</A>}>
+          {chats && chats.length > 1 && (
+            <div role="group" aria-label="Built-in commands by platform" className="flex flex-wrap gap-1">
+              {[null, ...chats].map((p) => (
+                <button key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setFilter(p)}
+                  className={cn('inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium', selected === p ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}>
+                  {p ? <Named brand={p} /> : 'All chats'}
+                </button>
+              ))}
+            </div>
+          )}
           {waiting('commands') && (
             <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-[56ch] text-sm leading-6">
@@ -193,19 +214,20 @@ function Library({ bot }: { bot: Bot }) {
             <Notice>
               {view.permissions.moderation === 'notMod'
                 ? `Moderation commands need ${view.sender.login ?? 'moomubot'} to be a moderator. Type /mod ${view.sender.login ?? 'moomubot'} in your Twitch chat.`
-                : 'Moderation commands need moomu to be allowed to moderate. You can allow it on the Moderation page.'}
+                : <>Twitch moderation commands need access. <A href="/app/moderation" className="underline underline-offset-4">Check moderation settings</A></>}
             </Notice>
           )}
-          {builtins.length === 0 && <p className="text-sm text-muted-foreground">No built-in command matches that.</p>}
+          {chats?.length === 0 ? <p className="text-sm text-muted-foreground">Connect and enable a chat to see its available commands.</p> : builtins.length === 0 && <p className="text-sm text-muted-foreground">No built-in command matches that.</p>}
           {builtins.length > 0 && (
             <ul className="command-list">
               <ColumnNames/>
               {builtins.map((b) => {
                 const m = mine(view, b);
+                const available = availableChats(view, b.name);
                 const over = replaced(s, b.name);
                 const quotesOff = b.group === 'quotes' && !s.quotes.enabled;
                 return (
-                  <Row key={b.name} name={b.name} on={m.enabled} dim={over || quotesOff} who={levelShort(m.level)} wait={short(m.cooldown)}
+                  <Row key={b.name} name={b.name} platforms={!selected && available.length !== chats?.length ? available : undefined} on={m.enabled} dim={over || quotesOff} who={levelShort(m.level)} wait={short(m.cooldown)}
                     text={over ? `Your own !${b.name} answers instead.` : quotesOff ? 'Quotes are off, on the Quotes tab.' : b.about}
                     onOpen={() => setOpenBuiltin(b.name)} disabled={!can.edit}
                     onToggle={(on) => void setBuiltin(bot, b, { enabled: on }, `!${b.name} ${on ? 'on' : 'off'}`)} />
@@ -213,7 +235,7 @@ function Library({ bot }: { bot: Bot }) {
               })}
             </ul>
           )}
-          <p className="text-sm text-muted-foreground">Moderators skip every wait. Viewers see the full list at the link !commands gives.</p>
+          <p className="text-sm text-muted-foreground">Settings apply to all supported chats. Each chat has its own cooldown. Moderators skip it.</p>
         </Section>
       )}
 
@@ -229,14 +251,17 @@ function ColumnNames() {
     <span>Command</span><span>Response or action</span><span>Access</span><span>Cooldown</span><span>Enabled</span>
   </li>;
 }
-function Row({ name, text, on, dim, who, wait, onOpen, onToggle, disabled }: {
-  name: string; text: string; on: boolean; dim?: boolean; who: string; wait: string; onOpen: () => void; onToggle: (on: boolean) => void; disabled: boolean;
+function Row({ name, text, platforms, on, dim, who, wait, onOpen, onToggle, disabled }: {
+  name: string; text: string; platforms?: Platform[]; on: boolean; dim?: boolean; who: string; wait: string; onOpen: () => void; onToggle: (on: boolean) => void; disabled: boolean;
 }) {
   return (
     <li className={cn('command-row', (!on || dim) && 'text-muted-foreground')}>
       <button type="button" onClick={onOpen}>
         <span className="font-mono truncate font-semibold">!{name}</span>
-        <span className="line-clamp-2 sm:line-clamp-1">{text}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {platforms?.map((p) => <Named key={p} brand={p} className="shrink-0 text-xs text-muted-foreground" />)}
+          <span className="line-clamp-2 sm:line-clamp-1">{text}</span>
+        </span>
         <span>{who}</span>
         <span><span className="sr-only">Cooldown </span>{wait}</span>
       </button>

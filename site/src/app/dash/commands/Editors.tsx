@@ -7,6 +7,9 @@ import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
 import { Switch } from '@/components/motion/switch';
 import { Notice } from '@/app/ui/notice';
+import { PLATFORM, type Platform } from '@/app/api';
+import { Named } from '@/app/brand/platforms';
+import { availableChats } from './types';
 import { useChannel } from '../channel';
 import { Choice, Setting, Settings } from '../kit';
 import { type Bot, mine, replaced, setBuiltin } from './Commands';
@@ -21,6 +24,9 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   const isNew = index === undefined;
   const [draft, setDraft] = useState(command);
   const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState<Platform | null>(null);
+  const chats = view.activeChats ?? [];
+  const platform = scope && chats.includes(scope) ? scope : chats[0];
   const [preview, setPreview] = useState<ChatLine | null>(null);
   const set = (p: Partial<BotCommand>) => setDraft((d) => ({ ...d, ...p }));
   const full = useMemo<BotCommand>(() => ({ ...draft, name: draft.name.trim().replace(/^!+/, '').toLowerCase() }), [draft]);
@@ -33,20 +39,21 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   // The preview runs the unsaved command through the server's bot.
   useEffect(() => {
     if (!open || !full.name || !full.reply.trim()) { setPreview(null); return; }
+    let stale = false;
     const t = window.setTimeout(async () => {
       const commands = isNew ? [...s.commands, full] : s.commands.map((c, j) => (j === index ? full : c));
       try {
         const r = await api.post<BotTry>('bot/try', {
-          message: `!${full.name}`, level: 'broadcaster', user: 'Hazel', channel: channel.name,
+          platform, message: `!${full.name}`, level: 'broadcaster', user: 'Hazel', channel: channel.name,
           settings: { ...s, commands: commands.map((c) => ({ ...c, enabled: true })) },
         });
-        setPreview(r.reply !== undefined ? { name: sender, text: r.reply, bot: true } : null);
+        if (!stale) setPreview(r.reply !== undefined ? { name: platform === 'youtube' ? channel.name : sender, text: r.reply, bot: true } : null);
       } catch (x) {
-        setPreview({ note: (x as Error).message });
+        if (!stale) setPreview({ note: (x as Error).message });
       }
     }, 350);
-    return () => window.clearTimeout(t);
-  }, [open, full, s, index, isNew, api, channel.name, sender]);
+    return () => { stale = true; window.clearTimeout(t); };
+  }, [open, full, s, index, isNew, api, channel.name, sender, platform]);
 
   const submit = async () => {
     if (ro || !ready) return;
@@ -74,7 +81,7 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
           <Setting title="Who can use it">
             <WhoChoice value={draft.level} onChange={(level) => set({ level })} disabled={ro} />
           </Setting>
-          <Setting title="Cooldown" desc={cool ? (each ? `Each viewer waits ${cool < 60 ? `${cool} seconds` : `${Math.round(cool / 60)} minutes`} between uses.` : 'Once it answers, all of chat waits.') : undefined}>
+          <Setting title="Cooldown" desc={cool ? (each ? `Each viewer waits ${cool < 60 ? `${cool} seconds` : `${Math.round(cool / 60)} minutes`} between uses.` : 'The wait applies to everyone in the same chat.') : undefined}>
             <WaitChoice value={cool} disabled={ro} onChange={(n) => set(each ? { userCooldown: n, cooldown: 0 } : { cooldown: n, userCooldown: 0 })} />
           </Setting>
           {cool > 0 && (
@@ -87,7 +94,11 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
           {!isNew && <Setting title="Used" desc={command.count === 1 ? 'Once so far.' : `${command.count.toLocaleString()} times so far.`} />}
         </Settings>
         <section className="flex flex-col gap-4" aria-label="How it looks in chat">
-          <h3 className="text-sm font-semibold">How it looks in chat</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">How it looks in chat</h3>
+            {platform && chats.length > 1 && <Choice<Platform> label="Preview chat" value={platform} onChange={setScope}
+              options={chats.map((p) => ({ value: p, label: PLATFORM[p] }))} />}
+          </div>
           <ChatPreview lines={[{ name: 'Hazel', text: `!${full.name || 'command'}` }, preview ?? { note: 'Write a reply to see it here.' }]} />
         </section>
       </form>
@@ -104,6 +115,9 @@ export function BuiltinPanel({ bot, b, onClose }: { bot: Bot; b?: Builtin; onClo
       {b && m && (
         <>
           <p className="text-base leading-7">{b.about}</p>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+            {availableChats(bot.view, b.name).map((p) => <Named key={p} brand={p} />)}
+          </div>
           {replaced(bot.view.settings, b.name) && <Notice>Your own !{b.name} answers instead of this one.</Notice>}
           <Settings>
             <Setting title="Viewers type" desc={b.aliases.length ? `Also ${b.aliases.map((a) => '!' + a).join(', ')}.` : undefined}>
@@ -115,7 +129,7 @@ export function BuiltinPanel({ bot, b, onClose }: { bot: Bot; b?: Builtin; onClo
             <Setting title="Who can use it">
               <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => void setBuiltin(bot, b, { level }, `Saved !${b.name}`)} />
             </Setting>
-            <Setting title="Cooldown" desc="For all of chat. Moderators skip it.">
+            <Setting title="Cooldown" desc="Each chat has its own wait. Moderators skip it.">
               <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => void setBuiltin(bot, b, { cooldown }, `Saved !${b.name}`)} />
             </Setting>
           </Settings>
@@ -130,8 +144,8 @@ export function BuiltinPanel({ bot, b, onClose }: { bot: Bot; b?: Builtin; onClo
 
 const SO_VARIABLES = [
   { v: '${name}', what: 'The streamer you shout out' },
-  { v: '${link}', what: 'Their Twitch link' },
-  { v: '${game}', what: 'What they last played. A sentence with it is left out when Twitch has none' },
+  { v: '${link}', what: 'Their channel on the platform where you type !so' },
+  { v: '${game}', what: 'Their category. If it’s unavailable, the bot skips the sentence' },
 ];
 const MIN_RAIDERS = [1, 5, 10, 25];
 
@@ -178,9 +192,11 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
     }}>
       <h3 className="text-xl font-bold tracking-[-0.02em]">Shoutouts</h3>
       <MessageBox label="What the bot says" value={draft.message} onChange={(message) => set({ message })} vars={SO_VARIABLES} disabled={ro} />
+      {bot.view.activeChats?.includes('twitch') && <>
+      <h4 className="font-medium"><Named brand="twitch" /> automation</h4>
       <Settings>
-        <Setting title="Twitch shoutout too" desc="While you're live, Twitch also shows its own shoutout card. Twitch allows one every 2 minutes, and one an hour for each streamer.">
-          <Switch checked={draft.native} disabled={ro} ariaLabel="Twitch shoutout too" onCheckedChange={(native) => set({ native })} />
+        <Setting title="Show the native shoutout card" desc="While you're live, Twitch also shows its own shoutout card. Twitch allows one every 2 minutes, and one an hour for each streamer.">
+          <Switch checked={draft.native} disabled={ro} ariaLabel="Show the native shoutout card" onCheckedChange={(native) => set({ native })} />
         </Setting>
         <Setting title="Shout out raiders" desc="As soon as a raid arrives.">
           <Switch checked={draft.onRaid} disabled={ro} ariaLabel="Shout out raiders" onCheckedChange={(onRaid) => set({ onRaid })} />
@@ -197,6 +213,7 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
       {draft.native && so.native === 'missing' && <Notice>Twitch hasn't let {login} give shoutout cards yet, so only the chat line goes out.</Notice>}
       {draft.native && so.native === 'notMod' && <Notice>Twitch's shoutout card needs {login} to be a moderator. Type /mod {login} in your chat.</Notice>}
       {(draft.onRaid || list.length > 0) && !bot.view.settings.enabled && <Notice>Turn the bot on at the top of the page for these to go out.</Notice>}
+      </>}
       {setup.error && <Notice tone="error">{setup.error}</Notice>}
       {!ro && (
         <div className="flex items-center justify-end gap-4">
@@ -227,7 +244,7 @@ function TranslateSetup({ bot }: { bot: Bot }) {
     }}>
       <h3 className="text-xl font-bold tracking-[-0.02em]">Translations</h3>
       <p className="text-sm leading-6 text-muted-foreground">
-        A viewer replies to a message with !translate to read it in English, or adds a language, like !translate french. The answer appears under that message. Without a reply, it translates what they type after it.
+        Viewers type !translate followed by the text. They can also specify the language, like !translate french hello. In chats with replies, they can translate a message by replying to it.
       </p>
       <Aliases label="Also answers to" values={draft.aliases} disabled={ro} taken={['translate']} placeholder="Other names, like !tr"
         onChange={(aliases) => { setSaved(false); setDraft({ ...draft, aliases }); }}

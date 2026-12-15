@@ -1,5 +1,5 @@
 // /app and everything under it.
-import { type ComponentType, useEffect } from 'react';
+import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { Loader } from '@/components/motion/loader';
 import type { Me } from '@/app/api';
 import { go } from '@/app/router';
@@ -8,26 +8,29 @@ import { ChannelProvider } from './channel';
 import { Frame, NAV } from './Frame';
 import { Page } from './page';
 import { LiveProvider } from './live';
-import { Activity } from './pages/Activity';
-import { Alerts, Overlays } from './pages/Alerts';
 import { OverlaysProvider } from './overlays/data';
-import { Marketplace, PublicMarketplace } from './overlays/Marketplace';
-import { SellerStudio } from './overlays/SellerStudio';
-import { Editor } from './overlays/Editor';
-import { Media } from './pages/Media';
-import { Songs } from './pages/Songs';
-import { Commands } from './commands/Commands';
-import { Announcements } from './pages/Announcements';
 import { Home } from './pages/Home';
 import { Overview } from './pages/Overview';
-import { Moderation } from './pages/Moderation';
-import { Points } from './points/Points';
-import { Redeems } from './pages/Redeems';
-import { Giveaways } from './pages/Giveaways';
-import { Tips } from './tips/Tips';
-import { Platforms } from './pages/Platforms';
-import { Discord } from './pages/Discord';
-import { Settings } from './settings/Settings';
+
+const Activity = lazy(() => import('./pages/Activity').then(m => ({ default: m.Activity })));
+const Alerts = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Alerts })));
+const Overlays = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Overlays })));
+const Marketplace = lazy(() => import('./overlays/Marketplace').then(m => ({ default: m.Marketplace })));
+const PublicMarketplace = lazy(() => import('./overlays/Marketplace').then(m => ({ default: m.PublicMarketplace })));
+const SellerStudio = lazy(() => import('./overlays/SellerStudio').then(m => ({ default: m.SellerStudio })));
+const Editor = lazy(() => import('./overlays/Editor').then(m => ({ default: m.Editor })));
+const Media = lazy(() => import('./pages/Media').then(m => ({ default: m.Media })));
+const Songs = lazy(() => import('./pages/Songs').then(m => ({ default: m.Songs })));
+const Commands = lazy(() => import('./commands/Commands').then(m => ({ default: m.Commands })));
+const Announcements = lazy(() => import('./pages/Announcements').then(m => ({ default: m.Announcements })));
+const Moderation = lazy(() => import('./pages/Moderation').then(m => ({ default: m.Moderation })));
+const Points = lazy(() => import('./points/Points').then(m => ({ default: m.Points })));
+const Redeems = lazy(() => import('./pages/Redeems').then(m => ({ default: m.Redeems })));
+const Giveaways = lazy(() => import('./pages/Giveaways').then(m => ({ default: m.Giveaways })));
+const Tips = lazy(() => import('./tips/Tips').then(m => ({ default: m.Tips })));
+const Platforms = lazy(() => import('./pages/Platforms').then(m => ({ default: m.Platforms })));
+const Discord = lazy(() => import('./pages/Discord').then(m => ({ default: m.Discord })));
+const Settings = lazy(() => import('./settings/Settings').then(m => ({ default: m.Settings })));
 
 const PAGES: Record<string, ComponentType> = {
   '/app': Home,
@@ -85,7 +88,7 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">
         <h1 className="text-4xl font-extrabold tracking-[-0.03em]">no channel yet.</h1>
         <p className="text-base leading-7 text-muted-foreground">
-          <WithMarks text="This account isn't linked to a streaming channel. Link Kick, Twitch or YouTube from the sign-in page, or ask the channel owner to add you to their team." />
+          <WithMarks text="Sign in with Kick, Twitch or YouTube to set up your channel. To join another team, share your team ID from Settings → Team with the channel owner." />
         </p>
       </main>
     );
@@ -97,13 +100,15 @@ export function Dashboard({ me, path }: { me: Me | null | undefined; path: strin
   const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (
     <ChannelProvider me={me}>
-      <LiveProvider>
+      <LiveProvider active={['/app', '/app/activity', '/app/alerts', '/app/redeems'].includes(path)}>
         <OverlaysProvider active={/^\/app\/(alerts|overlays|marketplace)(\/|$)/.test(path)}>
           {editing ? (
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
           ) : (
             <Frame path={path} title={nav?.label ?? (path === '/app/settings' ? 'Settings' : 'Dashboard')}>
-              {View ? <View /> : <Page title="not found" lead="There’s no dashboard page at this address. Pick one from the menu.">{null}</Page>}
+              <Suspense fallback={<div className="grid min-h-48 place-items-center"><Loader variant="dots" label="Loading page" /></div>}>
+                {View ? <View /> : <Page title="not found" lead="There’s no dashboard page at this address. Pick one from the menu.">{null}</Page>}
+              </Suspense>
             </Frame>
           )}
         </OverlaysProvider>

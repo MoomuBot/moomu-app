@@ -554,6 +554,9 @@ impl ChannelDo {
 
     /// Whether a viewer follows the channel. `None` when Twitch can't say.
     pub(crate) async fn follows(&self, user_id: &str) -> Result<Option<bool>> {
+        if moomu_core::Platform::of_user_id(user_id) != moomu_core::Platform::Twitch {
+            return Ok(None);
+        }
         let Some(broadcaster) = self.broadcaster_id() else {
             return Ok(None);
         };
@@ -804,7 +807,10 @@ impl ChannelDo {
                 settings.service.name()
             ));
         }
-        if settings.live_only && !is_mod && self.uptime_ms()?.is_none() {
+        if settings.live_only
+            && !is_mod
+            && !self.live_session()?.is_some_and(|s| s.has(who.platform))
+        {
             return Ok(format!("{at} Song requests open when the stream is live."));
         }
         let need = match settings.who {
@@ -815,7 +821,7 @@ impl ChannelDo {
         };
         if ask.level < need {
             let who = match settings.who {
-                SongWho::Subscriber => "subscribers, VIPs and moderators",
+                SongWho::Subscriber => "subscribers, members, VIPs and moderators",
                 SongWho::Vip => "VIPs and moderators",
                 _ => "moderators",
             };
@@ -825,6 +831,9 @@ impl ChannelDo {
             && ask.level < UserLevel::Subscriber
             && !by_id.is_empty()
         {
+            if who.platform != moomu_core::Platform::Twitch {
+                return Ok(format!("{at} Song requests here are limited to subscribers, members, VIPs and moderators."));
+            }
             match self.follows(by_id).await? {
                 Some(true) => {}
                 Some(false) => return Ok(format!("{at} Follow the channel to request songs.")),

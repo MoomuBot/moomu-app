@@ -1,6 +1,6 @@
 //! Chat stats for the public page at /c/{login}: how many messages a channel's
 //! chat has sent, how fast it moves while live, the top chatters, the top
-//! Twitch, 7TV, BetterTTV and FrankerFaceZ emotes and the top commands.
+//! native and extension emotes and the top commands across all linked chats.
 //!
 //! Counting starts the first time a chat line arrives after this shipped. Test
 //! events never count, lines the chat rules removed never count, and neither
@@ -8,13 +8,14 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use worker::*;
 
 use crate::channel::ChannelDo;
-use moomu_core::StoredEvent;
+use moomu_core::{Platform, StoredEvent};
 
 pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS chat_meta (
@@ -39,14 +40,17 @@ CREATE TABLE IF NOT EXISTS chat_emotes (
     uses     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (provider, id)
 );
+CREATE INDEX IF NOT EXISTS chat_emotes_top ON chat_emotes(provider, uses DESC, name);
 CREATE TABLE IF NOT EXISTS chat_commands (
     name TEXT PRIMARY KEY,
     uses INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS chat_commands_top ON chat_commands(uses DESC, name);
 CREATE TABLE IF NOT EXISTS chat_hashtags (
     name TEXT PRIMARY KEY,
     uses INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS chat_hashtags_top ON chat_hashtags(uses DESC, name);
 CREATE TABLE IF NOT EXISTS chat_se (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
     at   INTEGER NOT NULL,
@@ -78,8 +82,20 @@ const EMOTES_KEEP_MS: f64 = 3_600_000.0;
 const TOP: i64 = 10;
 const TOP_CHATTERS: i64 = 25;
 
-/// Third party emote names to (provider, id), and when they were fetched.
-pub(crate) type EmoteMap = RefCell<Option<(f64, HashMap<String, (String, String)>)>>;
+type Dictionary = HashMap<String, (String, String)>;
+pub(crate) struct Catalog {
+    owner: String,
+    loaded: f64,
+    names: Rc<Dictionary>,
+}
+pub(crate) type EmoteMap = RefCell<Option<HashMap<&'static str, Catalog>>>;
+
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct SourceTotals {
+    kick: f64,
+    twitch: f64,
+    youtube: f64,
+}
 
 #[derive(Deserialize)]
 struct MetaRow {
@@ -92,10 +108,124 @@ struct MetaRow {
 
 fn emote_url(provider: &str, id: &str) -> String {
     match provider {
+        "kick" => moomu_core::kick::emote_url(id),
         "twitch" => format!("https://static-cdn.jtvnw.net/emoticons/v2/{id}/default/dark/2.0"),
+        "youtube" => crate::chat_assets::youtube_image(id).unwrap_or_default(),
         "7tv" => format!("https://cdn.7tv.app/emote/{id}/2x.webp"),
         "bttv" => format!("https://cdn.betterttv.net/emote/{id}/2x.webp"),
-        _ => format!("https://cdn.frankerfacez.com/emote/{id}/2"),
+        "ffz" => format!("https://cdn.frankerfacez.com/emote/{id}/2"),
+        _ => String::new(),
+    }
+}
+
+type CountedEmote = (String, String, String);
+
+fn kick_emotes(e: &moomu_core::Event) -> impl Iterator<Item = (&str, &str, usize)> {
+    let native = e
+        .chat
+        .as_ref()
+        .filter(|_| e.platform == Platform::Kick)
+        .map_or(&[][..], |chat| chat.emotes.as_slice());
+    // Kick normalizes repeated emotes to a single name/URL pair. Count
+    // actual occurrences from the raw codes or position spans, while
+    // excluding those names from extension-token matching.
+    native.iter().filter_map(move |emote| {
+        let id = emote
+            .url
+            .strip_prefix("https://files.kick.com/emotes/")
+            .and_then(|s| s.strip_suffix("/fullsize"))
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))?;
+        let tag = format!("[emote:{id}:{}]", emote.text);
+        let tags = e.raw["content"]
+            .as_str()
+            .unwrap_or_default()
+            .matches(&tag)
+            .count();
+        let positions = e.raw["emotes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| {
+                m["emote_id"].as_str() == Some(id)
+                    || m["emote_id"].as_u64().is_some_and(|n| n.to_string() == id)
+            })
+            .filter_map(|m| m["positions"].as_array())
+            .map(Vec::len)
+            .sum::<usize>();
+        // Some payloads describe the same occurrence using both forms.
+        Some((id, emote.text.as_str(), tags.max(positions).max(1)))
+    })
+}
+
+pub(crate) fn kick_emote_count(e: &moomu_core::Event) -> usize {
+    kick_emotes(e).map(|(_, _, n)| n).sum()
+}
+
+fn message_parts(e: &moomu_core::Event) -> (Vec<CountedEmote>, Vec<String>) {
+    let mut found = Vec::new();
+    let mut words = Vec::new();
+    if e.platform == Platform::Twitch {
+        if let Some(fragments) = e.raw["message"]["fragments"].as_array() {
+            for f in fragments {
+                let text = f["text"].as_str().unwrap_or_default();
+                match (f["type"].as_str(), f["emote"]["id"].as_str()) {
+                    (Some("emote"), Some(id)) => {
+                        found.push(("twitch".into(), id.into(), text.into()))
+                    }
+                    (Some("text"), _) => words.extend(text.split_whitespace().map(String::from)),
+                    _ => {}
+                }
+            }
+            return (found, words);
+        }
+    }
+    let message = e.message.as_deref().unwrap_or_default();
+    let native = e
+        .chat
+        .as_ref()
+        .filter(|_| e.platform == Platform::Kick)
+        .map_or(&[][..], |chat| chat.emotes.as_slice());
+    for (id, name, n) in kick_emotes(e) {
+        for _ in 0..n.min(50 - found.len()) {
+            found.push(("kick".into(), id.to_string(), name.to_owned()));
+        }
+        if found.len() == 50 {
+            break;
+        }
+    }
+    words.extend(
+        message
+            .split_whitespace()
+            .filter(|word| !native.iter().any(|m| m.text == *word))
+            .map(String::from),
+    );
+    (found, words)
+}
+
+fn count_word(p: Platform, word: &str, map: &Dictionary, found: &mut Vec<CountedEmote>) {
+    if found.len() >= 50 {
+        return;
+    }
+    if let Some((provider, id)) = map.get(word) {
+        found.push((provider.clone(), id.clone(), word.into()));
+    } else if p == Platform::Youtube && word.contains(':') && !word.contains("://") {
+        // YouTube shortcuts can be adjacent to punctuation or one another.
+        // Membership and unknown shortcuts stay text.
+        let mut open = None;
+        for (end, _) in word.match_indices(':') {
+            if let Some(start) = open {
+                let code = &word[start..=end];
+                if let Some((provider, id)) = map.get(code).filter(|(p, _)| p == "youtube") {
+                    found.push((provider.clone(), id.clone(), code.into()));
+                    if found.len() >= 50 {
+                        break;
+                    }
+                    open = None;
+                    continue;
+                }
+            }
+            open = Some(end);
+        }
     }
 }
 
@@ -134,14 +264,19 @@ impl ChannelDo {
         Ok(())
     }
 
-    async fn emote_names(&self, user_id: &str) -> HashMap<String, (String, String)> {
+    async fn emote_names(&self, p: Platform, user_id: &str) -> Rc<Dictionary> {
         let now = Date::now().as_millis() as f64;
-        if let Some((at, map)) = self.emote_map.borrow().as_ref() {
-            if now - at < EMOTES_KEEP_MS {
-                return map.clone();
+        if let Some(catalog) = self
+            .emote_map
+            .borrow()
+            .as_ref()
+            .and_then(|m| m.get(p.as_str()))
+        {
+            if catalog.owner == user_id && now - catalog.loaded < EMOTES_KEEP_MS {
+                return Rc::clone(&catalog.names);
             }
         }
-        let all = crate::chat_assets::build(&self.env, user_id).await;
+        let all = crate::chat_assets::build_for(&self.env, p, user_id).await;
         let mut map = HashMap::new();
         if let Some(e) = all["emotes"].as_object() {
             for (name, v) in e {
@@ -150,8 +285,19 @@ impl ChannelDo {
                 }
             }
         }
-        *self.emote_map.borrow_mut() = Some((now, map.clone()));
-        map
+        let names = Rc::new(map);
+        self.emote_map
+            .borrow_mut()
+            .get_or_insert_with(HashMap::new)
+            .insert(
+                p.as_str(),
+                Catalog {
+                    owner: user_id.into(),
+                    loaded: now,
+                    names: Rc::clone(&names),
+                },
+            );
+        names
     }
 
     /// Counts one chat line. Called after the bot had its turn, so replies
@@ -170,10 +316,24 @@ impl ChannelDo {
         let Some(actor) = e.actor.as_ref() else {
             return Ok(());
         };
-        let Some(broadcaster) = self.broadcaster_id() else {
+        let Some(account) = self.linked(e.platform)? else {
             return Ok(());
         };
-        if actor.id == crate::bot::sender(&self.env, &broadcaster).id && actor.id != broadcaster {
+        let bot = if e.platform == Platform::Twitch {
+            let from = crate::bot::sender(&self.env, &account.id);
+            actor.id == from.id && from.kind == "moomu"
+        } else {
+            e.chat
+                .as_ref()
+                .is_some_and(|chat| chat.badges.iter().any(|b| b.kind == "bot"))
+        };
+        if bot
+            || (actor.id == e.platform.user_id(&account.id) || e.platform == Platform::Kick)
+                && e.message.as_ref().is_some_and(|m| {
+                    self.is_echo(e.platform, m, line.received_at)
+                        .unwrap_or(false)
+                })
+        {
             return Ok(());
         }
         let now = line.received_at as f64;
@@ -200,6 +360,15 @@ impl ChannelDo {
                 actor.display_name.as_str().into(),
             ],
         )?;
+        if let Some(mut totals) = self.chat_sources.get() {
+            match e.platform {
+                Platform::Kick => totals.kick += 1.0,
+                Platform::Twitch => totals.twitch += 1.0,
+                Platform::Youtube => totals.youtube += 1.0,
+                _ => {}
+            }
+            self.chat_sources.set(Some(totals));
+        }
         if let Some(name) = command {
             self.sql.exec(
                 "INSERT INTO chat_commands (name, uses) VALUES (?, 1)
@@ -208,31 +377,7 @@ impl ChannelDo {
             )?;
         }
 
-        // Twitch marks its own emotes; the rest are words matched against
-        // the channel's 7TV, BetterTTV and FrankerFaceZ emotes.
-        let mut found: Vec<(String, String, String)> = Vec::new();
-        let mut words: Vec<String> = Vec::new();
-        match e.raw["message"]["fragments"].as_array() {
-            Some(fragments) => {
-                for f in fragments {
-                    let text = f["text"].as_str().unwrap_or_default();
-                    match (f["type"].as_str(), f["emote"]["id"].as_str()) {
-                        (Some("emote"), Some(id)) => {
-                            found.push(("twitch".into(), id.to_string(), text.to_string()))
-                        }
-                        (Some("text"), _) => {
-                            words.extend(text.split_whitespace().map(String::from))
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            None => {
-                if let Some(text) = e.message.as_deref() {
-                    words.extend(text.split_whitespace().map(String::from));
-                }
-            }
-        }
+        let (mut found, words) = message_parts(e);
         for w in &words {
             if let Some(tag) = w.strip_prefix('#') {
                 let tag: String = tag
@@ -248,21 +393,24 @@ impl ChannelDo {
             }
         }
         if !words.is_empty() {
-            let map = self.emote_names(&broadcaster).await;
+            let map = self.emote_names(e.platform, &account.id).await;
             for w in words {
-                if let Some((p, id)) = map.get(&w) {
-                    found.push((p.clone(), id.clone(), w));
-                }
+                count_word(e.platform, &w, &map, &mut found);
             }
         }
-        for (provider, id, name) in found.into_iter().take(50) {
+        // Repeats in the same message should cost one SQL write.
+        let mut counts = HashMap::new();
+        for key in found.into_iter().take(50) {
+            *counts.entry(key).or_insert(0.0) += 1.0;
+        }
+        for ((provider, id, name), uses) in counts {
             if id.is_empty() || id.len() > 64 || name.len() > 100 {
                 continue;
             }
             self.sql.exec(
-                "INSERT INTO chat_emotes (provider, id, name, uses) VALUES (?, ?, ?, 1)
-                 ON CONFLICT(provider, id) DO UPDATE SET name = excluded.name, uses = uses + 1",
-                vec![provider.into(), id.into(), name.into()],
+                "INSERT INTO chat_emotes (provider, id, name, uses) VALUES (?, ?, ?, ?)
+                 ON CONFLICT(provider, id) DO UPDATE SET name = excluded.name, uses = uses + excluded.uses",
+                vec![provider.into(), id.into(), name.into(), uses.into()],
             )?;
         }
         if now - self.chat_reported.get() > REPORT_MS {
@@ -307,6 +455,7 @@ impl ChannelDo {
         ] {
             self.sql.exec(&format!("DELETE FROM {t}"), None)?;
         }
+        self.chat_sources.set(None);
         let live = self.uptime_ms()?.is_some().then_some(now);
         self.sql.exec(
             "INSERT INTO chat_meta (id, since, live_started) VALUES (1, ?, ?)",
@@ -318,12 +467,30 @@ impl ChannelDo {
     /// Tells the directory this channel's message total, for the list of top
     /// streamers on /c.
     async fn report_chat_total(&self) -> Result<()> {
-        let Some(login) = self.channel_login()? else {
+        let Some(key) = self.key().filter(|k| crate::valid_key(k)) else {
             return Ok(());
         };
-        // The list names channels by their Twitch login.
-        let Some(key) = self.key().filter(|k| k.starts_with("twitch:")) else {
+        let Some((p, id)) = key
+            .split_once(':')
+            .and_then(|(label, id)| Platform::parse(label).map(|p| (p, id)))
+        else {
             return Ok(());
+        };
+        let Some(account) = self.linked(p)?.filter(|a| a.id == id) else {
+            return Ok(());
+        };
+        let Some(login) = crate::public_login(&account.login).or_else(|| {
+            self.channel_login()
+                .ok()
+                .flatten()
+                .and_then(|v| crate::public_login(&v))
+        }) else {
+            return Ok(());
+        };
+        let name = if account.name.is_empty() {
+            self.channel_name()?
+        } else {
+            account.name
         };
         let total = self.chat_meta()?.map_or(0.0, |m| m.total)
             + self.se_snapshot()?.map_or(0, |s| s.total) as f64;
@@ -334,7 +501,7 @@ impl ChannelDo {
         crate::auth::post(
             &dir,
             "/chat/report",
-            &json!({ "channel": key, "login": login, "name": self.channel_name()?, "total": total }),
+            &json!({ "channel": key, "login": login, "name": name, "avatar":account.avatar, "total": total }),
         )
         .await?;
         Ok(())
@@ -345,13 +512,13 @@ impl ChannelDo {
     pub(crate) fn chat_stats(&self) -> Result<Value> {
         #[derive(Deserialize)]
         struct UserRow {
+            user_id: String,
             login: String,
             name: String,
             messages: f64,
         }
         #[derive(Deserialize)]
         struct EmoteRow {
-            provider: String,
             id: String,
             name: String,
             uses: f64,
@@ -366,56 +533,93 @@ impl ChannelDo {
         let se = self.se_snapshot()?.unwrap_or_default();
         let imported = se.total > 0;
 
-        let mut chatters: HashMap<String, (String, f64)> = HashMap::new();
-        for (login, n) in &se.chatters {
-            chatters.insert(login.clone(), (login.clone(), *n as f64));
-        }
+        // User IDs are platform-scoped. Two viewers with the same login
+        // are distinct, even when their display names also match. Imported
+        // records have no reliable platform or user ID, so label them.
+        let mut chatters: Vec<(String, String, f64, Option<Platform>)> = se
+            .chatters
+            .iter()
+            .map(|(login, n)| (login.clone(), login.clone(), *n as f64, None))
+            .collect();
         for r in self
             .sql
             .exec(
-                "SELECT login, name, messages FROM chat_users ORDER BY messages DESC LIMIT 500",
+                "SELECT user_id, login, name, messages FROM chat_users ORDER BY messages DESC LIMIT 100",
                 None,
             )?
             .to_array::<UserRow>()?
         {
-            let e = chatters
-                .entry(r.login.to_lowercase())
-                .or_insert((r.name.clone(), 0.0));
-            e.0 = r.name;
-            e.1 += r.messages;
+            chatters.push((
+                r.login,
+                r.name,
+                r.messages,
+                Some(Platform::of_user_id(&r.user_id)),
+            ));
         }
-        let mut chatters: Vec<(String, String, f64)> = chatters
-            .into_iter()
-            .filter(|(l, _)| !BOTS.contains(&l.as_str()))
-            .map(|(l, (n, m))| (l, n, m))
-            .collect();
+        chatters.retain(|(l, _, _, _)| !BOTS.contains(&l.to_ascii_lowercase().as_str()));
         chatters.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.cmp(&b.1)));
         chatters.truncate(TOP_CHATTERS as usize);
 
-        let mut emotes: HashMap<(String, String), (String, f64)> = HashMap::new();
-        for (p, id, name, n) in &se.emotes {
-            emotes.insert((p.clone(), id.clone()), (name.clone(), *n as f64));
-        }
-        for r in self
-            .sql
-            .exec("SELECT provider, id, name, uses FROM chat_emotes", None)?
-            .to_array::<EmoteRow>()?
-        {
-            let e = emotes.entry((r.provider, r.id)).or_insert((r.name, 0.0));
-            e.1 += r.uses;
-        }
-        let top_emotes = |provider: &str| -> Vec<Value> {
-            let mut list: Vec<(&String, &String, f64)> = emotes
-                .iter()
-                .filter(|((p, _), _)| p == provider)
-                .map(|((_, id), (name, n))| (id, name, *n))
-                .collect();
-            list.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.cmp(b.1)));
-            list.into_iter()
-                .take(TOP as usize)
-                .map(|(id, name, n)| json!({ "id": id, "name": name, "uses": n, "url": emote_url(provider, id) }))
-                .collect()
+        // Read historical counts in one pass when a channel first receives
+        // a stats request. Keep them current while this object stays awake.
+        let counts = match self.chat_sources.get() {
+            Some(counts) => counts,
+            None => {
+                let counts = self
+                    .sql
+                    .exec(
+                        "SELECT TOTAL(messages) FILTER (WHERE user_id LIKE 'kick:%') AS kick,
+                            TOTAL(messages) FILTER (WHERE instr(user_id, ':') = 0) AS twitch,
+                            TOTAL(messages) FILTER (WHERE user_id LIKE 'youtube:%') AS youtube
+                       FROM chat_users",
+                        None,
+                    )?
+                    .one::<SourceTotals>()?;
+                self.chat_sources.set(Some(counts));
+                counts
+            }
         };
+        let sources: Vec<Value> = [
+            (Platform::Kick, counts.kick),
+            (Platform::Twitch, counts.twitch),
+            (Platform::Youtube, counts.youtube),
+        ]
+        .into_iter()
+        .filter(|(_, messages)| *messages > 0.0)
+        .map(|(platform, messages)| json!({ "platform": platform, "messages": messages }))
+        .collect();
+        // The (provider, uses, name) index can stop at ten rows per provider.
+        // When a provider has imports, add its counts before taking the top.
+        let mut emotes = serde_json::Map::new();
+        for provider in ["kick", "twitch", "youtube", "7tv", "bttv", "ffz"] {
+            let mut entries: HashMap<String, (String, f64)> = se
+                .emotes
+                .iter()
+                .filter(|(p, _, _, _)| p == provider)
+                .map(|(_, id, name, uses)| (id.clone(), (name.clone(), *uses as f64)))
+                .collect();
+            let query = if entries.is_empty() {
+                "SELECT id, name, uses FROM chat_emotes WHERE provider = ?
+                 ORDER BY uses DESC, name LIMIT 10"
+            } else {
+                "SELECT id, name, uses FROM chat_emotes WHERE provider = ?"
+            };
+            for row in self
+                .sql
+                .exec(query, vec![provider.into()])?
+                .to_array::<EmoteRow>()?
+            {
+                entries.entry(row.id).or_insert((row.name, 0.0)).1 += row.uses;
+            }
+            let mut list: Vec<_> = entries.into_iter().collect();
+            list.sort_by(|(a, (an, ac)), (b, (bn, bc))| {
+                bc.total_cmp(ac).then(an.cmp(bn)).then(a.cmp(b))
+            });
+            let rows = list.into_iter().take(TOP as usize).map(|(id, (name, uses))| {
+                json!({ "id": id, "name": name, "uses": uses, "url": emote_url(provider, &id) })
+            }).collect();
+            emotes.insert(provider.to_string(), Value::Array(rows));
+        }
 
         let merged = |table: &str, from_se: &[(String, i64)]| -> Result<Vec<Value>> {
             let mut m: HashMap<String, f64> = from_se
@@ -424,7 +628,17 @@ impl ChannelDo {
                 .collect();
             for r in self
                 .sql
-                .exec(&format!("SELECT name, uses FROM {table}"), None)?
+                .exec(
+                    &format!(
+                        "SELECT name, uses FROM {table} {}",
+                        if from_se.is_empty() {
+                            "ORDER BY uses DESC, name LIMIT 10"
+                        } else {
+                            ""
+                        }
+                    ),
+                    None,
+                )?
                 .to_array::<NameRow>()?
             {
                 *m.entry(r.name).or_default() += r.uses;
@@ -451,13 +665,9 @@ impl ChannelDo {
             "imported": imported.then_some(json!({ "messages": se.total, "chatters": se.unique })),
             "perSecond": per_second,
             "live": meta.as_ref().is_some_and(|m| m.live_started.is_some()),
-            "chatters": chatters.into_iter().map(|(login, name, messages)| json!({ "login": login, "name": name, "messages": messages })).collect::<Vec<_>>(),
-            "emotes": {
-                "twitch": top_emotes("twitch"),
-                "7tv": top_emotes("7tv"),
-                "bttv": top_emotes("bttv"),
-                "ffz": top_emotes("ffz"),
-            },
+            "sources": sources,
+            "chatters": chatters.into_iter().map(|(login, name, messages, platform)| json!({ "login": login, "name": name, "messages": messages, "platform":platform })).collect::<Vec<_>>(),
+            "emotes": emotes,
             "commands": merged("chat_commands", &se.commands)?,
             "hashtags": merged("chat_hashtags", &se.hashtags)?,
         }))
@@ -492,15 +702,70 @@ impl ChannelDo {
     /// to show.
     pub(crate) async fn public_profile(&self) -> Result<Value> {
         let tips = self.tips_open()?;
+        let platforms = self.platforms_public()?;
         Ok(json!({
             "bot": self.public_commands()?.is_some(),
             "points": self.loyalty_settings()?.enabled,
             "cover": self.channel_cover()?,
             "games": self.page_games_on()?,
             "tips": tips,
-            "live": self.uptime_ms()?.is_some(),
-            // Kick, YouTube and TikTok accounts the streamer linked.
-            "platforms": self.platforms_public()?,
+            "live": platforms.iter().any(|p| p["live"] == true),
+            // Enabled streaming destinations only.
+            "platforms": platforms,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kick_counts_each_occurrence_once_even_when_the_payload_has_both_forms() {
+        for (content, width) in [
+            ("[emote:123:Fish] [emote:123:Fish] hello", 16),
+            ("Fish Fish hello", 4),
+        ] {
+            let event = moomu_core::kick::parse(
+                "chat.message.sent",
+                &json!({
+                    "content":content,
+                    "sender":{"user_id":15,"username":"Viewer"},
+                    "emotes":[{"emote_id":123,"positions":[{"s":0,"e":width-1},{"s":width+1,"e":2*width}]}],
+                }),
+                "kick:1",
+                "1",
+                "2026-01-01T00:00:00Z",
+            ).unwrap();
+            let (found, words) = message_parts(&event);
+            assert_eq!(kick_emote_count(&event), 2);
+            assert_eq!(found, vec![("kick".into(), "123".into(), "Fish".into()); 2]);
+            assert_eq!(words, ["hello"]);
+        }
+    }
+
+    #[test]
+    fn youtube_shortcuts_can_be_adjacent_but_do_not_claim_other_platforms_or_urls() {
+        let map = Dictionary::from([
+            (":yt:".into(), ("youtube".into(), "yt".into())),
+            ("Wave".into(), ("7tv".into(), "abc".into())),
+        ]);
+        let mut found = Vec::new();
+        count_word(Platform::Kick, "hi:yt:!", &map, &mut found);
+        count_word(
+            Platform::Youtube,
+            "https://example.test/:yt:/",
+            &map,
+            &mut found,
+        );
+        count_word(Platform::Youtube, "😀:yt::unknown::yt:!", &map, &mut found);
+        assert_eq!(
+            found,
+            vec![("youtube".into(), "yt".into(), ":yt:".into()); 2]
+        );
+        count_word(Platform::Youtube, "Wave", &map, &mut found);
+        assert_eq!(found[2].0, "7tv");
+        count_word(Platform::Youtube, &":yt:".repeat(60), &map, &mut found);
+        assert_eq!(found.len(), 50);
     }
 }

@@ -3,7 +3,8 @@
 import { createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useToast } from '@/app/toasts';
 import { useChannel } from '../channel';
-import { type EventSetting, makeActive, type Overlay } from './model';
+import type { EventSetting, Overlay } from './model';
+import { makeActive } from './selection';
 
 type Status = 'saved' | 'saving' | 'error';
 

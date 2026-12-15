@@ -101,7 +101,7 @@ impl ChannelDo {
             Ok(j) => j,
             Err(line) => return Ok(line),
         };
-        let emotes = self.emote_codes(ask.now).await;
+        let emotes = self.emote_codes(who.platform, ask.now).await;
         let Some(text) = core::input(&job.text, &emotes) else {
             return Ok("There's nothing to translate there, only emotes and links.".into());
         };
@@ -113,7 +113,7 @@ impl ChannelDo {
         if self.translate_settings()?.engine == Engine::Ai {
             if let Some(key) = self.ask_key()? {
                 let s = self.ask_settings()?;
-                if ask.dry || s.answer_offline || self.uptime_ms()?.is_some() {
+                if ask.dry || s.answer_offline || self.platform_uptime(who.platform)?.is_some() {
                     ai = Some((s, key));
                 }
             }

@@ -1,5 +1,6 @@
 // What an alert or overlay is, as the server stores it (workers/edge/src/overlays.rs),
 // and the small rules the Alerts and Overlays pages share.
+import { isAlert } from './selection';
 import spotHtml from '@widgets/moomu-spotlight.html?raw';
 import spotCss from '@widgets/moomu-spotlight.css?raw';
 import spotJs from '@widgets/moomu-spotlight.js?raw';
@@ -95,7 +96,7 @@ export function withValues(o: Overlay, patch: Record<string, unknown>): Overlay 
   return { ...o, values: { ...(o.values ?? {}), ...patch } };
 }
 
-export const isAlert = (o: Overlay) => o.builtin === 'alerts' || o.builtin === 'spotlight' || !!o.code?.alerts;
+export { isAlert, makeActive } from './selection';
 export const isMoomus = (o: Overlay) => !!o.builtin && !o.code;
 
 /** The alert the link shows, picked the way the server picks it. */
@@ -104,7 +105,6 @@ export function onStream(list: Overlay[]) {
   return alerts.find((o) => o.active) ?? alerts.find((o) => o.id === 'alerts') ?? alerts[0];
 }
 
-export const makeActive = (list: Overlay[], id: string) => list.map((o) => ({ ...o, active: o.id === id && isAlert(o) }));
 
 /** moomu's own alert: always kept, always first, never deleted. */
 export function pinnedAlert(list: Overlay[]) {

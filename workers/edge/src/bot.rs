@@ -14,7 +14,7 @@
 //! `MOOMU_BOT_LOGIN`.
 
 use moomu_core::bot::{self, BotSettings, ReplyContext, Skip, UserLevel};
-use moomu_core::StoredEvent;
+use moomu_core::{Platform, StoredEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use worker::*;
@@ -55,6 +55,8 @@ pub struct BotView {
     pub live: bool,
     /// Every built-in command, for the dashboard's list.
     pub builtins: &'static [moomu_core::builtins::Builtin],
+    pub active_chats: Vec<Platform>,
+    pub command_platforms: std::collections::BTreeMap<&'static str, &'static [Platform]>,
     /// Whether Moomu has the permissions some built-in commands need:
     /// `commands` and `moderation`, each `ok`, `missing` or `expired`.
     pub permissions: serde_json::Value,
@@ -72,6 +74,8 @@ pub struct BotView {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TryRequest {
+    #[serde(default)]
+    pub platform: Option<Platform>,
     pub message: String,
     pub level: UserLevel,
     /// Unsaved settings from the editor. The stored ones when left out.
@@ -286,6 +290,11 @@ impl ChannelDo {
             timer_platforms,
             live,
             builtins: moomu_core::builtins::BUILTINS,
+            active_chats: self.active_chats()?,
+            command_platforms: moomu_core::builtins::BUILTINS
+                .iter()
+                .map(|b| (b.name, moomu_core::builtins::platforms(b.name)))
+                .collect(),
             permissions: self.builtin_permissions().await?,
             ask: self.ask_view()?,
             chatbot: self.chatbot_settings()?,
@@ -300,6 +309,23 @@ impl ChannelDo {
         Ok(self
             .live_session()?
             .map(|s| Date::now().as_millis() as i64 - s.started_at))
+    }
+
+    pub(crate) fn platform_uptime(&self, platform: Platform) -> Result<Option<i64>> {
+        Ok(self
+            .live_session()?
+            .and_then(|s| s.live.into_iter().find(|(p, _)| *p == platform))
+            .map(|(_, at)| (Date::now().as_millis() as i64 - at).max(0)))
+    }
+
+    pub(crate) fn active_chats(&self) -> Result<Vec<Platform>> {
+        let mut active = Vec::new();
+        for p in [Platform::Kick, Platform::Twitch, Platform::Youtube] {
+            if self.platform_on(p)? && self.linked(p)?.is_some_and(|a| !a.needs_relink) {
+                active.push(p);
+            }
+        }
+        Ok(active)
     }
 
     pub(crate) fn last_used(&self, key: &str) -> Result<Option<i64>> {
@@ -328,6 +354,13 @@ impl ChannelDo {
         &self,
         t: TryRequest,
     ) -> Result<std::result::Result<TryResult, String>> {
+        let platform = t.platform.unwrap_or_else(|| self.home_chat());
+        if !Platform::SWITCHABLE.contains(&platform) {
+            return Ok(Err("Choose a chat platform.".into()));
+        }
+        let channel = self
+            .command_channel(platform)?
+            .unwrap_or_else(|| short(t.channel.as_deref(), "This channel"));
         let stored = self.bot_settings()?;
         let settings = match t.settings {
             Some(s) => match s.validated(&stored) {
@@ -347,10 +380,6 @@ impl ChannelDo {
         let Some(i) = settings.find(&trigger) else {
             let mut settings = settings;
             let now = Date::now().as_millis() as i64;
-            let channel = match self.config("channel_name")? {
-                Some(n) => n,
-                None => short(t.channel.as_deref(), "This channel"),
-            };
             let ask = crate::community::Ask {
                 level: t.level,
                 channel: &channel,
@@ -358,13 +387,14 @@ impl ChannelDo {
                 dry: true,
             };
             let user = short(t.user.as_deref(), "Maple");
+            let who = Chatter {
+                platform,
+                actor: None,
+                name: &user,
+                earlier: None,
+                parent: None,
+            };
             if settings.counter(&trigger).is_none() {
-                let who = Chatter {
-                    actor: None,
-                    name: &user,
-                    earlier: None,
-                    parent: None,
-                };
                 match self
                     .builtin_reply(&mut settings, &trigger, &args, &ask, &who)
                     .await?
@@ -396,7 +426,7 @@ impl ChannelDo {
                     Some(r) => Some(r),
                     None => match self.store_reply(&trigger, &args, &ask, None, &user)? {
                         Some(r) => Some(r),
-                        None => self.game_reply(&trigger, &args, &ask, None, &user).await?,
+                        None => self.game_reply(&trigger, &args, &ask, &who).await?,
                     },
                 },
             };
@@ -428,12 +458,9 @@ impl ChannelDo {
             &ReplyContext {
                 user: &short(t.user.as_deref(), "Maple"),
                 args: &args,
-                channel: &match self.config("channel_name")? {
-                    Some(n) => n,
-                    None => short(t.channel.as_deref(), "This channel"),
-                },
+                channel: &channel,
                 count: c.count + 1,
-                uptime_ms: self.uptime_ms()?,
+                uptime_ms: self.platform_uptime(platform)?,
                 commands: &settings.commands,
                 random: js_sys::Math::random(),
             },
@@ -445,17 +472,34 @@ impl ChannelDo {
         }))
     }
 
-    /// The streamer's display name, from the newest event Twitch sent about
-    /// the channel.
+    pub(crate) fn home_chat(&self) -> Platform {
+        self.key()
+            .as_deref()
+            .and_then(crate::platforms::home_platform)
+            .unwrap_or_default()
+    }
+
+    fn command_channel(&self, p: Platform) -> Result<Option<String>> {
+        if p == Platform::Twitch && self.home_chat() == p {
+            if let Some(name) = self.config("channel_name")? {
+                return Ok(Some(name));
+            }
+        }
+        Ok(self
+            .linked(p)?
+            .map(|a| if a.name.is_empty() { a.login } else { a.name })
+            .filter(|name| !name.is_empty()))
+    }
+
     pub(crate) fn channel_name(&self) -> Result<String> {
         Ok(self
-            .config("channel_name")?
+            .command_channel(self.home_chat())?
             .unwrap_or_else(|| "This channel".into()))
     }
 
-    /// Keep the streamer's display name and login current from Twitch's payloads.
+    /// Secondary links must never overwrite the channel's public identity.
     pub(crate) fn remember_channel_name(&self, e: &moomu_core::Event) -> Result<()> {
-        if e.platform != moomu_core::Platform::Twitch {
+        if e.platform != Platform::Twitch || self.home_chat() != e.platform {
             return Ok(());
         }
         for (field, key) in [("name", "channel_name"), ("login", "channel_login")] {
@@ -548,10 +592,26 @@ impl ChannelDo {
                 .answer_addressed(&settings, e, text, level, &broadcaster, &from, now)
                 .await;
         };
-        let parent = moomu_core::translate::parent(&e.raw);
+        let parent = match e.platform {
+            Platform::Twitch => moomu_core::translate::parent(&e.raw),
+            Platform::Kick => e
+                .chat
+                .as_ref()
+                .and_then(|c| c.reply_to.as_ref())
+                .filter(|r| !r.text.trim().is_empty())
+                .map(|r| moomu_core::translate::Parent {
+                    body: r.text.clone(),
+                    name: r.user_name.clone(),
+                    login: r.user_name.clone(),
+                    id: (!r.message_id.is_empty()).then(|| r.message_id.clone()),
+                }),
+            _ => None,
+        };
         let Some(i) = settings.find(&trigger) else {
             // Not a command: maybe a counter, a quote or points.
-            let channel = self.channel_name()?;
+            let channel = self
+                .command_channel(e.platform)?
+                .unwrap_or_else(|| "This channel".into());
             let ask = crate::community::Ask {
                 level,
                 channel: &channel,
@@ -563,13 +623,14 @@ impl ChannelDo {
                     self.say(&broadcaster, &from, &r, now).await?;
                 }
             }
+            let who = Chatter {
+                platform: e.platform,
+                actor: Some(actor),
+                name: &actor.display_name,
+                earlier: None,
+                parent: parent.as_ref(),
+            };
             if settings.counter(&trigger).is_none() {
-                let who = Chatter {
-                    actor: Some(actor),
-                    name: &actor.display_name,
-                    earlier: None,
-                    parent: parent.as_ref(),
-                };
                 // A translation goes under the message it translates.
                 let thread = match parent.as_ref().and_then(|p| p.id.as_deref()) {
                     Some(id) if self.is_translate(&settings, &trigger)? => Some(id.to_string()),
@@ -601,10 +662,7 @@ impl ChannelDo {
                         &actor.display_name,
                     )? {
                         Some(r) => Some(r),
-                        None => {
-                            self.game_reply(&trigger, &args, &ask, Some(actor), &actor.display_name)
-                                .await?
-                        }
+                        None => self.game_reply(&trigger, &args, &ask, &who).await?,
                     },
                 },
             };
@@ -614,7 +672,7 @@ impl ChannelDo {
             return Ok(());
         };
         let name = settings.commands[i].name.clone();
-        let any_key = format!("c:{name}");
+        let any_key = format!("c:{}:{name}", e.platform.as_str());
         let user_key = format!("u:{name}:{}", actor.id);
         if bot::allowed(
             &settings.commands[i],
@@ -637,9 +695,11 @@ impl ChannelDo {
             &ReplyContext {
                 user: &actor.display_name,
                 args: &args,
-                channel: &self.channel_name()?,
+                channel: &self
+                    .command_channel(e.platform)?
+                    .unwrap_or_else(|| "This channel".into()),
                 count: c.count,
-                uptime_ms: self.uptime_ms()?,
+                uptime_ms: self.platform_uptime(e.platform)?,
                 commands: &settings.commands,
                 random: js_sys::Math::random(),
             },
@@ -684,7 +744,9 @@ impl ChannelDo {
         else {
             return Ok(());
         };
-        let channel = self.channel_name()?;
+        let channel = self
+            .command_channel(e.platform)?
+            .unwrap_or_else(|| "This channel".into());
         let ask = crate::community::Ask {
             level,
             channel: &channel,
@@ -692,6 +754,7 @@ impl ChannelDo {
             dry: false,
         };
         let who = Chatter {
+            platform: e.platform,
             actor: Some(actor),
             name: &actor.display_name,
             earlier: a.earlier.as_deref(),

@@ -3,10 +3,7 @@
 //! overlays need from the site (their fonts, the bot's pictures) live in
 //! `static/` beside this file.
 //!
-//! Why not Workers static assets: deploys from Claude's cloud sessions go
-//! through a proxy that replaces the API token on every Cloudflare request,
-//! including the asset upload, which needs its own short lived token. Embedding
-//! sidesteps that, and the site is small.
+//! HTML, code and page chunks deploy together so they reference the same build.
 //!
 //! When `site/dist` has not been built (for example `cargo clippy` alone), each
 //! file is replaced by a short note so the Worker still compiles.
@@ -17,7 +14,6 @@ use std::{env, fs, path::Path};
 /// Files the Worker serves from the site build (see site/vite.config.ts).
 const FILES: &[&str] = &[
     "index.html",
-    "assets/app.js",
     "assets/dusk.webp",
     "assets/broadcast.webp",
     "assets/tour-overview.webp",
@@ -54,7 +50,7 @@ const STATIC: &[&str] = &[
 
 /// Files that `index.html` links with a version, so browsers can keep them
 /// for a year and still fetch a new build at once.
-const VERSIONED: &[&str] = &["/assets/app.js", "/assets/index.css"];
+const VERSIONED: &[&str] = &["/assets/index.css"];
 
 /// Every file in a served folder must be listed, or its address would fall
 /// through to the channel pages (as `/moomubot.png` once did).
@@ -96,10 +92,42 @@ fn main() {
         assert!(!FILES.contains(f), "{f} is listed twice in build.rs");
     }
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("web");
-    copy(&here.join("../../site/dist"), FILES, &out);
+    let dist = here.join("../../site/dist");
+    copy(&dist, FILES, &out);
     copy(&fixed, STATIC, &out);
 
-    // Point index.html at versioned files: `/assets/app.js?v=<hash>`.
+    // Only compiled modules in this build are addressable. No filesystem
+    // lookup or fallback to HTML for a missing module at runtime.
+    let dir = dist.join("assets/chunks");
+    let mut chunks = String::new();
+    if dir.exists() {
+        let mut names = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        names.sort();
+        for name in names {
+            assert!(
+                name.ends_with(".js")
+                    && name
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+            );
+            let file = format!("assets/chunks/{name}");
+            copy(&dist, &[&file], &out);
+            chunks.push_str(&format!(
+                "\"/{file}\" => Some(web_file!(\"{file}\").as_slice()),\n"
+            ));
+        }
+    }
+    let chunks = if chunks.is_empty() {
+        "{ let _ = path; None }".to_string()
+    } else {
+        format!("match path {{\n{chunks}_ => None }}")
+    };
+    fs::write(out.join("chunks.rs"), chunks).unwrap();
+
+    // Point index.html at versioned CSS. Vite versions the modules.
     let index_path = out.join("index.html");
     let mut index = fs::read_to_string(&index_path).unwrap();
     for f in VERSIONED {
