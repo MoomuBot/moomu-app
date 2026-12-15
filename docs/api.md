@@ -19,7 +19,7 @@ The flow follows OAuth's device authorization grant (RFC 8628).
    }
    ```
 
-2. **Show the code.** Show `user_code` and open `verification_uri_complete` in the browser. The streamer signs in with Twitch if needed and presses Allow.
+2. **Show the code.** Show `user_code` and open `verification_uri_complete` in the browser. The creator signs in with Moomu, checks the account, app name and code, then chooses Allow access or Deny. A browser can include the displayed `accountId` with its decision. A changed account gets 409 and leaves the code available.
 
 3. **Poll.** Every `interval` seconds, `POST /v1/device/token` with `{"deviceCode": "..."}`. Until the streamer answers, the reply is a 400 with `{"error": "authorization_pending"}`. Other errors: `slow_down` (wait longer between polls), `access_denied` (the streamer pressed Deny), `expired_token` (the code expired, or the token was already handed out: start again). On success:
 
@@ -33,11 +33,15 @@ The flow follows OAuth's device authorization grant (RFC 8628).
 
 Send `Authorization: Bearer moomu_...` on every request. API tokens do not expire on their own; the streamer can remove an app in Settings, after which calls get 401 and the app should sign in again.
 
+Chat and Control include `X-Moomu-Client` (the name used in the approval), `X-Moomu-Version` and `X-Moomu-OS` (`windows`, `macos` or `linux`) on authenticated requests. These are labels for the user. They grant no access. When Chat uses Control’s saved sign-in, the two apps share one session.
+
+Open `/app/settings?section=apps` to manage installations. Append `channel` with the URL-encoded channel key to dashboard links, for example `/app/checks?channel=kick%3A123`. A link for an inaccessible channel prompts the user to choose another account. `GET /v1/desktop/chat` and `GET /v1/desktop/control` return the latest release version for installer links.
+
 An API token can't read or change how the streamer signs in: `/v1/account/sign-in/*` (see [site.md](site.md#signing-in)) takes only the browser session.
 
 | Call | What it does |
 | --- | --- |
-| `GET /v1/me` | The account, its linked identities and channels, each channel with `key`, `role` (`owner`, `editor`, `moderator` or `viewer`), `name`, `login` and `avatar`. The account's own channel comes first, followed by the channels it helps run. See [Team](site.md#team) for role limits. A refused call gets 403 with the reason. |
+| `GET /v1/me` | The account, its linked identities and channels, each channel with `key`, `role` (`owner`, `editor`, `moderator` or `viewer`), `name`, `login` and `avatar`. A channel may also have a public `profile` with a Moomu name, handle and revision. Select an owned channel by role and keep its stable key when the name changes. See [Team](site.md#team) for role limits. A refused call gets 403 with the reason. |
 | `GET /v1/channels/{key}/team` | Owner only. Returns the owner's shareable `teamId`, the team size limit `max` and `team`. Each member has `id`, `platform`, `login`, `name`, `avatar`, `role`, `addedAt` and `joined`. Treat the member ID as opaque and URL-encode it in paths. |
 | `POST /v1/channels/{key}/team/preview` | Owner only. Send `{"teamId":"team-…"}` to view the account's platform and public profile before granting access. |
 | `POST /v1/channels/{key}/team` | Owner only. Send `{"teamId":"team-…","role":"editor"}` to add a verified account. Unknown IDs return 404. Existing membership or a full team returns 409. Legacy clients can still invite a Twitch username using `login` in place of `teamId`. |
@@ -53,6 +57,8 @@ An API token can't read or change how the streamer signs in: `/v1/account/sign-i
 | `POST /v1/channels/{key}/test-event` | `{"kind": "follow", "name": "Maple", "amount": 5, "message": "..."}`. The reply says whether it went into the alert queue (`alert`). |
 | `GET` / `POST /v1/channels/{key}/alert-settings` | Per kind alert settings. |
 | `GET` / `POST /v1/channels/{key}/widget-settings` | The goal. |
+| `GET /v1/channels/{key}/commands` | The public command list for the selected channel, resolved by key. A disabled bot returns 404. |
+| `POST /v1/channels/{key}/songs/changes`, `.../songs/enabled` | Editors and owners can change a subset of the request rules. The second route takes only `{"enabled":true}` or `{"enabled":false}`. Both preserve unrelated settings and return the full song view. |
 | `GET` / `POST /v1/channels/{key}/bot` | Bot settings and commands. Each linked chat has its own `timerPlatforms` entry with `platform`, `canSend` and `timers`. Each timer reports `nextAt` or a `waiting` reason, including `chat` with `linesNeeded` and `quiet` after five minutes of silence. A positive minimum counts viewer messages in that chat since its last post. Zero means time only. |
 | `POST /v1/channels/{key}/bot/try` | `{"message": "!lurk", "level": "everyone"}`. What the bot would answer, without sending. |
 | `POST /v1/channels/{key}/bot/timers/{id}/send?platform=kick` | Post now and restart the wait in the selected chat only. Use `kick`, `youtube` or `twitch` (the default for older clients). Returns 404 for an unknown timer, 409 when disabled or unavailable, and 502 if the platform declines the post. |
@@ -85,6 +91,10 @@ An API token can't read or change how the streamer signs in: `/v1/account/sign-i
 | `POST /v1/channels/{key}/platforms/youtube/info` | The owner only. `{ "title", "category" }` (either): an app changed the YouTube title or category, which YouTube sends no event for, so it shows in the activity feed. 204. |
 | `GET /v1/channels/{key}/ws` | The live socket. Send `{"type":"hello","role":"feed","lastSeq":N}` first; see `crates/moomu-core/src/protocol.rs`. |
 
+A feed sends `{"type":"profile"}` when the public identity changes, `{"type":"settings","section":"commands"}` for command changes and `platforms` when a link or its availability changes. Refresh the matching resource. A `songs` frame carries the full current queue and rules. On reconnect refresh the latest state, since these updates are outside event history.
+
+A close with code 4003 and reason `app revoked` ends access for that installation, including any shared sign-in. For `access changed`, recheck membership with `/v1/me` before opening the feed again.
+
 An app cannot approve other apps or list or remove them; those need the streamer in the browser.
 
 ## Twitch, Kick and YouTube tokens for the owner's apps
@@ -103,7 +113,7 @@ Kick's and YouTube's replies also have `login`, `name`, `avatar` and `scopes`. K
 
 A 409 says what the streamer has to do once, in `error`, `message` and `url` (a page to open in the browser):
 
-- `needs_permission`: Twitch has not allowed the apps yet, or stopped. `url` is `/app/reconnect?for=apps`, which asks Twitch for the `apps` permission and comes back. Approving the first app on `/device` already goes there.
+- `needs_permission`: Twitch has not allowed the apps yet, or stopped. `url` is `/app/reconnect?for=apps`, which asks Twitch for the `apps` permission and comes back. The approval page offers this step separately for an enabled Twitch connection. Append `&channel=` and the encoded key to scope the request.
 - `not_linked` / `needs_relink`: Kick or YouTube is not linked on the Platforms page, or stopped accepting Moomu's sign-in. `url` is that page with `?connect=kick` or `?connect=youtube`, which points the streamer at the right row.
 - `platform_off`: the streamer switched the platform off on the Platforms page. Leave it alone until a `platforms` frame says it is back.
 
@@ -145,6 +155,8 @@ A channel keeps the key of the account it was created with. Link other platforms
 - Title and category updates: Twitch's `channel.update`, Kick's `kick.livestream.metadata.updated` and `youtube.channel.update` (noted by Moomu when it or an app changes YouTube) carry `raw.moomuInfo`: `changed` (any of `title`, `category`, `language`, `labels`; empty when Moomu had nothing to compare with), `title`, `category`, `platforms` (every platform the same change reached, Twitch first) and, when platforms name the category differently, `categories` (`platform`, `name`). The same change made on several platforms within three minutes is one event: when another platform's update joins it, Moomu rewrites the stored event and sends feeds an `updated` frame (the whole event, same `seq`) to replace it.
 
 `GET /v1/public/{login}/profile` lists linked accounts under `platforms` (`platform`, `label`, `login`, `name`, `url`, `live`).
+
+The `connections` list from `/checks` includes `id` and `linkedAt` so apps can detect a different account or a replacement link after reconnecting.
 
 Each entry's `capabilities` and the Platforms page describe the features each platform supports. Kick has chat, replies, follows, subs, Kicks, reward redemptions, moderation and live status, but no raids. YouTube has live chat, replies, memberships, Super Chats, Jewels gifts, moderation and live status while live, but no follows, raids or rewards. Chat and the bot share the same reader. Private and unlisted chats stay in the owner's apps. TikTok can no longer be linked because its API offers apps no LIVE access.
 

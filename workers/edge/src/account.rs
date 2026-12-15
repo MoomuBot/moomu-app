@@ -14,7 +14,7 @@
 //! query across accounts; until then a Durable Object per account needs no
 //! extra service.
 
-use moomu_core::apps::AppToken;
+use moomu_core::apps::{AppBuild, AppToken};
 use moomu_core::team::Role;
 use serde::{Deserialize, Serialize};
 use worker::*;
@@ -267,6 +267,21 @@ pub struct TokenCreate {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct TokenCheck {
+    pub hash: String,
+    #[serde(default)]
+    pub build: Option<AppBuild>,
+}
+
+/// No credential is retained by a channel. The optional id is the public
+/// identifier in the owner's connected-app list, scoped to its account.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct SocketOwner {
+    pub account_id: String,
+    pub app_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct TokenDelete {
     pub id: String,
 }
@@ -346,6 +361,8 @@ struct TokenRow {
     name: String,
     created_at: f64,
     last_used_at: Option<f64>,
+    version: Option<String>,
+    os: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -379,6 +396,9 @@ impl DurableObject for AccountDo {
     fn new(state: State, env: Env) -> Self {
         let sql = state.storage().sql();
         apply_schema(&sql, ACCOUNT_SCHEMA);
+        // Existing and new accounts use the same additive migrations.
+        let _ = sql.exec("ALTER TABLE api_tokens ADD COLUMN version TEXT", None);
+        let _ = sql.exec("ALTER TABLE api_tokens ADD COLUMN os TEXT", None);
         apply_schema(&sql, crate::login_store::ACCOUNT_SCHEMA);
         apply_schema(&sql, crate::market_gallery::ACCOUNT_SCHEMA);
         Self { sql, state, env }
@@ -438,7 +458,7 @@ impl DurableObject for AccountDo {
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/tokens/check") => {
-                let s: SessionRequest = req.json().await?;
+                let s: TokenCheck = req.json().await?;
                 let now = now_ms();
                 let found = self
                     .sql
@@ -447,8 +467,23 @@ impl DurableObject for AccountDo {
                         vec![s.hash.clone().into()],
                     )?
                     .to_array::<TextRow>()?;
-                if found.is_empty() {
+                let Some(id) = found.first() else {
                     return Response::error("No token", 401);
+                };
+                if let Some(build) = s.build {
+                    // Chat can borrow Control's sign-in. Report the version
+                    // of the app this token was issued to, even in that case.
+                    self.sql.exec(
+                        "UPDATE api_tokens SET version = ?1, os = ?2
+                         WHERE id = ?3 AND name = ?4 COLLATE NOCASE
+                           AND (version IS NOT ?1 OR os IS NOT ?2)",
+                        vec![
+                            build.version.into(),
+                            build.os.into(),
+                            id.value.as_str().into(),
+                            build.client.into(),
+                        ],
+                    )?;
                 }
                 // Note when it was last used, at most once a minute.
                 self.sql.exec(
@@ -456,13 +491,35 @@ impl DurableObject for AccountDo {
                      WHERE hash = ? AND COALESCE(last_used_at, 0) < ?",
                     vec![now.into(), s.hash.into(), (now - 60_000).into()],
                 )?;
-                Response::from_json(&self.me()?)
+                Response::from_json(&(&id.value, self.me()?))
+            }
+            // Recheck only at socket registration, to close the interval
+            // between the Worker's initial authorization and the upgrade.
+            (Method::Post, "/socket/check") => {
+                let (channel, app_id): (String, Option<String>) = req.json().await?;
+                if let Some(id) = app_id {
+                    if self
+                        .sql
+                        .exec(
+                            "SELECT id AS value FROM api_tokens WHERE id = ?",
+                            vec![id.into()],
+                        )?
+                        .to_array::<TextRow>()?
+                        .is_empty()
+                    {
+                        return Response::error("App revoked", 401);
+                    }
+                }
+                if self.me()?.role(&channel).is_none() {
+                    return Response::error("Access changed", 403);
+                }
+                Response::empty().map(|r| r.with_status(204))
             }
             (Method::Get, "/tokens") => {
                 let rows = self
                     .sql
                     .exec(
-                        "SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC",
+                        "SELECT id, name, created_at, last_used_at, version, os FROM api_tokens ORDER BY created_at DESC",
                         None,
                     )?
                     .to_array::<TokenRow>()?;
@@ -473,14 +530,27 @@ impl DurableObject for AccountDo {
                         name: r.name,
                         created_at: r.created_at as i64,
                         last_used_at: r.last_used_at.map(|v| v as i64),
+                        version: r.version,
+                        os: r.os,
                     })
                     .collect();
                 Response::from_json(&list)
             }
             (Method::Post, "/tokens/delete") => {
                 let t: TokenDelete = req.json().await?;
-                self.sql
-                    .exec("DELETE FROM api_tokens WHERE id = ?", vec![t.id.into()])?;
+                self.sql.exec(
+                    "DELETE FROM api_tokens WHERE id = ?",
+                    vec![t.id.as_str().into()],
+                )?;
+                // Read the current channel set in the same turn as deletion.
+                // No new upgrade can authenticate from this point onwards.
+                let me = self.me()?;
+                self.disconnect(
+                    &me.account_id,
+                    Some(t.id),
+                    me.channels.into_iter().map(|c| c.key).collect(),
+                )
+                .await?;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/grant") => {
@@ -552,6 +622,7 @@ impl DurableObject for AccountDo {
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/erase") => {
+                let previous = self.me()?;
                 // Hand back the sealed Twitch tokens so the Worker can revoke
                 // them, then forget everything.
                 let tokens: Vec<String> = self
@@ -581,6 +652,12 @@ impl DurableObject for AccountDo {
                 {
                     self.sql.exec(&format!("DELETE FROM {table}"), None)?;
                 }
+                // The credentials are already gone. A shared channel being
+                // unreachable must not strand the owner's channel data or
+                // prevent the Worker from revoking the provider grants.
+                if self.disconnect_changed(previous).await.is_err() {
+                    console_error!("Could not close all shared feeds during account deletion");
+                }
                 Response::from_json(&Erased {
                     sealed_tokens: tokens,
                 })
@@ -609,24 +686,30 @@ impl DurableObject for AccountDo {
             }
             (Method::Post, "/memberships/put") => {
                 let m: Membership = req.json().await?;
+                let previous = self.me()?;
                 self.put_membership(&m)?;
+                self.disconnect_changed(previous).await?;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/memberships/remove") => {
                 let c: ChannelOnly = req.json().await?;
+                let previous = self.me()?;
                 self.sql.exec(
                     "DELETE FROM memberships WHERE channel = ?",
                     vec![c.channel.into()],
                 )?;
+                self.disconnect_changed(previous).await?;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/memberships/sync") => {
                 // At sign in: the directory's list is the truth.
                 let list: Vec<Membership> = req.json().await?;
+                let previous = self.me()?;
                 self.sql.exec("DELETE FROM memberships", None)?;
                 for m in &list {
                     self.put_membership(m)?;
                 }
+                self.disconnect_changed(previous).await?;
                 Response::empty().map(|r| r.with_status(204))
             }
             (Method::Post, "/sessions/delete") => {
@@ -641,6 +724,46 @@ impl DurableObject for AccountDo {
 }
 
 impl AccountDo {
+    async fn disconnect_changed(&self, previous: Me) -> Result<()> {
+        // Editing a teammate's name or signing in again with the same role
+        // should leave a running feed alone. Owner deletion closes all
+        // sockets separately when the owned channel is wiped.
+        let current = self.me()?;
+        let changed = previous
+            .channels
+            .into_iter()
+            .filter(|c| c.role != "owner" && current.role(&c.key) != Role::parse(&c.role))
+            .map(|c| c.key)
+            .collect();
+        self.disconnect(&previous.account_id, None, changed).await
+    }
+
+    async fn disconnect(
+        &self,
+        id: &str,
+        app_id: Option<String>,
+        channels: Vec<String>,
+    ) -> Result<()> {
+        use futures_util::StreamExt;
+        let owner = SocketOwner {
+            account_id: id.into(),
+            app_id,
+        };
+        let responses = futures_util::stream::iter(channels.iter())
+            .map(|channel| crate::channel_post(&self.env, channel, "revoke-sockets", &owner))
+            .buffer_unordered(4)
+            .collect::<Vec<_>>()
+            .await;
+        for response in responses {
+            if response?.status_code() >= 300 {
+                return Err(Error::RustError(
+                    "Could not close the live connection".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn put_membership(&self, m: &Membership) -> Result<()> {
         // Never over an owned channel, and never as owner.
         if Role::parse(&m.role).is_none_or(|r| r == Role::Owner) {

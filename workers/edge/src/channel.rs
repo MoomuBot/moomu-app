@@ -29,7 +29,7 @@ use moomu_core::widgets::{
     GoalKind, GoalView, WidgetData, WidgetSettings, CHAT_LIMIT, LATEST_KINDS, LIST_KINDS,
     RECENT_LIMIT,
 };
-use moomu_core::{Event, StoredEvent};
+use moomu_core::{Event, Platform, StoredEvent};
 use serde::{Deserialize, Serialize};
 use worker::*;
 
@@ -298,6 +298,7 @@ pub const ACCESS_HEADER: &str = "X-Moomu-Access";
 pub const TOKEN_HEADER: &str = "X-Moomu-Token";
 /// Set by the Worker to the channel key, so the object knows whose it is.
 pub const CHANNEL_HEADER: &str = "X-Moomu-Channel";
+pub const SOCKET_OWNER_HEADER: &str = "X-Moomu-Socket-Owner";
 
 /// What a request or socket may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,6 +322,8 @@ const CLOSE_NOT_ALLOWED: u16 = 4003;
 struct SocketInfo {
     access: Access,
     role: Option<Role>,
+    #[serde(default)]
+    owner: Option<crate::account::SocketOwner>,
 }
 
 fn socket_info(ws: &WebSocket) -> Option<SocketInfo> {
@@ -518,6 +521,7 @@ impl DurableObject for ChannelDo {
         let internal = matches!(
             segs.as_slice(),
             ["ingest"]
+                | ["revoke-sockets"]
                 | ["ingest-batch"]
                 | ["public-address"]
                 | ["public"]
@@ -591,6 +595,25 @@ impl DurableObject for ChannelDo {
                 }
                 Response::from_json(&results)
             }
+            (Method::Post, ["revoke-sockets"]) => {
+                let target: crate::account::SocketOwner = req.json().await?;
+                let reason = if target.app_id.is_some() {
+                    "app revoked"
+                } else {
+                    "access changed"
+                };
+                for ws in self.state.get_websockets() {
+                    let Some(owner) = socket_info(&ws).and_then(|info| info.owner) else {
+                        continue;
+                    };
+                    if owner.account_id == target.account_id
+                        && (target.app_id.is_none() || target.app_id == owner.app_id)
+                    {
+                        let _ = ws.close(Some(CLOSE_NOT_ALLOWED), Some(reason));
+                    }
+                }
+                Response::empty().map(|r| r.with_status(204))
+            }
             (Method::Get, ["ws"]) => {
                 let is_upgrade = req
                     .headers()
@@ -599,12 +622,40 @@ impl DurableObject for ChannelDo {
                 if !is_upgrade {
                     return Response::error("Expected a websocket upgrade", 426);
                 }
+                let owner = req
+                    .headers()
+                    .get(SOCKET_OWNER_HEADER)?
+                    .map(|raw| serde_json::from_str::<crate::account::SocketOwner>(&raw))
+                    .transpose()?;
                 let pair = WebSocketPair::new()?;
                 self.state.accept_web_socket(&pair.server);
                 pair.server.serialize_attachment(SocketInfo {
                     access: access.unwrap_or(Access::Overlay),
                     role: None,
+                    owner: owner.clone(),
                 })?;
+                if let Some(owner) = owner {
+                    // Register before rechecking. If a concurrent revocation
+                    // runs next, it can already find this pending socket.
+                    let account = crate::auth::account(&self.env, &owner.account_id)?;
+                    let verification = crate::auth::post(
+                        &account,
+                        "/socket/check",
+                        &(self.key().unwrap_or_default(), owner.app_id),
+                    )
+                    .await;
+                    if !matches!(&verification, Ok(r) if r.status_code()==204) {
+                        let _ = pair
+                            .server
+                            .close(Some(CLOSE_NOT_ALLOWED), Some("access changed"));
+                        let status = match verification?.status_code() {
+                            401 => 401,
+                            403 => 403,
+                            _ => 503,
+                        };
+                        return Response::error("Could not verify channel access", status);
+                    }
+                }
                 Response::from_websocket(pair.client)
             }
             (Method::Post, ["public-address"]) => {
@@ -788,7 +839,15 @@ impl DurableObject for ChannelDo {
                 }
             }
             (Method::Get, ["permissions"]) => {
-                self.remember_site(&url)?;
+                if q.contains_key("active") {
+                    if !self.platform_on(Platform::Twitch)?
+                        || self.linked(Platform::Twitch)?.is_none()
+                    {
+                        return Response::error("Twitch is not active for this channel", 409);
+                    }
+                } else {
+                    self.remember_site(&url)?;
+                }
                 Response::from_json(&self.grant_states().await?)
             }
             (Method::Get, ["bot"]) => {
@@ -943,7 +1002,7 @@ impl DurableObject for ChannelDo {
             (Method::Get, ["public", "profile"]) => {
                 Response::from_json(&self.public_profile().await?)
             }
-            (Method::Get, ["public", "commands"]) => match self.public_commands()? {
+            (Method::Get, ["public", "commands"] | ["commands"]) => match self.public_commands()? {
                 Some(p) => Response::from_json(&p),
                 None => Response::error("This channel's bot is off", 404),
             },
@@ -1543,7 +1602,8 @@ impl DurableObject for ChannelDo {
         };
         match frame {
             ClientFrame::Hello { role, last_seq } => {
-                let access = socket_info(&ws).map_or(Access::Overlay, |i| i.access);
+                let info = socket_info(&ws);
+                let access = info.as_ref().map_or(Access::Overlay, |i| i.access);
                 if access == Access::Overlay && role == Role::Feed {
                     let _ = send(
                         &ws,
@@ -1557,6 +1617,7 @@ impl DurableObject for ChannelDo {
                 ws.serialize_attachment(SocketInfo {
                     access,
                     role: Some(role),
+                    owner: info.and_then(|i| i.owner),
                 })?;
                 // Overlay links do not get to read the log.
                 let last_seq = if access == Access::Owner {
@@ -2077,6 +2138,15 @@ impl ChannelDo {
             .next()
             .filter(|e| e.seq == seq)
             .ok_or_else(|| Error::RustError(format!("no event {seq}")))
+    }
+
+    /// A small invalidation event for dashboard and desktop clients. Changes
+    /// carry no private settings or credentials and never go to overlay sockets.
+    pub(crate) fn notify_feed(&self, frame: serde_json::Value) {
+        let text = frame.to_string();
+        for ws in self.sockets(Role::Feed) {
+            let _ = ws.send_with_str(&text);
+        }
     }
 
     pub(crate) fn sockets(&self, role: Role) -> Vec<WebSocket> {

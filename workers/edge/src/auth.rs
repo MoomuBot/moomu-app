@@ -51,6 +51,8 @@ pub struct Session {
     pub me: Me,
     /// True when the request used an API token rather than the browser cookie.
     pub via_token: bool,
+    /// Public app id returned by the account after verification, never from a request header.
+    pub app_id: Option<String>,
 }
 
 const NEXT_COOKIE: &str = "moomu_next";
@@ -82,10 +84,13 @@ pub(crate) fn safe_next(next: &str) -> Option<&str> {
         || next.starts_with("/app?")
         || next == "/device"
         || next.starts_with("/device?");
-    let ok_chars = next
+    // Desktop apps carry an exact, provider-qualified key in the query.
+    // Accept the separator in its raw and URL-encoded forms only.
+    let path = next.replace("%3A", ":").replace("%3a", ":");
+    let ok_chars = path
         .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"/?=&-_".contains(&b));
-    (ok_path && ok_chars).then_some(next)
+        .all(|b| b.is_ascii_alphanumeric() || b"/?=&-_:".contains(&b));
+    (ok_path && ok_chars && !path.split('?').next()?.contains(':')).then_some(next)
 }
 
 pub(crate) fn is_https(req: &Request) -> bool {
@@ -159,6 +164,7 @@ pub async fn session(req: &Request, env: &Env) -> Result<Option<Session>> {
         token,
         me,
         via_token: false,
+        app_id: None,
     }))
 }
 
@@ -168,23 +174,37 @@ pub async fn caller(req: &Request, env: &Env) -> Result<Option<Session>> {
     let Some(token) = moomu_core::apps::parse_api_token(&header) else {
         return session(req, env).await;
     };
+    let build = if req.method() == Method::Get && req.path().trim_end_matches('/') == "/v1/me" {
+        let header = |name| req.headers().get(name).ok().flatten().unwrap_or_default();
+        moomu_core::apps::AppBuild::parse(
+            &header("X-Moomu-Client"),
+            &header("X-Moomu-Version"),
+            &header("X-Moomu-OS"),
+        )
+    } else {
+        None
+    };
     let mut res = call(
         &account_stub(env, &token.account_id)?,
         "/tokens/check",
-        &SessionRequest {
+        &crate::account::TokenCheck {
             hash: hash_secret(&token.secret),
-            expires_at: 0,
+            build,
         },
     )
     .await?;
-    if res.status_code() != 200 {
+    if res.status_code() == 401 {
         return Ok(None);
     }
-    let me: Me = res.json().await?;
+    if res.status_code() != 200 {
+        return Err(Error::RustError("Moomu could not check app access".into()));
+    }
+    let (app_id, me): (String, Me) = res.json().await?;
     Ok(Some(Session {
         token,
         me,
         via_token: true,
+        app_id: Some(app_id),
     }))
 }
 

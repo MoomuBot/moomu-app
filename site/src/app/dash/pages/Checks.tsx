@@ -66,12 +66,12 @@ function CheckRow({icon,title,summary,detail,issue,href,action}: {
   return <li className="check-row" data-issue={issue || undefined}>
     <div className="check-name">{icon}<strong>{title}</strong></div>
     <div className="check-summary"><strong>{summary}</strong><p>{detail}</p></div>
-    {href === '/app/reconnect' ? <a href={href}>{link}</a> : <A href={href}>{link}</A>}
+    <A href={href}>{link}</A>
   </li>;
 }
 
 function Connection({ item }: { item: ConnectionCheck }) {
-  const { can } = useChannel();
+  const { channel, can } = useChannel();
   const { platform, action, state, detail, retryAt } = item;
   const renew = can.own && action === 'relink';
   const grant = renew && platform === 'twitch' && state === 'attention';
@@ -81,7 +81,7 @@ function Connection({ item }: { item: ConnectionCheck }) {
     detail={<>{!can.own && action === 'relink' ? 'Ask the owner to renew access.' : detail}
       {!!retryAt && <> Next retry window opens <time dateTime={new Date(retryAt).toISOString()}>{new Date(retryAt).toLocaleString([], { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</time>.</>}</>}
     action={renew ? 'Reconnect' : can.own ? 'Manage' : 'View'}
-    href={grant ? '/app/reconnect' : '/app/platforms?connect=' + platform}/>;
+    href={grant ? '/app/reconnect?channel=' + encodeURIComponent(channel.key) : '/app/platforms?connect=' + platform}/>;
 }
 
 function SetupStatus({ data }: { data: Checks }) {

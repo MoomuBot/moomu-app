@@ -377,14 +377,39 @@ impl ChannelDo {
                 self.schedule().await?;
                 return Response::from_json(&self.songs_view()?);
             }
-            (true, ["settings"]) => {
-                let Ok(s) = req.json::<SongSettings>().await else {
+            (true, ["settings"] | ["enabled"] | ["changes"]) => {
+                let Ok(mut body) = req.json::<Value>().await else {
+                    return Response::error("Those settings could not be read", 400);
+                };
+                if rest != ["settings"] {
+                    let Some(patch) = body.as_object() else {
+                        return Response::error("Choose a song request setting to change", 400);
+                    };
+                    if patch.is_empty()
+                        || (rest == ["enabled"]
+                            && (patch.len() != 1 || !body["enabled"].is_boolean()))
+                    {
+                        return Response::error("Choose a song request setting to change", 400);
+                    }
+                    // Read after the last await. Simultaneous edits in Control and
+                    // the browser must only affect the fields that were changed.
+                    let mut current = serde_json::to_value(self.song_settings()?)?;
+                    for (key, value) in patch {
+                        if current.get(key).is_none() {
+                            return Response::error("Unknown song request setting", 400);
+                        }
+                        current[key] = value.clone();
+                    }
+                    body = current;
+                }
+                let Ok(s) = serde_json::from_value::<SongSettings>(body) else {
                     return Response::error("Those settings could not be read", 400);
                 };
                 match s.validated() {
                     Ok(s) => self.set_json("song_settings", &s)?,
                     Err(e) => return Response::error(e.0, 400),
                 }
+                // songs_changed below broadcasts the complete merged view.
             }
             (true, ["add"]) => {
                 let Ok(b) = req.json::<AddBody>().await else {

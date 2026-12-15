@@ -960,14 +960,12 @@ impl ChannelDo {
             crate::directory_platform(&self.env, "put", Platform::Twitch, &a.id, &key).await?;
             crate::set_forward(&self.env, &a.id, &key).await?;
         }
-        let fresh = self.linked(Platform::Twitch)?.is_none();
         if changed {
             self.clear_twitch_grants()?;
         }
         self.save_link(&a)?;
-        if fresh {
-            self.platforms_changed(Platform::Twitch, true);
-        }
+        // An OAuth renewal can enable features even when the user ID stays the same.
+        self.platforms_changed(Platform::Twitch, self.platform_on(Platform::Twitch)?);
         Ok(())
     }
 
@@ -1498,6 +1496,7 @@ impl ChannelDo {
             if a.needs_relink != needs {
                 a.needs_relink = needs;
                 self.save_link(&a)?;
+                self.platforms_changed(p, !needs && self.platform_on(p)?);
                 if needs {
                     self.connection_diagnostic(
                         p,

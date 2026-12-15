@@ -52,7 +52,7 @@ export const NAV: NavPage[] = [
 const shortcuts = [
   ['Timers', '/app/commands?tab=timers'], ['Quotes', '/app/commands?tab=quotes'],
   ['Counters', '/app/commands?tab=counters'], ['AI chatbot', '/app/commands?tab=chatbot'],
-  ['Sign-in & security', '/app/settings?section=security'], ['Connected apps', '/app/settings?section=apps'],
+  ['Sign-in & security', '/app/settings?section=security'], ['Chat, Control & connected apps', '/app/settings?section=apps'],
   ['Appearance', '/app/settings?section=appearance'], ['Viewer balances', '/app/points?tab=viewers'],
   ['Redemption queue', '/app/activity?tab=rewards'], ['Moderation log', '/app/moderation?tab=log'],
 ];

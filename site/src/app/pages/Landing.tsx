@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { ArrowRight, ArrowDown, ArrowUpRight, Bell, ChartNoAxesCombined, ChevronDown, House, Menu, MessageSquare, X, ZoomIn } from 'lucide-react';
 import { Wordmark } from '../brand/logo';
+import { apps, Installer } from '../desktop';
 import { Mark } from '../brand/platforms';
 import { A } from '../router';
 import { createGlass } from './glass';
@@ -51,10 +52,6 @@ function Tour() {
   );
 }
 
-const apps = [
-  { name: 'Chat', id: 'chat', text: 'Read Kick, Twitch and YouTube together. Choose where to reply, find an emote and follow live polls without leaving chat.' },
-  { name: 'Control', id: 'control', text: 'Check viewers and uptime for each platform. Edit stream details, replay an alert or pause the queue while you’re live.' },
-];
 const imports = [
   ['streamelements', 'StreamElements', 'Choose which commands, timers, counters, points, store items, chat stats and stream history to bring over. Keep your existing overlays in OBS or Meld Studio.'],
   ['streamlabs', 'Streamlabs', 'Import commands, past tips, points and watch time from exported files. You’ll need to recreate Cloudbot timers.'],
@@ -98,8 +95,8 @@ function Desktop() {
             </button>)}
           </div>
           <p>{current.text}</p>
-          <a className="text-link" href={`https://github.com/MoomuBot/moomu-${current.id}/releases/latest`}>Get Moomu {current.name} <ArrowUpRight/></a>
-          <small>Windows, macOS and Linux · Releases on GitHub</small>
+          <Installer app={current}/>
+          <small>Windows, macOS and Linux · <A href="/device">Enter a sign-in code</A></small>
         </div>
         <div className="app-photo"><Screenshot key={current.id} name={current.name} file={current.id}/></div>
       </div>

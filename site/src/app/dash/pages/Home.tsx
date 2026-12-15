@@ -95,7 +95,7 @@ export function Home() {
             {!setup && <A href="/app/alerts"><Bell/>Alert designs<ArrowRight/></A>}
             <A href="/app/overlays"><Layers/>Overlays<ArrowRight/></A>
             {!setup && <A href="/app/commands"><MessageSquare/>Chat commands<ArrowRight/></A>}
-            <A href="/#desktop"><Radio/>Get Chat or Control<ArrowUpRight/></A>
+            <A href="/app/settings?section=apps"><Radio/>Chat &amp; Control<ArrowRight/></A>
           </section>
         </aside>
       </div>

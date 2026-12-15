@@ -240,6 +240,7 @@ impl ChannelDo {
             let check = self.connection_check(&a, enabled, at)?;
             checks.push(json!({
                 "platform": p.as_str(), "name": a.name, "login": a.login,
+                "id": a.id, "linkedAt": a.linked_at,
                 "enabled": enabled, "live": enabled && self.link_live(&a)?,
                 "state": check.state, "detail": check.detail,
                 "retryAt": check.retry_at, "action": check.action,

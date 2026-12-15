@@ -1,11 +1,11 @@
 // /app/settings: one page with its own list of sections. You: account,
 // sign-in and security, connected apps, appearance. Channel (owner only):
 // team, and importing from the bot used before.
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { ArrowRight, AtSign, CircleUserRound, Download, Image, Monitor, Moon, PanelsTopLeft, ShieldCheck, Sun, SunMoon, Users } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
-import { DeleteButton } from '@/components/motion/delete-button';
+import { Apps } from './Apps';
 import { Input } from '@/components/motion/input';
 import { call } from '@/app/api';
 import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
@@ -25,7 +25,7 @@ import { Import } from './Import';
 const SECTIONS = [
   { id: 'account', icon: CircleUserRound, label: 'Account', group: 'You', lead: '' },
   { id: 'security', icon: ShieldCheck, label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
-  { id: 'apps', icon: PanelsTopLeft, label: 'Connected apps', group: 'You', lead: 'moomu Chat, moomu Control, the Stream Deck plugin and anything else signed in as you.' },
+  { id: 'apps', icon: PanelsTopLeft, label: 'Connected apps', group: 'You', lead: 'Use your Moomu account on the desktop and manage access from any device.' },
   { id: 'appearance', icon: SunMoon, label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
   { id: 'profile', icon: AtSign, label: 'Public profile', group: 'Channel', lead: 'Choose how viewers find you across Moomu.', owner: true },
   { id: 'cover', icon: Image, label: 'Channel cover', group: 'Channel', lead: 'Choose the background for your public channel, community pages and dashboard Home.', owner: true },
@@ -160,54 +160,6 @@ function DeleteAccount() {
             <Button type="submit" className="min-h-11 bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{busy ? 'Deleting' : 'Delete everything'}</Button>
           </div>
         </form>
-      )}
-    </Section>
-  );
-}
-
-/* ------------------------------------------------------- Connected apps */
-
-interface AppToken { id: string; name: string; createdAt: number; lastUsedAt?: number | null }
-
-function ago(t: number) {
-  const s = (Date.now() - t) / 1000;
-  if (s < 3600) return 'within the hour';
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} d ago`;
-}
-
-function Apps() {
-  const showToast = useToast();
-  const [apps, setApps] = useState<AppToken[] | null>(null);
-  useEffect(() => { call<AppToken[]>('GET', '/v1/apps').then(setApps, () => setApps([])); }, []);
-  const revoke = async (a: AppToken) => {
-    try {
-      await call('POST', `/v1/apps/${encodeURIComponent(a.id)}/revoke`);
-      setApps((l) => (l ?? []).filter((x) => x.id !== a.id));
-      showToast({ title: `${a.name} is signed out`, status: 'success' });
-    } catch (x) {
-      showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
-    }
-  };
-  return (
-    <Section title="Devices and apps" lead={<>To add one, sign in from the app and enter its code at <A href="/device" className="font-semibold underline underline-offset-4">{location.host}/device</A>.</>}>
-      {apps === null ? <p className="text-sm text-muted-foreground">Loading</p> : apps.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No apps yet. Apps you connect show up here, and you can sign them out any time.</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {apps.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-mist p-4 dark:bg-muted">
-              <div className="flex min-w-0 items-center gap-4">
-                {/stream ?deck/i.test(a.name) && <Mark brand="elgato" chip className="size-11 shrink-0" />}
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{a.name}</p>
-                  <p className="text-sm text-muted-foreground">Connected {new Date(a.createdAt).toLocaleDateString()}{a.lastUsedAt ? `, last used ${ago(a.lastUsedAt)}` : ', not used yet'}</p>
-                </div>
-              </div>
-              <DeleteButton showLabel labels={{ delete: 'Sign out', confirm: `Sign out ${a.name}?` }} onDelete={() => void revoke(a)} className="min-h-11" />
-            </li>
-          ))}
-        </ul>
       )}
     </Section>
   );

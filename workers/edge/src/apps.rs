@@ -173,12 +173,23 @@ pub async fn device_lookup(req: &Request, env: &Env) -> Result<Response> {
 struct Decision {
     user_code: String,
     approve: bool,
+    #[serde(default)]
+    account_id: Option<String>,
 }
 
 pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Result<Response> {
     let Ok(d) = req.json::<Decision>().await else {
         return Response::error("Send userCode and approve", 400);
     };
+    if d.account_id
+        .as_ref()
+        .is_some_and(|a| a != &session.token.account_id)
+    {
+        return Response::error(
+            "The signed-in account changed. Reload and review the code again.",
+            409,
+        );
+    }
     let Some(code) = normalize_user_code(&d.user_code) else {
         return Response::error("That is not a Moomu code. Check it and try again.", 400);
     };
@@ -224,12 +235,15 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
         account_id: account_id.clone(),
         secret: random_hex(32)?,
     };
+    let id = random_hex(8)?;
+    let sealed = seal(&key(env)?, random_bytes()?, &api_token(&token));
+    let account = auth::account(env, &account_id)?;
     let created = auth::post(
-        &auth::account(env, &account_id)?,
+        &account,
         "/tokens",
         &TokenCreate {
             hash: hash_secret(&token.secret),
-            id: random_hex(8)?,
+            id: id.clone(),
             name: pending.app_name.clone(),
         },
     )
@@ -244,19 +258,35 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
             user_code: code,
             approve: true,
             account_id: Some(account_id),
-            sealed_token: Some(seal(&key(env)?, random_bytes()?, &api_token(&token))),
+            sealed_token: Some(sealed),
         },
     )
-    .await?;
-    if res.status_code() >= 300 {
+    .await;
+    if !matches!(&res, Ok(r) if r.status_code() < 300) {
+        // Another browser may have approved or denied the code while the
+        // account created this token. Remove only our unused credential.
+        let cleanup = auth::post(&account, "/tokens/delete", &TokenDelete { id }).await?;
+        if cleanup.status_code() >= 300 {
+            return Response::error("Could not finish the app sign in", 500);
+        }
+        res?;
         return Response::error("That code has expired or was already used.", 404);
     }
-    // Moomu Chat and Moomu Control get their Twitch token from Moomu, so
-    // approving one also asks Twitch for the apps' permission when Moomu
-    // does not have it yet: the page goes on to Twitch and back.
-    let allow = match crate::own_grant_states(env, &session).await {
-        Ok(Some(states)) if states["apps"].as_str() != Some("ok") => {
-            Some("/auth/twitch/start?scopes=apps&next=%2Fapp%3Fallowed%3D1")
+    // Approval is already complete. Only offer extra access for a linked
+    // and enabled Twitch account. Kick and YouTube work independently.
+    let allow = match crate::own_grant_states(env, &session, None).await {
+        Ok(Some(states)) if matches!(states["apps"].as_str(), Some("missing" | "expired")) => {
+            session
+                .me
+                .channels
+                .iter()
+                .find(|c| c.role == "owner")
+                .map(|c| {
+                    format!(
+                        "/app/reconnect?for=apps&channel={}",
+                        moomu_core::auth::encode(&c.key)
+                    )
+                })
         }
         _ => None,
     };
@@ -279,11 +309,14 @@ pub async fn revoke(env: &Env, session: &Session, id: &str) -> Result<Response> 
     if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Response::error("Unknown app", 404);
     }
-    auth::post(
+    let removed = auth::post(
         &auth::account(env, &session.token.account_id)?,
         "/tokens/delete",
         &TokenDelete { id: id.into() },
     )
     .await?;
+    if removed.status_code() >= 300 {
+        return Response::error("Could not finish disconnecting the app. Try again.", 503);
+    }
     Response::from_json(&json!({ "revoked": true }))
 }

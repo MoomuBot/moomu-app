@@ -115,11 +115,73 @@ pub struct AppToken {
     pub created_at: i64,
     #[serde(default)]
     pub last_used_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+}
+
+/// Self-reported desktop information for the account owner's app list.
+/// Never use this as proof of the caller's identity or capabilities.
+#[derive(Serialize, Deserialize)]
+pub struct AppBuild {
+    pub client: String,
+    pub version: String,
+    pub os: String,
+}
+
+impl AppBuild {
+    pub fn parse(client: &str, version: &str, os: &str) -> Option<Self> {
+        let client = ["Moomu Chat", "Moomu Control"]
+            .into_iter()
+            .find(|name| name.eq_ignore_ascii_case(client))?;
+        let component = |s: &str| {
+            !s.is_empty()
+                && (s == "0" || !s.starts_with('0'))
+                && s.bytes().all(|b| b.is_ascii_digit())
+                && s.parse::<u32>().is_ok()
+        };
+        if !matches!(os, "windows" | "macos" | "linux")
+            || version.len() > 32
+            || version.split('.').count() != 3
+            || !version.split('.').all(component)
+        {
+            return None;
+        }
+        Some(Self {
+            client: client.into(),
+            version: version.into(),
+            os: os.into(),
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_builds_allow_only_canonical_desktop_details() {
+        for os in ["windows", "macos", "linux"] {
+            assert!(AppBuild::parse("moomu CHAT", "0.26.1", os).is_some());
+        }
+        assert!(AppBuild::parse("Moomu Control", "12.0.23", "linux").is_some());
+        assert!(AppBuild::parse("unknown", "0.26.1", "windows").is_none());
+        assert!(AppBuild::parse("Moomu Chat", "0.26.1", "windows/example").is_none());
+        for version in [
+            "1",
+            "1.2.",
+            "1.2.3.4",
+            "1.0.b",
+            "+1.0.0",
+            "v1.0.0",
+            "01.2.3",
+            "1.0.0\n",
+            "0.0.99999999999",
+        ] {
+            assert!(AppBuild::parse("Moomu Chat", version, "windows").is_none());
+        }
+    }
 
     #[test]
     fn user_codes_are_readable_and_round_trip() {

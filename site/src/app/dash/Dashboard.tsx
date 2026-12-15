@@ -104,7 +104,7 @@ export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefin
   const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (
     <ChannelProvider me={me} updateProfile={updateProfile}>
-      <LiveProvider active={['/app', '/app/activity', '/app/alerts', '/app/redeems'].includes(path)}>
+      <LiveProvider active={path === '/app/songs' ? 'songs' : ['/app', '/app/activity', '/app/alerts', '/app/redeems'].includes(path)}>
         <OverlaysProvider active={/^\/app\/(alerts|overlays|marketplace)(\/|$)/.test(path)}>
           {editing ? (
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />

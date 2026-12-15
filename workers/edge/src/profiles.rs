@@ -383,6 +383,7 @@ impl ChannelDo {
         {
             self.set_config("public_address", &format!("@{handle}"))?;
             self.set_config("public_address_revision", &version.to_string())?;
+            self.notify_feed(json!({"type":"profile"}));
         }
         Ok(())
     }

@@ -2,6 +2,42 @@
 
 use worker::*;
 
+/// Use the same release channel as installed clients. Only a numeric release
+/// version travels to the website. The client builds URLs from fixed filenames.
+pub(crate) async fn desktop_release(req: &Request, app: &str) -> Result<Response> {
+    let key = format!(
+        "{}/v1/desktop/{app}",
+        req.url()?.origin().ascii_serialization()
+    );
+    let cache = Cache::default();
+    if let Ok(Some(hit)) = cache.get(key.as_str(), false).await {
+        return Ok(hit);
+    }
+    let url =
+        format!("https://github.com/MoomuBot/moomu-{app}/releases/latest/download/latest.json");
+    let mut remote = match Fetch::Url(Url::parse(&url)?).send().await {
+        Ok(res) if res.status_code() == 200 => res,
+        _ => return Response::error("Open GitHub to see the latest installers.", 503),
+    };
+    let manifest = remote.json::<serde_json::Value>().await.unwrap_or_default();
+    let Some(version) = manifest["version"].as_str().filter(|v| {
+        v.len() <= 32
+            && v.split('.').count() == 3
+            && v.split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|n| n.is_ascii_digit()))
+    }) else {
+        return Response::error("No installer version available.", 503);
+    };
+    let response = || -> Result<Response> {
+        let mut out = Response::from_json(&serde_json::json!({"version":version}))?;
+        out.headers_mut()
+            .set("Cache-Control", "public, max-age=120")?;
+        Ok(out)
+    };
+    let _ = cache.put(key.as_str(), response()?).await;
+    response()
+}
+
 macro_rules! web_file {
     ($path:literal) => {
         include_bytes!(concat!(env!("OUT_DIR"), "/web/", $path))

@@ -12,13 +12,14 @@ import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
+import { useLive } from '../live';
 import { Choice, FOLLOW_RULE, NumberBox, Setting, Settings, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { Loading, Page, Section } from '../page';
 
 interface SongSettings { enabled: boolean; service: 'spotify' | 'youtube' | 'soundcloud'; who: Who; maxQueue: number; maxPerUser: number; maxDurationS: number; liveOnly: boolean; voteskipVotes: number }
 interface Song { id: number; track: string; videoId: string; title: string; author: string; durationS: number; by: string; byId: string; at: number; removed?: boolean }
 interface NowPlaying { track: string; title: string; author: string; durationMs: number; positionMs: number; playing: boolean; requestId: number | null; at: number }
-interface SongsView {
+export interface SongsView {
   settings: SongSettings; now: NowPlaying | null; playing: Song | null; requests: Song[]; skipping: number; history: Song[];
   spotify: { ready: boolean; name: string | null; needsPremium: boolean; needsReconnect: boolean };
   banned: { track: string; title: string; author: string }[];
@@ -55,6 +56,9 @@ export function Songs() {
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : 'queue';
   // Requests arrive from chat, and Spotify moves on by itself.
   const v = useView<SongsView>('songs', 5000);
+  const { songs } = useLive();
+  const { set } = v;
+  useEffect(() => { if (songs) set(songs); }, [songs, set]);
   const { can } = useChannel();
   const s = v.view?.settings;
 
@@ -64,7 +68,7 @@ export function Songs() {
       lead="Viewers ask for songs with !sr in chat, and they join your Spotify queue."
       actions={s && (
         <Switch checked={s.enabled} disabled={!can.edit} label={s.enabled ? 'Taking requests' : 'Requests are off'}
-          onCheckedChange={(on) => void save(v, { ...s, enabled: on }, on ? 'Song requests are on' : 'Song requests are off')} />
+          onCheckedChange={(on) => void save(v, { enabled: on }, on ? 'Song requests are on' : 'Song requests are off')} />
       )}
     >
       <SpotifyResult />
@@ -91,8 +95,8 @@ export function Songs() {
   );
 }
 
-function save(v: V, s: SongSettings, done = 'Saved') {
-  return v.run(v.api.post<SongsView>('songs/settings', s), done);
+function save(v: V, s: Partial<SongSettings>, done = 'Saved') {
+  return v.run(v.api.post<SongsView>('songs/changes', s), done);
 }
 
 /** Spotify sends people back here with ?spotify=connected or a reason. */
@@ -140,7 +144,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="max-w-[56ch] text-base leading-7">Requests go somewhere other than Spotify on this channel, which moomu no longer plays from.</p>
-        {can.edit && <Button variant="primary" className="min-h-11" onClick={() => void save(v, { ...view.settings, service: 'spotify' }, 'Requests go to Spotify')}>Send requests to Spotify</Button>}
+        {can.edit && <Button variant="primary" className="min-h-11" onClick={() => void save(v, { service: 'spotify' }, 'Requests go to Spotify')}>Send requests to Spotify</Button>}
       </div>
     );
   }
@@ -278,7 +282,7 @@ function Rules({ view, v }: { view: SongsView; v: V }) {
   const { can } = useChannel();
   const ro = !can.edit;
   const s = view.settings;
-  const set = (p: Partial<SongSettings>) => void save(v, { ...s, ...p });
+  const set = (p: Partial<SongSettings>) => void save(v, p);
   return (
     <div className="flex flex-col gap-8">
       <Settings>

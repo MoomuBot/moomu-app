@@ -72,6 +72,8 @@ jobs:
           node tools/diagnostics.mjs
           node tools/connection-checks.mjs
           node tools/migration.mjs
+      - name: Verify desktop sign-in, sync and session revocation
+        run: node tools/desktop-sessions.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

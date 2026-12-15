@@ -45,7 +45,7 @@ export function A(props: Props) {
 }
 
 /** Paths the Worker answers itself: links to them always load in full. */
-const SERVER_PATHS = /^\/(auth|v1|overlay|overlay-frame|media|tts|kokoro|health)(\/|$)/;
+const SERVER_PATHS = /^\/(auth|v1|overlay|overlay-frame|media|tts|kokoro|health|app\/reconnect)(\/|$)/;
 
 /**
  * Makes every same-site link swap pages in place, including the links inside

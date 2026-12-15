@@ -1,115 +1,120 @@
-// /device: approve an app (moomu Control, moomu Chat, the Stream Deck plugin)
-// that showed a code. Signed out, it sends you to sign in and back here.
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Check, KeyRound } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { Loader } from '@/components/motion/loader';
-import { call } from '@/app/api';
-import { Symbol } from '@/app/brand/logo';
+import { call, type Me } from '@/app/api';
+import { A, useQuery } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { SiteFrame } from '@/app/ui/site';
+import { Avatar } from '@/app/ui/avatar';
 import type { Session } from '@/app/App';
 
-type Step = { at: 'enter' } | { at: 'checking' } | { at: 'confirm'; code: string; app: string } | { at: 'done'; app: string; approved: boolean };
-const fromUrl = () => new URLSearchParams(location.search).get('code') || '';
+interface Pending { userCode: string; appName: string }
+interface Decision { approved: boolean; allowTwitch?: string | null }
 
 export function Device({ me }: { me: Session }) {
-  const [code, setCode] = useState(fromUrl);
-  const [step, setStep] = useState<Step>({ at: 'enter' });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const code = useQuery().get('code')?.trim().toUpperCase() ?? '';
+  const back = '/device' + (code ? '?code=' + encodeURIComponent(code) : '');
+  useEffect(() => { document.title = 'Connect an app · Moomu'; }, []);
+  return <SiteFrame signedIn={!!me}>
+    <section className="mx-auto flex max-w-[29rem] flex-col gap-6 py-9 sm:py-16" aria-label="Connect an app">
+      {me === undefined ? <Loader label="Checking your sign-in"/> : me === null ?
+        <>
+          <Intro title="Connect an app" description="Sign in with the account you want to use on your desktop. You’ll review the request before anything connects."/>
+          <ButtonLink href={'/signin?next=' + encodeURIComponent(back)} size="lg" className="h-12">Sign in <ArrowRight size={16}/></ButtonLink>
+        </> : <Approval key={me.accountId + ':' + code} me={me} initial={code}/>}
+    </section>
+  </SiteFrame>;
+}
 
-  useEffect(() => { document.title = 'Connect an app · moomu'; }, []);
+function Intro({title,description}:{title:string;description:string}) {
+  return <div className="space-y-3">
+    <h1 className="break-words text-[2rem] font-semibold leading-[1.12] tracking-[-.04em]">{title}</h1>
+    <p className="text-[15px] leading-6 text-muted-foreground">{description}</p>
+  </div>;
+}
 
-  const check = async (value: string) => {
-    setError('');
-    setStep({ at: 'checking' });
-    try {
-      const r = await call<{ userCode: string; appName: string }>('GET', `/v1/device?code=${encodeURIComponent(value.trim())}`);
-      setStep({ at: 'confirm', code: r.userCode, app: r.appName });
-    } catch (x) {
-      setError((x as Error).message);
-      setStep({ at: 'enter' });
-    }
-  };
-  // A link with the code in it goes straight to the question.
-  useEffect(() => { if (me && fromUrl()) void check(fromUrl()); }, [me]);
-
-  const decide = async (approve: boolean) => {
-    if (step.at !== 'confirm') return;
+function Approval({me,initial}:{me:Me;initial:string}) {
+  const [input,setInput] = useState(initial);
+  const [pending,setPending] = useState<Pending>();
+  const [decision,setDecision] = useState<Decision>();
+  const [busy,setBusy] = useState(!!initial);
+  const [error,setError] = useState('');
+  const current = useRef(0);
+  const channel = me.channels.find(c=>c.role==='owner');
+  const identity = me.identities[0];
+  const name = channel?.profile?.name || channel?.name || identity?.displayName || identity?.login || 'Your Moomu account';
+  const account = channel?.profile ? '@' + channel.profile.handle : identity?.login;
+  const check = async (value:string) => {
+    const id = ++current.current;
     setBusy(true);
     setError('');
     try {
-      const r = await call<{ approved: boolean; allowTwitch?: string }>('POST', '/v1/device', { userCode: step.code, approve });
-      // The apps borrow the channel's Twitch sign-in, so the first app goes to Twitch once to allow that.
-      if (r.approved && r.allowTwitch?.startsWith('/auth/twitch/start')) { location.assign(r.allowTwitch); return; }
-      setStep({ at: 'done', app: step.app, approved: approve });
-    } catch (x) {
-      setError((x as Error).message);
-    } finally {
-      setBusy(false);
-    }
+      const data = await call<Pending>('GET','/v1/device?code=' + encodeURIComponent(value.trim()));
+      if (current.current===id) setPending(data);
+    } catch(e) {
+      if (current.current===id) setError((e as Error).message);
+    } finally { if (current.current===id) setBusy(false); }
   };
-  const submit = (e: FormEvent) => { e.preventDefault(); if (code.trim()) void check(code); };
-  const back = `/device${code.trim() ? `?code=${encodeURIComponent(code.trim().toUpperCase())}` : ''}`;
-
-  return (
-    <SiteFrame signedIn={!!me}>
-      <section aria-labelledby="device-title" className="mx-auto mt-8 flex max-w-md flex-col gap-6 rounded-[2rem] bg-card p-6 sm:mt-16 sm:p-8">
-        <Symbol className="w-16 text-blue dark:text-brand-ink" />
-        {me === undefined && <Loader variant="dots" label="Checking your sign-in" />}
-
-        {me === null && (
-          <>
-            <Head title="Connect an app" lead="Sign in to moomu first. Then you can approve the app that showed you a code." />
-            <ButtonLink href={`/signin?next=${encodeURIComponent(back)}`} size="lg" className="h-12 font-semibold">Sign in</ButtonLink>
-          </>
-        )}
-
-        {me && (step.at === 'enter' || step.at === 'checking') && (
-          <form onSubmit={submit} className="flex flex-col gap-6">
-            <Head title="Connect an app" lead="Type the code the app shows you." />
-            <Input label="Code" value={code} onChange={(v) => setCode(v.toUpperCase())} placeholder="BCDF-GHJK" autoComplete="off" autoCapitalize="characters"
-              spellCheck={false} maxLength={12} autoFocus error={error || undefined} classNames={{ input: 'min-h-12 font-mono text-xl tracking-[0.2em]' }} />
-            <Button type="submit" size="lg" className="h-12 font-semibold" disabled={step.at === 'checking' || !code.trim()}>{step.at === 'checking' ? 'Checking' : 'Continue'}</Button>
-          </form>
-        )}
-
-        {me && step.at === 'confirm' && (
-          <>
-            <Head title={`let ${step.app} in?`} lead={<>Code <span className="font-mono font-semibold">{step.code}</span>. Allow it only if you just started signing in to {step.app}.</>} />
-            <ul aria-label={`${step.app} will be able to`} className="flex flex-col gap-2">
-              {['See your activity, chat and alert queue', 'Pause, mute, skip, replay and test alerts', 'Read and change your alert and widget settings'].map((t) => (
-                <li key={t} className="flex items-start gap-2"><Check className="mt-1 size-4 shrink-0 text-blue dark:text-brand-ink" aria-hidden />{t}</li>
-              ))}
-            </ul>
-            <p className="text-sm text-muted-foreground">You can sign it out any time in Settings.</p>
-            {error && <Notice tone="error">{error}</Notice>}
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="lg" className="h-12" disabled={busy} onClick={() => void decide(false)}>Deny</Button>
-              <Button size="lg" className="h-12 font-semibold" disabled={busy} onClick={() => void decide(true)}>Allow</Button>
-            </div>
-          </>
-        )}
-
-        {me && step.at === 'done' && (
-          <>
-            <Head title={step.approved ? `${step.app} is in` : `${step.app} wasn’t let in`}
-              lead={step.approved ? `Head back to ${step.app}. It finishes signing in by itself in a few seconds.` : 'Nothing changed. You can close this page.'} />
-            <ButtonLink href="/app/settings?section=apps" variant="secondary" size="lg" className="h-12">Connected apps</ButtonLink>
-          </>
-        )}
-      </section>
-    </SiteFrame>
-  );
-}
-
-function Head({ title, lead }: { title: string; lead: ReactNode }) {
-  return (
-    <div>
-      <h1 id="device-title" className="text-4xl font-extrabold tracking-[-0.03em]">{title}</h1>
-      <p className="mt-2 text-base leading-7 text-muted-foreground">{lead}</p>
+  useEffect(()=>{
+    if (initial) void check(initial);
+    return () => { ++current.current; };
+  },[initial]);
+  async function decide(approve:boolean) {
+    if (!pending || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const answer = await call<Decision>('POST','/v1/device',{
+        userCode: pending.userCode, approve, accountId: me.accountId,
+      });
+      setDecision(answer);
+    } catch(e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  if (decision && pending) return <>
+    {decision.approved && <Check size={28} className="text-brand-ink"/>}
+    <Intro title={decision.approved ? 'Access approved' : 'Request denied'} description={decision.approved
+      ? 'Return to ' + pending.appName + '. It will finish connecting to ' + name + ' automatically.'
+      : 'This code can no longer be used. Start again from the app if you need a new one.'}/>
+    {decision.approved && decision.allowTwitch?.startsWith('/app/reconnect?for=apps&channel=') &&
+      <div className="space-y-3 border-y border-border py-5">
+        <h2 className="font-semibold">Use Twitch on your desktop</h2>
+        <p className="text-sm leading-6 text-muted-foreground">Your linked Twitch channel needs an extra permission for desktop access. You can continue using your other channels now.</p>
+        <ButtonLink href={decision.allowTwitch} variant="secondary">Allow Twitch access</ButtonLink>
+      </div>}
+    <A className="inline-flex min-h-11 items-center gap-2 font-medium text-brand-ink" href="/app/settings?section=apps">Manage connected apps <ArrowRight size={15}/></A>
+  </>;
+  if (!pending && busy) return <Loader label="Looking up your device code"/>;
+  if (!pending) return <>
+    <KeyRound className="text-brand-ink" size={26}/>
+    <Intro title="Enter your device code" description="Open the sign-in screen in Chat, Control or your other app. Enter the code shown there."/>
+    <form className="grid gap-5" onSubmit={e=>{ e.preventDefault(); if (input.trim() && !busy) void check(input); }}>
+      <Input label="Device code" value={input} onChange={v=>{setInput(v.toUpperCase());setError('');}} placeholder="BCDF-GHJK" autoComplete="off"
+        autoCapitalize="characters" maxLength={12} spellCheck={false} autoFocus error={error || undefined} classNames={{input:'min-h-12 font-mono text-xl tracking-[.18em]'}}/>
+      <Button type="submit" disabled={!input.trim() || busy} size="lg" className="h-12">Continue <ArrowRight size={16}/></Button>
+    </form>
+  </>;
+  return <>
+    <Intro title={'Connect ' + pending.appName + '?'} description="Only approve if you started this sign-in yourself and the code on your device matches."/>
+    <div className="text-center font-mono text-[clamp(24px,7vw,36px)] font-medium tracking-[.12em]" dir="ltr">{pending.userCode}</div>
+    <div className="flex items-center gap-3 border-y border-border py-4">
+      <Avatar src={channel?.avatar || identity?.avatar || ''} name={name} size={38}/>
+      <div className="min-w-0 flex-1"><strong className="block truncate">{name}</strong>
+        {account && <p className="truncate text-sm text-muted-foreground">{account}</p>}</div>
+      <A className="py-3 text-sm font-medium text-brand-ink" href={'/signin?again=1&next=' + encodeURIComponent('/device?code=' + pending.userCode)}>Switch account</A>
     </div>
-  );
+    <div className="space-y-2 text-sm leading-6 text-muted-foreground">
+      <h2 className="font-semibold text-foreground">What you’re allowing</h2>
+      <p>The app can read activity, operate alerts and change settings on channels you manage, within your role.</p>
+      {channel && <p>It can also use your linked streaming accounts to send chat messages, moderate and update stream details where you’ve granted access.</p>}
+      <p>You can remove access under Connected apps.</p>
+    </div>
+    {error && <Notice tone="error">{error}</Notice>}
+    <div className="grid grid-cols-2 gap-3">
+      <Button size="lg" variant="secondary" disabled={busy} onClick={()=>void decide(false)}>Deny</Button>
+      <Button size="lg" disabled={busy} onClick={()=>void decide(true)}>Allow access</Button>
+    </div>
+  </>;
 }

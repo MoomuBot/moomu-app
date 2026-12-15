@@ -119,7 +119,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
   p: PlatformView; focus: boolean; wantsEdits: boolean; check?: ConnectionCheck;
   reloadChecks: () => Promise<void>; setView: (v: PlatformView[]) => void;
 }) {
-  const { api, can } = useChannel();
+  const { api, can, channel } = useChannel();
   const showToast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const a = p.account;
@@ -188,7 +188,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
           {canAllowEdits && <Button variant={wantsEdits ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link(true)}>{busy === 'edits' ? 'Opening Kick' : 'Allow title edits'}</Button>}
           {a && !relink && !off && p.platform !== 'twitch' && <Button variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} className="min-h-11" disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{busy === 'refresh' ? 'Checking' : 'Check again'}</Button>}
           {relink && p.ready && (p.platform === 'twitch' && issue?.state === 'attention'
-            ? <ButtonLink href="/app/reconnect">Renew permission</ButtonLink>
+            ? <ButtonLink href={'/app/reconnect?channel=' + encodeURIComponent(channel.key)}>Renew permission</ButtonLink>
             : <Button variant="primary" className="min-h-11" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{busy === 'link' ? 'Opening' : 'Link again'}</Button>)}
           {a && !p.home && <Button variant="ghost" className="min-h-11" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
           {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}

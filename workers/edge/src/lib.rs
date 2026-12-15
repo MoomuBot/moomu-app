@@ -177,6 +177,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let segs: Vec<&str> = path.trim_matches('/').split('/').collect();
     match (req.method(), segs.as_slice()) {
         (Method::Get, ["health"]) => Response::ok("Moomu edge is running."),
+        (Method::Get, ["v1", "desktop", app @ ("chat" | "control")]) => {
+            web::desktop_release(&req, app).await
+        }
         // Signing in starts on the public address, so the session cookie is
         // set there. Callbacks of sign ins already under way stay where they
         // started.
@@ -222,13 +225,12 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         (Method::Post, ["v1", "account", "profile"]) => no_store(profiles::edit(req, &env).await?),
         (Method::Get, ["v1", "me"]) => match auth::caller(&req, &env).await? {
-            Some(s) if !s.via_token => {
+            Some(s) => {
                 let view = profiles::session_view(&env, &s.me)
                     .await
                     .unwrap_or_else(|_| json!(s.me));
                 no_store(Response::from_json(&view)?)
             }
-            Some(s) => no_store(Response::from_json(&s.me)?),
             None => Response::error("Not signed in", 401),
         },
         (Method::Post, ["v1", "device", "code"]) => apps::device_code(req, &env).await,
@@ -415,15 +417,24 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             if !valid_key(key) {
                 return Response::error("Unknown channel", 404);
             }
+            let mut socket_owner = None;
             let caller = if authorized(&req, &env) {
                 Caller::Admin
             } else {
                 match auth::caller(&req, &env).await? {
                     Some(s) => match s.me.role(key) {
-                        Some(role) => Caller::Member {
-                            role,
-                            via_token: s.via_token,
-                        },
+                        Some(role) => {
+                            if method == Method::Get && rest == ["ws"] {
+                                socket_owner = Some(account::SocketOwner {
+                                    account_id: s.token.account_id,
+                                    app_id: s.app_id,
+                                });
+                            }
+                            Caller::Member {
+                                role,
+                                via_token: s.via_token,
+                            }
+                        }
                         None => return Response::error("This is not your channel", 403),
                     },
                     None => Caller::Anonymous,
@@ -473,14 +484,14 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                     .map(|(_, v)| v.into_owned());
                 return match (method, rest, token) {
                     (Method::Get, ["ws"], Some(token)) => {
-                        forward(req, &env, key, rest, Some(&token)).await
+                        forward(req, &env, key, rest, Some(&token), None).await
                     }
                     _ => Response::error("Sign in to Moomu first", 401),
                 };
             }
             match (method, rest) {
                 (Method::Get, ["platforms", "youtube", "chat"]) => {
-                    let response = forward(req, &env, key, rest, None).await?;
+                    let response = forward(req, &env, key, rest, None, None).await?;
                     if response.headers().get("X-Moomu-Read")?.is_some() {
                         // Keep the short YouTube stream separate from both the
                         // HTTP snapshot and the channel's alert/timer alarm.
@@ -524,7 +535,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 }
                 (Method::Post, ["team", id, "remove"]) => team::remove(&env, key, id).await,
                 (Method::Get, ["ws"])
-                | (Method::Get, ["state"] | ["checks"] | ["diagnostics"])
+                | (Method::Get, ["state"] | ["checks"] | ["diagnostics"] | ["commands"])
                 | (Method::Get, ["events"])
                 | (Method::Get, ["history"])
                 | (Method::Get, ["summary"])
@@ -573,7 +584,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 | (Method::Get, ["discord"])
                 | (Method::Post, ["discord", _])
                 | (Method::Post, ["discord", "videos", _]) => {
-                    forward(req, &env, key, rest, None).await
+                    forward(req, &env, key, rest, None, socket_owner).await
                 }
                 _ => Response::error("Not found", 404),
             }
@@ -613,6 +624,13 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
 /// person, and only their own channel's permissions are ever asked for.
 async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
     let url = req.url()?;
+    let target = url
+        .query_pairs()
+        .find(|(key, _)| key == "channel")
+        .map(|(_, v)| v.into_owned());
+    if target.as_ref().is_some_and(|key| !valid_key(key)) {
+        return Response::error("This channel address is invalid.", 400);
+    }
     let wanted = url
         .query_pairs()
         .find(|(k, _)| k == "for")
@@ -625,14 +643,25 @@ async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
         Ok(res)
     };
     let Some(s) = auth::session(req, env).await? else {
+        if let Some(key) = target.as_deref() {
+            let mut back = format!("/app/reconnect?channel={key}");
+            if let Some(purpose) = &wanted {
+                back.push_str(&format!("&for={purpose}"));
+            }
+            return go(&format!("/signin?next={}", moomu_core::auth::encode(&back)));
+        }
         let back = match &wanted {
             Some(w) => format!("%2Fapp%2Freconnect%3Ffor%3D{w}"),
             None => "%2Fapp%2Freconnect".into(),
         };
         return go(&format!("/auth/twitch/start?next={back}"));
     };
-    let Some(states) = own_grant_states(env, &s).await? else {
-        return go("/app");
+    let suffix = target
+        .as_ref()
+        .map(|key| format!("&channel={key}"))
+        .unwrap_or_default();
+    let Some(states) = own_grant_states(env, &s, target.as_deref()).await? else {
+        return go(&format!("/app/platforms?connect=twitch{suffix}"));
     };
     let asked: Vec<&str> = moomu_core::auth::GRANTS
         .iter()
@@ -644,11 +673,12 @@ async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
         })
         .collect();
     if asked.is_empty() {
-        return go("/app?allowed=already");
+        return go(&format!("/app?allowed=already{suffix}"));
     }
     go(&format!(
-        "/auth/twitch/start?scopes={}&next=%2Fapp%3Fallowed%3D1",
-        asked.join(",")
+        "/auth/twitch/start?scopes={}&next={}",
+        asked.join(","),
+        moomu_core::auth::encode(&format!("/app?allowed=1{suffix}"))
     ))
 }
 
@@ -657,23 +687,24 @@ async fn reconnect(req: &Request, env: &Env) -> Result<Response> {
 pub(crate) async fn own_grant_states(
     env: &Env,
     s: &auth::Session,
+    target: Option<&str>,
 ) -> Result<Option<serde_json::Value>> {
     // Only Twitch has these permissions: the channel made with Twitch, or
     // the one Twitch is linked to.
     if !s.me.identities.iter().any(|i| i.platform == "twitch") {
         return Ok(None);
     }
-    let owned = || s.me.channels.iter().filter(|c| c.role == "owner");
-    let Some(own) =
-        s.me.identities
+    let mut owned =
+        s.me.channels
             .iter()
-            .filter(|i| i.platform == "twitch")
-            .map(|i| twitch::channel_key(&i.id))
-            .find(|k| s.me.role(k) == Some(Role::Owner))
-            .or_else(|| owned().next().map(|c| c.key.clone()))
-    else {
+            .filter(|c| c.role == "owner" && target.is_none_or(|k| k == c.key));
+    let Some(own) = owned.next().map(|c| c.key.clone()) else {
         return Ok(None);
     };
+    // An ambiguous account-level request should never pick somebody's channel.
+    if owned.next().is_some() {
+        return Ok(None);
+    }
     let headers = Headers::new();
     headers.set(ACCESS_HEADER, "owner")?;
     headers.set(CHANNEL_HEADER, &own)?;
@@ -681,15 +712,14 @@ pub(crate) async fn own_grant_states(
     init.with_method(Method::Get).with_headers(headers);
     let mut res = stub(env, &own)?
         .fetch_with_request(Request::new_with_init(
-            "https://channel/permissions",
+            "https://channel/permissions?active=1",
             &init,
         )?)
         .await?;
-    Ok(Some(if res.status_code() == 200 {
-        res.json().await?
-    } else {
-        json!({})
-    }))
+    if res.status_code() != 200 {
+        return Ok(None);
+    }
+    Ok(Some(res.json().await?))
 }
 
 fn no_store(res: Response) -> Result<Response> {
@@ -749,6 +779,7 @@ async fn forward(
     key: &str,
     rest: &[&str],
     overlay_token: Option<&str>,
+    socket_owner: Option<account::SocketOwner>,
 ) -> Result<Response> {
     let mut url = req.url()?;
     url.set_path(&format!("/{}", rest.join("/")));
@@ -756,6 +787,19 @@ async fn forward(
     let headers = req.headers().clone();
     headers.delete(ACCESS_HEADER)?;
     headers.delete(TOKEN_HEADER)?;
+    // The owner attachment is minted by the Worker after verification.
+    // Nothing supplied in the upgrade request can nominate a different app.
+    headers.delete(channel::SOCKET_OWNER_HEADER)?;
+    if rest == ["ws"] {
+        headers.delete("Cookie")?;
+        headers.delete("Authorization")?;
+        if let Some(owner) = socket_owner {
+            headers.set(
+                channel::SOCKET_OWNER_HEADER,
+                &serde_json::to_string(&owner)?,
+            )?;
+        }
+    }
     match overlay_token {
         Some(t) => {
             headers.set(ACCESS_HEADER, "token")?;

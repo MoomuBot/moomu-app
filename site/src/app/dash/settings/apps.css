@@ -1,0 +1,32 @@
+.connected-apps { display:grid; min-width:0; gap:32px; font-size:14px; line-height:1.55; grid-template-columns:minmax(0,1fr) }
+.connected-apps p { color:var(--muted-foreground); max-width:64ch; overflow-wrap:anywhere }
+.connected-apps h3 { font-size:18px; font-weight:600; letter-spacing:-.025em }
+.connected-apps h3+p { margin-top:6px }
+.app-actions,.app-grant,.grant-summary,.grant-question>div,.connected-apps article { display:flex; align-items:center; gap:12px; min-width:0 }
+.app-actions,.app-grant { flex-wrap:wrap; justify-content:space-between; row-gap:6px }
+.app-actions a,.app-actions button,.app-check-link { display:inline-flex; align-items:center; gap:7px; min-height:42px; color:var(--brand-ink); font-weight:530 }
+.app-actions button { color:var(--muted-foreground); font-size:13px }
+.app-actions a:hover,.app-check-link:hover,.app-actions button:hover { text-decoration:underline; text-underline-offset:3px }
+.app-grant { border-top:1px solid var(--border); padding:16px 0 }
+.connected-apps ul { margin-top:7px }
+.grant-summary { flex:1 1 230px; overflow-wrap:anywhere }
+.grant-summary img,.connected-apps article img,.grant-summary>svg { flex:none }
+.grant-summary p,.grant-note { font-size:13px }
+.grant-question { width:100%; padding:12px 0 0 44px }
+.grant-question>div { justify-content:flex-end; margin-top:8px; flex-wrap:wrap }
+.connected-apps article { margin-top:22px; align-items:start; gap:18px }
+.connected-apps article>div { min-width:0 }
+.connected-apps h4 { font-size:16px; font-weight:600; letter-spacing:-.02em }
+.connected-apps article p { margin:4px 0 5px }
+@media(max-width:560px) {
+ .connected-apps { gap:24px }
+ .connected-apps>.app-actions { gap:0 12px }
+ .grant-summary { flex-basis:100%; align-items:start }
+ .grant-summary strong { display:block; padding-right:80px; line-height:24px }
+ .app-grant { position:relative }
+ .app-grant>button { position:absolute; top:10px; right:0 }
+ .connected-apps article { gap:12px }
+ .connected-apps article img { width:38px; height:38px }
+ .grant-question { padding-left:0 }
+ .connected-apps .get-desktop { margin-left:-50px; margin-top:10px; gap:0 13px }
+}
