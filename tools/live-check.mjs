@@ -59,14 +59,19 @@ async function once() {
   return { problems, games: games.json && { on: games.json.on, ...Object.fromEntries(names.map(name => [name, games.json[name]?.on])), pointsName: games.json.pointsName }, profileGames: profile.json?.games };
 }
 
-let last;
-for (let i = 0; i < 12; i++) {
-  last = await once().catch((e) => ({ problems: [String(e)] }));
+// An active channel's Durable Object can keep the previous version for five
+// minutes even when the new site is already live. Allow that window without
+// forcing a reconnect for active chat or overlay clients.
+// https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/
+const deadline = Date.now() + 6 * 60_000;
+for (let i = 0; ; i++) {
+  const last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
     console.log(`live check passed: site script ${version} matched, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);
+  if (Date.now() >= deadline) break;
   await wait(10_000);
 }
 console.log('::error::The live site does not match this release.');
