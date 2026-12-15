@@ -197,10 +197,11 @@ function GlassMark() {
   );
 }
 
-export function Landing({ signedIn }: { signedIn: boolean }) {
+export function Landing({ signedIn, creator }: { signedIn: boolean; creator:boolean }) {
   const [menu, setMenu] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  const start = signedIn ? '/app' : '/signin';
+  const start = creator ? '/app' : '/viewer/start';
+  const account = signedIn ? creator ? '/app' : '/viewer' : '/signin';
   useEffect(() => {
     if (!menu) return;
     const close = (e: PointerEvent) => {
@@ -223,7 +224,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <nav aria-label="Explore" id="explore" data-open={menu} onClick={() => setMenu(false)}>
               <a href="#tools">Product</a><A href="/marketplace">Marketplace</A><a href="#desktop">Desktop apps</a><a href="#switch">Import</a><a href="#help">FAQ</a>
             </nav>
-            <A className="account" href={start}>{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight size={15} /></A>
+            <A className="account" href={account}>{signedIn ? creator ? 'Dashboard' : 'My points' : 'Sign in'} <ArrowUpRight size={15} /></A>
           </div>
         </header>
         <div className="intro wrap">
@@ -232,7 +233,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             <h1>Your stream, <br/><span>in one place.</span></h1>
             <p>Bring your chats into one window. Manage alerts, overlays and viewer rewards from one dashboard.</p>
             <div className="hero-actions">
-              <A className="start" href={start}>{signedIn ? 'Open dashboard' : 'Get started free'} <ArrowRight/></A>
+              <A className="start" href={start}>{creator ? 'Open dashboard' : signedIn ? 'Set up a channel' : 'Get started free'} <ArrowRight/></A>
               <a className="text-link" href="#tools">Explore Moomu <ArrowDown/></a>
             </div>
             <div className="platform-line" aria-label="Works with">
@@ -260,7 +261,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           ].map(([q,a]) => <details key={q}><summary>{q}<ChevronDown size={16}/></summary><p>{a}</p></details>)}
           <details>
             <summary>Can I earn points across Kick, Twitch and YouTube?<ChevronDown size={16}/></summary>
-            <p>Yes. Sign in to Moomu, open <A className="text-white underline underline-offset-4" href="/app/platforms?from=points">Connections</A> and link the accounts you watch with.
+            <p>Yes. Sign in to Moomu, open <A className="text-white underline underline-offset-4" href="/viewer">My points</A> and link the accounts you watch with. You don’t need to set up a Moomu channel.
               Each creator has a separate loyalty balance for you. Within their channel, your linked accounts earn and spend from that same balance.
               Twitch and Kick keep their own native reward points separate.</p>
           </details>
@@ -268,7 +269,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         </section>
         <div className="closing wrap">
           <h2>Ready for your next stream?</h2>
-          <A className="start" href={start}>{signedIn ? 'Open dashboard' : 'Get started free'} <ArrowRight/></A>
+          <A className="start" href={start}>{creator ? 'Open dashboard' : signedIn ? 'Set up a channel' : 'Get started free'} <ArrowRight/></A>
         </div>
       </main>
       <footer className="wrap"><A href="/" aria-label="Moomu home"><Wordmark/></A>

@@ -17,8 +17,8 @@ export function SiteFrame({ signedIn, children, wide, bar }: { signedIn: boolean
         <div className="flex items-center gap-2">
           {bar}
           <A href="/#help" className="hidden text-sm text-muted-foreground hover:text-foreground sm:block">Help</A>
-          <A href={signedIn ? '/app' : '/signin'} className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold hover:bg-muted">
-            {signedIn ? 'Dashboard' : 'Sign in'}
+          <A href={signedIn ? '/viewer' : '/signin'} className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold hover:bg-muted">
+            {signedIn ? 'My points' : 'Sign in'}
           </A>
         </div>
       </header>

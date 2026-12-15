@@ -1,8 +1,8 @@
 //! Signing in to Moomu with Kick, Twitch or YouTube, and web sessions.
 //!
-//! Every platform is a way in. The first sign in makes a channel named for
-//! that account (`twitch:<id>`, `kick:<id>`, `youtube:<id>`). Accounts linked
-//! later on the Platforms page sign in to the same Moomu account.
+//! Viewer sign-in and linking live in `viewer`. They establish an identity
+//! without creating a channel. The creator endpoints below also request
+//! streaming permissions for new channels and grant renewals.
 //!
 //! * `GET /auth/kick/start` and `GET /auth/youtube/start` work like Twitch
 //!   below, with PKCE. Their callbacks are the same addresses that linking
@@ -31,6 +31,8 @@
 //!
 //! Apps such as Moomu Control authenticate with an API token instead of the cookie
 //! (`Authorization: Bearer moomu_...`, see `moomu_core::apps`).
+
+pub(crate) mod viewer;
 
 use moomu_core::auth::{
     cookie, hash_secret, missing_scopes, parse_key, seal, set_cookie, twitch_authorize_url,
@@ -65,6 +67,9 @@ pub const TWITCH_LINK_COOKIE: &str = "moomu_twlink";
 /// Where a sign in may return to: Moomu's own dashboard or device page, or
 /// a channel's Games page (`/{name}/games`).
 pub(crate) fn safe_next(next: &str) -> Option<&str> {
+    if viewer::destination(next) {
+        return Some(next);
+    }
     let games_page = next
         .strip_prefix('/')
         .and_then(|r| r.strip_suffix("/games"))
@@ -489,7 +494,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
         };
     }
 
-    match finish_sign_in(req, env, code).await {
+    match finish_sign_in(req, env, code, None).await {
         // Two-factor, when the account has it on, comes before the session.
         Ok(SignIn::Done(account_id)) => {
             let mut res =
@@ -499,6 +504,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
             Ok(res)
         }
         Ok(SignIn::MissingScopes) => fail("scopes"),
+        Ok(SignIn::Different) => fail("different"),
         Err(e) => {
             console_error!("Sign in failed: {e}");
             fail("failed")
@@ -510,9 +516,15 @@ enum SignIn {
     /// The account the Twitch user signed in to.
     Done(String),
     MissingScopes,
+    Different,
 }
 
-async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> {
+async fn finish_sign_in(
+    req: &Request,
+    env: &Env,
+    code: &str,
+    activation: Option<&Session>,
+) -> Result<SignIn> {
     let key = parse_key(&crate::util::secret(env, "MOOMU_TOKEN_KEY")?.to_string())
         .ok_or_else(|| Error::RustError("MOOMU_TOKEN_KEY must be 64 hex characters".into()))?;
     let redirect_uri = format!("{}/auth/twitch/callback", origin(req)?);
@@ -535,6 +547,11 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         .unwrap_or_default()
         .to_string();
 
+    if let Some(session) = activation {
+        if !viewer::can_activate(env, session, moomu_core::Platform::Twitch, &who.user_id).await? {
+            return Ok(SignIn::Different);
+        }
+    }
     // Find the account for this Twitch user, or make one.
     let mut res = call(
         &env.durable_object("DIRECTORY")?.get_by_name("directory")?,
@@ -547,6 +564,9 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
     )
     .await?;
     let resolved: ResolveResult = res.json().await?;
+    if activation.is_some_and(|s| s.me.account_id != resolved.account_id) {
+        return Ok(SignIn::Different);
+    }
     let account = account_stub(env, &resolved.account_id)?;
 
     let now = Date::now().as_millis() as i64;
@@ -558,7 +578,11 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         .unwrap_or(own);
     let res = call(
         &account,
-        "/link",
+        if activation.is_some() {
+            "/viewer/activate"
+        } else {
+            "/link"
+        },
         &LinkRequest {
             account_id: resolved.account_id.clone(),
             channel: channel.clone(),
@@ -576,6 +600,9 @@ async fn finish_sign_in(req: &Request, env: &Env, code: &str) -> Result<SignIn> 
         },
     )
     .await?;
+    if activation.is_none() && res.status_code() == 204 {
+        return Ok(SignIn::Done(resolved.account_id));
+    }
     if res.status_code() != 200 {
         return Err(Error::RustError(format!(
             "could not save the account ({})",
@@ -864,6 +891,12 @@ async fn finish_platform_signin(
         return Ok(Err("failed"));
     }
     save_identity(env, &account_id, &channel, identity()).await?;
+    adopt_channel(env, channel, adopt).await?;
+    Ok(Ok(account_id))
+}
+
+async fn adopt_channel(env: &Env, channel: String, adopt: crate::platforms::Adopt) -> Result<()> {
+    let a = &adopt.account;
     let res = crate::channel_post(env, &channel, "adopt-link", &adopt).await?;
     if res.status_code() >= 300 {
         return Err(Error::RustError(format!(
@@ -885,7 +918,7 @@ async fn finish_platform_signin(
         )
         .await;
     }
-    Ok(Ok(account_id))
+    Ok(())
 }
 
 /// The end of linking Twitch to a channel made with another platform.

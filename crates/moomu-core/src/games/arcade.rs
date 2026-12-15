@@ -130,6 +130,13 @@ pub struct FlightView {
     pub multiplier: u32,
     pub back: i64,
     pub outcome: Option<Finish>,
+    /// Revealed after settlement for the rest of the animation. The payout
+    /// stays fixed at multiplier, even if the flight continued much further.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<u32>,
+    /// Only a view constructed from the server's original flight can collect.
+    #[serde(skip)]
+    hidden_stop: Option<u32>,
 }
 
 impl FlightView {
@@ -138,7 +145,11 @@ impl FlightView {
         if self.elapsed < 0 || self.outcome.is_some() {
             return false;
         }
+        let Some(stop) = self.hidden_stop.take() else {
+            return false;
+        };
         self.outcome = Some(Finish::Collect);
+        self.stop = Some(stop);
         true
     }
 }
@@ -186,6 +197,8 @@ impl Flight {
                 payout(self.bet, multiplier)
             },
             outcome,
+            stop: outcome.map(|_| self.stop),
+            hidden_stop: outcome.is_none().then_some(self.stop),
         }
     }
 }
@@ -408,7 +421,12 @@ mod tests {
         assert_eq!((airborne.elapsed, airborne.multiplier), (400, 109));
         let data = serde_json::to_value(&airborne).unwrap();
         assert!(data.get("stop").is_none() && data.get("due").is_none());
+        assert!(data.get("hidden_stop").is_none());
+        assert!(!serde_json::from_value::<FlightView>(data)
+            .unwrap()
+            .collect());
         assert!(airborne.collect());
+        assert_eq!(airborne.stop, Some(150));
         assert_eq!(
             (airborne.outcome, airborne.back),
             (Some(Finish::Collect), 109)
@@ -420,12 +438,37 @@ mod tests {
             (150, 0, Some(Finish::Crash))
         );
         assert!(!crashed.collect());
+        assert_eq!(crashed.stop, Some(150));
         let win = Flight::new("two".into(), 100, 200, 0, 200);
         assert!(win.view(win.due() - 1).outcome.is_none());
         assert_eq!(win.view(1_000_000).outcome, Some(Finish::Auto));
         assert_eq!(win.view(win.due()).back, 200);
         let early = Flight::new("three".into(), 100, 200, 0, 100);
         assert_eq!(early.view(500).outcome, Some(Finish::Crash));
+    }
+
+    #[test]
+    fn terminal_flight_reveals_the_stop_without_changing_the_payout() {
+        let flight = Flight::new("auto".into(), 73, 210, 0, 1435);
+        for now in [0, 500, flight.due() - 1] {
+            let receipt = serde_json::to_value(flight.view(now)).unwrap();
+            assert!(receipt.get("stop").is_none());
+            assert!(receipt.get("hidden_stop").is_none());
+            assert!(receipt.get("due").is_none());
+        }
+        let mut saved = serde_json::to_value(flight.view(flight.due())).unwrap();
+        assert_eq!(saved["stop"], 1435);
+        assert_eq!(saved["multiplier"], 210);
+        assert_eq!(saved["back"], 153);
+        assert_eq!(saved["outcome"], "auto");
+        for legacy in [false, true] {
+            if legacy {
+                saved.as_object_mut().unwrap().remove("stop");
+            }
+            let mut replay: FlightView = serde_json::from_value(saved.clone()).unwrap();
+            assert!(!replay.collect());
+            assert_eq!(serde_json::to_value(replay).unwrap(), saved);
+        }
     }
 
     #[test]

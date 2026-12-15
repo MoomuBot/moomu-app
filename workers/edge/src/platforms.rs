@@ -31,6 +31,8 @@ use crate::channel::ChannelDo;
 use crate::util::random_hex;
 
 mod recovery;
+mod viewer;
+pub(crate) use viewer::{viewer_exchange, viewer_url};
 
 const TIMEOUT_MS: u32 = 8_000;
 /// A link started this long ago is no longer accepted.

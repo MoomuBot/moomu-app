@@ -4,10 +4,9 @@ import { Wordmark } from '@/app/brand/logo';
 import { Mark, isBrand } from '@/app/brand/platforms';
 import { A } from '@/app/router';
 import { useToast } from '@/app/toasts';
-import type { Profile } from './Channel';
-import { storeOf } from './Leaderboard';
-import { ready, useLoad } from './shared';
-import { useSongs } from './Songs';
+import type { ChannelTab, Profile } from './Channel';
+import { ready } from './shared';
+import { usePage, usePages } from './pages';
 
 const enc = (v: string) => encodeURIComponent(v).replace('%40', '@');
 
@@ -45,7 +44,7 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
         <div className="channel-top">
           <A href="/" aria-label="Moomu home"><Wordmark/></A>
           <Share/>
-          <A href={signedIn ? '/app' : '/signin?next=' + enc(location.pathname)}>{signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight/></A>
+          <A href={signedIn ? '/viewer?channel='+enc(p.login)+'&back='+enc(location.pathname) : '/signin?next=' + enc(location.pathname)}>{signedIn ? 'My points' : 'Sign in'} <ArrowUpRight/></A>
         </div>
         <div className="channel-scene">
           <div className="channel-title">
@@ -107,7 +106,7 @@ function Destinations({ links }: { links: NonNullable<Profile['platforms']> }) {
 
 // The track links to the real queue. A paused player gets no playing indicator.
 function Soundtrack({ login }: { login: string }) {
-  const songs = useSongs(login);
+  const [songs] = usePage(usePages().songs, 10_000);
   if (!ready(songs) || !songs.enabled || !songs.playing || !songs.current) return null;
   return (
     <A className="channel-track" href={'/' + enc(login) + '/songs'}>
@@ -122,30 +121,31 @@ function Soundtrack({ login }: { login: string }) {
   );
 }
 
-export function Community({ profile: p }: { profile: Profile }) {
+export function Community({ profile: p, warm }: { profile: Profile; warm: (tab: ChannelTab) => void }) {
   const base = '/' + enc(p.login);
-  const destinations = [
-    { show: p.bot, icon: Terminal, label: 'Chat commands', href: base + '/commands' },
-    { show: p.bot, icon: Music2, label: 'Song requests', href: base + '/songs' },
-    { show: p.games, icon: Dices, label: 'Games', href: base + '/games' },
-    { show: p.points, icon: Trophy, label: 'Leaderboard', href: base + '/leaderboard' },
-    { show: true, icon: ChartNoAxesColumn, label: 'Chat stats', href: '/c' + base },
-  ].filter(d => d.show);
+  const destinations = ([
+    { id: 'commands', show: p.bot, icon: Terminal, label: 'Chat commands' },
+    { id: 'songs', show: p.bot, icon: Music2, label: 'Song requests' },
+    { id: 'games', show: p.games, icon: Dices, label: 'Games' },
+    { id: 'leaderboard', show: p.points, icon: Trophy, label: 'Leaderboard' },
+    { id: 'stats', show: true, icon: ChartNoAxesColumn, label: 'Chat stats' },
+  ] as const).filter(d => d.show);
   return (
-    <div className="community">
-      {p.points && <Rewards login={p.login}/>}
+    <div className="community" data-points={p.points}>
       <nav aria-label="Community">
         {destinations.length > 1 && <h2>Community</h2>}
-        {destinations.map(({ href, icon: Icon, label }) => (
-          <A key={href} href={href}><Icon/>{label}<ArrowRight/></A>
+        {destinations.map(({ id, icon: Icon, label }) => (
+          <A key={id} href={id === 'stats' ? '/c' + base : base + '/' + id}
+            onPointerEnter={() => warm(id)} onFocus={() => warm(id)}><Icon/>{label}<ArrowRight/></A>
         ))}
       </nav>
+      {p.points && <Rewards login={p.login}/>}
     </div>
   );
 }
 
 function Rewards({ login }: { login: string }) {
-  const data = useLoad(() => storeOf(login), [login]);
+  const [data] = usePage(usePages().store);
   const toast = useToast();
   const href = '/s/' + enc(login);
   if (!ready(data)) return data === 'failed' ? <A href={href}>View rewards →</A> : null;

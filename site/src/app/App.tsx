@@ -7,11 +7,12 @@ import { Landing } from '@/app/pages/Landing';
 
 const PublicMarketplace = lazy(() => import('./dash/overlays/Marketplace').then(m => ({ default: m.PublicMarketplace })));
 const SellerIntro = lazy(() => import('./dash/overlays/SellerStudio').then(m => ({ default: m.SellerIntro })));
+const Viewer = lazy(() => import('./pages/Viewer').then(m => ({ default: m.Viewer })));
+const CreatorStart = lazy(() => import('./pages/Viewer').then(m => ({ default: m.CreatorStart })));
+const ViewerSecurity = lazy(() => import('./pages/ViewerSecurity').then(m => ({ default: m.ViewerSecurity })));
 const Dashboard = lazy(() => import('./dash/Dashboard').then(m => ({ default: m.Dashboard })));
 const Channel = lazy(() => import('./pages/channel/Channel').then(m => ({ default: m.Channel })));
-const ChatStatsPage = lazy(() => import('./pages/channel/ChatStats').then(m => ({ default: m.ChatStatsPage })));
 const ChatTop = lazy(() => import('./pages/channel/ChatStats').then(m => ({ default: m.ChatTop })));
-const Store = lazy(() => import('./pages/channel/Store').then(m => ({ default: m.Store })));
 const Device = lazy(() => import('./pages/Device').then(m => ({ default: m.Device })));
 const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Privacy })));
 const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })));
@@ -29,7 +30,7 @@ const TIP = new RegExp(`^/tip/${NAME}/?$`);
 const STATS = new RegExp(`^/c/${NAME}/?$`);
 const CHANNEL = new RegExp(`^/${NAME}(?:/(leaderboard|commands|songs|games))?/?$`);
 /** First path words the site uses itself, so they are never channel pages. */
-const RESERVED = new Set(['app', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health', 'fonts', 'brand']);
+const RESERVED = new Set(['app', 'viewer', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health', 'fonts', 'brand']);
 
 // An open tab can outlive a deployment. Offer a refresh if a requested
 // module is gone, without automatically discarding work in another tab.
@@ -78,12 +79,24 @@ export function App() {
   </Suspense></PageBoundary>;
 }
 
+function Forward({ to }: { to:string }) {
+  useEffect(() => { go(to, { replace:true }); }, [to]);
+  return <div className="grid min-h-dvh place-items-center" role="status">Opening your account…</div>;
+}
+
 function CurrentPage({ path, me, updateProfile }: { path: string; me: Session; updateProfile: ProfileUpdate }) {
   path = path.replace(/%40/g, '@');
   const signedIn = !!me;
+  if (path === '/app/platforms' && new URLSearchParams(location.search).get('from') === 'points') return <Forward to="/viewer" />;
+  if (path === '/viewer' || path === '/viewer/' || path === '/viewer/start' || path === '/viewer/security') {
+    if (me === undefined) return <div className="grid min-h-dvh place-items-center" role="status">Loading your account…</div>;
+    if (!me) return <Forward to={'/signin?next='+encodeURIComponent(path.replace(/\/$/,'')+location.search)} />;
+    if (path === '/viewer/start') return me.channels.some(c=>c.role==='owner') ? <Forward to="/app"/> : <CreatorStart me={me}/>;
+    return path === '/viewer/security' ? <ViewerSecurity me={me}/> : <Viewer key={me.accountId} me={me}/>;
+  }
   if (path === '/marketplace') return <PublicMarketplace signedIn={signedIn} />;
   if (path === '/marketplace/sell') return <SellerIntro signedIn={signedIn}/>;
-  if (path === '/') return <Landing signedIn={signedIn} />;
+  if (path === '/') return <Landing signedIn={signedIn} creator={!!me?.channels.length} />;
   if (path === '/signin') return <SignIn me={me} />;
   if (path === '/app' || path.startsWith('/app/')) return <Dashboard me={me} path={path} updateProfile={updateProfile} />;
   if (path === '/device') return <Device me={me} />;
@@ -91,9 +104,9 @@ function CurrentPage({ path, me, updateProfile }: { path: string; me: Session; u
   if (path === '/terms') return <Terms signedIn={signedIn} />;
   if (path === '/c' || path === '/c/') return <ChatTop signedIn={signedIn} />;
   let m = STATS.exec(path);
-  if (m) return <ChatStatsPage login={m[1].toLowerCase()} signedIn={signedIn} />;
+  if (m) return <Channel tab="stats" login={m[1].toLowerCase()} signedIn={signedIn} />;
   m = STORE.exec(path);
-  if (m) return <Store login={m[1].toLowerCase()} signedIn={signedIn} />;
+  if (m) return <Channel tab="store" login={m[1].toLowerCase()} signedIn={signedIn} />;
   m = TIP.exec(path);
   if (m) return <Tip login={m[1].toLowerCase()} />;
   m = CHANNEL.exec(path);

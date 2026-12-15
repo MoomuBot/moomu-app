@@ -49,6 +49,7 @@ async function once() {
     for (const name of names) {
       if (typeof games.json[name]?.on !== 'boolean') problems.push(name + ' is missing from the games page');
     }
+    if (games.json.plinko?.maxBalls !== 10) problems.push('multi-ball Plinko is not available yet');
     if ('slots' in games.json || 'blackjack' in games.json) problems.push('retired games are still present');
     // Signed out, a play is refused before it reaches the channel.
     const play = await get(`/v1/games/${encodeURIComponent(games.json.key)}/plinko`, {

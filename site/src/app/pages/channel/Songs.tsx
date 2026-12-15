@@ -1,32 +1,18 @@
 // What's playing on the channel and what's queued, refreshed every 10 seconds.
-import { useEffect, useState } from 'react';
-import { call } from '@/app/api';
 import { clock, songLink, usePosition } from '@/app/dash/pages/Songs';
-import { Card, Empty, Missing, Waiting, ready, type Load } from './shared';
+import { Card, Empty, Failed, Missing, Waiting, ready } from './shared';
+import { usePage, usePages } from './pages';
 
 interface Song { title: string; author: string; track?: string; videoId: string; durationS: number; by: string }
-interface Songs { enabled: boolean; who: string; current: Song | null; queue: Song[]; playing: boolean; positionMs: number; at: number }
+export interface Songs { enabled: boolean; who: string; current: Song | null; queue: Song[]; playing: boolean; positionMs: number; at: number }
 
 const WHO: Record<string, string> = { everyone: 'Anyone', followers: 'Followers', subscriber: 'Subscribers', vip: 'VIPs', moderator: 'Moderators' };
 
-export function useSongs(login: string) {
-  const [data, setData] = useState<Load<Songs>>(null);
-  useEffect(() => {
-    let live = true;
-    const load = () => call<Songs>('GET', `/v1/public/${encodeURIComponent(login)}/songs`)
-      .then((d) => live && setData(d), () => live && setData((old) => (old && old !== 'missing' && old !== 'failed' ? old : 'failed')));
-    load();
-    const t = setInterval(load, 10_000);
-    return () => { live = false; clearInterval(t); };
-  }, [login]);
-
-  return data;
-}
-
-export function Songs({ login, name }: { login: string; name: string }) {
-  const data = useSongs(login);
+export function Songs({ name }: { name: string }) {
+  const [data, retry] = usePage(usePages().songs, 10_000);
   if (data === null) return <Waiting label="Loading the songs" />;
-  if (!ready(data)) return <Missing title="No songs" lead="We couldn’t load the song queue. Refresh to try again." />;
+  if (data === 'failed') return <Failed what="the song queue" retry={retry}/>;
+  if (!ready(data)) return <Missing title="No songs" lead="This channel isn’t taking song requests right now." />;
   if (!data.enabled) return <Empty>{name} isn’t taking song requests right now.</Empty>;
 
   return (

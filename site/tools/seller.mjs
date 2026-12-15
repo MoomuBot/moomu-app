@@ -174,6 +174,7 @@ try {
   await page.getByText('Set approved.').waitFor();
   await visit('/marketplace?shop='+sellerId,'');
   await click('Preview Night Sky');
+  await page.locator('.market-part').first().waitFor();
   assert.equal(await page.locator('.market-part').count(),2);
   const [zip] = await Promise.all([page.waitForEvent('download'),click('Download free ZIP')]);
   const files=unzipSync(readFileSync(await zip.path()));

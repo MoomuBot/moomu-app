@@ -1,6 +1,6 @@
 // Viewer games use a single channel balance across linked accounts. Every result,
 // including the path through the pegs, comes from the channel Worker.
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { ArrowRight, ChevronDown, Gem, Grid2X2, Layers, Plane, RefreshCw, Triangle, Volume2, VolumeX } from 'lucide-react';
 import { call, PLATFORM, type Platform } from '@/app/api';
 import { isBrand, Mark } from '@/app/brand/platforms';
@@ -8,7 +8,7 @@ import { A } from '@/app/router';
 import { minesMultiplier, OddsRing } from '@/components/motion/casino/motion';
 import type { Profile } from './Channel';
 import { Missing, Waiting, num } from './shared';
-import { Crash } from './arcade/Flight';
+import { Crash, type Mode } from './arcade/Flight';
 import { Mines, Plinko, SlideGame } from './arcade/Boards';
 import { type Game, type Move, type View, labels, short, multiplier, resultLine } from './arcade/types';
 import { useTable, type Table } from './arcade/useTable';
@@ -18,7 +18,7 @@ const icons = {crash:Plane, mines:Grid2X2, plinko:Triangle, slide:Layers};
 const description = {
   crash: 'Collect while the multiplier climbs. If you reach your target first, collection is automatic.',
   mines: 'Reveal gems to grow your multiplier. Collect after any gem, before you hit a mine.',
-  plinko: 'Drop a ball through the pegs. The pocket it lands in sets your return.',
+  plinko: 'Each ball pays the multiplier on its pocket.',
   slide: 'Choose a target. If the center card matches or beats it, your bet pays at your target.',
 };
 const start = {crash:'Start flight', mines:'Start round', plinko:'Drop ball', slide:'Slide'};
@@ -53,20 +53,31 @@ function Room({p, initial, preferred, signedIn, refresh}: {
   const platforms = me?.platforms ?? [];
   const [stake,setStake] = useState(String(initial[game]?.minBet || 10));
   const [goal,setGoal] = useState('2');
+  const [mode,setMode] = useState<Mode>('Plane');
   const [rows,setRows] = useState(12);
+  const [balls,setBalls] = useState(1);
+  const [runs,setRuns] = useState(1);
+  const [queued,setQueued] = useState(0);
   const [count,setMines] = useState(me?.mines?.mines ?? 3);
   const mines = me?.mines?.mines ?? count;
   const cash = playing?.bet ?? Number(stake);
   const ceiling = Math.min(view[game]?.maxBet || 10_000_000, 10_000_000);
   const min = view[game]?.minBet ?? 1;
-  const max = Math.min(me?.balance ?? 0, ceiling);
+  const plinko = game === 'plinko';
+  const limit = plinko ? Math.max(1, Math.min(10, view.plinko.maxBalls ?? 1, Math.floor(ceiling / min))) : 1;
+  const countBalls = plinko ? balls : 1;
+  const drops = plinko ? queued || runs : 1;
+  // Never assume a return on a future ball. Validate each batch against
+  // the balance, and each drop against the creator's limit.
+  const max = Math.floor(Math.min((me?.balance ?? 0) / drops, ceiling) / countBalls);
   const targeted = game === 'crash' || game === 'slide';
   const target = me?.crash?.target ?? Math.round(Number(goal) * 100);
   const badGoal = targeted && (!Number.isInteger(target) || target < 110 || target > 10000);
   const amountIssue = !me || playing ? '' :
-    max < min ? 'Earn at least ' + num(min) + ' ' + name + ' here to play.' :
+    countBalls > limit ? 'Choose fewer balls for this channel.' :
+    max < min ? 'You need at least ' + num(min*countBalls*drops) + ' ' + name + ' to play.' :
     !Number.isSafeInteger(cash) || cash < min ? 'Minimum bet is ' + num(min) + '.' :
-    cash > max ? 'You can bet up to ' + num(max) + ' ' + name + '.' : '';
+    cash > max ? 'You can bet up to ' + num(max) + ' ' + name + (plinko?' per ball.':'.') : '';
   const invalid = amountIssue || (badGoal ? 'Choose a target between 1.10× and 100×.' : '');
   const mine = me?.mines ?? (result?.game === 'mines' ? result : null);
   const flight = me?.crash ?? (result?.game === 'crash' ? result : null);
@@ -74,13 +85,43 @@ function Room({p, initial, preferred, signedIn, refresh}: {
   const safe = (25 - mines - discovered) / (25 - discovered);
   const next = me?.mines?.next ?? Math.floor(96 * minesMultiplier(25,mines,1));
   const done = result && !rolling && !playing;
-  const controlsLocked = locked || !!playing || uncertain;
+  const controlsLocked = locked || !!playing || uncertain || queued>0;
   const currentTarget = badGoal ? 200 : target;
   const move: Move = game === 'crash' ? {action:'start',target,bet:cash}
-    : game === 'slide' ? {target,bet:cash} : game === 'plinko' ? {rows,bet:cash} : {action:'start',mines,bet:cash};
+    : game === 'slide' ? {target,bet:cash} : plinko ? {rows,bet:cash,...(balls>1 ? {action:'volley' as const,balls} : {})} : {action:'start',mines,bet:cash};
   const action = playing ? {action:'collect' as const,round:playing.round} : move;
   const noGems = playing?.game === 'mines' && !playing.picks.length;
   const flying = !!me?.crash;
+  function stopAuto() {
+    setQueued(0);
+    setRuns(1);
+  }
+  function submit() {
+    if (plinko && runs>1) setQueued(runs-1);
+    void table.play(action);
+  }
+  // Schedule one more play only after the previous receipt has settled.
+  // A stopped series is never resumed by a focus change, refresh or retry.
+  const cancel = !plinko || !me || !view.plinko.on || !!error || !!invalid || uncertain;
+  const nextDrop = useEffectEvent(() => {
+    if (!queued || cancel || locked || wait || document.hidden) return;
+    setQueued(queued-1);
+    if (queued===1) setRuns(1);
+    void table.play(move);
+  });
+  useEffect(() => {
+    if (!queued) return;
+    if (cancel || document.hidden) { stopAuto(); return; }
+    const hide = () => { if (document.hidden) stopAuto(); };
+    document.addEventListener('visibilitychange',hide);
+    window.addEventListener('pagehide',stopAuto);
+    const timer = !locked && !wait ? window.setTimeout(nextDrop,550) : undefined;
+    return () => {
+      document.removeEventListener('visibilitychange',hide);
+      window.removeEventListener('pagehide',stopAuto);
+      clearTimeout(timer);
+    };
+  },[queued,cancel,locked,wait]);
   if (!available.length) return <Missing title="Games are off" lead={'No games are available here right now.'}/>;
 
   return <section className="arcade" aria-label={'Play for ' + name}>
@@ -89,7 +130,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
         {available.map(id => {
           const Icon = icons[id];
           return <button type="button" key={id} data-name={id} aria-pressed={game===id}
-            disabled={locked || (flying && game!==id)} onClick={()=>choose(id)}>
+            disabled={locked || queued>0 || (flying && game!==id)} onClick={()=>choose(id)}>
             <Icon size={18} strokeWidth={1.8}/>{labels[id]}
             {id==='mines' && me?.mines && game!==id && <span>Resume</span>}
           </button>;
@@ -100,7 +141,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
           {platforms.map(platform=>isBrand(platform) && <Mark key={platform} brand={platform} className="size-4"/>)}
         </span>
         <strong>{num(me.balance)} {name}</strong>
-        {platforms.length<3 && <A href="/app/platforms?from=points">Link accounts</A>}
+        {platforms.length<3 && <A href={'/viewer?channel='+encodeURIComponent(p.login)+'&back='+encodeURIComponent(location.pathname)}>Link accounts</A>}
       </div>}
     </header>
     <div className="arcade-console" data-game={game}>
@@ -109,7 +150,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
           aria-label="Game sounds" title={table.sound?'Mute game sounds':'Enable game sounds'}>
           {table.sound ? <Volume2 size={18}/> : <VolumeX size={18}/>}
         </button>
-        {game==='crash' && <Crash flight={flight} clock={table.takeoff} target={currentTarget} reduce={reduce}/>}
+        {game==='crash' && <Crash mode={mode} choose={setMode} flight={flight} clock={table.takeoff} target={currentTarget} reduce={reduce}/>}
         {game==='mines' && <Mines board={mine} enabled={!!me?.mines && !locked && !wait && !uncertain}
           pending={busy} onPick={tile=>void table.play({action:'pick',round:mine!.round,tile})}/>}
         {game==='plinko' && <Plinko key={rows} rows={rows} payouts={view.plinko.payouts[rows]}
@@ -134,7 +175,23 @@ function Room({p, initial, preferred, signedIn, refresh}: {
             {[8,12,16].map(n=><button type="button" key={n} aria-pressed={n===rows} disabled={controlsLocked}
               onClick={()=>setRows(n)}>{n}</button>)}
           </div>
-          <span className="game-projection">Pockets pay {short(Math.min(...view.plinko.payouts[rows]))} to {short(Math.max(...view.plinko.payouts[rows]))}</span>
+          {me && <div className="plinko-settings">
+            <label>Balls per drop
+              <span className="game-input">
+                <select id="ball-count" value={balls} disabled={controlsLocked || limit===1} onChange={e=>setBalls(Number(e.target.value))}>
+                  {Array.from({length:limit},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}
+                </select><ChevronDown size={15}/>
+              </span>
+            </label>
+            <label>Autoplay
+              <span className="game-input">
+                <select id="repeat-count" value={runs} disabled={controlsLocked} onChange={e=>setRuns(Number(e.target.value))}>
+                  <option value={1}>Off</option>
+                  {[3,5,10].map(n=><option key={n} value={n}>{n} drops</option>)}
+                </select><ChevronDown size={15}/>
+              </span>
+            </label>
+          </div>}
         </div> : <div className="game-option">
           <label htmlFor="goal">{game==='crash'?'Auto collect':'Target'}</label>
           <div className="game-input">
@@ -149,22 +206,29 @@ function Room({p, initial, preferred, signedIn, refresh}: {
         </div>}
         {me ? <>
           <div className="game-option">
-            <div className="bet-head"><label htmlFor="stake">Bet</label><span>{num(min)} – {num(ceiling)}</span></div>
+            <div className="bet-head"><label htmlFor="stake">{plinko?'Bet per ball':'Bet'}</label><span>{num(min)} – {num(Math.floor(ceiling/countBalls))}</span></div>
             <div className="game-input">
               <input id="stake" inputMode="numeric" autoComplete="off" value={playing?String(cash):stake} disabled={controlsLocked}
                 aria-invalid={!!amountIssue} onChange={e=>setStake(e.target.value.replace(/\D/g,'').slice(0,8))}/>
               {([['Min',min],['Half',Math.max(min,Math.floor(max/2))],['Max',max]] as const).map(([label,n])=><button
                 type="button" key={label} disabled={controlsLocked || max<min} onClick={()=>setStake(String(n))}>{label}</button>)}
             </div>
+            {plinko && cash>0 && <span className="game-projection">
+              {num(balls*cash)} {name} per drop{runs>1 && ' · '+num(balls*cash*runs)+' total'}
+            </span>}
             {!invalid && !playing && targeted && <span className="game-projection">At target, {num(Math.floor(cash*target/100))} {name} back</span>}
           </div>
           <div className="play-area">
-            {uncertain ? <button className="game-primary" onClick={()=>refresh(game)}>Refresh balance</button> :
+            {queued>0 && !cancel ? <button type="button" className="game-primary" onClick={stopAuto}>
+              Stop autoplay · {queued} left{wait>0 && !locked ? ' ('+wait+'s)' : ''}
+            </button> : uncertain ? <button className="game-primary" onClick={()=>refresh(game)}>Refresh balance</button> :
               <button className="game-primary" type="button" disabled={locked || !!invalid || !!wait || noGems || !!(flying && me.crash!.elapsed<0)}
-                onClick={()=>void table.play(action)}>
+                onClick={submit}>
                 {busy ? 'Checking…' : rolling ? (game==='plinko'?'Dropping…':'Sliding…') :
-                  playing ? noGems ? 'Pick a tile' : flying && me.crash!.elapsed<0 ? 'Taking off…' :
-                  'Collect ' + num(playing.back) : wait ? 'Play in ' + wait + 's' : start[game]}
+                  playing ? noGems ? 'Pick a tile' : flying && me.crash!.elapsed<0 ? 'Starting…' :
+                  'Collect ' + num(playing.back) : wait ? 'Play in ' + wait + 's' :
+                  plinko && runs>1 ? 'Start '+runs+' drops' : plinko && balls>1 ? 'Drop '+balls+' balls' :
+                  game==='crash' && mode==='Tower' ? 'Start tower' : game==='crash' && mode==='Balloon' ? 'Launch balloon' : start[game]}
               </button>}
             <div className="play-note" role="status" data-tone={error ? 'error' : done && result.back>result.bet ? 'win' : undefined}>
               {error || (done ? resultLine(result,name) : '')}
@@ -172,7 +236,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
             </div>
           </div>
         </> : <div className="play-area">
-          <A className="game-primary" href={'/signin?next='+encodeURIComponent('/'+p.login+'/games')}>
+          <A className="game-primary" href={signedIn ? '/viewer?channel='+encodeURIComponent(p.login) : '/signin?next='+encodeURIComponent('/'+p.login+'/games')}>
             {signedIn?'Use a streaming account':'Sign in to play'}<ArrowRight size={17}/>
           </A>
           <p className="play-note">Use the account you watch {p.name} with.</p>

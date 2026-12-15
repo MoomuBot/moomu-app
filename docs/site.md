@@ -6,7 +6,7 @@ Moomu’s public site and creator dashboard share one Worker and one origin. The
 
 ## The landing page, `/`
 
-The landing page introduces the dashboard, Chat and Control. Sign in opens a choice of accounts. Signed-in visitors can go straight to the dashboard.
+The landing page introduces the dashboard, Chat and Control. Sign in opens a choice of accounts. Signed-in viewers go to My points. Creators and team members can open the dashboard.
 
 ## Other public pages
 
@@ -18,7 +18,9 @@ The landing page introduces the dashboard, Chat and Control. Sign in opens a cho
 
 `/signin` shows every way in on one page: a button for each streaming platform the server lists, Kick, Twitch and YouTube in alphabetical order (`GET /v1/login/options` answers `{"email": bool, "password": true, "platforms": [...]}`), a passkey button, then one form for a username or email address and a password (passkeys also show in its autofill where the browser can). Once Moomu can send email, **Email me a link instead** swaps that form for an email sign-in link and code. The landing page's Sign in links go here, and a platform sign-in that fails comes back here with the reason. Every platform's sign-in goes through the same two-factor step.
 
-Every account starts from a streaming account. A password, email and passkeys are added in **Settings > Sign-in & security** (`/app/settings?section=security`), which lists every way in as one list and also turns on two-factor and signs out other browsers. A forgotten password is fixed by signing in another way and changing it there. An email address that is not on an account gets the same "sent" answer, and the email itself says the address isn't on an account, so the page never reveals who has one.
+Viewer sign-in uses `/auth/viewer/{platform}/start`. It verifies a chat identity and discards the provider tokens. It creates no Moomu channel. YouTube needs an existing YouTube profile to provide a chat ID. At [My points](/viewer) a recently authenticated browser can link other accounts through `POST /auth/viewer/{platform}/link`. Sign in to the same Moomu account before linking. A profile claimed by a different account cannot be taken over. [Set up a channel](/viewer/start) starts a separate creator authorization for a matching linked profile. Creator connections and event permissions are separate from viewer sign-in.
+
+Add a password, email or passkeys in [Viewer security](/viewer/security) or **Settings > Sign-in & security** (`/app/settings?section=security`), which lists every way in as one list and also turns on two-factor and signs out other browsers. A forgotten password is fixed by signing in another way and changing it there. An email address that is not on an account gets the same "sent" answer, and the email itself says the address isn't on an account, so the page never reveals who has one.
 
 | Way in | How it works |
 | --- | --- |
@@ -205,7 +207,9 @@ Off until the streamer picks a preset. Each chat line is checked in the channel'
 
 Off until the streamer turns it on. Viewers earn points, named whatever the streamer likes (leaves, acorns), and check them in chat.
 
-Each viewer has one Moomu balance per channel. Link Twitch, Kick and YouTube through [Connections](/app/platforms?from=points). Moomu adds together unspent points held by verified identities, even when names differ. Matching names or numbers alone never combine viewers. Spending draws from the acting identity first, then other linked balances. Linking again cannot duplicate a balance. Points earned on another creator’s channel and native platform rewards stay separate.
+Each viewer has one Moomu balance per channel. Link Twitch, Kick and YouTube through [My points](/viewer). Moomu adds together unspent points held by verified identities, even when names differ. Matching names or numbers alone never combine viewers. Spending draws from the acting identity first, then other linked balances. Linking again cannot duplicate a balance. Points earned on another creator’s channel and native platform rewards stay separate.
+
+The signed-in viewer can see up to 12 recent channels with balance, rank, games, rewards and the ten most recent changes in each. Search for an older creator by Moomu @handle. The private `GET /v1/viewer/points` endpoint accepts an optional `channel` parameter. The directory holds recent activity timestamps. Each channel supplies its own current balance and history without private moderator notes.
 
 Watching or chatting on multiple services in one payment period earns one watch payment and at most one chat bonus. The leaderboard counts each linked viewer once. Searching by a linked name or filtering by platform shows the same combined total.
 
@@ -222,9 +226,9 @@ Watching or chatting on multiple services in one payment period earns one watch 
 
 Under **Loyalty points → Games**, creators can enable the channel Games page, choose its games, set the bet range and control the wait between rounds. A game uses free channel points and returns whole points. The Worker draws outcomes, tracks active rounds and settles the balance.
 
-- **Crash** lets viewers collect mid-flight or set an automatic target. Collection still runs when they close the tab.
+- **Crash** offers Plane, Tower and Balloon. All three follow the same round clock. Collect manually or set an automatic target that works even after the tab closes. The server reveals the crash point only after settlement. A short replay shows where a collected round would have ended.
 - **Mines** has a five-by-five board with one to ten mines. Viewers can resume an open board. Turning it off settles the last safe amount or returns an untouched stake.
-- **Plinko** drops a ball through eight, twelve or sixteen rows. The landing pocket determines the return.
+- **Plinko** drops one to ten balls through eight, twelve or sixteen rows. Each ball has a separate path and payout. The channel maximum applies to the entire drop. Autoplay repeats 3, 5 or 10 drops, observes cooldowns, and stops on cancellation, navigation, hiding the tab or any error. The viewer must have the full stake available before starting. Only a submitted drop spends points.
 - **Slide** pays at the selected target when the center card reaches or exceeds it.
 
 Slots and Blackjack have been retired from the page and chat. Each channel returns any outstanding Blackjack stakes once on startup, without counting them as new earnings.

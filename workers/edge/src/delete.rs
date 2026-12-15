@@ -26,28 +26,46 @@ struct Confirm {
 }
 
 pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Result<Response> {
-    let logins: Vec<String> = session
-        .me
-        .identities
-        .iter()
-        .map(|i| i.login.to_lowercase())
-        .collect();
-    let confirmed = req
-        .json::<Confirm>()
-        .await
-        .is_ok_and(|c| logins.contains(&c.confirm.trim().to_lowercase()));
+    let confirmed = req.json::<Confirm>().await.is_ok_and(|c| {
+        let name = c.confirm.trim().to_lowercase();
+        !name.is_empty()
+            && session
+                .me
+                .identities
+                .iter()
+                .any(|i| i.login.trim().to_lowercase() == name)
+    });
     if !confirmed {
-        return Response::error("Type your channel name to confirm.", 400);
+        return Response::error("Type one of your account names to confirm.", 400);
     }
 
-    // 1. Twitch stops sending events for every linked Twitch user.
-    let twitch_ids: Vec<&str> = session
+    // 1. A viewer login is not permission to manage a broadcaster's events.
+    // Only stop Twitch for a channel this account owns, including channels
+    // created with Kick or YouTube that subsequently connected a broadcaster.
+    let owned: Vec<String> = session
         .me
-        .identities
+        .channels
         .iter()
-        .filter(|i| i.platform == "twitch")
-        .map(|i| i.id.as_str())
+        .filter(|c| c.role == "owner")
+        .map(|c| c.key.clone())
         .collect();
+    let mut twitch_ids = Vec::new();
+    if session.me.identities.iter().any(|i| i.platform == "twitch") {
+        for key in &owned {
+            if let Some(id) = crate::channel_twitch_id(env, key).await? {
+                if !id.is_empty()
+                    && session
+                        .me
+                        .identities
+                        .iter()
+                        .any(|i| i.platform == "twitch" && i.id == id)
+                    && !twitch_ids.contains(&id)
+                {
+                    twitch_ids.push(id);
+                }
+            }
+        }
+    }
     if !twitch_ids.is_empty() {
         let app = App::new(env).await?;
         for id in &twitch_ids {
@@ -70,31 +88,24 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
     let erased: Erased = res.json().await?;
 
     // 3. Every channel it owned: events, alerts, settings and overlay links.
-    for c in session.me.channels.iter().filter(|c| c.role == "owner") {
+    for key in &owned {
         let headers = Headers::new();
         headers.set(ACCESS_HEADER, "owner")?;
         let mut init = RequestInit::new();
         init.with_method(Method::Post).with_headers(headers);
         let res = env
             .durable_object("CHANNEL")?
-            .get_by_name(&c.key)?
+            .get_by_name(key)?
             .fetch_with_request(Request::new_with_init("https://channel/erase", &init)?)
             .await?;
         if res.status_code() >= 300 {
-            console_error!("Erasing {} answered {}", c.key, res.status_code());
+            console_error!("Erasing {} answered {}", key, res.status_code());
         }
     }
 
-    // 4. The directory, so the same Twitch account starts fresh next time,
+    // 4. The directory, so the same viewer or creator starts fresh next time,
     //    leaves every team, and its own channels' teams lose access.
     let directory = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
-    let owned: Vec<String> = session
-        .me
-        .channels
-        .iter()
-        .filter(|c| c.role == "owner")
-        .map(|c| c.key.clone())
-        .collect();
     let mut res = auth::post(
         &directory,
         "/forget",
@@ -120,10 +131,12 @@ pub async fn delete_account(mut req: Request, env: &Env, session: Session) -> Re
     }
 
     // 5. Twitch forgets Moomu's tokens (best effort: they may have expired).
-    if let Ok(keys) = crate::util::SealKeys::from_env(env) {
-        for sealed in &erased.sealed_tokens {
-            if let Some(token) = keys.open(sealed) {
-                let _ = twitch_api::revoke_token(env, &token).await;
+    if !twitch_ids.is_empty() {
+        if let Ok(keys) = crate::util::SealKeys::from_env(env) {
+            for sealed in erased.sealed_tokens.iter().filter(|s| !s.is_empty()) {
+                if let Some(token) = keys.open(sealed).filter(|t| !t.is_empty()) {
+                    let _ = twitch_api::revoke_token(env, &token).await;
+                }
             }
         }
     }

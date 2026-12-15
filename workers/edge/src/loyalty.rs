@@ -287,6 +287,7 @@ impl ChannelDo {
                     "UPDATE points_ledger SET delta = delta + ?, at = ? WHERE id = ?",
                     vec![delta.into(), now.into(), (row.id as i64).into()],
                 )?;
+                self.note_points(&who.id, now);
                 return Ok(delta);
             }
         }
@@ -299,6 +300,7 @@ impl ChannelDo {
                 now.into(),
             ],
         )?;
+        self.note_points(&who.id, now);
         Ok(delta)
     }
 

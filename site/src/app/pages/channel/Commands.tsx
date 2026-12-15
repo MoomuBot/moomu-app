@@ -1,14 +1,15 @@
 // Every chat command the channel's bot answers, searchable, with who can use it.
 import { useMemo, useState } from 'react';
-import { call, type Platform } from '@/app/api';
+import type { Platform } from '@/app/api';
 import { Named } from '@/app/brand/platforms';
 import { Input } from '@/components/motion/input';
 import { cn } from '@/lib/utils';
-import { Card, Empty, Missing, Waiting, num, ready, useLoad } from './shared';
+import { Card, Empty, Failed, Missing, Waiting, num, ready } from './shared';
+import { usePage, usePages } from './pages';
 
 type Level = 'everyone' | 'follower' | 'subscriber' | 'vip' | 'moderator' | 'broadcaster';
 interface Command { platforms?: Platform[]; name: string; aliases: string[]; text: string; usage: string; level: Level; cooldown: number; builtin: boolean }
-interface Commands { platforms?: Platform[]; channel: string; login: string; commands: Command[]; counters: { name: string; label: string; value: number }[] }
+export interface Commands { platforms?: Platform[]; channel: string; login: string; commands: Command[]; counters: { name: string; label: string; value: number }[] }
 
 const WHO: Record<string, string> = {
   everyone: 'Everyone', follower: 'Followers', subscriber: 'Subscribers', vip: 'VIPs', moderator: 'Moderators', broadcaster: 'The streamer',
@@ -16,8 +17,8 @@ const WHO: Record<string, string> = {
 const FILTERS = ['all', 'everyone', 'subscriber', 'moderator'] as const;
 const FILTER_LABEL = { all: 'All', everyone: 'Anyone', subscriber: 'Subscribers', moderator: 'Mods' };
 
-export function Commands({ login }: { login: string }) {
-  const data = useLoad(() => call<Commands>('GET', `/v1/public/${encodeURIComponent(login)}/commands`), [login]);
+export function Commands() {
+  const [data, retry] = usePage(usePages().commands);
   const [q, setQ] = useState('');
   const [platform, setPlatform] = useState<Platform | null>(null);
   const chats = ready(data) ? data.platforms : undefined;
@@ -35,6 +36,7 @@ export function Commands({ login }: { login: string }) {
   }, [data, q, who, selected]);
 
   if (data === null) return <Waiting label="Loading the commands" />;
+  if (data === 'failed') return <Failed what="chat commands" retry={retry}/>;
   if (!ready(data)) return <Missing title="No commands" lead="This channel’s bot isn’t answering commands right now." />;
 
   return (

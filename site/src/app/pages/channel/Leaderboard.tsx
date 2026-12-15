@@ -6,7 +6,8 @@ import { Mark } from '@/app/brand/platforms';
 import { A } from '@/app/router';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { Card, Empty, Ranked, Waiting, Missing, ready, useLoad } from './shared';
+import { Card, Empty, Failed, Ranked, Waiting, Missing, ready } from './shared';
+import { usePage, usePages } from './pages';
 import type { Profile } from './Channel';
 
 export interface Viewer { name: string; balance: number; rank: number; platform?: Platform }
@@ -16,12 +17,10 @@ export interface Store {
   top: Viewer[]; viewer?: Viewer; viewers?: Viewer[]; profile?: Profile;
 }
 
-export const storeOf = (login: string, options: { viewer?: string; profile?: boolean } = {}) =>
-  call<Store>('GET', `/v1/public/${encodeURIComponent(login)}${options.viewer ? `?viewer=${encodeURIComponent(options.viewer)}` : options.profile ? '?profile=1' : ''}`);
-
 export function Leaderboard({ login }: { login: string }) {
-  const data = useLoad(() => storeOf(login), [login]);
+  const [data, retry] = usePage(usePages().store);
   if (data === null) return <Waiting label="Loading the leaderboard" />;
+  if (data === 'failed') return <Failed what="the leaderboard" retry={retry}/>;
   if (!ready(data)) return <Missing title="No leaderboard" lead="This channel doesn’t keep points on moomu right now." />;
   return <Board login={login} data={data} />;
 }
@@ -49,7 +48,7 @@ export function Board({ login, data, className }: { login: string; data: Store; 
     setFound(null);
     setBusy(true);
     try {
-      const result = await storeOf(login, { viewer: query });
+      const result = await call<Store>('GET', `/v1/public/${encodeURIComponent(login)}?viewer=${encodeURIComponent(query)}`);
       setFound(result.viewers ?? (result.viewer?.rank ? [result.viewer] : []));
     } catch {
       setFound('error');
@@ -61,7 +60,7 @@ export function Board({ login, data, className }: { login: string; data: Store; 
   return (
     <Card className={className} title={`Most ${name}`} lead={<>
       Your linked accounts share one balance and one rank on this channel.{' '}
-      <A href="/app/platforms?from=points" className="font-medium text-brand-ink underline-offset-4 hover:underline">Link my accounts</A>
+      <A href={'/viewer?channel='+encodeURIComponent(login)+'&back='+encodeURIComponent(location.pathname)} className="font-medium text-brand-ink underline-offset-4 hover:underline">Link my accounts</A>
     </>}>
       {data.top.length ? (
         <Ranked unit={name} rows={ranked(data.top)} />

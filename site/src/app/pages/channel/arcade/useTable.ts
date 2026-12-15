@@ -3,7 +3,7 @@ import { useReducedMotion } from 'motion/react';
 import { call, Problem } from '@/app/api';
 import { createGameSounds, type GameSounds } from '@/components/motion/casino/game-sounds';
 import { plan } from '@/components/motion/casino/motion';
-import { games, resultLine, type Game, type Move, type Reply, type Result, type View } from './types';
+import { games, LAUNCH_GAP, resultLine, type Game, type Move, type Reply, type Result, type View } from './types';
 
 const active = (v: View, g: Game) => g === 'mines' ? v.me?.mines : g === 'crash' ? v.me?.crash : null;
 
@@ -122,7 +122,8 @@ export function useTable(initial: View, preferred?: Game) {
       }
       setResult(r);
       setRound(n => n + 1);
-      const duration = reduce ? 0 : r.game === 'plinko' ? plan(r.path,0).duration * 1000 :
+      const duration = reduce ? 0 : r.game === 'plinko' ?
+        (plan(r.balls ? r.balls[0].path : r.path,0).duration + ((r.balls?.length ?? 1) - 1) * LAUNCH_GAP) * 1000 :
         r.game === 'slide' ? 2650 : 0;
       if (duration) {
         const received = performance.now();

@@ -61,6 +61,6 @@ export function interceptLinks() {
     e.preventDefault();
     go(a.pathname + a.search + a.hash);
     if (a.hash) requestAnimationFrame(() => document.getElementById(a.hash.slice(1))?.scrollIntoView());
-    else scrollTo(0, 0);
+    else if (!a.hasAttribute('data-keep-scroll')) scrollTo(0, 0);
   });
 }

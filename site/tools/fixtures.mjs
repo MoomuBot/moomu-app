@@ -72,6 +72,7 @@ function tips() {
 export function answer(path) {
   const u = new URL(path, 'http://x');
   const p = u.pathname;
+  if (p === '/v1/viewer/points') return {channels:[],partial:false};
   if (p === '/v1/me') return me;
   if (p === '/v1/public/maplestream/tip') return {
     open: true, account: 'acct_demo', currency: 'USD', baseCurrency: 'USD', excluded: [], order: [], messageMax: 300, nameMax: 40,
@@ -125,7 +126,7 @@ export function answer(path) {
   if (p === '/v1/public/maplestream/games') return {
     key: 'demo', on: true, pointsName: 'moos', cooldown: 10,
     crash: {on:true,minBet:10,maxBet:5000}, slide:{on:true,minBet:10,maxBet:5000}, mines:{on:true,minBet:10,maxBet:5000},
-    plinko: {on:true,minBet:10,maxBet:5000,payouts:{
+    plinko: {on:true,minBet:10,maxBet:5000,maxBalls:10,payouts:{
       8:[1000,250,125,78,40,78,125,250,1000],12:[2000,700,300,150,100,75,50,75,100,150,300,700,2000],
       16:[4000,1600,600,300,200,140,100,72,40,72,100,140,200,300,600,1600,4000]}},
     me: {platforms:['kick','twitch','youtube'], balance:19800, wait:{crash:0,mines:0,plinko:0,slide:0,action:0}, crash:null, mines:null},

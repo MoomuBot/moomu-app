@@ -433,6 +433,7 @@ pub struct ChannelDo {
     pub(crate) env: Env,
     /// The bot settings, read once and kept while the object is awake.
     pub(crate) bot: RefCell<Option<moomu_core::bot::BotSettings>>,
+    pub(crate) point_activity: crate::viewer_points::Pending,
     pub(crate) recent_diagnostics: RefCell<crate::diagnostics::Recent>,
     /// The streamer's tokens per grant and when to stop using each. Memory only.
     pub(crate) tokens: RefCell<std::collections::HashMap<String, (String, i64)>>,
@@ -518,6 +519,7 @@ impl DurableObject for ChannelDo {
             youtube_feed: RefCell::default(),
             env,
             bot: RefCell::new(None),
+            point_activity: Default::default(),
             recent_diagnostics: RefCell::default(),
             tokens: RefCell::new(std::collections::HashMap::new()),
             refreshing: RefCell::new(std::collections::HashSet::new()),
@@ -543,6 +545,7 @@ impl DurableObject for ChannelDo {
                 | ["public", "chatstats"]
                 | ["public", "profile"]
                 | ["public", "songs"]
+                | ["viewer-points"]
                 | ["play"]
                 | ["spotify-callback"]
                 | ["discord-callback"]
@@ -723,6 +726,9 @@ impl DurableObject for ChannelDo {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or_else(|| Date::now().as_millis() as i64 - 86_400_000);
                 Response::from_json(&self.summary(since)?)
+            }
+            (Method::Post, ["viewer-points"]) => {
+                crate::viewer_points::channel(self, req.json().await?).await
             }
             (Method::Post, ["play"]) => {
                 let Ok(ask) = req.json::<crate::page_games::PlayAsk>().await else {

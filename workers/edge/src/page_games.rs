@@ -28,6 +28,7 @@ mod rounds;
 
 /// The platforms a viewer can hold points under.
 const SEAT_PLATFORMS: [&str; 3] = ["twitch", "kick", "youtube"];
+const MAX_BALLS: u8 = 10;
 
 /// One of the signed in person's platform accounts, as the points table
 /// names viewers.
@@ -82,6 +83,7 @@ struct PlayBody {
     action: Option<String>,
     bet: Option<i64>,
     rows: Option<u8>,
+    balls: Option<u8>,
     target: Option<u32>,
     mines: Option<u8>,
     round: Option<String>,
@@ -273,6 +275,7 @@ impl ChannelDo {
             })
         };
         let mut drop = game("plinko");
+        drop["maxBalls"] = json!(MAX_BALLS);
         drop["payouts"] =
             json!({"8":plinko_payouts(8),"12":plinko_payouts(12),"16":plinko_payouts(16)});
         let me = match seat {
@@ -364,12 +367,19 @@ impl ChannelDo {
         let who = actor(v);
         let body = &ask.body;
         let action = body.action.as_deref().unwrap_or("play");
+        let balls = body.balls.unwrap_or(1);
+        if body.balls.is_some() && game != "plinko" {
+            return error(400, "Only Plinko uses a ball count.");
+        }
+        if !(1..=MAX_BALLS).contains(&balls) || (action == "volley" && balls < 2) {
+            return error(400, "Choose 1 to 10 balls, or at least 2 for a volley.");
+        }
         let starts = match (game, action) {
             ("mines", "pick" | "collect") | ("crash", "collect" | "check") => false,
             ("crash", "start" | "play")
             | ("mines", "start")
             | ("slide", "play" | "spin" | "slide")
-            | ("plinko", "play" | "drop") => true,
+            | ("plinko", "play" | "drop" | "volley") => true,
             _ => return error(400, "That move is not available in this game."),
         };
         if starts {
@@ -420,14 +430,34 @@ impl ChannelDo {
         let result = match (game, action) {
             ("plinko", _) => {
                 let rows = body.rows.unwrap_or_default();
-                let Some((path, slot, multiplier)) =
-                    plinko(rows, u16::from_le_bytes(random_bytes()?))
-                else {
-                    return error(400, "Choose 8, 12 or 16 rows.");
-                };
-                let back = payout(bet, multiplier);
-                self.credit(&who, back - bet, "Plinko", now)?;
-                json!({"game":game,"bet":bet,"rows":rows,"path":path,"slot":slot,"multiplier":multiplier,"back":back})
+                // The checked bet is per ball. Also bound the full round by
+                // the channel limit, hard cap and pre-drop balance.
+                let total = bet * i64::from(balls);
+                if balls > 1 {
+                    if let Err(m) = check_page_bet(min, max, total, v.balance, name) {
+                        return error(400, &m);
+                    }
+                }
+                // One independent 16-bit draw per ball. Round each return
+                // before summing, then post one net change and one cooldown.
+                let draws = random_bytes::<{ MAX_BALLS as usize * 2 }>()?;
+                let mut drops = Vec::with_capacity(usize::from(balls));
+                let mut returned = 0;
+                for bytes in draws.as_chunks::<2>().0.iter().take(usize::from(balls)) {
+                    let draw = u16::from_le_bytes([bytes[0], bytes[1]]);
+                    let Some((path, slot, multiplier)) = plinko(rows, draw) else {
+                        return error(400, "Choose 8, 12 or 16 rows.");
+                    };
+                    let back = payout(bet, multiplier);
+                    returned += back;
+                    drops.push(json!({"game":game,"bet":bet,"rows":rows,"path":path,"slot":slot,"multiplier":multiplier,"back":back}));
+                }
+                self.credit(&who, returned - total, "Plinko", now)?;
+                if balls == 1 {
+                    drops.remove(0)
+                } else {
+                    json!({"game":game,"bet":total,"back":returned,"rows":rows,"balls":drops})
+                }
             }
             ("crash", "check" | "collect") => {
                 let Some(mut f) = flight.filter(|f| Some(&f.round) == body.round.as_ref()) else {

@@ -104,7 +104,7 @@ export function Security() {
           {st.platforms.map((p) => (
             <Row key={p.platform + p.login}
               icon={p.platform in BRANDS ? <Mark brand={p.platform as Brand} chip className="size-11" /> : null} title={BRANDS[p.platform as Brand]?.name ?? p.platform}
-              desc={`Signed in as ${p.displayName || p.login}. Link or unlink platforms on the Platforms page.`} />
+              desc={`Signed in as ${p.displayName || p.login}. Manage your linked profiles in My points.`} />
           ))}
 
           <Row icon={<Tile><KeyRound className="size-5" /></Tile>} title={'Password'} desc={passwordDesc(st)}>
@@ -276,7 +276,7 @@ function Confirm({ st, onDone, onCancel }: { st: Overview; onDone: () => Promise
       setBusy(false);
     }
   };
-  const here = '/app/settings?section=security';
+  const here = location.pathname === '/viewer/security' ? '/viewer/security' : '/app/settings?section=security';
   return (
     <Section title="First, check it’s you" lead="Changing how you sign in needs a recent sign-in. One check covers the next 10 minutes.">
       <Panel label="Check it’s you" onSubmit={() => { if (method && secret.trim()) void go({ method, [method]: method === 'password' ? secret : secret.trim() }); }}>

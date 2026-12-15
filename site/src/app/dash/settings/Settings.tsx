@@ -7,7 +7,7 @@ import { ArrowRight, AtSign, CircleUserRound, Download, Image, Monitor, Moon, Pa
 import { Button } from '@/components/motion/button/base';
 import { Apps } from './Apps';
 import { Input } from '@/components/motion/input';
-import { call } from '@/app/api';
+import { call, type Me } from '@/app/api';
 import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -111,6 +111,11 @@ function Account() {
         </ul>
       </Section>
       <div className="account-links">
+        <A href="/viewer">
+          <CircleUserRound aria-hidden/>
+          <div>My points<p>Link the accounts you watch with and see your points across channels.</p></div>
+          <ArrowRight aria-hidden/>
+        </A>
         {SECTIONS.filter(s => s.id === 'security' || s.id === 'apps' || (can.own && s.id === 'cover')).map(s =>
           <A key={s.id} href={`/app/settings?section=${s.id}`}>
             <s.icon aria-hidden/>
@@ -120,15 +125,14 @@ function Account() {
       </div>
       {can.own && <details>
         <summary className="mb-5 cursor-pointer text-sm text-muted-foreground">Account deletion</summary>
-        <DeleteAccount />
+        <DeleteAccount me={me} />
       </details>}
     </>
   );
 }
 
-function DeleteAccount() {
-  const { me } = useChannel();
-  const login = me.identities[0]?.login ?? '';
+export function DeleteAccount({ me }: { me:Me }) {
+  const login = me.identities.find(i=>i.login)?.login ?? '';
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -148,7 +152,7 @@ function DeleteAccount() {
   };
   return (
     <Section title="Delete your moomu account"
-      lead={<>Your activity, settings, overlay links and connected apps are deleted at once, and your linked platforms stop sending moomu events. This can’t be undone. <A href="/privacy" className="font-semibold underline underline-offset-4">What moomu keeps</A></>}>
+      lead={<>{me.channels.some(c=>c.role==='owner') ? 'Your channel, settings, connected apps and overlay links are deleted.' : 'Your sign-ins, linked accounts and Moomu settings are deleted. Creators keep their own chat and points records.'}{' '} This can’t be undone. <A href="/privacy" className="font-semibold underline underline-offset-4">What moomu keeps</A></>}>
       {!open ? (
         <Button variant="secondary" className="min-h-11 self-start text-danger" onClick={() => setOpen(true)}>Delete account</Button>
       ) : (

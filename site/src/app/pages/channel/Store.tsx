@@ -1,10 +1,9 @@
 // /s/{login}: the rewards viewers can buy with the channel's points, and the
 // leaderboard with a lookup.
 import { useEffect } from 'react';
-import { SiteFrame } from '@/app/ui/site';
-import { ChannelSection } from './Channel';
-import { Board, storeOf } from './Leaderboard';
-import { Card, Empty, Missing, Waiting, num, ready, useLoad } from './shared';
+import { Board } from './Leaderboard';
+import { Card, Empty, Failed, Missing, Waiting, num, ready } from './shared';
+import { usePage, usePages } from './pages';
 
 function every(m: number): string {
   if (m % 1440 === 0) return m === 1440 ? 'day' : m === 10080 ? 'week' : `${m / 1440} days`;
@@ -12,22 +11,15 @@ function every(m: number): string {
   return m === 1 ? 'minute' : `${m} minutes`;
 }
 
-export function Store({ login, signedIn }: { login: string; signedIn: boolean }) {
-  const data = useLoad(() => storeOf(login, { profile: true }), [login]);
+export function Store({ login }: { login: string }) {
+  const [data, retry] = usePage(usePages().store);
   useEffect(() => { document.title = ready(data) ? `${data.channel}’s ${data.pointsName} · moomu` : 'Rewards · moomu'; }, [data]);
 
-  if (!ready(data)) {
-    return (
-      <SiteFrame signedIn={signedIn} wide>
-        {data === null ? <Waiting label="Loading the rewards" />
-          : data === 'missing' ? <Missing title="No points here" lead={`${login} doesn’t keep loyalty points on moomu, or the link has a typo.`} />
-          : <Missing title="This page didn’t load" lead="We couldn’t reach moomu. Refresh to try again." />}
-      </SiteFrame>
-    );
-  }
+  if (data === null) return <Waiting label="Loading rewards"/>;
+  if (data === 'failed') return <Failed what="rewards" retry={retry}/>;
+  if (!ready(data)) return <Missing title="No points here" lead={`${login} doesn’t keep loyalty points on moomu, or the link has a typo.`}/>;
   const pts = data.pointsName || 'points';
   return (
-    <ChannelSection login={login} signedIn={signedIn} tab="store" profile={data.profile}>
       <div className="flex flex-col gap-6">
         <div className="max-w-2xl">
           <p className="text-base leading-7 text-muted-foreground">
@@ -63,6 +55,5 @@ export function Store({ login, signedIn }: { login: string; signedIn: boolean })
           <Board login={login} data={data} />
         </div>
       </div>
-    </ChannelSection>
   );
 }

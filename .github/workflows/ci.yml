@@ -78,6 +78,8 @@ jobs:
         run: node tools/arcade.mjs
       - name: Verify shared loyalty balances across linked chats
         run: node tools/loyalty-links.mjs
+      - name: Verify viewer sign-in, account linking and creator consent
+        run: node tools/viewer-auth.mjs
       - name: Start the Worker locally, pointed at a fake Twitch
         run: |
           cp workers/edge/.dev.vars.example workers/edge/.dev.vars

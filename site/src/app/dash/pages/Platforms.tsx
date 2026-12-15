@@ -7,7 +7,7 @@ import { Problem } from '@/app/api';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
 import { BRANDS, Mark } from '@/app/brand/platforms';
-import { A, useQuery } from '@/app/router';
+import { useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
@@ -50,6 +50,7 @@ const FAIL: Record<string, string> = {
   signin: 'didn’t finish signing in. Try again.',
   scopes: 'didn’t give every permission moomu needs. Link again and allow all of them.',
   taken: 'account belongs to another Moomu channel. Sign in to that channel to manage its connection.',
+  reconnect: 'needs to reconnect to finish setting up your channel. Choose Connect below.',
   different: 'couldn’t reconnect. Choose the original account you used to create this channel.',
   yt_api_off: 'signed in, but YouTube isn’t answering moomu right now. Try again later.',
   yt_scope: 'signed in without letting moomu manage your YouTube. Link again and leave the YouTube box ticked on Google’s page.',
@@ -57,21 +58,6 @@ const FAIL: Record<string, string> = {
   yt_quota: 'couldn’t link because moomu reached its daily YouTube API limit. Try again after midnight Pacific.',
   yt_no_channel: 'signed in, but that Google account has no YouTube channel. Link again and pick the account that owns your channel.',
 };
-
-/** A viewer may also manage someone else’s channel. Link on their own dashboard. */
-function PointsHelp() {
-  const { can, me } = useChannel();
-  if (!can.own) {
-    const own = me.channels.find(channel => channel.role === 'owner');
-    return own ? <>You’re viewing a team channel.{' '}
-      <A className="font-medium text-brand-ink hover:underline" href={'/app/platforms?from=points&channel=' + encodeURIComponent(own.key)}>
-        Open my connections
-      </A> to link accounts for points.
-    </> : <>Sign in to your own Moomu channel to link your accounts for points.</>;
-  }
-  return <>Use <strong>Link</strong> beside each platform you watch on and approve its permissions.
-    This also connects your streaming account to your Moomu channel. Your linked accounts share one points balance for each channel you visit.</>;
-}
 
 export function Platforms() {
   const q = useQuery();
@@ -110,7 +96,7 @@ export function Platforms() {
   }, [v.view, focus]);
 
   return (
-    <Page title="Connections" lead={q.get('from') === 'points' ? <PointsHelp /> : undefined}>
+    <Page title="Connections">
       <Loading data={v.view} error={v.error} retry={v.reload}>
         {(items) => {
           const view = [...items].sort((a,b) => a.label.localeCompare(b.label));

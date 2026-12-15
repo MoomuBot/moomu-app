@@ -43,6 +43,34 @@ pub(crate) fn directory(sql: &SqlStorage, ids: Vec<String>) -> Result<Response> 
     if ids.len() > 1000 {
         return Response::error("Too many identities", 400);
     }
+    let mut links = Vec::new();
+    for (account, members) in groups(sql, &ids)? {
+        if members.len() < 2 {
+            continue;
+        }
+        let wallet = group_key(&account);
+        for user_id in members {
+            links.push(Link {
+                user_id,
+                wallet: wallet.clone(),
+            });
+        }
+    }
+    Response::from_json(&links)
+}
+
+pub(crate) fn group_key(account: &str) -> String {
+    format!(
+        "m:{}",
+        moomu_core::auth::hash_secret(&format!("points/{account}"))
+    )
+}
+
+/// Only the directory can associate an account with its verified native IDs.
+pub(crate) fn groups(
+    sql: &SqlStorage,
+    ids: &[String],
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let requested: Vec<_> = ids
         .iter()
         .filter(|id| native(id))
@@ -85,23 +113,7 @@ pub(crate) fn directory(sql: &SqlStorage, ids: Vec<String>) -> Result<Response> 
             }
         }
     }
-    let mut links = Vec::new();
-    for (account, members) in groups {
-        if members.len() < 2 {
-            continue;
-        }
-        let wallet = format!(
-            "m:{}",
-            moomu_core::auth::hash_secret(&format!("points/{account}"))
-        );
-        for user_id in members {
-            links.push(Link {
-                user_id,
-                wallet: wallet.clone(),
-            });
-        }
-    }
-    Response::from_json(&links)
+    Ok(groups)
 }
 
 impl ChannelDo {
@@ -163,16 +175,39 @@ impl ChannelDo {
                     });
                 }
             }
-            let records = serde_json::to_string(&links)?;
-            // A removed connection must leave its old group, including when
-            // only the other account has made a request since disconnection.
-            self.sql.exec(
+            self.cache_members(&links, stamp)?;
+        }
+        Ok(())
+    }
+
+    /// The private overview gets one signed-in membership snapshot for all
+    /// channels. Avoid a second directory round trip per creator.
+    pub(crate) fn snapshot_members(&self, ids: &[String], wallet: &str, stamp: i64) -> Result<()> {
+        let links: Vec<_> = ids
+            .iter()
+            .map(|id| Link {
+                user_id: id.clone(),
+                wallet: if ids.len() == 1 {
+                    id.clone()
+                } else {
+                    wallet.to_owned()
+                },
+            })
+            .collect();
+        self.cache_members(&links, stamp)
+    }
+
+    fn cache_members(&self, links: &[Link], stamp: i64) -> Result<()> {
+        let records = serde_json::to_string(links)?;
+        // A removed connection must leave its old group, including when
+        // only the other account has made a request since disconnection.
+        self.sql.exec(
                 "WITH fresh(uid,w) AS (SELECT json_extract(value,'$.user_id'),json_extract(value,'$.wallet') FROM json_each(?1))
                  DELETE FROM points_links WHERE wallet GLOB 'm:*' AND checked_at<=?2
                    AND wallet IN (SELECT w FROM fresh)
                    AND user_id NOT IN (SELECT uid FROM fresh)",
                 vec![records.as_str().into(),stamp.into()])?;
-            self.sql.exec(
+        self.sql.exec(
                 "INSERT INTO points_links(user_id,wallet,checked_at)
                  SELECT json_extract(value,'$.user_id'),json_extract(value,'$.wallet'),?2 FROM json_each(?1)
                  WHERE json_extract(value,'$.wallet') GLOB 'm:*'
@@ -181,7 +216,6 @@ impl ChannelDo {
                  ON CONFLICT(user_id) DO UPDATE SET wallet=excluded.wallet,checked_at=excluded.checked_at
                     WHERE excluded.checked_at >= checked_at AND (excluded.wallet!=wallet OR checked_at < excluded.checked_at-60000)",
                 vec![records.into(),stamp.into()])?;
-        }
         Ok(())
     }
 
@@ -196,19 +230,26 @@ impl ChannelDo {
         {
             return Ok(());
         }
-        let ids: Vec<_> = self
+        let rows = self
             .sql
             .exec(
-                "SELECT p.user_id AS value FROM points p LEFT JOIN points_links l USING(user_id)
+                "SELECT p.user_id,p.updated_at FROM points p LEFT JOIN points_links l USING(user_id)
              WHERE l.checked_at IS NULL OR l.checked_at < ?
              ORDER BY l.checked_at,p.balance DESC LIMIT 1000",
                 vec![(now - 900_000).into()],
             )?
-            .to_array::<Key>()?
-            .into_iter()
-            .map(|r| r.value)
-            .collect();
+            .to_array::<PointActivity>()?;
+        let ids: Vec<_> = rows.iter().map(|r| r.user_id.clone()).collect();
         self.sync_wallets(&ids).await?;
+        for row in rows {
+            self.note_points(&row.user_id, row.updated_at as i64);
+        }
         self.set_config("points_checked", &now.to_string())
     }
+}
+
+#[derive(Deserialize)]
+struct PointActivity {
+    user_id: String,
+    updated_at: f64,
 }

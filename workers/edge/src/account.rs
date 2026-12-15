@@ -420,7 +420,56 @@ impl DurableObject for AccountDo {
         match (req.method(), path.as_str()) {
             (Method::Post, "/link") => {
                 let link: LinkRequest = req.json().await?;
+                // A legacy Twitch reconnect URL may be opened by a viewer.
+                // Only explicit activation can promote their viewer identity.
+                if link.identity.platform == "twitch" && link.channel.starts_with("twitch:") {
+                    let me = self.me()?;
+                    if me
+                        .identities
+                        .iter()
+                        .any(|i| i.platform == "twitch" && i.id == link.identity.platform_user_id)
+                        && !me
+                            .channels
+                            .iter()
+                            .any(|c| c.key == link.channel && c.role == "owner")
+                    {
+                        return Ok(Response::empty()?.with_status(204));
+                    }
+                }
                 self.link(link)?;
+                Response::from_json(&self.me()?)
+            }
+            (Method::Post, "/viewer/activate") => {
+                let link: LinkRequest = req.json().await?;
+                let me = self.me()?;
+                let i = &link.identity;
+                if me.account_id != link.account_id
+                    || me.channels.iter().any(|c| c.role == "owner")
+                    || link.channel != format!("{}:{}", i.platform, i.platform_user_id)
+                    || !me
+                        .identities
+                        .iter()
+                        .any(|v| v.platform == i.platform && v.id == i.platform_user_id)
+                {
+                    return Response::error("Check the account before creating a channel.", 409);
+                }
+                self.link(link)?;
+                Response::from_json(&self.me()?)
+            }
+            (Method::Post, "/viewer/identity") => {
+                // A viewer proof must never touch channel roles, tokens or feature grants.
+                let (account_id, i): (String, Identity) = req.json().await?;
+                self.sql.exec(
+                    "INSERT OR IGNORE INTO meta(key,value) VALUES ('id',?), ('created_at',?)",
+                    vec![account_id.into(), now_ms().to_string().into()],
+                )?;
+                self.sql.exec(
+                    "INSERT INTO identities(platform,platform_user_id,login,display_name,avatar,scopes,
+                         access_token,refresh_token,expires_at,updated_at)
+                     VALUES (?,?,?,?,?,'','','',0,?)
+                     ON CONFLICT(platform,platform_user_id) DO UPDATE SET
+                         login=excluded.login, display_name=excluded.display_name, avatar=excluded.avatar",
+                    vec![i.platform.into(),i.id.into(),i.login.into(),i.display_name.into(),i.avatar.into(),now_ms().into()])?;
                 Response::from_json(&self.me()?)
             }
             (Method::Post, "/sessions") => {
@@ -629,8 +678,8 @@ impl DurableObject for AccountDo {
                 let tokens: Vec<String> = self
                     .sql
                     .exec(
-                        "SELECT access_token AS value FROM identities
-                         UNION SELECT access_token AS value FROM grants",
+                        "SELECT access_token AS value FROM identities WHERE platform='twitch' AND access_token!=''
+                         UNION SELECT access_token AS value FROM grants WHERE platform='twitch' AND access_token!=''",
                         None,
                     )?
                     .to_array::<TextRow>()?
@@ -1010,6 +1059,7 @@ impl DurableObject for DirectoryDo {
         apply_schema(&sql, crate::login_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_store::DIRECTORY_SCHEMA);
         apply_schema(&sql, crate::market_billing::SCHEMA);
+        apply_schema(&sql, crate::viewer_points::SCHEMA);
         Self { sql, state, env }
     }
 
@@ -1031,6 +1081,9 @@ impl DurableObject for DirectoryDo {
                 .await;
         }
         match req.path().as_str() {
+            "/points/activity" => crate::viewer_points::record(&self.sql, req.json().await?),
+            "/points/channels" => crate::viewer_points::channels(&self.sql, req.json().await?),
+            "/viewer/claim" => self.claim_viewer(req.json().await?),
             "/points/links" => crate::wallets::directory(&self.sql, req.json().await?),
             "/resolve" => self.resolve(req.json().await?),
             "/lookup" => {
@@ -1761,6 +1814,7 @@ impl DirectoryDo {
     /// channels it owned are removed. Answers which other accounts lost a
     /// channel, so the Worker can update them.
     fn forget(&self, f: Forget) -> Result<Response> {
+        crate::viewer_points::forget(&self.sql, &f.account_id)?;
         crate::market_billing::forget(&self.sql, &f.account_id)?;
         crate::market_store::forget(&self.sql, &f.account_id)?;
         self.sql.exec(
@@ -1769,7 +1823,12 @@ impl DirectoryDo {
         )?;
         for channel in &f.channels {
             crate::profiles::forget(&self.sql, channel)?;
-            for table in ["chat_board", "platform_links", "handles"] {
+            for table in [
+                "chat_board",
+                "platform_links",
+                "handles",
+                "viewer_point_channels",
+            ] {
                 self.sql.exec(
                     &format!("DELETE FROM {table} WHERE channel = ?"),
                     vec![channel.clone().into()],
@@ -1942,6 +2001,63 @@ impl DirectoryDo {
                 Response::from_json(&result(if too_soon { "slow_down" } else { "pending" }))
             }
         }
+    }
+
+    /// Serialize competing login and link callbacks with the broadcaster
+    /// connection directory. Never match a handle, email or display name.
+    fn claim_viewer(
+        &self,
+        (platform, id, target, fresh): (String, String, Option<String>, String),
+    ) -> Result<Response> {
+        if !crate::valid_key(&format!("{platform}:{id}")) {
+            return Response::error("failed", 400);
+        }
+        let existing = self.account_of(&platform, &id)?;
+        let connection = self
+            .sql
+            .exec(
+                "SELECT i.account_id AS value FROM platform_links l
+             JOIN identities i ON i.platform=substr(l.channel,1,instr(l.channel,':')-1)
+                 AND i.platform_user_id=substr(l.channel,instr(l.channel,':')+1)
+             WHERE l.platform=? AND l.platform_user_id=?",
+                vec![platform.as_str().into(), id.as_str().into()],
+            )?
+            .to_array::<TextRow>()?
+            .into_iter()
+            .next()
+            .map(|r| r.value);
+        if matches!((&existing,&connection),(Some(a),Some(b)) if a!=b) {
+            return Response::error("claimed", 409);
+        }
+        let owner = existing.or(connection);
+        if let Some(who) = &target {
+            if owner.as_ref().is_some_and(|account| account != who) {
+                return Response::error("claimed", 409);
+            }
+            // An old session from a deleted account cannot reclaim identities.
+            if self
+                .sql
+                .exec(
+                    "SELECT 1 FROM identities WHERE account_id=? LIMIT 1",
+                    vec![who.as_str().into()],
+                )?
+                .raw()
+                .next()
+                .transpose()?
+                .is_none()
+            {
+                return Response::error("expired", 401);
+            }
+            if self.sql.exec("SELECT 1 FROM identities WHERE account_id=? AND platform=? AND platform_user_id!=? LIMIT 1",
+                vec![who.as_str().into(),platform.as_str().into(),id.as_str().into()])?.raw().next().transpose()?.is_some() {
+                return Response::error("connected",409);
+            }
+        }
+        self.resolve(ResolveRequest {
+            platform,
+            platform_user_id: id,
+            new_account_id: owner.or(target).unwrap_or(fresh),
+        })
     }
 
     fn resolve(&self, r: ResolveRequest) -> Result<Response> {

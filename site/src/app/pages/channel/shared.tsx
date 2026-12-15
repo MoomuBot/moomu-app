@@ -1,7 +1,6 @@
 // Loading states, ranked lists and section headings shared by viewer pages.
 import { type ReactNode, useEffect, useState } from 'react';
 import { Problem } from '@/app/api';
-import { Loader } from '@/components/motion/loader';
 import { cn } from '@/lib/utils';
 
 export type Load<T> = T | null | 'missing' | 'failed';
@@ -21,7 +20,14 @@ export function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
 }
 
 export function Waiting({ label }: { label: string }) {
-  return <div className="grid min-h-48 place-items-center"><Loader variant="dots" label={label} /></div>;
+  return <div role="status" className="channel-wait min-h-48 py-4 text-sm text-muted-foreground">{label}…</div>;
+}
+
+export function Failed({ what, retry }: { what: string; retry: () => void }) {
+  return <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4" role="alert">
+    <p>Couldn’t load {what}.</p>
+    <button className="min-h-11 font-semibold underline underline-offset-4" type="button" onClick={retry}>Try again</button>
+  </div>;
 }
 
 export function Missing({ title, lead }: { title: string; lead: string }) {

@@ -149,14 +149,42 @@ try {
   }
   platform = 'twitch';
   assert.match(await visit('/maplestream/leaderboard'), /linked accounts share one balance/i);
+  const nav = page.locator('.channel-sections');
+  const firstNav = await nav.elementHandle();
+  const openSection = async name => {
+    // Editing the stake can scroll the field into view. Measure from the
+    // position at which a visitor can actually click the next link.
+    const link = nav.getByRole('link',{name,exact:true});
+    await link.scrollIntoViewIfNeeded();
+    const top = (await nav.boundingBox()).y;
+    await link.click();
+    assert.equal(await link.getAttribute('aria-current'),'page');
+    assert.ok(await firstNav.evaluate(el => el.isConnected), 'channel navigation remounted');
+    const after = (await nav.boundingBox()).y;
+    assert.ok(Math.abs(after-top)<1, name+' moved the navigation from '+top+' to '+after);
+  };
+  await openSection('Games');
+  for (const mode of ['Plane','Tower','Balloon']) {
+    await page.locator('.flight-styles').getByText(mode,{exact:true}).click();
+    await page.locator('.flight-area[data-mode="'+mode+'"]').waitFor();
+  }
+  await page.locator('[data-name="plinko"]').click();
+  await page.locator('#ball-count').selectOption('10');
+  await page.locator('#repeat-count').selectOption('3');
+  await page.locator('#stake').fill('20');
+  assert.match(await page.locator('.game-projection').innerText(),/200 moos per drop · 600 total/);
+  await page.locator('#stake').fill('501');
+  assert.ok(await page.locator('.game-primary').isDisabled());
+  await openSection('Rewards');
+  await openSection('Chat stats');
+  await openSection('Leaderboard');
   await page.getByRole('link', { name: 'Link my accounts' }).click();
-  await page.waitForURL('**/app/platforms?from=points');
-  await page.getByRole('button', { name: 'Link YouTube', exact: true }).waitFor();
-  // A moderator’s last dashboard may belong to someone else.
+  await page.waitForURL('**/viewer?channel=maplestream*');
+  await page.getByRole('heading',{name:'Your points'}).waitFor();
+  await page.getByRole('link',{name:'Back to the leaderboard'}).waitFor();
   await visit('/app/platforms?from=points&channel=demo2');
-  assert.equal(await page.getByRole('button', { name: 'Link YouTube', exact: true }).count(), 0);
-  await page.getByRole('link', { name: 'Open my connections' }).click();
-  await page.getByRole('button', { name: 'Link Kick', exact: true }).waitFor();
+  await page.waitForURL('**/viewer');
+  await page.getByRole('heading',{name:'Your points'}).waitFor();
   assert.doesNotMatch(await visit('/app/points?tab=earning'), /separate balances/i);
   assert.match(await visit('/app/points?tab=viewers'), /Filtering by platform/);
   console.log('Shared per-channel points and viewer connection links passed');

@@ -66,7 +66,9 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
         { id: 'keeps', title: 'What moomu keeps', body: (
           <Facts items={[
             ['The account you sign in with', 'Its id, name, display name and profile picture address, from whichever of Kick, Twitch or YouTube you use.'],
-            ['Your sign-in', 'The access and refresh tokens that the platform you sign in with or link gives moomu, encrypted before they’re stored. moomu uses them only to receive your channel’s events and chat, and for the features below that you turn on.'],
+            ['Viewer sign-in', 'Moomu checks your profile with the platform and discards the viewer access and refresh tokens. You can link other profiles to the same Moomu account without setting up a channel.'],
+            ['My points', 'Moomu keeps a private list of up to 12 recent channels and when your points changed there. It uses that list to show your current balances, ranks and up to ten recent changes per channel.'],
+            ['Creator permissions', 'When you authorize a creator connection, Moomu encrypts the access and refresh tokens it stores to receive channel events and chat and run the features you enable.'],
             ['Moderation permission, if you allow it', 'A second pair of Twitch tokens that can remove messages and time out chatters, encrypted the same way, and used only for the moderation rules you turn on.'],
             ['Command permission, if you allow it', 'A Twitch token that can make clips, change your stream title and category, and read your followers, encrypted the same way. It’s used only when someone at the level you set runs !clip, !settitle, !setgame or !followage.'],
             ['Chat alert permission, if you allow it', 'A Twitch token that can read your charity donations, ad breaks, hype trains, predictions and polls, encrypted the same way, so the chat alerts you turn on can announce them. moomu keeps the category and title it saw last, to notice changes.'],
@@ -122,8 +124,8 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
         ) },
         { id: 'delete', title: 'Deleting your data', body: (
           <>
-            <p>In <A href="/app/settings">Settings</A>, choose Delete account. moomu then asks each platform you linked to stop sending your channel’s events, deletes your account, activity, chat history, settings, overlay links and connected apps at once, and asks each platform to forget its sign-in where the platform allows it. This can’t be undone. You can also remove moomu’s access in your Kick, Twitch or Google account settings.</p>
-            <p>To remove one linked account, choose Unlink on the <A href="/app/platforms">Platforms</A> page. moomu asks the platform to cancel its tokens where the platform allows it, and forgets the account and its tokens. You can also remove moomu’s access from your Google, Kick, Twitch, TikTok or Spotify account settings at any time.</p>
+            <p>In <A href="/viewer/security">Security</A>, open Account deletion and choose Delete account. This permanently deletes your sign-ins, private list of recent channels, settings and app connections. It also deletes the Moomu channels you own, including their chat history and overlay links. Other creators keep their own chat and points records.</p>
+            <p>Creators can disconnect a stream integration with Unlink on the <A href="/app/platforms">Platforms</A> page. Viewer sign-ins are separate. You can also remove moomu’s access from your Google, Kick, Twitch, TikTok or Spotify account settings at any time.</p>
           </>
         ) },
         { id: 'contact', title: 'Contact', body: <p>For questions about your data, or to ask to see or delete it, write to {mail}.</p> },
@@ -140,7 +142,7 @@ export function Terms({ signedIn }: { signedIn: boolean }) {
           <Points items={[
             'You sign in with Kick, Twitch or YouTube. You’re responsible for what happens in your moomu account and on the channels you link.',
             <>When you link Kick, Twitch, YouTube, TikTok or Spotify, you let moomu act for you there as the <A href="/privacy">privacy page</A> describes. Their own terms still apply to you, including YouTube’s Terms of Service and Twitch’s, Kick’s, TikTok’s and Spotify’s.</>,
-            'You can unlink an account or delete your moomu account at any time from the dashboard.',
+            <>You can disconnect creator integrations in the dashboard or delete your Moomu account from <A href="/viewer/security">Security</A>.</>,
           ]} />
         ) },
         { id: 'fair', title: 'Using moomu fairly', body: (

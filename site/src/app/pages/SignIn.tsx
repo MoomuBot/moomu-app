@@ -44,12 +44,13 @@ function platformTrouble(reason: string, from: string | null) {
 /** Only moomu's own pages are allowed as the place to land afterwards. */
 function landing(q: URLSearchParams) {
   const next = q.get('next') || '/app';
-  return next.startsWith('/') && !next.startsWith('//') ? next : '/app';
+  return /^\/(?!\/)/.test(next) && !/[\\\r\n\t]/.test(next) ? next : '/app';
 }
 
 export function SignIn({ me }: { me: Session }) {
   const q = new URLSearchParams(location.search);
   const next = landing(q);
+  const isViewer = next.startsWith('/viewer') && !next.startsWith('/viewer/start') || /\/(games|leaderboard)$/.test(next) || next.startsWith('/s/');
   const token = q.get('token') ?? '';
   const again = q.has('again');
 
@@ -252,7 +253,12 @@ export function SignIn({ me }: { me: Session }) {
   const platforms = ways.platforms.filter((p): p is Platform => p in PLATFORM).sort();
 
   return (
-    <Frame title={again ? 'sign in once more' : 'sign in to moomu'}>
+    <Frame title={again ? 'sign in once more' : isViewer ? 'sign in as a viewer' : 'sign in to moomu'}>
+      {!again && <p className="text-sm leading-6 text-muted-foreground">
+        {next.startsWith('/viewer/start') ? 'First, sign in with the account you stream from. You’ll choose whether to turn on creator tools next.' :
+          'Use the account you watch with. No Moomu channel required.'}
+        {platforms.includes('youtube') && ' YouTube asks for read access to identify your chat profile.'}
+      </p>}
       {again && (
         <p className="text-base leading-7 text-muted-foreground">
           Changing how you sign in needs a fresh sign-in first, to be sure it's you.
@@ -260,7 +266,7 @@ export function SignIn({ me }: { me: Session }) {
       )}
       {me && !again && (
         <Notice>
-          You're already signed in. <A href={next} className="font-semibold underline underline-offset-4">Go to your dashboard</A>
+          You're already signed in. <A href={next} className="font-semibold underline underline-offset-4">Continue</A>
         </Notice>
       )}
       {trouble && <Notice tone="error">{trouble}</Notice>}
@@ -269,7 +275,7 @@ export function SignIn({ me }: { me: Session }) {
         {platforms.map((p) => (
           <ButtonLink
             key={p}
-            href={`/auth/${p}/start?next=${encodeURIComponent(next)}`}
+            href={`/auth/viewer/${p}/start?next=${encodeURIComponent(next)}`}
             variant="secondary"
             size="lg"
             className="h-12 w-full justify-center font-semibold"
@@ -318,8 +324,7 @@ export function SignIn({ me }: { me: Session }) {
       )}
 
       <p className="text-sm leading-6 text-muted-foreground">
-        New here? Continue with your streaming platform and your account is made for you. Forgot your password? Sign in
-        another way, then change it in Settings.
+        New here? Choosing a platform creates your Moomu account. Already signed in elsewhere? Link your other profiles from My points.
       </p>
     </Frame>
   );
@@ -327,7 +332,7 @@ export function SignIn({ me }: { me: Session }) {
 
 function Back() {
   return (
-    <ButtonLink href="/signin" variant="ghost" className="h-11 w-full justify-center">
+    <ButtonLink href={'/signin?next='+encodeURIComponent(landing(new URLSearchParams(location.search)))} variant="ghost" className="h-11 w-full justify-center">
       Start over
     </ButtonLink>
   );

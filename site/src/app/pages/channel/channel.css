@@ -67,8 +67,8 @@
 @keyframes channel-level { to { transform:scaleY(.4) } }
 @media(prefers-reduced-motion:reduce) { .levels i { animation:none } .channel-actions a:hover { transform:none } }
 .channel-page main { flex:1 }
-.community { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr); gap:10%; padding:54px 0 90px }
-.community nav:only-child { grid-column:1/-1; max-width:760px }
+.community { display:grid; grid-template-columns:minmax(260px,1fr) minmax(0,1.55fr); gap:10%; padding:54px 0 90px }
+.community[data-points=false] nav { grid-column:1/-1; max-width:760px }
 .community h2 { font-size:24px; letter-spacing:-.045em; font-weight:600; line-height:1.36 }
 .channel-heading { justify-content:space-between; gap:8px }
 .channel-heading a { font-size:14px; color:var(--sub); gap:7px; flex-shrink:0; min-height:33px }
@@ -95,10 +95,20 @@
 .channel-cover[data-compact=true] .channel-title { width:100%; max-width:none; display:grid; grid-template-columns:1fr auto; align-items:center }
 .channel-cover[data-compact=true] h1 { font-size:clamp(36px,4vw,70px); grid-column:1 }
 .channel-cover[data-compact=true] .channel-actions { grid-column:2; grid-row:1/3; margin-left:16px }
+/* Short sections still need room below the links when the cover is scrolled
+   offscreen. Otherwise the browser clamps scroll before the response arrives. */
+.channel-cover[data-compact=true]+main { min-height:100svh }
 .channel-sections { display:flex; flex-wrap:wrap; gap:6px 26px; color:var(--sub); margin:18px auto 34px; font-weight:500 }
 .channel-sections a { padding:10px 0 }
 .channel-sections a[aria-current],.channel-sections a:hover { color:var(--paper); text-decoration:underline; text-decoration-color:#ffac77; text-underline-offset:9px }
-.channel-inner { padding-bottom:80px; overflow-wrap:anywhere }
+.channel-inner { position:relative; padding-bottom:80px; overflow-wrap:anywhere }
+.channel-inner>.channel-wait { position:absolute; inset:0 0 auto }
+.channel-wait { animation:channel-wait .14s .16s both }
+.channel-panel[inert] { animation:channel-wait .12s .04s both reverse }
+@keyframes channel-wait { from { opacity:0 } to { opacity:1 } }
+@media(prefers-reduced-motion:reduce) {
+  .channel-wait,.channel-panel[inert] { animation-duration:0s; animation-delay:.16s }
+}
 .channel-inner :is(section,div)[class~="rounded-[2rem]"] { border-radius:12px }
 .channel-inner .bg-card { background:transparent; padding:0 }
 .channel-inner .song-now { background:linear-gradient(105deg,#492627,#211c28); color:white }

@@ -62,8 +62,7 @@ function AppSession({ token, remove }: {token:AppToken;remove:()=>void}) {
   </li>;
 }
 
-export function Apps() {
-  const {channel} = useChannel();
+export function AppSessions({ account = false }: { account?: boolean }) {
   const [sessions,setSessions] = useState<AppToken[]>();
   const [error,setError] = useState('');
   const [refreshing,setRefreshing] = useState(false);
@@ -87,25 +86,30 @@ export function Apps() {
     const timer = window.setInterval(changed,60_000);
     return () => { ++generation.current; window.clearInterval(timer); window.removeEventListener('focus',changed); };
   },[load]);
-  return <div className="connected-apps">
-    <div className="app-actions">
-      <A href="/device"><KeyRound size={16}/>Enter a device code</A>
-      <A href="/app/platforms">Manage channels <ArrowRight size={14}/></A>
-    </div>
-    <section>
-      <div className="app-actions"><h3>App sessions</h3>
+  return <section>
+      <div className="app-actions"><h3>{account ? 'Connected apps' : 'App sessions'}</h3>
         <button type="button" disabled={refreshing} onClick={load}><RefreshCw size={14} className={refreshing?'motion-safe:animate-spin':''}/>Refresh</button>
       </div>
       {error && <Notice tone="error">{sessions ? 'Couldn’t refresh your sessions. ' : ''}{error}</Notice>}
       {!sessions ? !error && <p role="status">Loading your sessions…</p> : !sessions.length ?
-        <p>Open Chat or Control and choose Sign in with Moomu. Confirm the matching code in your browser.</p>
+        <p>{account ? 'No apps are connected to this account.' : 'Open Chat or Control and choose Sign in with Moomu. Confirm the matching code in your browser.'}</p>
         : <ul>{sessions.map(token=><AppSession key={token.id} token={token} remove={()=>{
           ++generation.current;
           setRefreshing(false);
           setSessions(list=>list?.filter(t=>t.id!==token.id));
         }}/>)}</ul>}
       {!!sessions?.length && <p className="grant-note">Sessions belong to your account across all channels. Chat can use Control’s sign-in on the same computer.</p>}
-    </section>
+    </section>;
+}
+
+export function Apps() {
+  const {channel} = useChannel();
+  return <div className="connected-apps">
+    <div className="app-actions">
+      <A href="/device"><KeyRound size={16}/>Enter a device code</A>
+      <A href="/app/platforms">Manage channels <ArrowRight size={14}/></A>
+    </div>
+    <AppSessions/>
     <section>
       <h3>Desktop apps</h3>
       <p>{channel.role === 'owner' ? 'Manage commands, alerts and connections here. The apps use your linked channels and permissions.' : 'Your team role determines what you can do on this channel. Only the owner can connect streaming accounts.'}</p>

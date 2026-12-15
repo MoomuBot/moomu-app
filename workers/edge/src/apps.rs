@@ -212,6 +212,15 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
         return Response::from_json(&json!({ "approved": false }));
     }
 
+    // Tokens follow an account as its roles change. A viewer must not grant
+    // an app future access before they own a channel or join a team.
+    if session.me.channels.is_empty() {
+        return Response::error(
+            "You need a channel or a team role to connect an app. Switch accounts or set up a channel.",
+            403,
+        );
+    }
+
     let mut res = auth::post(
         &dir,
         "/device/lookup",
@@ -227,6 +236,18 @@ pub async fn device_decide(mut req: Request, env: &Env, session: Session) -> Res
         );
     }
     let pending: DevicePending = res.json().await?;
+
+    // Chat opens an owned channel and borrows its provider credentials.
+    // A client name is only a compatibility hint. Channel APIs independently
+    // enforce ownership even when an app supplies a different display name.
+    if pending.app_name.eq_ignore_ascii_case("Moomu Chat")
+        && !session.me.channels.iter().any(|c| c.role == "owner")
+    {
+        return Response::error(
+            "Moomu Chat needs a channel you own. Switch accounts or set up your own channel.",
+            403,
+        );
+    }
 
     // Make the token, store only its hash on the account, and hold the token
     // itself (encrypted) until the app picks it up.

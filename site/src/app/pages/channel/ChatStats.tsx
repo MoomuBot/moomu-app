@@ -8,11 +8,12 @@ import { Avatar } from '@/app/ui/avatar';
 import { SiteFrame } from '@/app/ui/site';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { ChannelSection, type Profile } from './Channel';
-import { Card, Empty, Missing, Ranked, Waiting, num, ready, useLoad } from './shared';
+import type { Profile } from './Channel';
+import { Card, Empty, Failed, Missing, Ranked, Waiting, num, ready, useLoad } from './shared';
+import { usePage, usePages } from './pages';
 
 interface Emote { id: string; name: string; uses: number; url: string }
-interface Stats {
+export interface Stats {
   channel: Profile;
   since: number | null; total: number; perSecond: number | null; live: boolean;
   sources?: { platform: Platform; messages: number }[];
@@ -77,25 +78,18 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: boolean }) {
-  const data = useLoad(() => call<Stats>('GET', `/v1/public/${encodeURIComponent(login)}/chatstats`), [login]);
+export function ChatStatsPage({ login }: { login: string }) {
+  const [data, retry] = usePage(usePages().stats);
   useEffect(() => { document.title = ready(data) ? `${data.channel.name}’s chat · moomu` : 'Chat stats · moomu'; }, [data]);
 
-  if (!ready(data)) {
-    return (
-      <SiteFrame signedIn={signedIn} wide>
-        {data === null ? <Waiting label="Loading the chat stats" />
-          : data === 'missing' ? <Missing title="No chat stats here" lead={`moomu isn’t counting chat for ${login}, or the link has a typo.`} />
-          : <Missing title="This page didn’t load" lead="We couldn’t reach moomu. Refresh to try again." />}
-      </SiteFrame>
-    );
-  }
+  if (data === null) return <Waiting label="Loading chat stats"/>;
+  if (data === 'failed') return <Failed what="chat stats" retry={retry}/>;
+  if (!ready(data)) return <Missing title="No chat stats here" lead={`moomu isn’t counting chat for ${login}, or the link has a typo.`}/>;
 
   const since = data.since ? new Date(data.since).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : null;
   const emotes = EMOTES.filter((e) => data.emotes[e.id]?.length);
 
   return (
-    <ChannelSection login={login} signedIn={signedIn} tab="stats" profile={data.channel}>
       <div className="flex flex-col gap-10">
         <section className="flex flex-wrap gap-6 justify-between items-end">
           <div>
@@ -149,6 +143,5 @@ export function ChatStatsPage({ login, signedIn }: { login: string; signedIn: bo
           </div>
         </div>
       </div>
-    </ChannelSection>
   );
 }

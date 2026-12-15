@@ -96,6 +96,7 @@ mod twitch_admin;
 mod twitch_api;
 mod util;
 mod viewer_media;
+mod viewer_points;
 mod wallets;
 mod weather;
 mod web;
@@ -186,6 +187,25 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         // started.
         (Method::Get, ["auth", "twitch", "start" | "bot"]) if site::moved(&req, &env).is_some() => {
             Response::redirect_with_status(site::moved(&req, &env).unwrap(), 302)
+        }
+        (Method::Get, ["v1", "viewer", "points"]) => viewer_points::overview(&req, &env).await,
+        (Method::Get, ["auth", "viewer", p @ ("twitch" | "kick" | "youtube"), "start"]) => {
+            if let Some(to) = site::moved(&req, &env) {
+                return Response::redirect_with_status(to, 302);
+            }
+            auth::viewer::start(req, &env, Platform::parse(p).unwrap(), "start").await
+        }
+        (
+            Method::Post,
+            ["auth", "viewer", p @ ("twitch" | "kick" | "youtube"), intent @ ("link" | "create")],
+        ) => auth::viewer::start(req, &env, Platform::parse(p).unwrap(), intent).await,
+        (Method::Get, ["auth", p @ ("twitch" | "kick" | "youtube"), "callback"])
+            if req
+                .url()?
+                .query_pairs()
+                .any(|(k, v)| k == "state" && v.starts_with("viewer.")) =>
+        {
+            auth::viewer::callback(&req, &env, Platform::parse(p).unwrap()).await
         }
         (Method::Get, ["auth", "twitch", "start"]) => auth::start(&req, &env).await,
         (Method::Get, ["app", "reconnect"]) => {

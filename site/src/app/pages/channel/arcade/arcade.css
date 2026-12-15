@@ -38,6 +38,9 @@
 .game-controls h2 { font-size:27px; font-weight:620; letter-spacing:-.045em; line-height:1.18; margin:0 0 8px }
 .game-controls p { color:var(--quiet); text-wrap:pretty; line-height:1.55 }
 .game-option { display:grid; gap:7px; font-size:13px; font-weight:530 }
+.plinko-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:6px }
+.plinko-settings label { display:grid; gap:7px; min-width:0 }
+.arcade-console[data-game=plinko] .game-controls { gap:15px }
 .game-input,.row-picker { padding:5px; display:flex; align-items:center; min-height:48px; gap:3px; background:var(--field); border-radius:10px }
 .game-input:focus-within { box-shadow:0 0 0 1px var(--hue) }
 .game-input :is(input,select) { width:100%; min-width:0; height:38px; background:none; border:none; outline:none!important; font-size:16px; padding:0 9px; font-weight:550 }
@@ -73,18 +76,22 @@
 .arcade-failure { display:flex; flex-direction:column; gap:20px; align-items:start }
 .arcade-failure button { width:auto; display:flex; align-items:center }
 .flight-area { width:100%; height:100%; position:relative; overflow:hidden; background:radial-gradient(ellipse 53% 68% at 67% 22%,#3f67ef32,transparent); color:#90c9ff }
-.flight-area[data-mode="1"] { background:radial-gradient(ellipse 75% 82% at 67% 30%,#ff886342,transparent),linear-gradient(#1c153094,#732d4491); color:#ffb197 }
+.flight-area[data-mode="Balloon"] { background:radial-gradient(ellipse 75% 82% at 67% 30%,#ff886342,transparent),linear-gradient(#1c153094,#732d4491); color:#ffb197 }
+.flight-area[data-mode="Tower"] { background:radial-gradient(ellipse 70% 95% at 63% 68%,#6256ac99,transparent),linear-gradient(#100d25,#31336e); color:#c4b9ff }
 .flight-area[data-result=lost] { color:#ff8891 }
 .flight-area[data-result=won] { color:#78edd1 }
-.flight-chart { position:absolute; inset:auto 0 6%; height:85%; width:100%; overflow:visible }
-.flight-chart g { filter:drop-shadow(0 4px 16px #1b417b66) }
+.flight-chart { position:absolute; inset:auto 0 60px; height:calc(100% - 68px); width:100%; overflow:visible }
+.flight-chart text,.flight-copy strong { font-variant-numeric:tabular-nums }
+.flight-area[data-mode=Plane] .flight-chart { overflow:hidden }
 .flight-copy { position:absolute; z-index:1; top:9%; left:6.8%; display:grid; color:#becdec; font-size:14px; font-weight:500; letter-spacing:-.01em }
 .flight-copy strong { margin:6px 0 9px; color:#fff; font-size:clamp(40px,4.7vw,74px); font-weight:620; line-height:1; letter-spacing:-.062em }
 .flight-copy small { font-size:13px }
-.flight-area[data-result=won] .flight-copy strong, .flight-area[data-result=lost] .flight-copy strong { color:inherit }
-.flight-styles { position:absolute; bottom:14px; right:18px; gap:3px }
-.flight-styles button { width:40px; height:40px; border-radius:9px; display:grid; place-items:center; color:#b5c4e7 }
-.flight-styles button:hover,.flight-styles button[aria-pressed=true] { color:white; background:#ffffff15 }
+.flight-area[data-result=lost] .flight-copy strong { color:#ff958b }
+.flight-area[data-result=won] .flight-copy { color:#78edd1 }
+.flight-styles { position:absolute; width:max-content; white-space:nowrap; bottom:14px; left:50%; transform:translateX(-50%); gap:2px; border-radius:12px; background:#05081966; padding:3px }
+.flight-styles button { height:38px; padding:0 16px; border-radius:9px; font-size:13px; font-weight:540; color:#c6cde1 }
+.flight-styles button:enabled:hover,.flight-styles button[aria-pressed=true] { color:white; background:#ffffff20 }
+.flight-styles button[aria-pressed=false]:disabled { opacity:.6 }
 .mine-stage { width:min(78%,336px); margin:32px auto 18px }
 .mine-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px }
 .mine-tile { position:relative; display:grid; place-items:center; aspect-ratio:1; border-radius:clamp(7px,1vw,13px); background:linear-gradient(155deg,#395965,#223c49); box-shadow:inset 0 1px 1px #a9f0ff25, 0 3px #0c1f29; transition:transform .14s,background-color .2s }
@@ -130,11 +137,12 @@
 @media(max-width:800px) {
   .arcade-console { grid-template-columns:minmax(0,1fr) }
   .game-stage { min-height:0 }
-  .flight-area { height:clamp(242px,54vw,345px) }
-  .flight-chart { height:88%; bottom:4% }
+  .flight-area { height:clamp(262px,61vw,390px) }
+  .flight-chart { height:calc(100% - 58px); bottom:50px }
   .flight-copy { top:10%; left:6% }
   .flight-copy strong { font-size:clamp(33px,7.5vw,49px); margin:2px 0 6px }
-  .flight-styles { bottom:6px; right:8px }
+  .flight-styles { bottom:6px }
+  .flight-styles button { padding-inline:12px }
   .mine-stage { width:min(72%,300px); margin-block:24px 12px }
   .mine-status { margin-top:13px }
   .slide-stage { height:282px }
@@ -171,7 +179,7 @@
 }
 @media(max-width:390px) {
   .game-list button { flex-direction:column; gap:4px }
-  .flight-chart { height:77%; bottom:10% }
+  .flight-chart { height:calc(100% - 78px); bottom:43px }
   .game-controls { padding:15px }
   .mine-tile small { font-size:9px; top:0; right:3px }
 }

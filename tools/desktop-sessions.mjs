@@ -47,7 +47,7 @@ try {
     await r.text();
   }
 
-  async function signedIn(platformUserId) {
+  async function signedIn(platformUserId, ownsChannel = true) {
     const accountId = randomBytes(16).toString('hex');
     const secret = randomBytes(32).toString('hex');
     const platform = 'kick';
@@ -58,7 +58,13 @@ try {
       avatar: '', scopes: [], accessToken: 'hidden', refreshToken: '', expiresAt: 0,
     };
     await internal(dir, 'resolve', { platform, platformUserId, newAccountId: accountId });
-    await internal(account, 'link', { accountId, identity, channel: key });
+    if (ownsChannel) {
+      await internal(account, 'link', { accountId, identity, channel: key });
+    } else {
+      await internal(account, 'viewer/identity', [accountId, {
+        platform, id: platformUserId, login: identity.login, displayName: identity.displayName, avatar: '', scopes: [],
+      }]);
+    }
     await internal(account, 'sessions', {
       hash: createHash('sha256').update(secret).digest('hex'), expiresAt: Date.now() + 120_000,
     });
@@ -88,6 +94,37 @@ try {
   const decision = { userCode: code.user_code, accountId: owner.accountId, approve: true };
   await api('/v1/device', other.browser, decision, 409);
   await api('/v1/device', owner.browser, { ...decision, approve: false });
+
+  // Viewers can decline a code but cannot grant access to future channels.
+  const viewer = await signedIn('637', false);
+  const device = await api('/v1/device/code', {}, { clientName: 'Moomu Control' });
+  const approval = { userCode: device.user_code, accountId: viewer.accountId, approve: true };
+  await api('/v1/device', viewer.browser, approval, 403);
+  assert.deepEqual(await api('/v1/apps', viewer.browser), []);
+  assert.deepEqual(await api('/v1/device', viewer.browser, { ...approval, approve: false }), { approved: false });
+
+  // Team access is enough to approve. Losing that role must not prevent an
+  // account from finding and revoking a previously approved app.
+  const team = await api('/v1/device/code', {}, { clientName: 'Moomu Control' });
+  const review = { ...approval, userCode: team.user_code };
+  await api('/v1/device', viewer.browser, review, 403);
+  await internal(viewer.account, 'memberships/put', {
+    channel: owner.key, role: 'moderator', name: 'River', login: 'test143', avatar: '',
+  });
+  // Chat can only sign in to a channel the account owns.
+  const ownerOnly = await api('/v1/device/code', {}, { clientName: 'Moomu Chat' });
+  await api('/v1/device', viewer.browser, { ...approval, userCode: ownerOnly.user_code }, 403);
+  assert.equal((await api('/v1/device', viewer.browser, review)).approved, true);
+  const teamToken = await api('/v1/device/token', {}, { deviceCode: team.device_code });
+  const desktop = { Authorization: 'Bearer ' + teamToken.access_token };
+  await internal(viewer.account, 'memberships/remove', { channel: owner.key });
+  await api(owner.path + '/state', desktop, undefined, 403);
+  const sessions = await api('/v1/apps', viewer.browser);
+  assert.equal(sessions.length, 1);
+  assert.deepEqual(await api('/v1/apps/' + sessions[0].id + '/revoke', viewer.browser, {}), { revoked: true });
+  await api('/v1/me', desktop, undefined, 401);
+  assert.deepEqual(await api('/v1/apps', viewer.browser), []);
+
   const guest = await fetch(base + '/app/reconnect?channel=kick%3A143&for=apps', { redirect:'manual' });
   assert.equal(guest.status, 302);
   assert.equal(decodeURIComponent(guest.headers.get('location')), '/signin?next=/app/reconnect?channel=kick:143&for=apps');
@@ -255,9 +292,9 @@ try {
     expectClose(teamControl, 'access changed'),
     internal(owner.account, 'memberships/put', { ...membership, role: 'viewer' }),
   ]);
-  const viewer = await open(other, control.headers);
+  const viewerFeed = await open(other, control.headers);
   await Promise.all([
-    expectClose(viewer, 'access changed'),
+    expectClose(viewerFeed, 'access changed'),
     internal(owner.account, 'memberships/remove', { channel: other.key }),
   ]);
   await api(other.path + '/ws', control.headers, undefined, 403);

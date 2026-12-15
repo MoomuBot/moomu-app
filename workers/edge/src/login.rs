@@ -1293,7 +1293,7 @@ async fn session_age(env: &Env, session: &Session) -> Result<Value> {
 
 /// True when this browser signed in or confirmed it's them in the last ten
 /// minutes.
-async fn recent(env: &Env, session: &Session) -> Result<bool> {
+pub(crate) async fn recent(env: &Env, session: &Session) -> Result<bool> {
     let age = session_age(env, session).await?;
     let latest = age["createdAt"]
         .as_i64()

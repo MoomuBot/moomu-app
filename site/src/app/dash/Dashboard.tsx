@@ -3,7 +3,6 @@ import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { Loader } from '@/components/motion/loader';
 import type { Me, ProfileUpdate } from '@/app/api';
 import { go } from '@/app/router';
-import { WithMarks } from '@/app/brand/platforms';
 import { ChannelProvider } from './channel';
 import { Frame, NAV } from './Frame';
 import { Page } from './page';
@@ -72,6 +71,9 @@ const MOVED: Record<string, string> = {
 export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefined; path: string; updateProfile: ProfileUpdate }) {
   useEffect(() => {
     if (me === null) go(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
+    else if (me && !me.channels.length && path !== '/app/marketplace' && path !== '/app/marketplace/sell') {
+      go(path === '/app' || path === '/app/' ? '/viewer' : '/viewer/start', { replace: true });
+    }
     else if (MOVED[path]) go(MOVED[path], { replace: true });
     // The one-tap link from chat replies is the server's own page.
     else if (path === '/app/reconnect') location.replace(location.pathname + location.search);
@@ -87,16 +89,7 @@ export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefin
 
   if (path === '/app/marketplace/sell') return <SellerStudio key={me.accountId}/>;
   if (me.channels.length === 0 && path === '/app/marketplace') return <PublicMarketplace signedIn standalone/>;
-  if (me.channels.length === 0) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4 sm:px-8">
-        <h1 className="text-4xl font-extrabold tracking-[-0.03em]">no channel yet.</h1>
-        <p className="text-base leading-7 text-muted-foreground">
-          <WithMarks text="Sign in with Kick, Twitch or YouTube to set up your channel. To join another team, share your team ID from Settings → Team with the channel owner." />
-        </p>
-      </main>
-    );
-  }
+  if (me.channels.length === 0) return null;
 
   const nav = NAV.find((p) => p.path === path);
   const View = PAGES[path];
