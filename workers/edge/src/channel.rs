@@ -1707,8 +1707,14 @@ impl DurableObject for ChannelDo {
                 speech_cues,
             } => {
                 let info = socket_info(&ws);
-                if info.as_ref().is_some_and(|i| i.role.is_some()) {
-                    return Ok(());
+                if let Some(current) = info.as_ref().and_then(|i| i.role) {
+                    // Chat and Control resync a feed with a fresh cursor on the
+                    // same socket. A player must keep its existing clip claim.
+                    if role != current
+                        || matches!(role, Role::Speech | Role::Overlay | Role::Redeems)
+                    {
+                        return Ok(());
+                    }
                 }
                 let access = info.as_ref().map_or(Access::Overlay, |i| i.access);
                 if access == Access::Overlay && role == Role::Feed {
