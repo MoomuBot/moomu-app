@@ -1,6 +1,5 @@
 import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
-import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/discord: moomu posts to the streamer's Discord when they go live on any
 // platform, greys the post out with how long the stream ran when it ends,
 // follows it with a recap, and posts new YouTube videos. Settings sit beside a
@@ -37,6 +36,7 @@ interface DiscordSettings {
 }
 type Role = { id: string; name: string; color: number };
 interface DiscordView {
+  botReady:boolean; botServer:boolean; recapHook:DiscordView["videoHook"];
   ready: boolean; connected: boolean; name: string | null; channelUrl: string | null;
   settings: DiscordSettings; error: string | null;
   last: { kind: 'live' | 'recap' | 'test' | 'video'; at: number } | null;
@@ -83,13 +83,14 @@ export function Discord() {
     const r = q.get('discord');
     if (!r) return;
     if (r === 'connected') showToast({ title: 'Discord connected', status: 'success' });
+    else if(r==='conflict') showToast({title:'Choose a separate channel for go-live alerts',status:'error'});
     else if (r === 'expired') showToast({ title: 'That Discord sign-in took too long', description: 'Try again.', status: 'error' });
     else if (r !== 'cancelled') showToast({ title: 'Discord didn’t connect', description: 'Try again.', status: 'error' });
     history.replaceState(null, '', location.pathname + (stage === 'live' ? '' : '?tab=' + stage));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Page title="discord" lead="Tell your server when you go live, wrap the stream up with a recap, and share new YouTube videos.">
+    <Page title="Discord" lead="Tell your server when you go live, wrap the stream up with a recap, and share new YouTube videos.">
       {auto.notice}
       <Loading data={v.view && auto.draft ? { view: v.view, s: auto.draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
@@ -97,8 +98,7 @@ export function Discord() {
           const set = (p: Partial<DiscordSettings>) => auto.setDraft((d) => d && { ...d, ...p });
           return (
             <div className="flex flex-col gap-8">
-              <Connection view={view} liveTest={stage === 'live'} saving={saving} setView={(n) => v.set(n)} />
-              {view.connected && <>
+              {view.botServer && <ServerDisconnect setView={v.set} saving={saving}/>}
                 <Tabs value={stage} onValueChange={(t) => go(t === 'live' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
                   <TabsList aria-label="Which post">
                     {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -106,6 +106,7 @@ export function Discord() {
                 </Tabs>
                 <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
                   <div className="flex flex-col gap-8">
+                    {stage!=="ended" && <Destination key={stage} view={view} stage={stage} saving={saving} setView={v.set}/>}
                     {stage === 'live' && <Live view={view} s={s} set={set} />}
                     {stage === 'ended' && <Ended view={view} s={s} set={set} />}
                     {stage === 'recap' && <Recap view={view} s={s} set={set} />}
@@ -113,7 +114,6 @@ export function Discord() {
                   </div>
                   <Preview stage={stage} view={view} s={s} />
                 </div>
-              </>}
             </div>
           );
         }}
@@ -153,53 +153,59 @@ function useRun(setView: (v: DiscordView) => void) {
   return { busy, run, open };
 }
 
-function Connection({ view, liveTest, saving, setView }: { view: DiscordView; liveTest: boolean; saving: boolean; setView: (v: DiscordView) => void }) {
-  const { can, channel } = useChannel();
+function ServerDisconnect({setView,saving}:{setView:(v:DiscordView)=>void;saving:boolean}){
+  const {can}=useChannel();
+  const {busy,run}=useRun(setView);
+  return <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2"><Mark brand="discord" className="size-4"/> Discord bot connected</span>{can.own && <DeleteButton showLabel disabled={busy||saving} labels={{delete:"Disconnect bot",confirm:"Remove bot destinations?"}} onDelete={()=>void run("discord/server-disconnect","Bot destinations removed")}/>}</div>
+}
+
+function Destination({ view, stage, saving, setView }: { view: DiscordView; stage: Stage; saving: boolean; setView: (v: DiscordView) => void }) {
+  const { can, api } = useChannel();
   const { busy, run, open } = useRun(setView);
-  const [pasting, setPasting] = useState(!view.ready);
-
-  if (view.connected) {
-    const last = view.last;
-    return (
-      <section className="flex flex-col gap-4 rounded-3xl bg-card p-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
-          <Mark brand="discord" chip className="size-11 shrink-0" />
-          <div className="min-w-0">
-            <p className="font-semibold">{view.name ? `Posting as ${view.name}` : 'Discord is connected'}</p>
-            <p className="text-sm text-muted-foreground">
-              {view.channelUrl ? <a href={view.channelUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 underline underline-offset-4 sm:min-h-0">Open the channel in Discord<ExternalLink className="size-3" aria-hidden /></a> : 'Posts go to the channel you picked.'}
-              {last && ` Last ${{ recap: 'recap', test: 'test post', video: 'video post', live: 'go-live post' }[last.kind]} ${new Date(last.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`}
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
-          {can.edit && liveTest && <Button variant="secondary" disabled={busy || saving || !view.settings.platforms.some(p => view.available.includes(p))} onClick={() => void run('discord/test', 'Test post sent')}>Send live test</Button>}
-          {can.own && <DeleteButton showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Discord?' }} onDelete={() => void run('discord/disconnect', 'Discord disconnected')} />}
-        </div>
-        {view.error && <Notice tone="error" className="sm:basis-full">{view.error}</Notice>}
-      </section>
-    );
+  const [channels, list] = useState<{id:string; name:string; category:string}[]>();
+  const [loading, load] = useState(false);
+  const [error, fail] = useState('');
+  const [selected, select] = useState('');
+  const path = stage === 'video' ? 'discord/videos' : stage === 'recap' ? 'discord/recap' : 'discord';
+  const destination = stage === 'video' ? view.videoHook : stage === 'recap' ? view.recapHook : view.connected ? view : null;
+  const locked = saving || busy || loading;
+  const conflict = stage !== 'live' && destination?.channelUrl && destination.channelUrl === view.channelUrl;
+  async function choose(){
+    load(true); fail(''); select('');
+    try { list(await api.post(path+'/destination',{})); }
+    catch(e){ fail((e as Error).message); }
+    finally { load(false); }
   }
-
-  if (!can.own) return <Notice>{channel.name} can connect Discord on this page.</Notice>;
-  return (
-    <section className="flex flex-col items-start gap-5 rounded-xl border border-border bg-card p-(--panel-inset) text-foreground">
-      <div className="flex items-center gap-4">
-        <Mark brand="discord" chip className="size-11" />
-        <div>
-          <h2 className="text-2xl font-bold">Post to a Discord channel</h2>
-          <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">Go-live notices, stream recaps and new videos, in the channel you choose.</p>
+  return <Section title="Post in" lead={stage==='live' ? 'Stream end updates this same message.' : 'Choose a channel separate from go-live alerts.'}>
+    <div className="grid gap-3">
+      {destination && <div className="flex flex-wrap items-center justify-between gap-2">
+        <a href={destination.channelUrl ?? undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-medium text-brand-ink">
+          {destination.name?.startsWith('#') ? destination.name : 'Open selected channel'} <ExternalLink size={14}/>
+        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {stage==='live' && can.edit && <Button variant="secondary" disabled={locked || !view.settings.platforms.some(p=>view.available.includes(p))} onClick={()=>void run('discord/test','Test post sent')}>Send live test</Button>}
+          {can.own && <DeleteButton disabled={locked} showLabel labels={{delete:'Remove',confirm:'Remove channel?'}} onDelete={()=>void run(path+'/disconnect','Channel removed')}/>}
         </div>
-      </div>
-      {view.ready && (
-        <div className="flex flex-wrap gap-2">
-          <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="primary" disabled={busy} onClick={() => void open('discord/connect')}>{'Connect Discord'}</StatefulButton>
-          {!pasting && <Button variant="ghost" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
-        </div>
-      )}
-      {pasting && <Paste busy={busy} onUse={(url) => void run('discord/webhook', 'Discord connected', { url })} />}
-    </section>
-  );
+      </div>}
+      {conflict && <Notice>Posts are paused until you choose a separate channel.</Notice>}
+      {!destination && !can.own && <Notice>Ask the channel owner to choose a destination.</Notice>}
+      {can.own && <div className="flex flex-wrap items-center gap-2">
+        {view.botServer && channels && channels.length>0 && <>
+          <Choice<string> label="Discord channel" className="w-64 max-w-full" value={selected} disabled={locked}
+            options={[{value:'',label:'Choose a channel'},...channels.map(c=>({value:c.id,label:(c.category ? c.category+' / ' : '')+'#'+c.name}))]} onChange={select}/>
+          <Button disabled={locked || !selected} onClick={async()=>{if(await run(path+'/destination','Channel saved',{channel:selected})) list(undefined)}}>Use channel</Button>
+        </>}
+        {channels?.length===0 && <Notice>No text channels found. Check the bot’s permissions in Discord.</Notice>}
+        {view.botServer && !channels?.length && <Button variant="secondary" onClick={()=>void choose()} disabled={locked}>{destination?'Change channel':'Choose a channel'}</Button>}
+        {view.ready && <Button variant={view.botServer?'ghost':'secondary'} disabled={locked} onClick={()=>void open(path+'/connect')}>
+          <Mark brand="discord" className="size-4"/>{view.botReady ? view.botServer ? 'Choose another server' : 'Connect server' : destination ? 'Change channel in Discord' : 'Choose a channel in Discord'}
+        </Button>}
+        {!view.ready && !view.botServer && <Paste busy={locked} onUse={url=>void run(path+'/webhook','Channel saved',{url})}/>}
+      </div>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {view.error && stage!=='video' && <Notice tone="error">{view.error}</Notice>}
+    </div>
+  </Section>;
 }
 
 function Paste({ busy, onUse }: { busy: boolean; onUse: (url: string) => void }) {
@@ -364,52 +370,20 @@ function Recap({ view, s, set }: Part) {
 }
 
 function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; setView: (v: DiscordView) => void }) {
-  const { can, channel } = useChannel();
-  const { busy, run, open } = useRun(setView);
-  const [pasting, setPasting] = useState(!view.ready);
+  const { can } = useChannel();
+  const { busy, run } = useRun(setView);
   const on = s.videos;
-  const own = s.videoOwnChannel;
-  const hook = view.videoHook;
-  const enabled = view.available.includes('youtube');
-  const canPost = can.edit && enabled && !!view.youtube && (own ? !!hook : view.connected);
+  const canPost = can.edit && !!view.youtube && !!view.videoHook && view.videoHook.channelUrl !== view.channelUrl;
   return (
     <>
       <OnSwitch title="Post each new YouTube video" desc="Moomu checks every 15 minutes. The first check skips existing videos. Only verified public uploads are posted. Livestreams and replays are excluded." on={on} onChange={(videos) => set({ videos })} />
-      {view.youtube && enabled && <p className="flex items-center gap-2 text-sm"><Mark brand="youtube" className="size-4" />YouTube channel · {view.youtube}</p>}
-      {on && enabled && view.videoCheckedAt && <p className="-mt-6 text-sm text-muted-foreground">Last checked {new Date(view.videoCheckedAt).toLocaleString()}.</p>}
-      {view.youtube && !enabled && <Notice>Video posts are paused. Enable or reconnect YouTube in <A href="/app/platforms" className="underline">Connections</A>.</Notice>}
-      {!view.youtube && <Notice>Link YouTube on <A href="/app/platforms" className="font-semibold underline underline-offset-4">Connections</A> first, then new videos can be posted here.</Notice>}
+      {view.youtube && <p className="flex items-center gap-2 text-sm"><Mark brand="youtube" className="size-4" />YouTube channel · {view.youtube}</p>}
+      {on && view.youtube && view.videoCheckedAt && <p className="-mt-6 text-sm text-muted-foreground">Last checked {new Date(view.videoCheckedAt).toLocaleString()}.</p>}
+      {!view.youtube && <Notice>Link or reconnect YouTube on <A href="/app/platforms" className="font-semibold underline underline-offset-4">Connections</A> first, then new videos can be posted here.</Notice>}
       <fieldset disabled={!on} className={cn('flex flex-col gap-8', !on && 'opacity-60')}>
-        <Section title="Where it goes">
-          <Settings>
-            <Setting title="Post in">
-              <Choice<'same' | 'own'> label="Which Discord channel gets video posts" value={own ? 'own' : 'same'} className="w-52" disabled={!on}
-                onChange={(x) => set({ videoOwnChannel: x === 'own' })} options={[{ value: 'same', label: 'The go-live channel' }, { value: 'own', label: 'Another channel' }]} />
-            </Setting>
-          </Settings>
-          {own && (hook ? (
-            <Card size="compact" className="flex flex-row flex-wrap items-center justify-between gap-4 p-4">
-              <p className="text-sm">
-                {hook.name ? `Posting as ${hook.name}. ` : ''}
-                {hook.channelUrl ? <a href={hook.channelUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open the channel in Discord</a> : 'Posts go to the channel you picked.'}
-              </p>
-              {can.own && <DeleteButton showLabel labels={{ delete: 'Remove', confirm: 'Remove this channel?' }} onDelete={() => void run('discord/videos/disconnect', 'Video channel removed')} />}
-            </Card>
-          ) : can.own ? (
-            <div className="flex flex-col items-start gap-4">
-              {view.ready && (
-                <div className="flex flex-wrap gap-2">
-                  <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="secondary" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{'Pick a channel on Discord'}</StatefulButton>
-                  {!pasting && <Button variant="ghost" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
-                </div>
-              )}
-              {pasting && <Paste busy={busy} onUse={(url) => void run('discord/videos/webhook', 'Video channel connected', { url })} />}
-            </div>
-          ) : <p className="text-sm text-muted-foreground">{channel.name} can pick the channel for videos.</p>)}
-        </Section>
         <Section title="The post">
           <MessageBox label="Message" value={s.videoMessage} max={view.messageMax} rows={2} vars={VIDEO_VARS} disabled={!on} onChange={(videoMessage) => set({ videoMessage })} />
-          <Ping roles={view.videoRoles} addBotUrl={own ? null : view.addBotUrl} mention={s.videoMention} role={s.videoMentionRole} custom={s.videoMentionCustom} disabled={!on}
+          <Ping roles={view.videoRoles} addBotUrl={null} mention={s.videoMention} role={s.videoMentionRole} custom={s.videoMentionCustom} disabled={!on}
             onChange={(p) => set({ ...(p.mention && { videoMention: p.mention }), ...(p.role !== undefined && { videoMentionRole: p.role }), ...(p.custom !== undefined && { videoMentionCustom: p.custom }) })} />
           <Line label="Footer" value={s.videoFooter} placeholder="New on YouTube" disabled={!on} onChange={(videoFooter) => set({ videoFooter })} />
           <Button variant="secondary" className="self-start" disabled={busy || saving || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
@@ -455,7 +429,8 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
   const avatar = source?.avatar;
   const video = view.latestVideo;
   const videoLink = video ? 'https://www.youtube.com/watch?v=' + video.id : 'youtube.com/watch?v=…';
-  const sender = stage === 'video' && s.videoOwnChannel ? view.videoHook?.name : view.name;
+  const senderName = stage === 'video' ? view.videoHook?.name : stage === 'recap' ? view.recapHook?.name : view.name;
+  const sender = senderName?.startsWith("#") ? "Moomu" : senderName;
   const labels = names.map((p) => BRANDS[p].name);
   const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const off = stage === 'recap' ? !s.recap : stage === 'video' ? !s.videos : !s.live;

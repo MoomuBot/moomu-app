@@ -4,8 +4,8 @@
 .side h2 button[aria-expanded=false] svg { transform:rotate(-90deg) }
 .side h2 button[aria-expanded=true]:not(:hover,:focus-visible) svg { opacity:0 }
 .side nav a[aria-current] svg,.side-bottom a[aria-current] svg { color:var(--brand-ink) }
-.side-bottom { display:flex; align-items:center; justify-content:space-between; gap:4px }
-.side-bottom button { width:auto; flex-shrink:0 }
+.side-bottom { display:grid; grid-template-columns:1fr 1fr; gap:2px }
+.side-bottom :is(a,button) { min-width:0; padding:0 4px; gap:6px; justify-content:center; white-space:nowrap }
 .workspace-bar { background:color-mix(in srgb,var(--background) 94%,transparent); backdrop-filter:blur(18px) }
 .workspace-bar .crumb::before { content:'/'; margin-right:14px; opacity:.55 }
 .workspace-bar .channel-link { padding-inline:10px }

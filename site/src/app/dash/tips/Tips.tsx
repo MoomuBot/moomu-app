@@ -23,8 +23,7 @@ const TABS = [
   { id: 'tips', label: 'Payments' },
   { id: 'payouts', label: 'Balance & payouts' },
   { id: 'page', label: 'Tip page' },
-  { id: 'protection', label: 'Review rules' },
-  { id: 'voice', label: 'TTS' },
+  { id: 'protection', label: 'Settings' },
 ] as const;
 
 export interface TipsCtx { view: TipsView; s: TipSettings; set: (p: Partial<TipSettings>) => void }
@@ -35,10 +34,11 @@ export function Tips() {
   return <OwnerTips />;
 }
 
-function OwnerTips() {
+export function OwnerTips({speech=false}:{speech?:boolean}) {
   const path = usePath();
   const query = useQuery();
-  const tab = TABS.find(t => t.id === query.get('tab'))?.id ?? (query.has('stripe') ? 'payouts' : 'tips');
+  useEffect(()=>{if (!speech && query.get("tab")==="voice") go("/app/tts?tab=tips",{replace:true});},[speech,query]);
+  const tab = speech ? "voice" : TABS.find(t => t.id === query.get('tab'))?.id ?? (query.has('stripe') ? 'payouts' : 'tips');
   const toast = useToast();
   const v = useView<TipsView>('tips', 15000);
   const review = v.view?.tips.filter(t => needsReview(t) && !!t.test === !!v.view?.testMode).length || 0;
@@ -75,16 +75,14 @@ function OwnerTips() {
     }
   }
 
-  return (
-    <Page title="Tips" actions={v.view?.platformReady && v.view.testMode &&
-      <span className="tips-mode">Test mode · No real money moves</span>}>
-      <Tabs value={tab} onValueChange={t => go(t === 'tips' ? path : path + '?tab=' + t, { replace: true })} variant="underline" className="page-tabs">
+  const body = <>
+    {!speech && <Tabs value={tab} onValueChange={t => go(t === 'tips' ? path : path + '?tab=' + t, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Tip management">
           {TABS.map(t => <TabsTrigger key={t.id} value={t.id}>
             {t.label}{t.id === 'tips' && review > 0 && <span className="tips-count" aria-label={review + ' payments to review'}>{review}</span>}
           </TabsTrigger>)}
         </TabsList>
-      </Tabs>
+      </Tabs>}
       <Loading data={v.view} error={v.error} retry={v.reload}>
         {view => {
           const s = { ...view.settings, ...changes };
@@ -103,12 +101,11 @@ function OwnerTips() {
             && view.account.id === panel.account && view.account.testMode === view.testMode
             && view.account.stripeStatus !== 'disconnected' ? view.account : null;
           const history = embedded && !panel?.tip;
-          const showStatus = (tab === 'tips' && !history) || tab === 'page' || (account && ready(view) && !view.settings.enabled);
+          const showStatus = tab === 'page' || (tab === 'tips' && !history && (!ready(view) || !view.pageUrl));
           return <>
             {v.error && <Notice tone="error">Showing the last known payments. <Button variant="plain" type="button" className="underline" onClick={v.reload}>Refresh now</Button></Notice>}
             {error && !dirty && <Notice tone="error">{error}</Notice>}
-            {showStatus && <TipPageStatus view={view} accountTab={account} locked={saving || ((!!v.error || dirty) && !view.settings.enabled)}
-              onToggle={() => view.settings.enabled ? void save({ ...view.settings, enabled: false }, true) : ask('enable')} />}
+            {showStatus && <TipPageStatus view={view} />}
             {tab === 'tips' ? <div className="tips-activity">
               {embedded && panel?.tip && <Connect account={embedded} surface="payment-details" payment={panel.tip.paymentIntent ?? undefined}
                 fallback={stripePaymentHref(panel.tip)} close={close} />}
@@ -134,14 +131,14 @@ function OwnerTips() {
                     <Button variant="plain" type="button" onClick={() => go(path + '?tab=protection')}>
                       <span>Choose which alerts need approval<small>Review first-time tippers, large payments and unverified cards.</small></span><ChevronRight aria-hidden />
                     </Button>
-                    <Button variant="plain" type="button" onClick={() => go(path + '?tab=voice')}>
+                    <Button variant="plain" type="button" onClick={() => go('/app/tts?tab=tips')}>
                       <span>Set up spoken alerts<small>Control which messages are read aloud on stream.</small></span><ChevronRight aria-hidden />
                     </Button>
                   </div>
                 </Section>}
             </div> : account ? <Stripe key={view.account?.id} view={view} reload={v.reload} locked={dirty || saving || !!v.error} /> :
               <fieldset className="tips-fields" disabled={saving} key={tab + version}>
-                {tab === 'page' ? <Look c={c} /> : tab === 'protection' ? <Protection c={c} /> : <Voice c={c} />}
+                {tab === 'page' ? <Look c={c} /> : tab === 'protection' ? <Protection c={c} locked={saving || !!v.error || (dirty && !view.settings.enabled)} onToggle={() => view.settings.enabled ? void save({ ...view.settings, enabled: false }, true) : ask("enable")} /> : <Voice c={c} />}
               </fieldset>}
             {dirty && <div className="tips-save">
               {error ? <p role="alert">{error}</p> : account
@@ -165,6 +162,6 @@ function OwnerTips() {
           </>;
         }}
       </Loading>
-    </Page>
-  );
+    </>;
+  return speech ? body : <Page title="Tips" actions={v.view?.testMode && <span className="tips-mode">Test mode · No real money moves</span>}>{body}</Page>;
 }

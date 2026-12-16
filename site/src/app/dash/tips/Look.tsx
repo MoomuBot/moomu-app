@@ -69,11 +69,11 @@ export function Look({ c }: { c: TipsCtx }) {
               placeholder="tips@example.com" onChange={supportEmail => set({ supportEmail })} />
             <p className="tips-foot">Viewers can use this address to report a payment error or ask to leave the leaderboard. Leave it empty to show Moomu’s payment help address.</p>
           </div>
-          <MediaPick media={media} kind="cover" label="Profile picture" empty="Channel picture" value={s.avatar || undefined} onChange={(v) => set({ avatar: v ?? '' })} />
+          <MediaPick media={media} kind="cover" frame="tipAvatar" label="Profile picture" empty="Channel picture" value={s.avatar || undefined} onChange={(v) => set({ avatar: v ?? '' })} />
           <Settings>
             <ToggleSetting title="Show a banner" desc="Use the channel banner or choose an image." on={s.banner !== 'none'} onChange={(on) => set({ banner: on ? '' : 'none' })} />
           </Settings>
-          {s.banner !== 'none' && <MediaPick media={media} kind="cover" label="Banner" empty="Channel banner" value={s.banner || undefined} onChange={(v) => set({ banner: v ?? '' })} />}
+          {s.banner !== 'none' && <MediaPick media={media} kind="cover" frame="banner" label="Banner" empty="Channel banner" value={s.banner || undefined} onChange={(v) => set({ banner: v ?? '' })} />}
         </Section>
 
         <Section title="Background">
@@ -92,7 +92,7 @@ export function Look({ c }: { c: TipsCtx }) {
               </div>
             </Setting>
           </Settings>
-          <MediaPick media={media} kind="cover" label="Background image" value={s.background || undefined} onChange={(v) => set({ background: v ?? '' })} />
+          <MediaPick media={media} kind="cover" frame="backdrop" label="Background image" value={s.background || undefined} onChange={(v) => set({ background: v ?? '' })} />
           {s.background && (
             <Settings>
               <Setting title="Image layout">

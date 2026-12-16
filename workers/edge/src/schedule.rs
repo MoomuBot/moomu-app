@@ -18,7 +18,9 @@ struct Slot {
     // Monday is zero. An earlier ending time means the next morning.
     day: usize,
     start: usize,
-    end: usize,
+    end: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    around: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -61,10 +63,10 @@ impl Schedule {
         for slot in &self.slots {
             if slot.day >= 7
                 || slot.start >= DAY
-                || slot.end >= DAY
+                || slot
+                    .end
+                    .is_some_and(|e| e >= DAY || e % 15 != 0 || e == slot.start)
                 || slot.start % 15 != 0
-                || slot.end % 15 != 0
-                || slot.start == slot.end
             {
                 return Err("Choose different start and end times in 15-minute increments.");
             }
@@ -73,7 +75,7 @@ impl Schedule {
                 return Err("Choose up to four streams per day.");
             }
             let start = slot.day * DAY + slot.start;
-            let duration = (slot.end + DAY - slot.start) % DAY;
+            let duration = slot.end.map_or(15, |e| (e + DAY - slot.start) % DAY);
             for minute in (start..start + duration).step_by(15) {
                 let taken = &mut occupied[(minute % WEEK) / 15];
                 if *taken {

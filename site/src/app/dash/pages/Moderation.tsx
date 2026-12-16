@@ -6,7 +6,7 @@ import type { PlatformView } from './Platforms';
 // allowed sites, the timeouts, and what MoomuBot did. Changes save a moment
 // after they're made. crates/moomu-core/src/moderation.rs checks every save
 // again, and its presets come from the server.
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
@@ -21,7 +21,6 @@ import { useChannel } from '../channel';
 import { Choice, NumberBox, Setting, Settings, ToggleSetting, useView } from '../kit';
 import { RadioGroup, RadioGroupItem } from '@/components/motion/radio';
 import { Loading, Page, Section } from '../page';
-import { ChatPreview } from '../commands/parts';
 
 type Preset = 'off' | 'relaxed' | 'standard' | 'strict' | 'custom';
 interface Share { on: boolean; min: number; percent: number }
@@ -311,71 +310,7 @@ function Filters({ s, ro, tune }: { s: ModSettings; ro: boolean; tune: (p: Parti
           <Row name="Glitched text" desc="Letters with stacked marks, often used to cover chat." on={r.zalgo} onToggle={(x) => rule('zalgo', x)} {...props('zalgo')} />
         </Settings>
       </Section>
-      <Try s={s} />
     </div>
-  );
-}
-
-const AS: { id: string; label: string; level: string; regular: boolean; who: string }[] = [
-  { id: 'new', label: 'A new chatter', level: 'everyone', regular: false, who: 'new chatters' },
-  { id: 'regular', label: 'A regular', level: 'everyone', regular: true, who: 'regulars' },
-  { id: 'subscriber', label: 'A subscriber', level: 'subscriber', regular: false, who: 'subscribers' },
-  { id: 'vip', label: 'A VIP', level: 'vip', regular: false, who: 'VIPs' },
-];
-
-/** What the settings on the page, saved or not, would do to a message. */
-function Try({ s }: { s: ModSettings }) {
-  const { api } = useChannel();
-  const [text, setText] = useState('');
-  const [as, setAs] = useState('new');
-  const [result, setResult] = useState<{ r: Tried; who: string; text: string } | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => setResult(null), [s, as]);
-
-  const run = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    const who = AS.find((x) => x.id === as) ?? AS[0];
-    try {
-      setError('');
-      const r = await api.post<Tried>('moderation/try', { message: text, level: who.level, regular: who.regular, settings: s });
-      setResult({ r, who: who.who, text });
-    } catch (x) {
-      setError((x as Error).message);
-    }
-  };
-
-  let answer = '';
-  if (result) {
-    const { r, who } = result;
-    const ladder = r.steps.map((x, i) => (i === 0 ? stepText(x) : stepText(x).toLowerCase())).join(', then ');
-    if (s.preset === 'off') answer = 'Moderation is off, so nothing happens.';
-    else if (r.skipped && r.rule) answer = `${NAMES[r.rule]} would catch this, but that filter skips ${who}.`;
-    else if (r.skipped) answer = `MoomuBot never moderates ${who} with these settings.`;
-    else if (r.rule) answer = `${NAMES[r.rule]} catches this. ${r.action ? actionText(r.action) : ladder}.`;
-    else answer = 'Nothing catches this.';
-  }
-  const caught = !!result && !result.r.skipped && !!result.r.rule && s.preset !== 'off';
-
-  return (
-    <form onSubmit={(e) => void run(e)} className="flex flex-col gap-4 rounded-3xl bg-card p-6 lg:sticky lg:top-8">
-      <div>
-        <h2 className="text-xl font-bold tracking-[-0.02em]">Try a message</h2>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">Uses what’s on this page, saved or not.</p>
-      </div>
-      <Input aria-label="Message" placeholder="Type a chat message" value={text} maxLength={500} onChange={(x) => { setText(x); setResult(null); }} />
-      <div className="flex flex-wrap gap-2">
-        <Choice label="Sent by" value={as} onChange={setAs} className="min-w-0 flex-1" options={AS.map((x) => ({ value: x.id, label: x.label }))} />
-        <Button type="submit" variant="secondary" disabled={!text.trim()}>Try</Button>
-      </div>
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      {result && (
-        <div className="flex flex-col gap-2" role="status">
-          <ChatPreview lines={[{ name: 'Cedar', text: caught ? <s className="text-white/60">{result.text}</s> : result.text }]} />
-          <p className={cn('text-sm leading-6', caught ? 'font-semibold' : 'text-muted-foreground')}>{answer}</p>
-        </div>
-      )}
-    </form>
   );
 }
 

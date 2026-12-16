@@ -2,7 +2,8 @@ export interface Slot {
   /** Monday is zero. Times are minutes after local midnight. */
   day: number;
   start: number;
-  end: number;
+  end: number | null;
+  around?: boolean;
 }
 
 export interface WeeklySchedule {
@@ -34,7 +35,7 @@ function wallClock(timeZone: string) {
   };
 }
 
-export interface StreamTime { start: number; end: number }
+export interface StreamTime { start: number; end: number; startOnly:boolean; around:boolean }
 
 /** Get the next occurrence of each weekly stream, including one in progress.
  * A timezone transition can change the offset between the start and end of
@@ -58,7 +59,7 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
   };
   const results: StreamTime[] = [];
   for (const slot of slots) {
-    const length = (slot.end - slot.start + 1440) % 1440 * minute;
+    const length = slot.end == null ? 0 : (slot.end - slot.start + 1440) % 1440 * minute;
     let date = monday + slot.day * day + slot.start * minute;
     // A Sunday night stream can continue into the following Monday.
     if (date >= midnight + 6 * day) date -= 7 * day;
@@ -68,8 +69,8 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
       // forward and preserve its length, including when the original end
       // would now be earlier than or equal to the shifted start.
       const end = wall(start) !== date ? start + length : instant(date + length);
-      if (end <= now) continue;
-      results.push({ start, end });
+      if (slot.end == null ? start + (slot.around ? 30 : 1) * minute <= now : end <= now) continue;
+      results.push({ start, end, startOnly:slot.end == null, around:!!slot.around });
       break;
     }
   }
@@ -81,7 +82,7 @@ export function overlap(slots: Slot[]) {
   const taken = new Set<number>();
   for (const { day, start, end } of slots) {
     const startMinute = day * 1440 + start;
-    const length = (end - start + 1440) % 1440;
+    const length = end == null ? 15 : (end - start + 1440) % 1440;
     for (let offset = 0; offset < length; offset += 15) {
       const at = (startMinute + offset) % (7 * 1440);
       if (taken.has(at)) return Math.floor(at / 1440);

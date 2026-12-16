@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@/components/motion/checkbox";
 import { Plus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
@@ -117,7 +118,7 @@ export function DayRow({
   const addRange = () => {
     const last = state.ranges[state.ranges.length - 1];
     const start = overnight
-      ? last && toMinutes(last.end) > toMinutes(last.start) ? (toMinutes(last.end) + 60) % 1440 : 1080
+      ? last?.startOnly ? (toMinutes(last.start)+180)%1440 : last && toMinutes(last.end) > toMinutes(last.start) ? (toMinutes(last.end) + 60) % 1440 : 1080
       : last ? Math.min(toMinutes(last.end) + 60, 24 * 60 - 60) : 540;
     const end = overnight ? (start + (last ? 60 : 180)) % 1440 : start + 60;
     onChange({
@@ -203,7 +204,7 @@ export function DayRow({
                     : { opacity: 0, y: -4, filter: "blur(4px)" }
                 }
                 transition={SPRING_LAYOUT}
-                className="relative flex items-center gap-2"
+                className="relative flex flex-wrap items-center gap-2"
               >
                 <div className="min-w-0 flex-1 sm:max-w-[132px]">
                   <TimeSelect
@@ -217,7 +218,7 @@ export function DayRow({
                     }
                   />
                 </div>
-                <span className="text-muted-foreground">–</span>
+                {!r.startOnly && <><span className="text-muted-foreground">–</span>
                 <div className="min-w-0 flex-1 sm:max-w-[132px]">
                   <TimeSelect
                     value={r.end}
@@ -233,6 +234,7 @@ export function DayRow({
                     <div className="pt-1 text-xs text-muted-foreground">Next day</div>
                   )}
                 </div>
+                </>}
                 <Tooltip content={t("remove")}>
                   <IconButton
                     label={t("removeRange") + " " + label + " " + r.start}
@@ -242,6 +244,12 @@ export function DayRow({
                     <X className="h-4 w-4" />
                   </IconButton>
                 </Tooltip>
+                {overnight && (
+                  <div className="flex basis-full flex-wrap gap-x-5 gap-y-2 pt-1">
+                    <Checkbox label="Around" checked={!!r.around} onCheckedChange={around => updateRange(r.id, { around })} />
+                    <Checkbox label="Start only" checked={!!r.startOnly} onCheckedChange={startOnly => updateRange(r.id, { startOnly })} />
+                  </div>
+                )}
               </motion.div>
             ))
           ) : (

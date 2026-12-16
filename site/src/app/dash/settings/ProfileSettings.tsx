@@ -51,7 +51,7 @@ export function ProfileSettings() {
       <CopyButton value={location.origin + path} showLabel labels={{ copy:'Copy link', copied:'Copied' }}/>
     </div>
     <div className="mt-6 grid gap-3">
-      <MediaPick media={media} kind="cover" label="Profile picture" empty="Linked account picture"
+      <MediaPick media={media} kind="cover" frame="avatar" label="Profile picture" empty="Linked account picture"
         value={picture || undefined} disabled={!photo.view || applying} onChange={id => choose(id ?? '')}/>
       <p className="text-sm text-muted-foreground">
         Your public channel and tip page use this picture. You can pick a different one in Tips.

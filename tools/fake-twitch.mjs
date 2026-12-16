@@ -479,7 +479,7 @@ export function startFakeTwitch(port = FAKE_PORT) {
     if (hook) {
       const [, hid, , mid] = hook;
       const posts = (state.discord ??= []);
-      if (req.method === 'GET' && !mid) return json(res, 200, { id: hid, name: 'Moomu', channel_id: '700', guild_id: '600' });
+      if (req.method === 'GET' && !mid) return json(res, 200, { id: hid, name: 'Moomu', channel_id: String(hid), guild_id: '600' });
       if (req.method === 'POST' && !mid) {
         const id = String(900000 + posts.length);
         posts.push({ id, hook: hid, edits: [], ...JSON.parse(body || '{}') });

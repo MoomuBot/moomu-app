@@ -59,7 +59,7 @@ function Picker({ saved, onSave }: { saved: string; onSave: (v: Cover) => void }
       {options.map(o => <RadioGroupItem key={o.id} value={o.id} label={o.name} disabled={busy} className="min-h-11 gap-2"/>)}
     </RadioGroup>
     <p aria-live="polite" className="text-sm text-muted-foreground">{options.find(o => o.id === choice)?.hint}</p>
-    {choice === 'image' && <MediaPick disabled={busy} media={media} kind="cover" label="Cover image" value={file} onChange={setFile}/>}
+    {choice === 'image' && <MediaPick disabled={busy} media={media} kind="cover" frame="landscape" label="Cover image" value={file} onChange={setFile}/>}
     <div className="flex flex-wrap items-center gap-5">
       <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving…'} disabled={!value || value === saved || busy} onClick={save}>{'Save cover'}</StatefulButton>
       {channel.profile && <A className="text-sm text-brand-ink" href={'/' + channelAddress(channel)} target="_blank" rel="noreferrer">View channel ↗</A>}

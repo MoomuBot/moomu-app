@@ -75,7 +75,7 @@
 .app-options img { width:28px; height:28px }
 @media (max-width:395px) { .app-options .app-brand { display:none } }
 .desktop-copy .text-link,#switch .text-link { margin-top:20px }
-.desktop-copy small { display:block; color:var(--ink); font-size:13px }
+.desktop-copy small { display:block; margin-top:14px; line-height:1.6; color:var(--ink); font-size:13px }
 .app-photo { justify-self:center; width:min(26vw,335px); aspect-ratio:.51; display:grid; align-items:center }
 .app-photo .capture { width:100% }
 .app-photo .capture svg { opacity:0; pointer-events:none }

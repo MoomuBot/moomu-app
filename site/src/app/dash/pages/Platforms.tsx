@@ -128,7 +128,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
   const a = p.account;
   const off = !!a && !p.enabled;
   const issue = a && !off && check?.enabled && check.state !== 'connected' ? check : undefined;
-  const relink = !off && (!!a?.needsRelink || issue?.action === 'relink');
+  const relink = (!off || p.platform==='youtube') && (!!a?.needsRelink || issue?.action === 'relink');
   const paused = issue?.state === 'paused' || issue?.state === 'unavailable';
   const canAllowEdits = p.platform === 'kick' && !!a && !relink && !paused && p.ready && !p.canEditTitle && !off;
 
@@ -156,7 +156,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
     }
   };
 
-  const status = off ? `Switched off. moomu ignores ${p.label} and posts nothing there until you switch it back on.`
+  const status = off && relink ? 'Reconnect YouTube to announce uploads. Live chat stays off.' : off && p.platform === 'youtube' ? 'Live chat and stream events are off. You can still announce uploads in Discord.' : off ? `Switched off. moomu ignores ${p.label} and posts nothing there until you switch it back on.`
     : relink && !can.own ? 'Ask the owner to renew access.'
     : issue ? issue.detail
     : relink ? `Reconnect ${p.label} to restore access.`
@@ -195,7 +195,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
             : <StatefulButton state={busy === 'link' ? 'loading' : 'idle'} loadingText={'Opening'} variant="primary" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{'Link again'}</StatefulButton>)}
           {a && !p.home && <Button variant="ghost" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
           {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}
-          {a && <Switch checked={p.enabled} disabled={!!busy} label={`Use ${p.label}`} onCheckedChange={(on) => void run(on ? 'on' : 'off', `${p.label} switched ${on ? 'on' : 'off'}`)} />}
+          {a && <div className="w-40"><Switch checked={p.enabled} disabled={!!busy} label={p.platform === 'youtube' ? 'YouTube Live' : `Use ${p.label}`} onCheckedChange={(on) => void run(on ? 'on' : 'off', `${p.label} switched ${on ? 'on' : 'off'}`)} /></div>}
         </div>
       )}
     </li>

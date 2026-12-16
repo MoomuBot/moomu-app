@@ -70,8 +70,12 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         // The Spotify sign in is the owner's own account.
         ["songs", "spotify", ..] => false,
         // The Discord channel Moomu posts in is the owner's to choose.
-        ["discord", "connect" | "webhook" | "disconnect"] => false,
-        ["discord", "videos", "connect" | "webhook" | "disconnect"] => false,
+        ["discord", "connect" | "webhook" | "disconnect" | "destination" | "server-disconnect"] => {
+            false
+        }
+        ["discord", "videos" | "recap", "connect" | "webhook" | "disconnect" | "destination"] => {
+            false
+        }
         // Linked streaming accounts are the owner's own.
         ["platforms", ..] if post => false,
         _ if !post => true,

@@ -74,7 +74,7 @@ binding = "AI"
 #   GOOGLE_CLIENT_SECRET    Moomu's Google OAuth client secret (YouTube)
 #   TIKTOK_CLIENT_SECRET    Moomu's TikTok app secret (TikTok profile link)
 #   DISCORD_CLIENT_SECRET   Moomu's Discord app secret (the Connect Discord button)
-#   DISCORD_BOT_TOKEN       Optional. The Discord app's bot token, to list a server's roles to ping
+#   DISCORD_BOT_TOKEN       Optional. Enables server installation, channel selection, bot posts and role lists
 
 [vars]
 # Moomu's public address, for links in chat and for moving page visits off the

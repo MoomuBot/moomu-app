@@ -146,15 +146,12 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
   );
 }
 
-export function TipPageStatus({ view, locked, onToggle, accountTab }: {
-  view: TipsView; locked: boolean; onToggle: () => void; accountTab: boolean;
-}) {
-  const { pageUrl, testMode, account } = view;
+export function TipPageStatus({view}:{view:TipsView}) {
+  const { pageUrl, account } = view;
   const connected = ready(view);
-  const enabled = view.settings.enabled && connected && !!pageUrl;
   const title = !view.platformReady ? 'Payments unavailable' : !account ? 'Set up tips'
     : !connected ? 'Stripe setup incomplete' : !pageUrl ? 'Choose a public handle'
-    : !enabled ? 'Tips paused' : testMode ? 'Accepting test tips' : 'Accepting tips';
+    : 'Tip link';
   const lead = !view.platformReady ? 'You can prepare your tip page while Stripe setup is unavailable.'
     : !account ? 'Connect Stripe to receive payments directly from your viewers.'
     : !connected ? 'Check your account before accepting tips.'
@@ -171,11 +168,8 @@ export function TipPageStatus({ view, locked, onToggle, accountTab }: {
         </div>}
       </div>
       <div className="tips-actions">
-        {view.settings.enabled && !enabled && <Button variant="secondary" disabled={locked} onClick={onToggle}>Pause tips</Button>}
-        {connected && pageUrl ? <Button variant={enabled ? 'secondary' : 'primary'} disabled={locked} onClick={onToggle}>
-          {enabled ? 'Pause tips' : testMode ? 'Enable test tips' : 'Enable tips'}
-        </Button> : connected ? <A className="tips-external" href="/app/settings?section=profile">Edit profile</A>
-          : !accountTab && view.platformReady && <ButtonLink href="?tab=payouts">{account ? 'Check Stripe' : 'Connect Stripe'}</ButtonLink>}
+        {connected ? !pageUrl && <A className="tips-external" href="/app/settings?section=profile">Edit profile</A>
+          : view.platformReady && <ButtonLink href="?tab=payouts">{account ? 'Check Stripe' : 'Connect Stripe'}</ButtonLink>}
       </div>
     </section>
   );

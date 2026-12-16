@@ -1,3 +1,4 @@
+import {ready} from './Stripe';
 import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
 import { A } from '@/app/router';
@@ -12,7 +13,7 @@ import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { useChannel } from '../channel';
 
-export function Protection({ c }: { c: TipsCtx }) {
+export function Protection({ c, locked, onToggle }: { c: TipsCtx; locked:boolean; onToggle:()=>void }) {
   const { s, set, view } = c;
   const rules = view.currencyRules?.[s.currency];
   const review = s.hold !== 'off';
@@ -45,6 +46,7 @@ export function Protection({ c }: { c: TipsCtx }) {
           </Setting>
         </Settings>
       </Section>
+      <Settings><ToggleSetting title="Pause tips" on={!view.settings.enabled} disabled={locked || (!view.settings.enabled && (!ready(view) || !view.pageUrl))} onChange={onToggle} desc={!ready(view) ? "Finish Stripe setup in Balance & payouts to accept tips." : !view.pageUrl ? "Choose a public handle first." : "Stops new tips immediately. Payments already in progress can still complete."} /></Settings>
       <p className="tips-foot">Bank warnings hold unreleased alerts for review. Open <A href="/app/tips">Payments</A> to review a warning or respond to a dispute. Moomu never issues refunds or submits evidence automatically.</p>
     </div>
   );

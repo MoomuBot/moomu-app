@@ -27,7 +27,7 @@ function makeWeek(slots: Slot[]) {
   const week = {} as WeekAvailability;
   WEEKDAYS.forEach(({ key }, day) => {
     const ranges = slots.filter(s => s.day === day).map(s => ({
-      id: key + '-' + s.start, start: toValue(s.start), end: toValue(s.end),
+      id: key + '-' + s.start, start: toValue(s.start), end: toValue(s.end ?? (s.start + 180) % 1440), startOnly:s.end == null, around:s.around,
     }));
     week[key] = { enabled: ranges.length > 0, ranges };
   });
@@ -36,7 +36,7 @@ function makeWeek(slots: Slot[]) {
 
 function entries(week: WeekAvailability): Slot[] {
   return WEEKDAYS.flatMap(({ key }, day) => week[key].enabled
-    ? week[key].ranges.map(r => ({ day, start: toMinutes(r.start), end: toMinutes(r.end) }))
+    ? week[key].ranges.map(r => ({ day, start: toMinutes(r.start), end: r.startOnly ? null : toMinutes(r.end), ...(r.around ? {around:true} : {}) }))
     : []).sort((a, b) => a.day - b.day || a.start - b.start);
 }
 
@@ -91,7 +91,7 @@ function Editor({ initial, update }: { initial: SavedSchedule; update: (s: Saved
   const draft = useMemo(() => ({ timeZone, slots: entries(week) }), [timeZone, week]);
   const empty = !draft.slots.length;
   const changed = published !== initial.published || timeZone !== (initial.timeZone || localZone())
-    || JSON.stringify(initial.slots) !== JSON.stringify(draft.slots);
+    || JSON.stringify(entries(makeWeek(initial.slots))) !== JSON.stringify(draft.slots);
   const collision = overlap(draft.slots);
   const problem = collision !== undefined ? 'Times overlap on ' + WEEKDAYS[collision].label + '. Check streams that cross midnight.'
     : published && empty ? 'Add a stream or turn off public visibility before saving.' : '';
@@ -135,7 +135,7 @@ function Editor({ initial, update }: { initial: SavedSchedule; update: (s: Saved
       <Card className="min-w-0 gap-3 bg-card">
         <CardHeader className="max-sm:px-4">
           <CardTitle as="h2">Weekly streams</CardTitle>
-            <CardDescription>{empty ? 'Turn on a day to add your first stream. Copy its hours to other days or add another time with the plus button.' : 'Select an earlier end time for an overnight stream. Use the copy icon to repeat hours on other days.'}</CardDescription>
+            <CardDescription>{empty ? 'Turn on a day to add your first stream. Copy its hours to other days or add another time with the plus button.' : 'Choose Around for an approximate start or Start only to leave the end open. An earlier end time means the next day.'}</CardDescription>
         </CardHeader>
         <CardContent className="min-w-0 max-sm:px-4">
           <fieldset disabled={busy} inert={busy} className="min-w-0">

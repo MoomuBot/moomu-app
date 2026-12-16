@@ -1,3 +1,4 @@
+import {Crop, frames, type Frame} from './Crop';
 // Sounds and pictures the streamer uploaded, for alerts and overlay settings.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AttachmentUploadItem } from '@/components/motion/attachment-upload';
@@ -24,7 +25,7 @@ const ACCEPT: Record<MediaKind, string> = {
   cover: PICTURES, sound: SOUNDS, image: [PICTURES, VIDEOS].join(','), any: [PICTURES, SOUNDS, VIDEOS].join(','),
 };
 const HELP: Record<MediaKind, string> = {
-  cover: 'PNG, JPG, GIF or WebP · 3 MB max',
+  cover: 'PNG, JPG, GIF or WebP · 20 MB max before cropping',
   sound: 'MP3, OGG or WAV · 3 MB max',
   image: 'PNG, JPG, GIF or WebP up to 3 MB · MP4 or WebM up to 8 MB',
   any: 'Images or audio up to 3 MB · MP4 or WebM up to 8 MB',
@@ -58,10 +59,11 @@ export function useMedia() {
 export type Media = ReturnType<typeof useMedia>;
 
 /** Pick an uploaded file of one kind, or upload a new one right here. */
-export function MediaPick({ media, kind, value, onChange, label, empty = 'None', external, disabled }: {
-  media: Media; kind: MediaKind; value?: string; onChange: (id: string | undefined) => void; label: string;
+export function MediaPick({ frame, media, kind, value, onChange, label, empty = 'None', external, disabled }: {
+  frame?:Frame; media: Media; kind: MediaKind; value?: string; onChange: (id: string | undefined) => void; label: string;
   empty?: string; external?: boolean; disabled?: boolean;
 }) {
+  const [crop, choose]=useState<File>();
   const [transfer, show] = useState<AttachmentUploadItem>();
   const busy = transfer?.status === 'uploading';
   const list = (media.files ?? []).filter((f) => fits(kind, f.id));
@@ -108,12 +110,14 @@ export function MediaPick({ media, kind, value, onChange, label, empty = 'None',
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <span className="text-sm font-semibold">{label}</span>
+      {frame && <p className="text-sm text-muted-foreground">Recommended {frames[frame][0]} × {frames[frame][1]} px · {frames[frame][2]}</p>}
+      {crop && frame && <Crop frame={frame} file={crop} close={()=>choose(undefined)} commit={file=>{choose(undefined);void add(file)}}/>}
       <fieldset disabled={disabled} className="min-w-0">
         <FileDrop label={`Upload · ${label}`} accept={ACCEPT[kind]} compact
           title={busy ? 'Uploading…' : kind === 'cover' ? 'Drop an image or browse' : undefined}
-          description={HELP[kind]} disabled={disabled || busy} maxBytes={kind === 'cover' || kind === 'sound' ? 3_000_000 : MAX_BYTES}
+          description={HELP[kind]} disabled={disabled || busy} maxBytes={frame ? 20_000_000 : kind === 'cover' || kind === 'sound' ? 3_000_000 : MAX_BYTES}
           row={transfer ?? (selected && kind === 'cover' ? item(selected) : undefined)}
-          onFiles={([file]) => void add(file)}
+          onFiles={([file]) => file && (frame ? choose(file) : void add(file))}
           onRetry={transfer?.file ? entry => { if (entry.file) void add(entry.file); } : undefined}
           onRemove={entry => { if (current.current.value === entry.id) current.current.onChange(undefined); }}
         />

@@ -1,3 +1,4 @@
+import {OwnerTips} from '../tips/Tips';
 import { RequestSave } from './requestDraft';
 import { useUnsavedChanges } from '../unsaved';
 import { StatefulButton, type ButtonState } from '@/components/motion/button/stateful';
@@ -16,6 +17,7 @@ import './speech.css';
 const tabs = [
   { id: 'playback', label: 'Playback' },
   { id: 'sources', label: 'Sources' },
+  { id: 'tips', label: 'Tips' },
   { id: 'filters', label: 'Filters' },
 ] as const;
 
@@ -62,7 +64,7 @@ interface Controls {
 export function Speech() {
   const { can } = useChannel();
   const requested = useQuery().get('tab');
-  const tab = tabs.find(t => t.id === requested)?.id ?? 'playback';
+  const tab = requested==='tips' && !can.own ? 'playback' : tabs.find(t => t.id === requested)?.id ?? 'playback';
   const { api, view, set, reload, error } = useView<SpeechView>('speech', 15_000);
   type Settings = SpeechView['settings'];
   const [changes, edit] = useState<Partial<Settings>>({});
@@ -128,10 +130,11 @@ export function Speech() {
       <Tabs value={tab} variant="underline" className="page-tabs"
         onValueChange={id => go(id === 'playback' ? '/app/tts' : '/app/tts?tab=' + id, { replace: true })}>
         <TabsList aria-label="Text to speech">
-          {tabs.map(t => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
+          {tabs.filter(t=>can.own || t.id!=="tips").map(t => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
-      <Loading data={view} error={error} retry={reload}>
+      {can.own && <TipSpeech active={tab==="tips"} />}
+      {tab!=="tips" && <Loading data={view} error={error} retry={reload}>
         {data => {
           const current = { ...data, settings: { ...data.settings, ...changes } };
           const controls = { view: current, disabled: !can.edit, change: update };
@@ -145,8 +148,8 @@ export function Speech() {
                 : <Playback {...controls} previewLocked={dirty || saving} reload={reload} />}
           </div>;
         }}
-      </Loading>
-      {can.edit && view && <RequestSave dirty={dirty} state={state} save={save}
+      </Loading>}
+      {tab!=="tips" && can.edit && view && <RequestSave dirty={dirty} state={state} save={save}
         discard={() => { edit({}); setProblem(''); setState('idle'); }} />}
     </Page>
   );
@@ -184,7 +187,7 @@ function Playback({ view, disabled, change, reload, previewLocked }: Controls & 
         key={String(t.separate)}
         steps={<li>{t.separate ? 'Check the mixer with “Play on stream” before going live.' : 'Turn on “Use a separate TTS source” when the source is ready.'}</li>} />
     </Section>
-    <Section title="Alerts and rewards" lead={can.own ? <>Tips have their own <A className="tts-link" href="/app/tips?tab=voice">script, timing and volume</A>.</> : undefined}>
+    <Section title="Alerts and rewards" lead={can.own ? <>Tips have their own <A className="tts-link" href="/app/tts?tab=tips">script, timing and volume</A>.</> : undefined}>
       <Settings>
         <Setting title="Speech volume">
           <Slide label="Speech volume" value={t.volume} min={0} max={100} step={5} unit="%" disabled={disabled} onCommit={volume => change({ volume })} />
@@ -208,7 +211,7 @@ function Playback({ view, disabled, change, reload, previewLocked }: Controls & 
 function Sources({ view, disabled, change }: Controls) {
   const { can } = useChannel();
   const destinations = [
-    ...(can.own ? [{ label: 'Tips', href: '/app/tips?tab=voice', detail: 'Set a minimum amount and choose what gets read.', enabled: view.tipsEnabled }] : []),
+    ...(can.own ? [{ label: 'Tips', href: '/app/tts?tab=tips', detail: 'Set a minimum amount and choose what gets read.', enabled: view.tipsEnabled }] : []),
     { label: 'Platform rewards', href: '/app/redeems', detail: 'Set the price in Kick or Twitch channel points.', enabled: view.rewardEnabled },
     { label: 'Loyalty store · !tts', href: '/app/points?tab=rewards', detail: 'Let viewers spend Moomu points on a spoken message in any connected chat.', enabled: view.storeEnabled },
   ];
@@ -244,7 +247,7 @@ function Filters({ view: { settings: t }, disabled, change, setGuard }: Controls
       {!can.own && <p className="text-sm text-muted-foreground">Only the channel owner can change slur protection.</p>}
     </Section>
     <Section title="Extra words for alerts and rewards" lead={<>Partial matches count. Messages containing <A className="tts-link" href="/app/moderation?tab=lists">banned chat words</A> are skipped.
-      {can.own && <> Tips have a <A className="tts-link" href="/app/tips?tab=voice">separate list</A>.</>}</>}>
+      {can.own && <> Tips have a <A className="tts-link" href="/app/tts?tab=tips">separate list</A>.</>}</>}>
       <ChipList label="Filtered words" hint={t.words.length + ' of 200'} items={t.words} max={200} disabled={disabled}
         placeholder="Add a word, then press Enter" onChange={words => change({ words })}
         clean={raw => {
@@ -369,4 +372,10 @@ function Preview({ view, disabled }: Pick<Controls, 'view' | 'disabled'>) {
     </div>
     <audio ref={player} controls hidden aria-label="Browser preview" />
   </section>;
+}
+
+function TipSpeech({active}:{active:boolean}) {
+  const [opened,show]=useState(active);
+  useEffect(()=>{if(active)show(true)},[active]);
+  return opened || active ? <div hidden={!active}><OwnerTips speech /></div> : null;
 }

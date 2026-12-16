@@ -1527,12 +1527,36 @@ impl ChannelDo {
             .map(ApiReply::pair))
     }
 
+    /// Public uploads use the linked YouTube account independently of live chat.
+    pub(crate) async fn youtube_uploads(&self, ids: &[String]) -> Result<Option<(u16, Value)>> {
+        let url = format!(
+            "{}/videos?part=snippet,status,liveStreamingDetails&id={}",
+            self.youtube_api(),
+            ids.join(",")
+        );
+        Ok(self
+            .platform_request(Platform::Youtube, Method::Get, &url, None, true)
+            .await?
+            .map(ApiReply::pair))
+    }
+
     async fn platform_reply(
         &self,
         p: Platform,
         method: Method,
         url: &str,
         body: Option<&Value>,
+    ) -> Result<Option<ApiReply>> {
+        self.platform_request(p, method, url, body, false).await
+    }
+
+    async fn platform_request(
+        &self,
+        p: Platform,
+        method: Method,
+        url: &str,
+        body: Option<&Value>,
+        uploads: bool,
     ) -> Result<Option<ApiReply>> {
         let Some(owner) = self.linked(p)? else {
             return Ok(None);
@@ -1551,7 +1575,12 @@ impl ChannelDo {
             let Some(token) = self.platform_access(p, fresh).await? else {
                 return Ok(None);
             };
-            if !self.same_link(&owner)? || !self.platform_on(p)? {
+            let enabled = if uploads {
+                self.discord_settings()?.videos
+            } else {
+                self.platform_on(p)?
+            };
+            if !self.same_link(&owner)? || !enabled {
                 return Ok(None);
             }
             if let Some((previous, reply)) = refused.take() {

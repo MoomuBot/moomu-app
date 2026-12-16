@@ -15,8 +15,8 @@ function downloadReminder(channel: ChannelLink, stream: StreamTime) {
   const contents = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Moomu//Stream schedule//EN',
     'BEGIN:VEVENT', 'UID:' + channel.url.slice(1) + '-' + stamp(stream.start) + '@moomu.live',
-    'DTSTAMP:' + stamp(Date.now()), 'DTSTART:' + stamp(stream.start), 'DTEND:' + stamp(stream.end),
-    'SUMMARY:' + title + ' stream', 'URL:' + location.origin + channel.url,
+    'DTSTAMP:' + stamp(Date.now()), 'DTSTART:' + stamp(stream.start), ...(stream.startOnly ? [] : ['DTEND:' + stamp(stream.end)]),
+    'SUMMARY:' + title + ' stream' + (stream.around ? ' (approximate start)' : ''), 'URL:' + location.origin + channel.url,
     'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n');
   const link = document.createElement('a');
@@ -63,22 +63,22 @@ export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; 
     </CardHeader>
     <CardContent>
       <ol className="divide-y divide-border">
-        {(preview ? streams.slice(0, 4) : streams).map(({ start, end }) => {
+        {(preview ? streams.slice(0, 4) : streams).map(({ start, end, startOnly, around }) => {
           const label = date.format(start);
           const nextDay = date.format(end) !== label;
           return <li key={start + '-' + end} className="flex items-center gap-2 py-3 last:pb-0">
             <div className={preview ? 'grid gap-1' : 'flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 gap-y-1'}>
               <span className="min-w-36 font-medium">{label}</span>
               <span className="tabular-nums text-muted-foreground">
-                <time dateTime={new Date(start).toISOString()}>{time.format(start)}</time>
-                {' – '}
-                <time dateTime={new Date(end).toISOString()}>{nextDay && date.format(end) + ', '}{time.format(end)}</time>
+                {around && 'Around '}<time dateTime={new Date(start).toISOString()}>{time.format(start)}</time>
+                {!startOnly && <>{' – '}
+                <time dateTime={new Date(end).toISOString()}>{nextDay && date.format(end) + ', '}{time.format(end)}</time></>}
               </span>
             </div>
             {channel && <Tooltip content="Download calendar event">
               <Button variant="ghost" size="icon" className="size-10 shrink-0"
                 aria-label={'Add ' + label + ' at ' + time.format(start) + ' to calendar'}
-                onClick={() => downloadReminder(channel, { start, end })}><CalendarPlus size={17}/></Button>
+                onClick={() => downloadReminder(channel, { start, end, startOnly, around })}><CalendarPlus size={17}/></Button>
             </Tooltip>}
           </li>;
         })}
