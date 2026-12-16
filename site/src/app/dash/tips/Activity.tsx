@@ -13,7 +13,7 @@ import { countryName, methodName, tipMoney, type Tip, type TipStatus, type TipsV
 type Action = 'approve' | 'hide' | 'refund' | 'block' | 'unblock';
 
 const STATUS: Record<TipStatus, string> = {
-  held: 'Held', shown: 'Paid', hidden: 'Alert hidden', failed: 'Payment failed',
+  pending: 'Confirming', held: 'Paid', shown: 'Paid', hidden: 'Paid', failed: 'Payment failed',
   rejected: 'Refunded', refunded: 'Refunded', disputed: 'Disputed',
   refund_failed: 'Refund failed', refund_pending: 'Refund pending', partially_refunded: 'Partial refund',
 };
@@ -21,6 +21,7 @@ const STATUS: Record<TipStatus, string> = {
 const filters: { value: string; label: string; statuses?: TipStatus[] }[] = [
   { value: 'all', label: 'All payments' },
   { value: 'paid', label: 'Paid', statuses: ['shown', 'hidden'] },
+  { value: 'pending', label: 'Pending', statuses: ['pending'] },
   { value: 'hidden', label: 'Hidden alerts', statuses: ['hidden'] },
   { value: 'refund', label: 'Refunds', statuses: ['refunded', 'rejected', 'refund_pending', 'refund_failed', 'partially_refunded'] },
   { value: 'dispute', label: 'Disputes', statuses: ['disputed'] },
@@ -28,6 +29,8 @@ const filters: { value: string; label: string; statuses?: TipStatus[] }[] = [
 ];
 
 function status(t: Tip) {
+  if (t.status === 'pending' && t.paymentState === 'requires_action') return 'Needs approval';
+  if (t.status === 'pending' && t.paymentState === 'processing') return 'Processing';
   if (t.status === 'disputed' && t.disputeStatus) return 'Dispute · ' + t.disputeStatus.replaceAll('_', ' ');
   if (t.status === 'refund_failed' && t.refundStatus === 'canceled') return 'Refund canceled';
   if (t.status === 'refund_pending' && t.refundStatus === 'requires_action') return 'Refund needs action';
@@ -59,7 +62,8 @@ function PaymentDetails({ t, busy, act }: { t: Tip; busy: boolean; act: (a: Acti
   const respond = ['needs_response', 'warning_needs_response'].includes(t.disputeStatus || 'needs_response');
   return (
     <div className="tips-details">
-      <p>{when(t).toLocaleString()} · {t.currency} · {t.test ? 'Test payment' : 'Live payment'}</p>
+      <p>{status(t)} · {when(t).toLocaleString()} · {t.currency}{t.test && ' · Sandbox'}</p>
+      {t.status==='pending' && <p>{t.paymentState==='requires_action' ? 'The viewer must complete verification with their payment provider.' : 'Waiting for Stripe to confirm this payment.'} This updates automatically. The alert waits for payment.</p>}
       {facts.length > 0 && <p>{facts.join(' · ')}</p>}
       <div className="tips-reference">
         {t.paymentIntent ? 'Payment' : 'Tip ID'} <code>{reference}</code>
@@ -83,7 +87,7 @@ function PaymentDetails({ t, busy, act }: { t: Tip; busy: boolean; act: (a: Acti
       <div className="tips-actions">
         <StripeLink t={t} />
         {t.clip && <a className="tips-external" href={t.clip} target="_blank" rel="noreferrer">View clip <ArrowUpRight aria-hidden /></a>}
-        {t.status !== 'failed' && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act(t.blocked ? 'unblock' : 'block')}>
+        {t.status !== 'failed' && t.status !== 'pending' && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act(t.blocked ? 'unblock' : 'block')}>
           {t.blocked ? 'Remove block' : 'Block tipper'}
         </Button>}
         {t.canRefund && <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => act('refund')}>Refund tip</Button>}
@@ -106,11 +110,11 @@ function Payment({ t, busy, act }: { t: Tip; busy: boolean; act: (action: Action
           <span className="tips-amount">
             {amount} {!amount.includes(t.currency) && <small>{t.currency}</small>}
             {t.method && <span>{methodName(t.method)}</span>}
+            {held && <span className="tips-paid">Paid</span>}
           </span>
           <span className="tips-message">
             <span>
               <bdi dir="auto">{t.name}</bdi>
-              {t.test && <strong>Test</strong>}
               {t.blocked && <strong>Blocked</strong>}
             </span>
             {t.message && <bdi dir="auto">{t.message}</bdi>}
@@ -119,7 +123,7 @@ function Payment({ t, busy, act }: { t: Tip; busy: boolean; act: (action: Action
               {scheduled ? scheduled.getTime() > Date.now() ? 'Auto-release at ' + clock(scheduled) : 'Checking release…' : 'Approval required'}
             </small>}
           </span>
-          {!held && <span className="tips-state">{status(t)}</span>}
+          {!held && <span className="tips-state">{status(t)}{t.status==='hidden' && <small>Alert hidden</small>}</span>}
           <time dateTime={d.toISOString()} title={d.toLocaleString()}>{date(d)}</time>
           <ChevronDown aria-hidden />
         </button>
@@ -135,9 +139,8 @@ function Payment({ t, busy, act }: { t: Tip; busy: boolean; act: (action: Action
   );
 }
 
-export function Activity({ view, update, reload, showTest, setShowTest }: {
+export function Activity({ view, update, reload }: {
   view: TipsView; update: (t: Tip) => void; reload: () => void;
-  showTest: boolean; setShowTest: (show: boolean) => void;
 }) {
   const { api } = useChannel();
   const showToast = useToast();
@@ -146,8 +149,9 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
   const [selection, choose] = useState<{ tip: Tip; action: 'refund' | 'block' }>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const held = view.tips.filter((t) => t.status === 'held');
-  const recent = view.tips.filter((t) => t.status !== 'held');
+  const payments = view.tips.filter(t => !!t.test === !!view.testMode);
+  const held = payments.filter((t) => t.status === 'held');
+  const recent = payments.filter((t) => t.status !== 'held');
   const q = search.trim().toLocaleLowerCase();
   const statuses = filters.find((f) => f.value === filter)?.statuses;
   const shown = recent.filter(t => (!statuses || statuses.includes(t.status))
@@ -179,7 +183,7 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
     else void send(t, action);
   }} />;
   const selected = selection?.tip;
-  const current = selected && view.tips.find(t => t.id === selected.id);
+  const current = selected && payments.find(t => t.id === selected.id);
   const refund = selection?.action === 'refund';
   const changed = !current || current.status !== selected?.status || current.blocked !== selected?.blocked || (refund && !current.canRefund);
   return (
@@ -187,11 +191,7 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
       {held.length > 0 && <Section title={'Held alerts · ' + held.length} lead="These tips are paid. Hiding an alert keeps the payment. Open a tip to review it or issue a refund.">
         <ul className="tips-payments tips-held">{held.map(row)}</ul>
       </Section>}
-      <Section title="Recent payments"
-        actions={(showTest || !!view.testTips) &&
-          <Button variant="ghost" className="min-h-11" aria-pressed={showTest} disabled={!!busy} onClick={() => setShowTest(!showTest)}>
-            {showTest ? 'Hide test payments' : 'Include test payments'}
-          </Button>}>
+      <Section title="Recent payments" lead={recent.some(t=>t.status==='pending') ? 'Pending payments update automatically.' : undefined}>
         {recent.length > 0 ? <>
           <div className="tips-find">
             <Input aria-label="Find a tip" placeholder="Name, message, method, currency or ID" value={search} onChange={setSearch}
@@ -203,8 +203,7 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
             : <div className="tips-empty">No matching payments. <Button variant="ghost" className="min-h-11" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</Button></div>}
           <p className="tips-foot">Open a payment for details and full refunds. For older payments and partial refunds, use <a href={'https://dashboard.stripe.com/' + (view.testMode ? 'test/' : '') + 'payments'} target="_blank" rel="noreferrer">Stripe payments</a>.</p>
         </> : <p className="tips-empty">
-          {!showTest && view.testTips ? 'Test payments are hidden. Include them to review your tests.'
-            : 'No recent payments. Tips appear once Stripe confirms payment and any alert review is complete.'}
+          {held.length ? 'All recent payments are listed above for alert review.' : 'New payments will appear here automatically.'}
         </p>}
       </Section>
       {selection && selected && <Confirm title={refund ? selected.test ? 'Refund this test tip?' : 'Refund this tip?' : 'Block this tipper?'}

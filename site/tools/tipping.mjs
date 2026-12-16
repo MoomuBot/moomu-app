@@ -8,6 +8,7 @@ import { answer } from './fixtures.mjs';
 const origin='https://moomu.test';
 const endpoint='/v1/public/maplestream/tip';
 const id='tip_test_'+createHash('sha256').update('ctoken_fixture').digest('hex').slice(0,24);
+const liveId=id.replace('test_','');
 const checkout=origin+'/tip/maplestream';
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL});
 const page=await browser.newPage({colorScheme:'dark',locale:'en-US',viewport:{width:1280,height:950}});
@@ -49,7 +50,7 @@ await page.route('**/*',async route=>{
   }
   if(pathname===endpoint) return route.fulfill({json:{...fixture,open,supportEmail:'creator@example.com',
     currencies,excludedPaymentMethodTypes,delayedPaymentMethodTypes:['sepa_debit']}});
-  if(pathname===endpoint+'/'+id) return route.fulfill({json:{status:state,delayed,...progress,amount:10,currency:'EUR',testMode:true}});
+  if(pathname===endpoint+'/'+id || pathname===endpoint+'/'+liveId) return route.fulfill({json:{status:state,delayed,...progress,amount:10,currency:'EUR',submittedAt:Date.now()-1000,testMode:pathname.endsWith(id)}});
   if(pathname.startsWith('/v1/'))return route.fulfill({json:answer(pathname)??[]});
   for(const dir of ['site/dist','workers/edge/static']){
     const path=dir+(req.isNavigationRequest()?'/index.html':pathname);
@@ -140,7 +141,7 @@ try {
   await page.getByRole('checkbox').check();
   challenge=true;
   await page.locator('form').evaluate(form=>{form.requestSubmit();form.requestSubmit()});
-  await page.getByText('Thank you',{exact:true}).waitFor();
+  await page.getByText('Payment confirmed',{exact:true}).waitFor();
   assert.equal(orders.length,1);
   assert.equal(orders[0].email,'tipper+tag@example.com');
   assert.equal(orders[0].testMode,true);
@@ -163,6 +164,16 @@ try {
     assert.equal(page.url(),checkout+'?tip='+id);
     await overflow();
   }
+  state='pending';
+  await page.goto(checkout+'?tip='+liveId);
+  await page.getByText('Confirming payment',{exact:true}).waitFor();
+  await page.getByText('Updates automatically').waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(),/test mode|test payment|check again/i);
+  state='paid';
+  await page.getByText('Payment confirmed',{exact:true}).waitFor();
+  await page.getByText('Updates automatically').waitFor({state:'detached'});
+  await shot('receipt-paid');
+  await overflow();
   await page.goto(checkout);
   await page.getByText(/isn’t accepting tips/).waitFor();
   assert.equal(orders.length,1);

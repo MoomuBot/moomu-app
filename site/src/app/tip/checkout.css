@@ -76,9 +76,25 @@
 .send-recap strong { font-size:20px; font-weight:610; letter-spacing:-.03em; overflow-wrap:anywhere }
 .send-agree { display:flex; gap:10px; align-items:flex-start; font-size:14px; font-weight:420!important; cursor:pointer }
 .send-agree input { margin-top:2px; width:17px; height:17px; flex:none; accent-color:#2946e9 }
-.send-result h2 {font-size:22px;letter-spacing:-.04em;font-weight:600}
+.send-result {--receipt:var(--brand-ink);gap:16px}
+.send-result[data-tone=success] {--receipt:var(--success)}
+.send-result[data-tone=attention] {--receipt:var(--warning)}
+.send-result[data-tone=error] {--receipt:var(--destructive)}
+.receipt-summary {display:grid;gap:10px;border-top:1px solid var(--edge);padding-top:24px}
+.receipt-title {display:flex;align-items:center;gap:9px;color:var(--receipt)}
+.receipt-title>span {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,currentColor 12%,transparent);flex:none}
+.receipt-title h2 {font-size:16px;letter-spacing:-.025em;font-weight:620;line-height:1.28}
+.receipt-summary strong {font-size:clamp(29px,8vw,40px);font-weight:620;letter-spacing:-.05em;line-height:1.18;overflow-wrap:anywhere}
+.receipt-summary p {line-height:1.55;color:var(--hint)}
+.receipt-watch,.receipt-info {font-size:12px;color:var(--hint);font-variant-numeric:tabular-nums}
+.receipt-watch {display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 10px}
+.receipt-watch span {color:var(--receipt);font-weight:550}
+.receipt-info {border-top:1px solid var(--edge);padding-top:16px;display:grid;gap:13px}
+.receipt-info time {text-align:right;color:var(--ink)}
+.receipt-info .send-row>div {min-width:0}
+.receipt-info .send-row>button {flex:none}
 .send-result p,.send-result code {overflow-wrap:anywhere}
-.send-result code {font-size:12px;user-select:all; color:var(--hint)}
+.send-result code {display:block;margin-top:3px;font-size:12px;user-select:all;color:var(--ink)}
 .send-foot {display:flex;align-items:center;justify-content:center;flex-wrap:wrap; gap:1px 16px; margin-top:13px; color:var(--muted-foreground);font-size:12px}
 .send-foot a { display:inline-flex; align-items:center; min-height:40px; gap:5px }
 .send-foot a:hover { color:var(--foreground) }

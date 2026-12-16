@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {ArrowLeft, ArrowRight, FlaskConical} from 'lucide-react';
+import {ArrowLeft, ArrowRight, Check, CircleAlert, Clock3, FlaskConical, X} from 'lucide-react';
 import {call, Problem} from '@/app/api';
 import {CopyButton} from '@/components/motion/copy-button';
 import {Wordmark} from '@/app/brand/logo';
@@ -20,63 +20,86 @@ interface Page {
 }
 
 const receiptStates = {
-  pending:['Confirming payment','Your bank or Stripe may still be processing this tip. Please don’t send it again.'],
-  paid:['Thank you','Your payment was received. The creator decides which tips appear on stream.'],
-  failed:['Payment unsuccessful','This payment didn’t go through. You can start another tip.'],
-  refunded:['Tip refunded','Stripe confirmed the refund. How long it takes to arrive depends on the payment method.'],
-  partially_refunded:['Partially refunded','Part of this tip has been returned. Contact the creator for details.'],
-  refund_pending:['Refund pending','Stripe is processing the refund. You can check back here.'],
-  refund_failed:['Refund needs attention','The refund didn’t complete. Contact the creator with the reference below.'],
-  disputed:['Payment disputed','A dispute was recorded for this payment. Check with your bank for its status.'],
-};
+  checking:['Checking payment','Waiting for a response from Moomu.','progress'],
+  pending:['Confirming payment','Your tip was submitted. Please don’t pay again while we wait for confirmation.','progress'],
+  slow:['Waiting for confirmation','Your bank may take several business days. Save this receipt and check back later. Please don’t pay again.','progress'],
+  processing:['Payment processing','Stripe is processing your payment. Save this receipt and don’t pay again.','progress'],
+  attention:['Payment needs approval','Check your payment app or bank verification window. If you closed it, contact the creator with this reference before trying again.','attention'],
+  unconfirmed:['Payment not confirmed yet','Keep this reference. If your bank shows a charge, contact the creator. Please don’t send another tip.','attention'],
+  offline:['Reconnecting','We couldn’t check this payment. Keep this receipt and don’t send another tip.','attention'],
+  paid:['Payment confirmed','Thank you. Your tip was received.','success'],
+  failed:['Payment unsuccessful','This payment didn’t go through. You can start another tip.','error'],
+  refunded:['Tip refunded','Stripe confirmed your refund. Your bank may take a few days to show it.','success'],
+  partially_refunded:['Partial refund','Part of your tip was returned. Contact the creator for details.','attention'],
+  refund_pending:['Refund pending','Stripe is processing your refund. Keep this receipt to track it.','progress'],
+  refund_failed:['Refund needs attention','The refund didn’t complete. Contact the creator with the reference below.','error'],
+  disputed:['Payment disputed','Check with your bank for the status of this dispute.','attention'],
+} as const;
 interface Status {
   status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean;
-  delayed?:boolean; actionRequired?:boolean; processing?:boolean;
+  delayed?:boolean; actionRequired?:boolean; processing?:boolean; submittedAt?:number;
 }
 
 function Receipt({endpoint,id}:{endpoint:string;id:string}) {
   const [result,setResult]=useState<Status>();
-  const [refresh,retry]=useState(0);
-  const [paused,pause]=useState(false);
+  const [checked,setChecked]=useState(0);
+  const [interrupted,interrupt]=useState(false);
   useEffect(()=>{
-    let current=true, tries=0, timer=0;
-    pause(false);
+    let current=true, timer=0, busy=false, done=false, attempts=0;
     const poll=async()=>{
-      let wait=2500;
+      if(!current || done || busy || document.hidden) return;
+      clearTimeout(timer);
+      busy=true;
+      let delay=10000;
       try {
         const state=await call<Status>('GET',endpoint+'/'+encodeURIComponent(id));
-        if (!current) return;
+        if(!current) return;
         setResult(state);
-        if(state.status!=='pending' && state.status!=='refund_pending') return;
-      } catch { wait=4000; }
-      if(!current) return;
-      if(++tries<16) timer=window.setTimeout(poll,tries<8?wait:10000);
-      else pause(true);
+        setChecked(Date.now());
+        interrupt(false);
+        done=state.status!=='pending' && state.status!=='refund_pending';
+        delay=attempts<6?2500:attempts<14?10000:60000;
+        if(state.delayed || state.status==='refund_pending') delay=Math.max(delay,15000);
+      } catch {
+        if(current) interrupt(true);
+        delay=attempts<6?5000:30000;
+      } finally { busy=false; }
+      attempts++;
+      if(current && !done) timer=window.setTimeout(poll,delay);
     };
+    const resume=()=>{if(!document.hidden) void poll();};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('online',resume);
     void poll();
-    return ()=>{current=false;clearTimeout(timer);};
-  },[id,endpoint,refresh]);
-  function message(){
-    if(!result) return paused ?
-      ['Payment status unavailable','Please check your bank or contact the creator before sending another tip.'] :
-      ['Checking your payment','Please keep this page open.'];
-    if(result.status==='pending'){
-      if(result.actionRequired) return ['Payment needs approval','Stripe is waiting for another step. Check your payment app or bank verification window. If you closed it, contact the creator with this reference before trying again.'];
-      if(result.delayed) return ['Waiting for confirmation','This payment can take several business days. Save this page to check the result. Please don’t pay again.'];
-      if(result.processing) return ['Payment processing','Stripe is still processing this payment. Save this page and check again later. Please don’t send another tip.'];
-      if(paused) return ['Payment not confirmed yet','Save this receipt and check again later. If your bank shows a charge, contact the creator with the reference below. Please don’t pay again.'];
-    }
-    return receiptStates[result.status] ?? ['Checking your payment','Please keep this page open.'];
-  }
-  const [title,body]=message();
-  return <div className="send-result">
-    <div role="status">
-      <h2>{title}</h2>
+    return ()=>{
+      current=false;clearTimeout(timer);
+      document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('online',resume);
+    };
+  },[id,endpoint]);
+  const waiting=!result || result.status==='pending' || result.status==='refund_pending';
+  const phase=interrupted?'offline':!result?'checking':result.status!=='pending'?result.status:
+    result.actionRequired?'attention':result.delayed?'slow':result.processing?'processing':
+    result.submittedAt && checked-result.submittedAt>=60000?'unconfirmed':'pending';
+  const [title,body,tone]=receiptStates[phase] ?? receiptStates.pending;
+  const Icon=tone==='success'?Check:tone==='error'?X:tone==='attention'?CircleAlert:Clock3;
+  return <div className="send-result" data-tone={tone}>
+    <div className="receipt-summary" role="status" aria-atomic="true">
+      <div className="receipt-title"><span aria-hidden><Icon size={17} strokeWidth={2.4}/></span><h2>{title}</h2></div>
       {result && <strong>{short(result.amount,result.currency,true)}</strong>}
+      <p>{body}</p>
     </div>
-    <p>{body}</p>
-    <div><p className="send-help">Private tip reference</p><div className="send-row"><code>{id}</code><CopyButton value={id} labels={{copy:'Copy tip reference',copied:'Copied'}}/></div></div>
-    {paused && <button type="button" className="send-next" onClick={()=>retry(n=>n+1)}>Check again</button>}
+    {waiting && <div className="receipt-watch">
+      <span>{interrupted?'Retrying automatically':'Updates automatically'}</span>
+      {!!checked && <time dateTime={new Date(checked).toISOString()}>Last checked {new Date(checked).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})}</time>}
+    </div>}
+    <div className="receipt-info">
+      {result?.submittedAt && <div className="send-row"><span>Submitted</span><time dateTime={new Date(result.submittedAt).toISOString()}>{new Date(result.submittedAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}</time></div>}
+      <div className="send-row">
+        <div><span>Private tip reference</span><code>{id}</code></div>
+        <CopyButton value={id} labels={{copy:'Copy tip reference',copied:'Copied'}}/>
+      </div>
+    </div>
     {result?.status==='failed' && <a href={location.pathname}>Start a new tip</a>}
   </div>;
 }
@@ -185,7 +208,7 @@ function TipPage({login}:{login:string}) {
       {page ? <TipCard name={page.name} avatar={file(look?.avatar)||page.avatar}
         banner={look?.banner==='none'?'':file(look?.banner)||page.banner} note={id||!page.open?undefined:page.note}>
         {isTest && (id||page.open) && <p className="send-test"><FlaskConical size={16}/>Test mode. Only use Stripe test payment details.</p>}
-        {id ? <Receipt endpoint={endpoint} id={id}/> :
+        {id ? <Receipt key={endpoint+id} endpoint={endpoint} id={id}/> :
           page.open && page.account && page.publishableKey && page.currencies?.length ?
             <Form p={page} endpoint={endpoint} track={ref=>{
               history.replaceState(history.state,'',location.pathname+'?tip='+ref);

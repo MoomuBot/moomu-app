@@ -64,11 +64,11 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
   return (
     <div className="tips-settings">
       {!platformReady ? <Notice>Stripe setup is unavailable on Moomu. You can still customize the tip page.</Notice>
-        : unknown ? <Notice>Moomu couldn’t verify this account’s Stripe mode. Refresh its status before continuing.</Notice>
+        : unknown ? <Notice>Waiting for Stripe to verify this account. This page updates automatically.</Notice>
         : (expired || !ready(view) || !!account?.due) &&
           <Section title={verified ? 'Finish Stripe setup' : testMode ? 'Connect a test account' : 'Connect Stripe'}>
             {expired && <Notice>The Stripe setup link expired. Continue here to get a fresh link.</Notice>}
-            {wrongMode && <Notice>The previous account belongs to {account.testMode ? 'test' : 'live'} mode. Set up a separate {testMode ? 'test' : 'live'} account to continue.</Notice>}
+            {wrongMode && <Notice>Connect a separate Stripe account for {testMode ? 'sandbox payments' : 'receiving payments'}.</Notice>}
             {verified ? <>
               <p>Stripe needs to approve both payments and payouts. You can check requirements and finish verification in Stripe.</p>
               {!!needs?.length && <ul className="tips-needs">{needs.map((need, i) => <li key={i}>{need.replaceAll('_', ' ')}</li>)}</ul>}
@@ -96,14 +96,14 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
         <p>Select your connected account in Stripe to review available methods and turn them on where allowed. Some require approval.</p>
         <p>Some banks take longer to confirm a payment. Alerts wait for confirmation before review or playback.</p>
       </Section>}
-      {account && <Section title="Stripe account" actions={<Button className="min-h-11" variant="ghost" onClick={reload} disabled={busy}>Refresh status</Button>}>
+      {account && !wrongMode && <Section title="Stripe account" lead="Account status updates automatically.">
         <Settings>
-          <Setting title={countryName(account.country) + (account.testMode == null ? '' : account.testMode ? ' · Test account' : ' · Live account')}>
+          <Setting title={countryName(account.country) + (account.testMode ? ' · Sandbox' : '')}>
             <code>{account.id}</code><CopyButton value={account.id} labels={{ copy: 'Copy account ID', copied: 'Copied' }} />
           </Setting>
           {verified && platformReady && <>
-            <Setting title="Card payments" desc="Stripe checks other payment methods separately.">{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</Setting>
-            <Setting title="Bank payouts">{account.payoutsEnabled ? 'Enabled' : 'Pending setup'}</Setting>
+            <Setting title="Payments" desc="Individual payment methods depend on your Stripe settings."><span className="tips-capability" data-ready={account.chargesEnabled}>{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
+            <Setting title="Bank payouts"><span className="tips-capability" data-ready={!!account.payoutsEnabled}>{account.payoutsEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
           </>}
           <Setting title="Account dashboard" desc="Select the matching account to manage payouts, partial refunds and disputes.">
             <a className="tips-external" target="_blank" rel="noreferrer" href={'https://dashboard.stripe.com/' + (account.testMode ? 'test/' : '')}>

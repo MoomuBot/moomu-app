@@ -73,7 +73,7 @@ export function Voice({ c }: { c: TipsCtx }) {
     .replaceAll('{amount}', tipMoney(sample, s.currency)).replaceAll('{message}', words.join(' ')).replace(/\s+/g, ' ').trim();
   return (
     <div className="tips-settings">
-      <Section title="Spoken alerts" lead="The voice plays after the sound on your alerts overlay. Only released tips can play.">
+      <Section title="Spoken alerts" lead={view.brianReady ? 'Brian reads the message after your alert sound. Only released tips can play.' : 'Speech plays after your alert sound. Only released tips can play.'}>
         <Settings>
           <ToggleSetting title="Read tips aloud" on={s.tts} onChange={tts => set({ tts })} />
           {s.tts && <>
@@ -103,7 +103,7 @@ export function Voice({ c }: { c: TipsCtx }) {
           <p>{!s.ttsVolume ? 'Voice volume is off.' : s.ttsMin > s.max ? 'The speech minimum exceeds your maximum tip.'
             : /[\p{L}\p{N}]/u.test(line) ? line : 'This message would be skipped.'}</p>
         </div>}
-        {s.tts && view.brianReady === false && <Notice>A backup voice will play while the usual voice is unavailable.</Notice>}
+        {s.tts && view.brianReady === false && <Notice>Brian is unavailable. A backup voice is active for tips and rewards.</Notice>}
       </Section>
       {s.tts && <Section title="Word filter" lead="Matches include parts of words. Names with filtered words are read as “Someone”. This filter only applies to speech.">
         <ChipList label="Filtered words" hint={s.ttsWords.length + ' of 200'} items={s.ttsWords} max={200} placeholder="Add a word, then Enter" disabled={false}

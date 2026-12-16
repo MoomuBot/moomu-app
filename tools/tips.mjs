@@ -593,6 +593,8 @@ try {
   await hook('payment_intent.succeeded',alternate.intent);
   assert.equal((await row(alternate.id)).status,'held');
   const missing=await startPending('missed');
+  assert.equal((await row(missing.id)).status,'pending');
+  assert.equal((await row(missing.id)).canRefund,false);
   const mismatch=await startPending('different');
   mismatch.intent.metadata={...mismatch.intent.metadata,moomu_channel:'twitch:other'};
   const uncaptured=await startPending('uncaptured');
@@ -622,6 +624,7 @@ try {
   assert.equal((await uncaptured.receipt()).status,'pending');
   assert.equal((await processing.receipt()).processing,true);
   assert.equal((await challengeMissed.receipt()).actionRequired,true);
+  assert.equal((await row(challengeMissed.id)).paymentState,'requires_action');
   assert.equal((await declined.receipt()).status,'failed');
   assert.equal((await refundedBefore.receipt()).status,'refunded');
   assert.equal(payments.size,priorCount);
@@ -657,6 +660,10 @@ try {
     await mf.setOptions(options(overrides));
     base = (await mf.ready).origin;
     assert.equal((await view()).platformReady, false);
+    if(overrides.STRIPE_SECRET_KEY==='sk_live_fixture'){
+      assert.deepEqual((await view()).tips,[]);
+      assert.deepEqual(await own(tips+'/held'),[]);
+    }
     assert.equal((await request(page)).open, false);
     await request(page, checkout, 503);
   }

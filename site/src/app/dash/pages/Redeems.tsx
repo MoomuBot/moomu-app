@@ -53,6 +53,7 @@ interface RedeemOverlay { enabled: boolean; sound: string | null; volume: number
 interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules; overlay: RedeemOverlay }
 interface RedeemIcon { id: string; name: string; svg: string }
 interface RedeemsView {
+  brianReady?: boolean;
   settings: RedeemSettings;
   icons: RedeemIcon[];
   twitch: { linked: boolean; permission: 'ok' | 'missing' | 'expired' };
@@ -148,7 +149,7 @@ export function Redeems() {
         {({ view, s }) => {
           const set = store.setDraft as (s: RedeemSettings) => void;
           if (tab === 'overlay') return <Overlay view={view} s={s} set={set} />;
-          if (tab === 'speech') return <Speech s={s} set={set} />;
+          if (tab === 'speech') return <Speech s={s} set={set} brianReady={view.brianReady} />;
           if (tab === 'platforms') return <Platforms view={view} />;
           return <Rewards view={view} s={s} set={set} />;
         }}
@@ -474,7 +475,7 @@ const cleanWord = (raw: string) => {
   return w ? { value: w.slice(0, 50) } : { error: 'Letters and numbers only.' };
 };
 
-function Speech({ s, set }: { s: RedeemSettings; set: (s: RedeemSettings) => void }) {
+function Speech({ s, set, brianReady }: { s: RedeemSettings; set: (s: RedeemSettings) => void; brianReady?: boolean }) {
   const { api, can, channel } = useChannel();
   const t = s.tts;
   const o = s.overlay;
@@ -510,8 +511,8 @@ function Speech({ s, set }: { s: RedeemSettings; set: (s: RedeemSettings) => voi
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-4 rounded-3xl bg-mist p-6 text-brand-ink dark:bg-card dark:text-foreground">
         <div>
-          <h2 className="text-lg font-semibold">Hear it</h2>
-          <p className="mt-1 max-w-[60ch] text-sm leading-6 opacity-80">Type what a viewer might send. moomu cleans it the same way and reads it on your redeems overlay.</p>
+          <h2 className="text-lg font-semibold">{brianReady ? 'Hear Brian' : 'Preview speech'}</h2>
+          <p className="mt-1 max-w-[60ch] text-sm leading-6 opacity-80">{brianReady === false && 'Brian is unavailable. A backup voice is active. '}Your message uses the same filters and voice as viewer rewards and plays on your redeems overlay.</p>
         </div>
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void hear(); }}>
           <Input aria-label="A message to hear" value={sample} maxLength={500} placeholder="hello chat, check out my site example.com"

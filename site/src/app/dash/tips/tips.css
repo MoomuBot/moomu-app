@@ -59,9 +59,11 @@
 .tips-message small { font-size:12px; color:var(--warning); margin-top:3px }
 .tips-payment time,.tips-state,.tips-details { color:var(--muted-foreground); font-size:13px }
 .tips-payment time { text-align:right; font-variant-numeric:tabular-nums }
-.tips-payments [data-state=shown] .tips-state { color:var(--success) }
+.tips-payments :is([data-state=shown],[data-state=hidden]) .tips-state,.tips-amount .tips-paid,.tips-capability[data-ready=true] { color:var(--success) }
+.tips-state small {display:block;font-size:12px;color:var(--muted-foreground)}
+.tips-state,.tips-capability {font-weight:560}
 .tips-payments :is([data-state=refund_failed],[data-state=failed],[data-state=disputed]) .tips-state { color:var(--danger) }
-.tips-payments [data-state=refund_pending] .tips-state { color:var(--warning) }
+.tips-payments :is([data-state=refund_pending],[data-state=pending]) .tips-state,.tips-capability[data-ready=false] { color:var(--warning) }
 .tips-details,.tips-script { background:var(--soft); padding:16px 20px; border-radius:10px }
 .tips-details { display:grid; gap:5px; margin-bottom:15px }
 .tips-details .tips-actions { margin-top:6px }

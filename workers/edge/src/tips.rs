@@ -142,9 +142,6 @@ pub(crate) fn migrate(sql: &SqlStorage) {
 /// answered for yet goes by its id, like [`TipRow::is_test`].
 const REAL_TIP: &str = "(livemode = 1 OR (livemode IS NULL AND id NOT LIKE 'tip_test_%'))";
 
-/// The stand-in voice for tips, made on the server.
-const TTS_FALLBACK: &str = "@cf/deepgram/aura-2-en";
-
 fn now() -> i64 {
     Date::now().as_millis() as i64
 }
@@ -508,6 +505,8 @@ pub(crate) struct TipView {
     method: Option<String>,
     status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    payment_state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     payment_intent: Option<String>,
     refund_status: Option<String>,
     refunded_amount: f64,
@@ -555,6 +554,10 @@ impl TipRow {
             },
             method: self.method.clone().filter(|_| private),
             status: self.status.clone(),
+            payment_state: self
+                .stripe_state
+                .clone()
+                .filter(|_| private && self.status == "pending"),
             payment_intent: self.intent.clone().filter(|_| private),
             refund_status: self.refund_status.clone(),
             refunded_amount: if self.refund_status.is_none()
@@ -807,9 +810,20 @@ impl ChannelDo {
         Ok(false)
     }
 
+    fn tip_mode_filter(&self) -> &'static str {
+        if test_mode(&self.env) {
+            "(livemode = 0 OR (livemode IS NULL AND id LIKE 'tip_test_%'))"
+        } else {
+            REAL_TIP
+        }
+    }
+
     fn held_count(&self) -> Result<u32> {
         self.tip_count(
-            "SELECT COUNT(*) AS n FROM tips WHERE status = 'held'",
+            &format!(
+                "SELECT COUNT(*) AS n FROM tips WHERE status = 'held' AND {}",
+                self.tip_mode_filter()
+            ),
             vec![],
         )
     }
@@ -1388,6 +1402,7 @@ impl ChannelDo {
         };
         Response::from_json(&json!({
             "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test(),
+            "submittedAt": t.created_at as i64,
             "actionRequired": status == "pending" && t.stripe_state.as_deref() == Some("requires_action"),
             "processing": status == "pending" && t.stripe_state.as_deref() == Some("processing"),
             "delayed": status == "pending" && t.method.as_deref().is_some_and(|m| DELAYED_METHODS.contains(&m))
@@ -1773,31 +1788,14 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Read a tip's message aloud and keep the audio for its alert: Brian,
-    /// or the stand-in voice when Polly does not answer.
     async fn make_speech(&self, t: &TipRow, text: &str) {
-        let made = match crate::polly::speak(&self.env, text).await {
-            Ok(a) => Some(a).filter(|a| !a.is_empty()),
-            Err(e) => {
-                console_error!(
-                    "Brian could not read {}, using the stand-in voice: {e}",
-                    t.id
-                );
-                None
-            }
-        };
-        let audio = match made {
-            Some(a) => a,
-            None => match self.stand_in(text).await {
-                Ok(a) => a,
-                Err(e) => {
-                    console_error!("Text to speech for {} failed: {e}", t.id);
-                    return;
+        match crate::polly::render(&self.env, text).await {
+            Ok(audio) => {
+                if let Err(e) = self.keep_speech(&t.id, text, &audio) {
+                    console_error!("Could not store tip speech: {e}");
                 }
-            },
-        };
-        if let Err(e) = self.keep_speech(&t.id, text, &audio) {
-            console_error!("Could not keep the speech for {}: {e}", t.id);
+            }
+            Err(e) => console_error!("Could not generate tip speech: {e}"),
         }
     }
 
@@ -1811,19 +1809,6 @@ impl ChannelDo {
             &rules::spoken_amount(t.paid_amount(), &t.currency),
             &t.message,
         )
-    }
-
-    pub(crate) async fn stand_in(&self, text: &str) -> Result<Vec<u8>> {
-        let stream = self
-            .env
-            .ai("AI")?
-            .run_bytes(TTS_FALLBACK, json!({ "text": text, "speaker": "draco" }))
-            .await?;
-        let audio = Response::from_stream(stream)?.bytes().await?;
-        if audio.is_empty() {
-            return Err(Error::RustError("no audio".into()));
-        }
-        Ok(audio)
     }
 
     pub(crate) fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
@@ -1910,7 +1895,7 @@ impl ChannelDo {
         Ok(self
             .sql
             .exec(
-                "SELECT MIN(release_at) AS value FROM tips WHERE status = 'held' AND release_at IS NOT NULL",
+                &format!("SELECT MIN(release_at) AS value FROM tips WHERE status = 'held' AND release_at IS NOT NULL AND {}", self.tip_mode_filter()),
                 None,
             )?
             .to_array::<NumRow>()?
@@ -1923,7 +1908,7 @@ impl ChannelDo {
         let due = self
             .sql
             .exec(
-                "SELECT * FROM tips WHERE status = 'held' AND release_at IS NOT NULL AND release_at <= ?",
+                &format!("SELECT * FROM tips WHERE status = 'held' AND release_at IS NOT NULL AND release_at <= ? AND {}", self.tip_mode_filter()),
                 vec![(now as f64).into()],
             )?
             .to_array::<TipRow>()?;
@@ -2095,15 +2080,8 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// `GET tips`: the dashboard's Tips page. Only real tips, unless
-    /// `show_test` (the page's Show test tips switch). Held test tips are
-    /// always listed, since they wait on the streamer to approve them.
-    pub(crate) async fn tips_view(
-        &self,
-        origin: &str,
-        host: &str,
-        show_test: bool,
-    ) -> Result<Value> {
+    /// The dashboard and moderation queue only show the active Stripe environment.
+    pub(crate) async fn tips_view(&self, origin: &str, host: &str) -> Result<Value> {
         let ready = platform_ready(&self.env);
         let brian = crate::polly::ready(&self.env).await;
         let mut account = self.stripe_account()?;
@@ -2120,21 +2098,45 @@ impl ChannelDo {
             }
         }
         self.check_tip_modes().await;
-        let listed = "status != 'pending' AND NOT (status = 'failed' AND created_at < ?)";
+        let mode = self.tip_mode_filter();
         let day_ago = (now() - 86_400_000) as f64;
-        let which = if show_test {
-            String::new()
-        } else {
-            format!("AND (status = 'held' OR {REAL_TIP})")
-        };
         let eligible = account
             .as_ref()
             .filter(|a| ready && a.matches_mode(&self.env));
+        // The viewer may have closed checkout. Check at most one stale payment
+        // per dashboard refresh, sharing the receipt's lookup throttle.
+        if let Some(a) = eligible {
+            let cutoff = (now() - 60_000) as f64;
+            let candidate = self
+                .sql
+                .exec(
+                    &format!(
+                        "SELECT * FROM tips WHERE status = 'pending' AND {mode}
+                    AND stripe_account = ? AND created_at BETWEEN ? AND ?
+                    AND COALESCE(stripe_checked_at,0) <= ?
+                    ORDER BY COALESCE(stripe_checked_at,0), created_at DESC LIMIT 1"
+                    ),
+                    vec![
+                        a.id.as_str().into(),
+                        day_ago.into(),
+                        cutoff.into(),
+                        cutoff.into(),
+                    ],
+                )?
+                .to_array::<TipRow>()?
+                .into_iter()
+                .next();
+            if let Some(t) = candidate {
+                if let Err(e) = self.check_pending_tip(&t, false).await {
+                    console_warn!("Could not check a pending payment: {e}");
+                }
+            }
+        }
         let tips: Vec<TipView> = self
             .sql
             .exec(
                 &format!(
-                    "SELECT * FROM tips WHERE {listed} {which} ORDER BY (status = 'held') DESC, created_at DESC LIMIT 200"
+                    "SELECT * FROM tips WHERE {mode} AND (status NOT IN ('pending','failed') OR created_at >= ? OR (status='pending' AND stripe_state='processing')) ORDER BY (status = 'held') DESC, created_at DESC LIMIT 200"
                 ),
                 vec![day_ago.into()],
             )?
@@ -2142,11 +2144,6 @@ impl ChannelDo {
             .iter()
             .map(|t| t.view(true, eligible))
             .collect();
-        // How many test tips the page leaves out, so it can offer them.
-        let test_tips = self.tip_count(
-            &format!("SELECT COUNT(*) AS n FROM tips WHERE {listed} AND status != 'held' AND NOT {REAL_TIP}"),
-            vec![day_ago.into()],
-        )?;
         let login = self.page_address()?.unwrap_or_default();
         Ok(json!({
             "platformReady": ready,
@@ -2154,7 +2151,6 @@ impl ChannelDo {
             "account": account,
             "settings": self.tip_settings()?,
             "tips": tips,
-            "testTips": test_tips,
             "pageUrl": if login.is_empty() { Value::Null } else { json!(format!("{origin}/tip/{login}")) },
             "currencies": rules::CURRENCIES.iter().map(|c| c.code).collect::<Vec<_>>(),
             "currencyRules": rules::CURRENCIES.iter().map(|c| (c.code, json!({
@@ -2275,7 +2271,10 @@ impl ChannelDo {
         Ok(self
             .sql
             .exec(
-                "SELECT * FROM tips WHERE status = 'held' ORDER BY paid_at",
+                &format!(
+                    "SELECT * FROM tips WHERE status = 'held' AND {} ORDER BY paid_at",
+                    self.tip_mode_filter()
+                ),
                 None,
             )?
             .to_array::<TipRow>()?

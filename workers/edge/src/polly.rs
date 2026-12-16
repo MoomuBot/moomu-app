@@ -1,4 +1,4 @@
-//! Amazon Polly's Brian, the voice tips are read in. Needs the
+//! Amazon Polly's Brian for all spoken alerts and redemptions. Needs the
 //! Worker secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an IAM
 //! user allowed `polly:SynthesizeSpeech`); `AWS_REGION` is optional.
 
@@ -7,7 +7,7 @@ use serde_json::json;
 use worker::*;
 
 /// A short line Polly reads to show it answers.
-const DEMO: &str = "Hi, I'm Brian. Thanks so much for the tip, have an awesome stream!";
+const DEMO: &str = "Hello.";
 
 /// The access key id and its secret, when both are set.
 fn keys(env: &Env) -> Option<(String, String)> {
@@ -21,43 +21,63 @@ fn keys(env: &Env) -> Option<(String, String)> {
 }
 
 thread_local! {
-    /// Brian's demo once Polly has made it, or when Polly last refused.
-    static PROBE: std::cell::RefCell<Option<(Option<Vec<u8>>, f64)>> = const { std::cell::RefCell::new(None) };
+    // Cache availability only. Never retain viewer text or audio in a shared isolate.
+    static HEALTH: std::cell::Cell<Option<(bool, u64)>> = const { std::cell::Cell::new(None) };
 }
 
-/// Polly is asked again this long after it refused.
-const RETRY_MS: f64 = 10.0 * 60.0 * 1000.0;
+fn available() -> Option<bool> {
+    HEALTH.with(|h| h.get()).and_then(|(ok, at)| {
+        let ttl = if ok { 3_600_000 } else { 60_000 };
+        (Date::now().as_millis().saturating_sub(at) < ttl).then_some(ok)
+    })
+}
 
-/// A short clip made by Polly once per isolate. None while Polly refuses
-/// (an AWS account on hold, a missing permission) or no keys are set.
-async fn probe(env: &Env) -> Option<Vec<u8>> {
+async fn brian(env: &Env, text: &str) -> Option<Vec<u8>> {
     keys(env)?;
-    let now = Date::now().as_millis() as f64;
-    let known = PROBE.with(|p| p.borrow().clone());
-    match known {
-        Some((Some(a), _)) => return Some(a),
-        Some((None, at)) if now - at < RETRY_MS => return None,
-        _ => {}
+    if available() == Some(false) {
+        return None;
     }
-    let made = match speak(env, DEMO).await {
-        Ok(a) if !a.is_empty() => Some(a),
+    let audio = match speak(env, text).await {
+        Ok(bytes) if !bytes.is_empty() => Some(bytes),
         Ok(_) => None,
         Err(e) => {
-            console_error!("Brian is not available: {e}");
+            console_warn!("Brian is unavailable: {e}");
             None
         }
     };
-    PROBE.with(|p| *p.borrow_mut() = Some((made.clone(), now)));
-    made
+    HEALTH.with(|h| h.set(Some((audio.is_some(), Date::now().as_millis()))));
+    audio
 }
 
-/// Whether Brian works: the keys are set and Polly answers.
 pub(crate) async fn ready(env: &Env) -> bool {
-    probe(env).await.is_some()
+    if let Some(ok) = available() {
+        return ok;
+    }
+    brian(env, DEMO).await.is_some()
+}
+
+/// Tips and channel rewards use the same voice, including a preview sent
+/// from the dashboard. Keep alerts audible during a Polly outage.
+pub(crate) async fn render(env: &Env, text: &str) -> Result<Vec<u8>> {
+    if let Some(audio) = brian(env, text).await {
+        return Ok(audio);
+    }
+    let stream = env
+        .ai("AI")?
+        .run_bytes(
+            "@cf/deepgram/aura-2-en",
+            json!({"text":text,"speaker":"draco"}),
+        )
+        .await?;
+    let audio = Response::from_stream(stream)?.bytes().await?;
+    if audio.is_empty() {
+        return Err(Error::RustError("no audio".into()));
+    }
+    Ok(audio)
 }
 
 /// `text` read by Brian, as MP3.
-pub(crate) async fn speak(env: &Env, text: &str) -> Result<Vec<u8>> {
+async fn speak(env: &Env, text: &str) -> Result<Vec<u8>> {
     let (access, secret) = keys(env).ok_or_else(|| Error::RustError("no AWS keys".into()))?;
     let region = env
         .var("AWS_REGION")
@@ -106,11 +126,10 @@ pub(crate) async fn speak(env: &Env, text: &str) -> Result<Vec<u8>> {
     .send()
     .await?;
     if res.status_code() != 200 {
-        let why = res.text().await.unwrap_or_default();
+        // Avoid logging AWS response bodies, which can include request details.
         return Err(Error::RustError(format!(
-            "Polly said {}: {}",
-            res.status_code(),
-            why.chars().take(300).collect::<String>()
+            "Polly returned HTTP {}",
+            res.status_code()
         )));
     }
     res.bytes().await

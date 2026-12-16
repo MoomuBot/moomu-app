@@ -761,8 +761,7 @@ impl DurableObject for ChannelDo {
             (Method::Get, ["tips"]) => {
                 let origin = url.origin().ascii_serialization();
                 let host = url.host_str().unwrap_or_default().to_string();
-                let show_test = q.get("test").is_some_and(|v| v == "1");
-                Response::from_json(&self.tips_view(&origin, &host, show_test).await?)
+                Response::from_json(&self.tips_view(&origin, &host).await?)
             }
             (Method::Get, ["tips", "held"]) => Response::from_json(&self.tips_held()?),
             (Method::Post, ["tips", "settings"]) => {

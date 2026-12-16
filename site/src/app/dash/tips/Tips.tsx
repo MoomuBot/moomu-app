@@ -37,9 +37,8 @@ function OwnerTips() {
   const query = useQuery();
   const tab = TABS.find(t => t.id === query.get('tab'))?.id ?? (query.has('stripe') ? 'payouts' : 'tips');
   const toast = useToast();
-  const [showTest, setShowTest] = useState(false);
-  const v = useView<TipsView>(showTest ? 'tips?test=1' : 'tips', 15000);
-  const held = v.view?.tips.filter(t => t.status === 'held').length || 0;
+  const v = useView<TipsView>('tips', 15000);
+  const held = v.view?.tips.filter(t => t.status === 'held' && !!t.test === !!v.view?.testMode).length || 0;
   // Keep edits across tabs and payment refreshes. Publishing a change to a
   // live page is explicit, and a failed save leaves the draft available.
   const [changes, edit] = useState<Partial<TipSettings>>({});
@@ -104,14 +103,14 @@ function OwnerTips() {
             {showStatus && <TipPageStatus view={view} accountTab={account} locked={saving || ((!!v.error || dirty) && !view.settings.enabled)}
               onToggle={() => view.settings.enabled ? void save({ ...view.settings, enabled: false }, true) : ask('enable')} />}
             {tab === 'tips' ? <div className="tips-activity">
-              {(view.account || view.tips.length || view.testTips || showTest) ?
+              {(view.account || view.tips.some(t=>!!t.test===!!view.testMode)) ?
                 <Activity view={view} update={t => {
                   // Action replies contain only moderation-safe fields. Refresh
                   // the owner's payment references and refund eligibility.
                   v.set(cur => cur && { ...cur, tips: cur.tips.map(item => item.id === t.id ? t : item) });
                   void v.reload();
                 }}
-                  reload={v.reload} showTest={showTest} setShowTest={setShowTest} />
+                  reload={v.reload} />
                 : <Section title="Before your first tip">
                   <div className="tips-start">
                     <button type="button" onClick={() => go(path + '?tab=page')}>
@@ -140,7 +139,7 @@ function OwnerTips() {
               </div>
             </div>}
             {confirm === 'enable' && <Confirm title={view.testMode ? 'Open your test page?' : 'Start accepting tips?'}
-              action={view.testMode ? 'Enable test tips' : 'Enable live tips'} busy={saving} close={() => ask(undefined)}
+              action={view.testMode ? 'Enable test tips' : 'Enable tips'} busy={saving} close={() => ask(undefined)}
               error={ready(view) && view.pageUrl && !v.error ? undefined : 'Refresh the Stripe connection before enabling tips.'}
               submit={() => void save({ ...view.settings, enabled: true }, true)}>
               <p>{view.testMode ? 'Only test payments can be made.' : 'Viewers will be able to send real payments to your Stripe account.'}</p>

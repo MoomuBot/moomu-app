@@ -91,6 +91,7 @@ impl ChannelDo {
             .collect();
         Ok(json!({
             "settings": self.redeem_settings()?,
+            "brianReady": crate::polly::ready(&self.env).await,
             "icons": icons,
             "twitch": twitch,
             "kick": {
@@ -449,19 +450,11 @@ impl ChannelDo {
         else {
             return Ok(Err("nothing safe to read"));
         };
-        let audio = match crate::polly::speak(&self.env, &text).await {
-            Ok(a) if !a.is_empty() => a,
-            other => {
-                if let Err(e) = other {
-                    console_error!("Brian could not read a redemption, using the stand-in: {e}");
-                }
-                match self.stand_in(&text).await {
-                    Ok(a) => a,
-                    Err(e) => {
-                        console_error!("The stand-in voice failed too: {e}");
-                        return Ok(Err("the voice did not answer"));
-                    }
-                }
+        let audio = match crate::polly::render(&self.env, &text).await {
+            Ok(audio) => audio,
+            Err(e) => {
+                console_error!("Could not generate redemption speech: {e}");
+                return Ok(Err("the voice did not answer"));
             }
         };
         let id = format!("rdm_{}", random_hex(12)?);
