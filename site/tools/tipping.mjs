@@ -19,7 +19,7 @@ const currencies=[
   {code:'IDR',countries:['ID'],decimals:0,minorFactor:100,min:20000,max:999999,suggested:[30000,50000,100000]},
 ];
 const excludedPaymentMethodTypes=['customer_balance','klarna'];
-let open=true, state='paid', delayed=false, challenge=false, broken=true;
+let open=true, state='paid', delayed=false, challenge=false, broken=true, progress={};
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/*',async route=>{
   const req=route.request(), {pathname,origin:host}=new URL(req.url());
@@ -49,7 +49,7 @@ await page.route('**/*',async route=>{
   }
   if(pathname===endpoint) return route.fulfill({json:{...fixture,open,supportEmail:'creator@example.com',
     currencies,excludedPaymentMethodTypes,delayedPaymentMethodTypes:['sepa_debit']}});
-  if(pathname===endpoint+'/'+id) return route.fulfill({json:{status:state,delayed,amount:10,currency:'EUR',testMode:true}});
+  if(pathname===endpoint+'/'+id) return route.fulfill({json:{status:state,delayed,...progress,amount:10,currency:'EUR',testMode:true}});
   if(pathname.startsWith('/v1/'))return route.fulfill({json:answer(pathname)??[]});
   for(const dir of ['site/dist','workers/edge/static']){
     const path=dir+(req.isNavigationRequest()?'/index.html':pathname);
@@ -150,9 +150,12 @@ try {
   assert.deepEqual(await page.evaluate(()=>window.handled),{clientSecret:'unused',url:checkout+'?tip='+id});
   assert.equal(page.url(),checkout+'?tip='+id);
   open=false;
-  for(const [status,title,slow=false] of [['refunded','Tip refunded'],['refund_pending','Refund pending'],
-    ['pending','Confirming payment'],['pending','Waiting for confirmation',true],['failed','Payment unsuccessful']]){
+  for(const [status,title,slow=false,extra={}] of [['refunded','Tip refunded'],['refund_pending','Refund pending'],
+    ['pending','Confirming payment'],['pending','Waiting for confirmation',true],
+    ['pending','Payment needs approval',false,{actionRequired:true}],
+    ['pending','Payment processing',false,{processing:true}],['failed','Payment unsuccessful']]){
     state=status;
+    progress=extra;
     delayed=slow;
     await page.goto(checkout+'?tip='+id+'&payment_intent_client_secret=strip-me&redirect_status=succeeded');
     await page.getByText(title,{exact:true}).waitFor();

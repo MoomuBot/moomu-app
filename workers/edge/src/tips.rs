@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS tips (
     note          TEXT,
     livemode      INTEGER,
     stripe_account TEXT,
+    stripe_checked_at INTEGER,
+    stripe_state TEXT,
     refund_status TEXT,
     refunded_amount INTEGER NOT NULL DEFAULT 0,
     refund_revision INTEGER NOT NULL DEFAULT 0
@@ -122,6 +124,8 @@ pub(crate) fn migrate(sql: &SqlStorage) {
     // Old payments without a confirmed account can still be managed in Stripe.
     for column in [
         "stripe_account TEXT",
+        "stripe_checked_at INTEGER",
+        "stripe_state TEXT",
         "refund_status TEXT",
         "refunded_amount INTEGER NOT NULL DEFAULT 0",
         "refund_revision INTEGER NOT NULL DEFAULT 0",
@@ -480,6 +484,8 @@ pub(crate) struct TipRow {
     note: Option<String>,
     livemode: Option<f64>,
     stripe_account: Option<String>,
+    stripe_checked_at: Option<f64>,
+    stripe_state: Option<String>,
     refund_status: Option<String>,
     refunded_amount: f64,
     refund_revision: f64,
@@ -1149,7 +1155,7 @@ impl ChannelDo {
             Some(&id),
         )
         .await;
-        // An uncertain response is not a decline. Only a webhook can resolve it.
+        // Let the webhook or a subsequent authenticated lookup resolve uncertainty.
         let pending = || Response::from_json(&json!({"id":id,"status":"processing"}));
         let Ok((status, pi)) = result else {
             return pending();
@@ -1207,11 +1213,172 @@ impl ChannelDo {
         Response::from_json(&out)
     }
 
+    /// Webhooks are primary. A missed event must not strand the receipt.
+    /// Only read an existing intent on the original connected account. Never
+    /// confirm, capture or create another payment while checking a receipt.
+    async fn check_pending_tip(&self, t: &TipRow, event: bool) -> Result<()> {
+        if t.status != "pending" || t.is_test() != test_mode(&self.env) {
+            return Ok(());
+        }
+        let Some(a) = self.stripe_account()?.filter(|a| {
+            a.matches_mode(&self.env)
+                && t.stripe_account.as_ref() == Some(&a.id)
+                && a.stripe_status != "disconnected"
+        }) else {
+            return Ok(());
+        };
+        let now = now();
+        let age = now - t.created_at as i64;
+        let interval = if age < 120_000 { 15_000 } else { 60_000 };
+        if !event
+            && (age < 8_000
+                || t.stripe_checked_at
+                    .is_some_and(|at| now - (at as i64) < interval))
+        {
+            return Ok(());
+        }
+        if t.intent.is_none() && age < 60_000 {
+            return Ok(());
+        }
+        // Claim the check before awaiting Stripe, including when multiple tabs poll.
+        self.set_tip(&t.id, "stripe_checked_at = ?", vec![(now as f64).into()])?;
+        let id = if let Some(id) = &t.intent {
+            id.clone()
+        } else {
+            // A timeout during creation can leave us without an intent ID.
+            // Search only for a candidate, then retrieve its current state.
+            let q = Form::new()
+                .add("query", format!("metadata['moomu_tip']:'{}'", t.id))
+                .add("limit", 2);
+            let (code, found) = stripe(
+                &self.env,
+                Method::Get,
+                "/payment_intents/search",
+                Some(&a.id),
+                Some(&q),
+                None,
+            )
+            .await?;
+            if code != 200
+                || found["has_more"] != false
+                || found["data"].as_array().map(Vec::len) != Some(1)
+            {
+                return Ok(());
+            }
+            found["data"][0]["id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        if !id.starts_with("pi_") || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Ok(());
+        }
+        let expand = Form::new().add("expand[]", "latest_charge");
+        let (code, pi) = stripe(
+            &self.env,
+            Method::Get,
+            &format!("/payment_intents/{id}"),
+            Some(&a.id),
+            Some(&expand),
+            None,
+        )
+        .await?;
+        if code != 200 {
+            return Err(Error::RustError(format!(
+                "Stripe payment lookup returned {code}"
+            )));
+        }
+        // A webhook, refund, or account change may have won the race.
+        let Some(mut current) = self.tip(&t.id)? else {
+            return Ok(());
+        };
+        if current.status != "pending"
+            || current.stripe_account.as_ref() != Some(&a.id)
+            || current.intent.as_ref().is_some_and(|v| v != &id)
+            || !self.stripe_account()?.is_some_and(|latest| {
+                latest.id == a.id
+                    && latest.matches_mode(&self.env)
+                    && latest.stripe_status != "disconnected"
+            })
+        {
+            return Ok(());
+        }
+        if pi["id"] != id
+            || pi["object"] != "payment_intent"
+            || pi["metadata"]["moomu_tip"] != t.id
+            || pi["metadata"]["moomu_channel"].as_str() != self.key().as_deref()
+            || pi["livemode"].as_bool() != Some(!current.is_test())
+            || !current.matches_amount(&pi)
+        {
+            console_warn!("Tip lookup did not match the original payment");
+            return Ok(());
+        }
+        let state = pi["status"].as_str().unwrap_or_default();
+        self.set_tip(
+            &t.id,
+            "intent = ?, stripe_state = ?",
+            vec![id.as_str().into(), state.into()],
+        )?;
+        current.intent = Some(id);
+        match state {
+            "succeeded" => {
+                let ch = &pi["latest_charge"];
+                let Some(charge) = ch["id"]
+                    .as_str()
+                    .filter(|v| v.starts_with("ch_") || v.starts_with("py_"))
+                else {
+                    return Ok(());
+                };
+                if ch["object"] != "charge"
+                    || ch["livemode"] != pi["livemode"]
+                    || ch["payment_intent"] != pi["id"]
+                    || !current.matches_amount(ch)
+                    || pi["amount_received"].as_i64() != Some(current.amount as i64)
+                    || current.charge.as_deref().is_some_and(|c| c != charge)
+                {
+                    return Ok(());
+                }
+                if ch["disputed"] == true {
+                    self.set_tip(
+                        &t.id,
+                        "status = 'disputed', charge = ?",
+                        vec![charge.into()],
+                    )?;
+                    self.tips_changed()?;
+                } else if ch["refunded"] == true
+                    || ch["amount_refunded"].as_i64().is_some_and(|v| v > 0)
+                {
+                    self.reconcile_refunds(&current, &a, charge).await?;
+                } else {
+                    self.charge_succeeded(&current, ch).await?;
+                }
+            }
+            "canceled" | "requires_payment_method" => {
+                self.set_tip(
+                    &t.id,
+                    "status = 'failed', note = ?",
+                    vec!["Payment not completed".into()],
+                )?;
+                self.tips_changed()?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// A tip's state for the viewer who sent it.
-    pub(crate) fn tips_status(&self, id: &str) -> Result<Response> {
-        let Some(t) = self.tip(id)? else {
+    pub(crate) async fn tips_status(&self, id: &str) -> Result<Response> {
+        let Some(mut t) = self.tip(id)? else {
             return error("No such tip", 404);
         };
+        if t.status == "pending" {
+            if let Err(e) = self.check_pending_tip(&t, false).await {
+                console_warn!("Could not verify a pending tip: {e}");
+            }
+            if let Some(latest) = self.tip(id)? {
+                t = latest;
+            }
+        }
         let status = match t.status.as_str() {
             "held" | "shown" | "hidden" => "paid",
             "rejected" => "refunded",
@@ -1221,6 +1388,8 @@ impl ChannelDo {
         };
         Response::from_json(&json!({
             "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test(),
+            "actionRequired": status == "pending" && t.stripe_state.as_deref() == Some("requires_action"),
+            "processing": status == "pending" && t.stripe_state.as_deref() == Some("processing"),
             "delayed": status == "pending" && t.method.as_deref().is_some_and(|m| DELAYED_METHODS.contains(&m))
         }))
     }
@@ -1252,9 +1421,9 @@ impl ChannelDo {
                 }
                 return Ok(());
             }
-            "payment_intent.payment_failed" | "payment_intent.canceled" => {
-                (obj["id"].as_str(), None)
-            }
+            "payment_intent.succeeded"
+            | "payment_intent.payment_failed"
+            | "payment_intent.canceled" => (obj["id"].as_str(), None),
             "charge.succeeded" | "charge.refunded" => {
                 (obj["payment_intent"].as_str(), obj["id"].as_str())
             }
@@ -1275,6 +1444,7 @@ impl ChannelDo {
         };
         match kind {
             "charge.succeeded" => self.charge_succeeded(&t, obj).await?,
+            "payment_intent.succeeded" => self.check_pending_tip(&t, true).await?,
             "payment_intent.payment_failed" | "payment_intent.canceled" => {
                 if t.status == "pending" {
                     let why = obj["last_payment_error"]["message"]

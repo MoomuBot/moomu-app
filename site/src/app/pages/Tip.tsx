@@ -29,7 +29,10 @@ const receiptStates = {
   refund_failed:['Refund needs attention','The refund didn’t complete. Contact the creator with the reference below.'],
   disputed:['Payment disputed','A dispute was recorded for this payment. Check with your bank for its status.'],
 };
-interface Status {status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean; delayed?:boolean}
+interface Status {
+  status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean;
+  delayed?:boolean; actionRequired?:boolean; processing?:boolean;
+}
 
 function Receipt({endpoint,id}:{endpoint:string;id:string}) {
   const [result,setResult]=useState<Status>();
@@ -47,17 +50,25 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
         if(state.status!=='pending' && state.status!=='refund_pending') return;
       } catch { wait=4000; }
       if(!current) return;
-      if(++tries<16) timer=window.setTimeout(poll,wait);
+      if(++tries<16) timer=window.setTimeout(poll,tries<8?wait:10000);
       else pause(true);
     };
     void poll();
     return ()=>{current=false;clearTimeout(timer);};
   },[id,endpoint,refresh]);
-  const [title,body]=result?.status==='pending' && result.delayed ?
-    ['Waiting for confirmation','This payment can take several business days. Save this page to check the result. Please don’t pay again.'] :
-    result && receiptStates[result.status] || (paused ?
-    ['Payment status unavailable','Please check your bank or contact the creator before sending another tip.'] :
-    ['Checking your payment','Please keep this page open.']);
+  function message(){
+    if(!result) return paused ?
+      ['Payment status unavailable','Please check your bank or contact the creator before sending another tip.'] :
+      ['Checking your payment','Please keep this page open.'];
+    if(result.status==='pending'){
+      if(result.actionRequired) return ['Payment needs approval','Stripe is waiting for another step. Check your payment app or bank verification window. If you closed it, contact the creator with this reference before trying again.'];
+      if(result.delayed) return ['Waiting for confirmation','This payment can take several business days. Save this page to check the result. Please don’t pay again.'];
+      if(result.processing) return ['Payment processing','Stripe is still processing this payment. Save this page and check again later. Please don’t send another tip.'];
+      if(paused) return ['Payment not confirmed yet','Save this receipt and check again later. If your bank shows a charge, contact the creator with the reference below. Please don’t pay again.'];
+    }
+    return receiptStates[result.status] ?? ['Checking your payment','Please keep this page open.'];
+  }
+  const [title,body]=message();
   return <div className="send-result">
     <div role="status">
       <h2>{title}</h2>

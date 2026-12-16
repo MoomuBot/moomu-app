@@ -752,7 +752,7 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&self.tips_public(&country).await?)
             }
             (Method::Post, ["public", "tips"]) => self.tips_create(req).await,
-            (Method::Get, ["public", "tips", id]) => self.tips_status(id),
+            (Method::Get, ["public", "tips", id]) => self.tips_status(id).await,
             (Method::Post, ["stripe-event"]) => {
                 let ev: serde_json::Value = req.json().await?;
                 self.stripe_event(ev).await?;

@@ -36,6 +36,7 @@ let disputeDrafts = 0;
 let refundResult = 'succeeded';
 let mockError;
 let refundBarrier;
+let intentLookups = 0;
 
 async function stripe(req) {
   const url = new URL(req.url);
@@ -145,7 +146,11 @@ async function stripe(req) {
     return Reply.json(intent);
   }
   if (path.startsWith('GET /v1/payment_intents/')) {
-    return Reply.json(payments.get(url.pathname.split('/pi_')[1]).intent);
+    const {intent,charge} = payments.get(url.pathname.split('/pi_')[1]);
+    if (!url.search) return Reply.json(intent);
+    assert.equal(url.searchParams.get('expand[]'), 'latest_charge');
+    intentLookups++;
+    return Reply.json({amount_received:intent.amount,latest_charge:charge,...intent});
   }
   if (path === 'POST /v1/refunds') {
     refundCalls++;
@@ -573,6 +578,55 @@ try {
   }
   assert.equal(refundCalls, 7);
   assert.equal((await events()).length, 1);
+
+  // A signed intent event or an old receipt can independently recover a
+  // missing charge event. Neither one may create a second charge or alert.
+  const startPending=async label=>{
+    const {id}=await request(page,{...checkout,confirmationToken:'ctoken_reconcile_'+label});
+    const receipt=()=>request(page+'/'+id);
+    return {id,receipt,...payments.get(id)};
+  };
+  const alternate=await startPending('alternate');
+  await hook('payment_intent.succeeded',alternate.intent);
+  assert.equal((await alternate.receipt()).status,'paid');
+  await hook('charge.succeeded',alternate.charge);
+  await hook('payment_intent.succeeded',alternate.intent);
+  assert.equal((await row(alternate.id)).status,'held');
+  const missing=await startPending('missed');
+  const mismatch=await startPending('different');
+  mismatch.intent.metadata={...mismatch.intent.metadata,moomu_channel:'twitch:other'};
+  const uncaptured=await startPending('uncaptured');
+  uncaptured.charge.captured=false;
+  const processing=await startPending('waiting');
+  processing.intent.status='processing';
+  const challengeMissed=await startPending('bankcheck');
+  challengeMissed.intent.status='requires_action';
+  const declined=await startPending('declined');
+  declined.intent.status='requires_payment_method';
+  const wrongMode=await startPending('wrongmode');
+  wrongMode.charge.livemode=true;
+  const refundedBefore=await startPending('refundedbefore');
+  recordRefund(refundedBefore.charge,'succeeded');
+  refundedBefore.charge.refunded=true;
+  const priorCount=payments.size;
+  assert.equal((await missing.receipt()).status,'pending');
+  await new Promise(resolve=>setTimeout(resolve,8200));
+  const priorReads=intentLookups;
+  await Promise.all([missing.receipt(),missing.receipt(),missing.receipt()]);
+  assert.equal((await missing.receipt()).status,'paid');
+  assert.equal(intentLookups,priorReads+1);
+  assert.equal((await row(missing.id)).status,'held');
+  await hook('charge.succeeded',missing.charge);
+  assert.equal((await mismatch.receipt()).status,'pending');
+  assert.equal((await wrongMode.receipt()).status,'pending');
+  assert.equal((await uncaptured.receipt()).status,'pending');
+  assert.equal((await processing.receipt()).processing,true);
+  assert.equal((await challengeMissed.receipt()).actionRequired,true);
+  assert.equal((await declined.receipt()).status,'failed');
+  assert.equal((await refundedBefore.receipt()).status,'refunded');
+  assert.equal(payments.size,priorCount);
+  assert.equal((await events()).length,1);
+  assert.equal(refundCalls,7);
 
   // No public origin means no redirects. A canceled debit must stop showing
   // the receipt's delayed-payment notice without triggering a tip.

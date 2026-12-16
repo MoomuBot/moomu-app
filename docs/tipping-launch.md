@@ -18,7 +18,7 @@ Keep full refunds in Moomu for the channel owner. This handles a mistake or dupl
    Subscribe to these events.
 
    - `account.updated`, `account.application.deauthorized`
-   - `charge.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`
+   - `charge.succeeded`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`
    - `charge.refunded`, `refund.created`, `refund.updated`, `refund.failed`
    - `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`
    - `radar.early_fraud_warning.created`
@@ -46,7 +46,7 @@ Use [Stripe’s sandbox test payment methods](https://docs.stripe.com/testing) a
 
 - [ ] Sign in as owner. Open **Tips → Stripe & payouts**, connect a test account, complete onboarding and return to the correct channel. Confirm both payments and payouts are ready. Open an expired setup link and resume onboarding.
 - [ ] Configure the page, support address, currency, range, review rules and speech. Enable test tips. Verify the test label on the actual public link. Pause tips and confirm an existing checkout fails closed.
-- [ ] Try a bank redirect, a delayed debit and a failed debit. Check the private receipt after returning from the bank. No tip alert should play until a signed successful charge arrives. Verify IDR 50,000 sends 5,000,000 minor units and rejects fractional rupiah. Check the refund in the original currency.
+- [ ] Try a bank redirect, a delayed debit and a failed debit. Check the private receipt after returning from the bank. Withhold the success webhook in a sandbox and check that the receipt recovers via an authenticated Stripe lookup. Only a verified captured charge can trigger an alert. Replay the event and verify the alert appears once. Verify IDR 50,000 sends 5,000,000 minor units and rejects fractional rupiah. Check the refund in the original currency.
 - [ ] Confirm a successful payment, a decline, a canceled bank challenge and successful 3D Secure. Check the request amount, currency, creator account and receipt reference. Verify the signed event in Workbench and exactly one corresponding payment. Try an eligible wallet on a registered domain and compatible device. Sandbox receipt delivery can differ from live delivery.
 - [ ] Hide a held alert and confirm the charge remains paid. Approve a second one and verify one alert with the intended audio. Confirm no automatic public clip is created. Test records should stay out of live totals.
 - [ ] Confirm a full test refund as owner. Verify pending to successful and failed paths, then issue a partial refund on a different payment in Stripe. Confirm dashboard and private status agree with Stripe. Replay a signed event and verify no duplicate payment, alert or refund. Check editor and moderator access.
