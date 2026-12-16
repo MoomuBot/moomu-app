@@ -50,6 +50,7 @@ export function Library({ alerts }: { alerts: boolean }) {
       title={alerts ? 'alerts' : 'overlays'}
       actions={can.edit && (
         <>
+          {alerts && <A className="inline-flex items-center px-2 text-sm font-semibold hover:text-brand-ink" href="/app/redeems?tab=speech">Text to speech</A>}
           <A className="inline-flex items-center px-2 text-sm font-semibold hover:text-brand-ink" href={'/app/marketplace?type=' + (alerts ? 'alert' : 'overlay')}>Marketplace</A>
           <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
             <Upload className="size-4" aria-hidden /> Import widget

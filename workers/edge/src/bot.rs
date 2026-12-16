@@ -432,7 +432,7 @@ impl ChannelDo {
                     .await?
                 {
                     Some(r) => Some(r),
-                    None => match self.store_reply(&trigger, &args, &ask, None, &user)? {
+                    None => match self.store_reply(&trigger, &args, &ask, None, &user).await? {
                         Some(r) => Some(r),
                         None => self.game_reply(&trigger, &args, &ask, &who).await?,
                     },
@@ -722,13 +722,10 @@ impl ChannelDo {
                     .await?
                 {
                     Some(r) => Some(r),
-                    None => match self.store_reply(
-                        &trigger,
-                        &args,
-                        &ask,
-                        Some(actor),
-                        &actor.display_name,
-                    )? {
+                    None => match self
+                        .store_reply(&trigger, &args, &ask, Some(actor), &actor.display_name)
+                        .await?
+                    {
                         Some(r) => Some(r),
                         None => self.game_reply(&trigger, &args, &ask, &who).await?,
                     },

@@ -1867,7 +1867,20 @@ impl ChannelDo {
             false
         };
         let is_redeem = redemption && !tts_redeem && self.redeem_settings()?.overlay.enabled;
-        if is_alert || is_redeem {
+        // Deduplication and alert eligibility precede any paid synthesis. Defer
+        // queue insertion until audio is ready so another dispatch cannot race it.
+        let narration = if is_alert
+            && !event.id.starts_with("moomu:test:")
+            && event.platform != moomu_core::Platform::Stripe
+        {
+            self.redeem_settings().ok().and_then(|settings| {
+                let banned = self.mod_settings().ok()?.words;
+                settings.tts.alert_line(&event, &banned)
+            })
+        } else {
+            None
+        };
+        if (is_alert && narration.is_none()) || is_redeem {
             let lane = if is_alert { LANE_ALERT } else { LANE_REDEEM };
             self.sql.exec(
                 "INSERT INTO alerts (event_seq, lane) VALUES (?, ?)",
@@ -1957,6 +1970,18 @@ impl ChannelDo {
                     let _ = ws.send_with_str(&text);
                 }
             }
+        }
+        if let Some(line) = narration {
+            if let Ok(audio) = crate::polly::render(&self.env, &line).await {
+                if let Err(e) = self.attach_speech(&stored.event.id, &line, &audio) {
+                    console_warn!("Could not attach paid alert speech: {e}");
+                }
+            }
+            self.sql.exec(
+                "INSERT INTO alerts (event_seq, lane) VALUES (?, ?)",
+                vec![(seq as i64).into(), LANE_ALERT.into()],
+            )?;
+            self.diagnose_queued(&stored.event, LANE_ALERT);
         }
         if (is_alert || is_redeem) && self.dispatch().await?.is_none() {
             // Feeds show the queue length, so tell them it grew.
@@ -2741,13 +2766,16 @@ impl ChannelDo {
                 .unwrap_or_else(|| stored.event.clone()),
             ..stored
         };
-        if let Some(sp) = speech {
+        if let Some(sp) = speech
+            .as_ref()
+            .filter(|_| event.event.kind == moomu_core::EventKind::Redemption)
+        {
             // The overlay shows the words that are read, never what was typed.
-            event.event.message = Some(sp.text);
+            event.event.message = Some(sp.text.clone());
             let mut view = self.alert_settings()?.view(&event.event);
             let rules = self.redeem_settings().unwrap_or_default().tts;
             view.message = event.event.message.clone();
-            view.tts = Some(sp.id);
+            view.tts = Some(sp.id.clone());
             if rules.alert_sound {
                 view.tts_delay_ms = rules.delay_ms;
             } else {
@@ -2766,6 +2794,17 @@ impl ChannelDo {
             return send(ws, &frame);
         }
         let mut view = self.alert_settings()?.view(&event.event);
+        if let Some(sp) = speech {
+            let rules = self.redeem_settings()?.tts;
+            view.tts = Some(sp.id);
+            view.tts_volume = Some(rules.volume);
+            view.tts_delay_ms = if view.sound.is_some() {
+                rules.delay_ms
+            } else {
+                0
+            };
+            view.duration_ms = view.duration_ms.max(sp.ms + view.tts_delay_ms + 1500);
+        }
         if let Some((id, ms)) = tip_speech {
             let s = self.tip_settings().unwrap_or_default();
             view.tts = Some(id);
@@ -2847,6 +2886,11 @@ impl ChannelDo {
         Ok(())
     }
 
+    fn has_voice(&self, seq: u64) -> Result<bool> {
+        let event = self.event(seq)?.event;
+        Ok(self.tip_speech(&event).is_some() || self.redeem_speech(&event).is_some())
+    }
+
     fn start_next(&self, lane: &str) -> Result<Option<u64>> {
         if self.setting("paused")? || self.playing_in(lane)?.is_some() {
             return Ok(None);
@@ -2880,6 +2924,18 @@ impl ChannelDo {
         let Some(next) = next.into_iter().next() else {
             return Ok(None);
         };
+        // Separate overlays can animate together, but only one should speak.
+        // A completion, skip or timeout dispatches both lanes again.
+        let other = if lane == LANE_ALERT {
+            LANE_REDEEM
+        } else {
+            LANE_ALERT
+        };
+        if let Some(active) = self.playing_in(other)? {
+            if self.has_voice(active.event_seq as u64)? && self.has_voice(next.event_seq as u64)? {
+                return Ok(None);
+            }
+        }
         self.sql.exec(
             "UPDATE alerts SET status = 'playing', started_at = ? WHERE id = ?",
             vec![now.into(), (next.id as i64).into()],

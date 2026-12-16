@@ -59,21 +59,9 @@ pub(crate) async fn ready(env: &Env) -> bool {
 /// Tips and channel rewards use the same voice, including a preview sent
 /// from the dashboard. Keep alerts audible during a Polly outage.
 pub(crate) async fn render(env: &Env, text: &str) -> Result<Vec<u8>> {
-    if let Some(audio) = brian(env, text).await {
-        return Ok(audio);
-    }
-    let stream = env
-        .ai("AI")?
-        .run_bytes(
-            "@cf/deepgram/aura-2-en",
-            json!({"text":text,"speaker":"draco"}),
-        )
-        .await?;
-    let audio = Response::from_stream(stream)?.bytes().await?;
-    if audio.is_empty() {
-        return Err(Error::RustError("no audio".into()));
-    }
-    Ok(audio)
+    brian(env, text)
+        .await
+        .ok_or_else(|| Error::RustError("Brian is unavailable".into()))
 }
 
 /// `text` read by Brian, as MP3.

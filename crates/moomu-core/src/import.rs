@@ -871,6 +871,7 @@ pub fn add_store_items(
             .max(num(&i["cooldown"]["global"]))
             .max(0);
         store.items.push(crate::store::StoreItem {
+            tts: false,
             id: String::new(),
             name,
             description: i["description"]

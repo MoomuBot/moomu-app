@@ -13,7 +13,7 @@ import type { Profile } from './Channel';
 export interface Viewer { name: string; balance: number; rank: number; platform?: Platform }
 export interface Store {
   channel: string; pointsName: string; storeOn: boolean;
-  items: { number: number; name: string; description: string; cost: number; stock?: number | null; cooldown: number; input: boolean }[];
+  items: { number: number; name: string; description: string; cost: number; stock?: number | null; cooldown: number; input: boolean; tts?: boolean }[];
   top: Viewer[]; viewer?: Viewer; viewers?: Viewer[]; profile?: Profile;
 }
 

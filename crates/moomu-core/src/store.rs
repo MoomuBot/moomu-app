@@ -23,6 +23,8 @@ pub const TRIGGERS: [&str; 3] = ["redeem", "store", "rewards"];
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoreItem {
+    #[serde(default)]
+    pub tts: bool,
     /// Given by the server, such as `r3`.
     #[serde(default)]
     pub id: String,
@@ -79,7 +81,13 @@ impl StoreSettings {
             + 1;
         let mut ids: Vec<String> = Vec::new();
         let mut names: Vec<String> = Vec::new();
+        if self.items.iter().filter(|i| i.tts && i.enabled).count() > 1 {
+            return Err(Invalid("Only one active reward can use !tts.".into()));
+        }
         for item in &mut self.items {
+            if item.tts {
+                item.input = true;
+            }
             let known = stored.items.iter().any(|s| s.id == item.id);
             if !known || ids.contains(&item.id) {
                 item.id = format!("r{next}");
@@ -176,8 +184,29 @@ mod tests {
             enabled: true,
             stock: None,
             cooldown: 0,
+            tts: false,
             input: false,
         }
+    }
+
+    #[test]
+    fn speech_requires_input_and_one_active_command() {
+        let mut a = item("", "Read", 100);
+        a.tts = true;
+        let mut s = StoreSettings {
+            enabled: true,
+            items: vec![a.clone()],
+        };
+        assert!(
+            s.clone()
+                .validated(&StoreSettings::default())
+                .unwrap()
+                .items[0]
+                .input
+        );
+        a.name = "Speak".into();
+        s.items.push(a);
+        assert!(s.validated(&StoreSettings::default()).is_err());
     }
 
     fn args(s: &str) -> Vec<String> {

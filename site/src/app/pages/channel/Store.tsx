@@ -41,7 +41,7 @@ export function Store({ login }: { login: string }) {
                           {[
                             i.stock === 0 ? 'Sold out' : i.stock != null ? `${num(i.stock)} left` : null,
                             i.cooldown ? `Once a ${every(i.cooldown)}` : null,
-                            i.input ? `Add a message after the number` : null,
+                            i.tts ? 'Brian reads your message on stream · !tts your message' : i.input ? 'Add a message after the number' : null,
                           ].filter(Boolean).join(' · ')}
                         </p>
                       )}

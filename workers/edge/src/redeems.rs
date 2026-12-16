@@ -457,31 +457,8 @@ impl ChannelDo {
                 return Ok(Err("the voice did not answer"));
             }
         };
-        let id = format!("rdm_{}", random_hex(12)?);
-        self.keep_speech(&id, &text, &audio)?;
-        let ms = self
-            .sql
-            .exec("SELECT ms FROM tts WHERE id = ?", vec![id.as_str().into()])?
-            .to_array::<Value>()?
-            .first()
-            .and_then(|v| v["ms"].as_f64())
-            .unwrap_or(3000.0);
+        self.attach_speech(&event.id, &text, &audio)?;
         let at = now();
-        self.sql.exec(
-            "DELETE FROM redeem_speech WHERE created_at < ?",
-            vec![((at - KEEP_MS) as f64).into()],
-        )?;
-        self.sql.exec(
-            "INSERT OR REPLACE INTO redeem_speech (event_id, tts, text, ms, created_at)
-             VALUES (?, ?, ?, ?, ?)",
-            vec![
-                event.id.as_str().into(),
-                id.into(),
-                text.into(),
-                ms.into(),
-                (at as f64).into(),
-            ],
-        )?;
         if !test {
             self.set_config("redeem_tts_last", &at.to_string())?;
         }
@@ -552,8 +529,45 @@ impl ChannelDo {
     }
 
     /// The speech made for a redemption's alert, if any.
+    pub(crate) fn attach_speech(&self, event_id: &str, text: &str, audio: &[u8]) -> Result<()> {
+        let id = format!("rdm_{}", random_hex(12)?);
+        self.keep_speech(&id, text, audio)?;
+        let ms = self
+            .sql
+            .exec("SELECT ms FROM tts WHERE id = ?", vec![id.as_str().into()])?
+            .to_array::<Value>()?
+            .first()
+            .and_then(|v| v["ms"].as_f64())
+            .unwrap_or(3000.0);
+        let at = now();
+        self.sql.exec(
+            "DELETE FROM redeem_speech WHERE created_at < ?",
+            vec![((at - KEEP_MS) as f64).into()],
+        )?;
+        self.sql.exec(
+            "INSERT OR REPLACE INTO redeem_speech (event_id, tts, text, ms, created_at)
+             VALUES (?, ?, ?, ?, ?)",
+            vec![
+                event_id.into(),
+                id.into(),
+                text.into(),
+                ms.into(),
+                (at as f64).into(),
+            ],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn redeem_speech(&self, event: &Event) -> Option<Spoken> {
-        if event.kind != EventKind::Redemption {
+        if !matches!(
+            event.kind,
+            EventKind::Redemption
+                | EventKind::Cheer
+                | EventKind::CommunityGift
+                | EventKind::Subscriber
+                | EventKind::Tip
+                | EventKind::Charity
+        ) {
             return None;
         }
         let row = self

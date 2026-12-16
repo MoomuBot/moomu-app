@@ -107,6 +107,7 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
   const known = (i: StoreItem) => s.items.some((x) => x.id === i.id);
   const ro = !can.edit;
 
+  const voiceTaken = (item: StoreItem) => s.items.some(i => i.id !== item.id && i.enabled && i.tts);
   const put = (item: StoreItem) => set({ ...s, items: s.items.some((i) => i.id === item.id) ? s.items.map((i) => (i.id === item.id ? item : i)) : [...s.items, item] });
   const remove = (item: StoreItem) => {
     const before = s;
@@ -162,11 +163,11 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
                         className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-xl text-left focus-visible:outline-2 focus-visible:outline-ring', !item.enabled && 'opacity-60')}>
                         <span className="w-full truncate font-semibold">{item.name}</span>
                         <span className="w-full truncate text-sm text-muted-foreground">
-                          {[item.enabled ? `!redeem ${shown.indexOf(item) + 1}` : 'Hidden from the store', item.cooldown ? `${wait(item.cooldown)} each` : '', item.stock === null ? '' : item.stock === 0 ? 'Sold out' : `${num(item.stock)} left`, item.input ? 'asks for a message' : ''].filter(Boolean).join(' · ')}
+                          {[item.enabled ? `!redeem ${shown.indexOf(item) + 1}` : 'Hidden from the store', item.cooldown ? `${wait(item.cooldown)} each` : '', item.stock === null ? '' : item.stock === 0 ? 'Sold out' : `${num(item.stock)} left`, item.tts ? 'Brian · !tts' : item.input ? 'asks for a message' : ''].filter(Boolean).join(' · ')}
                         </span>
                       </button>
                       <span className="shrink-0 text-right font-semibold tabular-nums">{num(item.cost)}<span className="sr-only"> {name}</span></span>
-                      <Switch checked={item.enabled} disabled={ro} ariaLabel={`${item.name} in the store`} onCheckedChange={(enabled) => put({ ...item, enabled })} />
+                      <Switch checked={item.enabled} disabled={ro || (!!item.tts && !item.enabled && voiceTaken(item))} ariaLabel={`${item.name} in the store`} onCheckedChange={(enabled) => put({ ...item, enabled })} />
                     </SortableListItemContent>
                   </SortableListItem>
                 ))}
@@ -175,11 +176,11 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
           </SortableList>
         )}
         <p className="text-sm text-muted-foreground">
-          What viewers buy waits under <A href="/app/activity?tab=rewards" className="font-semibold underline underline-offset-4">Activity</A>{view.pending ? `, where ${num(view.pending)} ${view.pending === 1 ? 'is' : 'are'} waiting now` : ''}.
+          Speech rewards play automatically. Other purchases wait under <A href="/app/activity?tab=rewards" className="font-semibold underline underline-offset-4">Activity</A>{view.pending ? `, where ${num(view.pending)} ${view.pending === 1 ? 'is' : 'are'} waiting now` : ''}.
         </p>
       </Section>
       {editing && (
-        <RewardPanel key={editing.id} item={editing} isNew={!known(editing)} name={name} ro={ro} onClose={() => setEditing(null)}
+        <RewardPanel voiceTaken={voiceTaken(editing)} key={editing.id} item={editing} isNew={!known(editing)} name={name} ro={ro} onClose={() => setEditing(null)}
           onSave={(it) => { put(it); setEditing(null); showToast({ title: known(editing) ? `${it.name} saved` : `${it.name} added`, status: 'success' }); }}
           onDelete={known(editing) ? () => remove(editing) : undefined} />
       )}
@@ -187,13 +188,14 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
   );
 }
 
-function RewardPanel({ item, isNew, name, ro, onSave, onClose, onDelete }: {
-  item: StoreItem; isNew: boolean; name: string; ro: boolean; onSave: (i: StoreItem) => void; onClose: () => void; onDelete?: () => void;
+function RewardPanel({ voiceTaken, item, isNew, name, ro, onSave, onClose, onDelete }: {
+  voiceTaken: boolean; item: StoreItem; isNew: boolean; name: string; ro: boolean; onSave: (i: StoreItem) => void; onClose: () => void; onDelete?: () => void;
 }) {
   const [d, setD] = useState(item);
   const set = (p: Partial<StoreItem>) => setD((x) => ({ ...x, ...p }));
   const changed = isNew || JSON.stringify(d) !== JSON.stringify(item);
-  const ready = d.name.trim() !== '';
+  const conflict = voiceTaken && d.tts && d.enabled;
+  const ready = d.name.trim() !== '' && !conflict;
   const waits = WAITS.includes(d.cooldown) ? WAITS : [...WAITS, d.cooldown].sort((a, b) => a - b);
   const submit = () => ready && onSave({ ...d, name: d.name.trim(), description: d.description.trim() });
   return (
@@ -218,11 +220,13 @@ function RewardPanel({ item, isNew, name, ro, onSave, onClose, onDelete }: {
             onChange={(x) => set({ stock: x === 'any' ? null : item.stock ?? 10 })} options={[{ value: 'any', label: 'Unlimited' }, { value: 'some', label: 'Limited' }]} />
           {d.stock !== null && <NumberBox label="How many are left" value={d.stock} max={1_000_000} disabled={ro} onCommit={(stock) => set({ stock })} />}
         </Setting>
-        <ToggleSetting title="Viewer adds a message" desc="Such as a song name." on={d.input} disabled={ro} onChange={(input) => set({ input })} />
+        <ToggleSetting title="Read aloud with Brian" desc="Adds !tts to chat. Requires a connected, unmuted Redeems overlay. Only one active reward can use this command." on={!!d.tts} disabled={ro} onChange={tts => set({ tts, input: tts || item.input })} />
+        {!d.tts && <ToggleSetting title="Viewer adds a message" desc="Such as a song name." on={d.input} disabled={ro} onChange={(input) => set({ input })} />}
         <ToggleSetting title="Shown in the store" on={d.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
       </Settings>
+      {conflict && <Notice>Another reward uses !tts. Turn it off before enabling this one.</Notice>}
       <p className="text-sm leading-6 text-muted-foreground">
-        Viewers type <code className="rounded-lg bg-muted px-2 py-1 font-mono text-foreground">!redeem {d.name.trim() || 'Hydrate'}{d.input ? ' their message' : ''}</code> and pay {num(d.cost)} {name}
+        Viewers type <code className="rounded-lg bg-muted px-2 py-1 font-mono text-foreground">{d.tts ? '!tts' : '!redeem ' + (d.name.trim() || 'Hydrate')}{d.input ? ' their message' : ''}</code> and pay {num(d.cost)} {name}
         {d.stock !== null ? `, while ${num(d.stock)} ${d.stock === 1 ? 'is' : 'are'} left` : ''}{d.cooldown ? `, once every ${wait(d.cooldown)} each` : ''}.
       </p>
     </Panel>

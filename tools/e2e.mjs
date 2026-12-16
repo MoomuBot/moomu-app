@@ -1847,6 +1847,14 @@ if (!fake || !usesFake) {
       assert.equal(page.top[place - 1].platform, 'twitch');
       assert.equal((await fetch(`${BASE}/v1/public/nobody_here`)).status, 404);
 
+      const withVoice = await (await post(`${base}/loyalty/store`, { ...saved.settings, items: [...saved.settings.items, { name: 'Speak', tts: true, cost: 200 }] })).json();
+      assert.equal(withVoice.settings.items.at(-1).input, true);
+      await say('!tts hello', buyer);
+      assert.match(sent().at(-1), /No points spent/);
+      await say('!redeem Speak hello', buyer);
+      assert.match(sent().at(-1), /No points spent/);
+      assert.equal((await (await fetch(`${BASE}/v1/public/${FAKE_USER.login}?viewer=@Buyer`)).json()).viewer.balance, 700);
+
       const tried = await (await post(`${base}/bot/try`, { message: '!redeem 1', level: 'everyone' })).json();
       assert.deepEqual(tried, { reply: 'Maple redeemed Hydrate for 100 leaves.', command: 'redeem' });
 

@@ -50,6 +50,7 @@ export const NAV: NavPage[] = [
 ];
 
 const shortcuts = [
+  ['Brian · Text to speech (TTS)', '/app/redeems?tab=speech'],
   ['Timers', '/app/commands?tab=timers'], ['Quotes', '/app/commands?tab=quotes'],
   ['Counters', '/app/commands?tab=counters'], ['AI chatbot', '/app/commands?tab=chatbot'],
   ['Sign-in & security', '/app/settings?section=security'], ['Chat, Control & connected apps', '/app/settings?section=apps'],

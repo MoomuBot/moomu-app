@@ -29,6 +29,6 @@ export interface LoyaltyView {
 export type ViewerPlatform = 'twitch' | 'kick' | 'youtube';
 export interface PointsViewer { id: string; platform: ViewerPlatform; login: string; name: string; balance: number; earned: number }
 export interface PointsEntry { id: number; delta: number; reason: string; at: number }
-export interface StoreItem { id: string; name: string; description: string; cost: number; enabled: boolean; stock: number | null; cooldown: number; input: boolean }
+export interface StoreItem { tts?: boolean; id: string; name: string; description: string; cost: number; enabled: boolean; stock: number | null; cooldown: number; input: boolean }
 export interface StoreSettings { enabled: boolean; items: StoreItem[] }
 export interface StoreView { settings: StoreSettings; pointsOn: boolean; pointsName: string; botOn: boolean; login?: string; pending: number }

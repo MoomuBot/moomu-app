@@ -246,6 +246,14 @@ impl Redeem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TtsRules {
+    pub bits: bool,
+    pub kicks: bool,
+    pub youtube_supers: bool,
+    pub youtube_gifts: bool,
+    pub subscriptions: bool,
+    pub gift_subs: bool,
+    pub charity: bool,
+
     /// Messages are cut to this many characters.
     pub max_chars: u32,
     /// Words never read aloud, besides the channel's banned words.
@@ -266,6 +274,13 @@ pub struct TtsRules {
 impl Default for TtsRules {
     fn default() -> Self {
         Self {
+            bits: false,
+            kicks: false,
+            youtube_supers: false,
+            youtube_gifts: false,
+            subscriptions: false,
+            gift_subs: false,
+            charity: false,
             max_chars: 150,
             words: Vec::new(),
             word_mode: WordMode::Remove,
@@ -630,6 +645,49 @@ impl RedeemSettings {
 }
 
 impl TtsRules {
+    /// Native paid alerts only. Stripe tips retain their approval, amount and template rules.
+    pub fn alert_line(&self, event: &Event, banned: &[String]) -> Option<String> {
+        use crate::{EventKind::*, Platform::*};
+        let n = event
+            .amount
+            .filter(|n| n.is_finite() && *n > 0.)
+            .unwrap_or(1.);
+        let plural = if n == 1. { "" } else { "s" };
+        let announcement = match (event.platform, event.kind) {
+            (Twitch, Cheer) if self.bits => format!("cheered {n} bit{plural}"),
+            (Kick, Cheer) if self.kicks => format!("sent {n} Kick{plural}"),
+            (Youtube, Cheer) if self.youtube_gifts => format!("sent {n} Jewel{plural}"),
+            (Youtube, Tip) if self.youtube_supers => if event.raw_type.contains("superSticker") {
+                "sent a Super Sticker"
+            } else {
+                "sent a Super Chat"
+            }
+            .to_string(),
+            (Youtube, Subscriber) if self.subscriptions => "became a member".into(),
+            (Kick | Twitch, Subscriber) if self.subscriptions => "subscribed".into(),
+            (Youtube, CommunityGift) if self.gift_subs => format!("gifted {n} membership{plural}"),
+            (Kick | Twitch, CommunityGift) if self.gift_subs => {
+                format!("gifted {n} subscription{plural}")
+            }
+            (Twitch, Charity) if self.charity => "donated to charity".into(),
+            _ => return None,
+        };
+        let name = event
+            .actor
+            .as_ref()
+            .map_or("Someone", |a| a.display_name.as_str());
+        let message = event.message.as_deref().unwrap_or("").trim();
+        if !message.is_empty() {
+            return self.speech(banned, name, message);
+        }
+        let who = if self.read_name {
+            self.safe_name(name, banned)
+        } else {
+            "Someone".into()
+        };
+        Some(format!("{who} {announcement}."))
+    }
+
     /// What is read aloud for a redemption, or None when nothing safe is
     /// left, in which case the viewer gets their points back. `banned` is
     /// the channel's banned words from its chat rules.
@@ -680,6 +738,13 @@ impl TtsRules {
         if !self.read_name {
             return Some(msg);
         }
+        Some(format!("{} says: {msg}", self.safe_name(name, banned)))
+    }
+    fn safe_name(&self, name: &str, banned: &[String]) -> String {
+        let filtered = |w: &str| {
+            let f = fold(w);
+            !f.is_empty() && self.words.iter().any(|b| f.contains(b.as_str()))
+        };
         let raw_name = name;
         let name: String = name
             .chars()
@@ -696,7 +761,7 @@ impl TtsRules {
         } else {
             name
         };
-        Some(format!("{name} says: {msg}"))
+        name.to_string()
     }
 }
 
@@ -788,6 +853,61 @@ mod tests {
             chat: None,
             raw: serde_json::Value::Null,
         }
+    }
+
+    #[test]
+    fn native_alert_speech_is_opt_in_and_filtered() {
+        use crate::EventKind::*;
+        use Platform::*;
+        let all = TtsRules {
+            bits: true,
+            kicks: true,
+            youtube_supers: true,
+            youtube_gifts: true,
+            subscriptions: true,
+            gift_subs: true,
+            charity: true,
+            ..rules()
+        };
+        for (platform, kind) in [
+            (Twitch, Cheer),
+            (Kick, Cheer),
+            (Youtube, Cheer),
+            (Youtube, Tip),
+            (Twitch, Subscriber),
+            (Kick, Subscriber),
+            (Youtube, Subscriber),
+            (Kick, CommunityGift),
+            (Twitch, CommunityGift),
+            (Youtube, CommunityGift),
+            (Twitch, Charity),
+        ] {
+            let mut e = redemption(platform, Some("hello chat"));
+            e.kind = kind;
+            assert_eq!(rules().alert_line(&e, &[]), None);
+            assert_eq!(
+                all.alert_line(&e, &[]).as_deref(),
+                Some("Rowan says: hello chat")
+            );
+            assert_eq!(all.alert_line(&e, &["hello".into()]), None);
+            e.message = None;
+            assert!(all.alert_line(&e, &[]).unwrap().starts_with("Rowan "));
+        }
+        let mut e = redemption(Stripe, Some("approved only"));
+        e.kind = Tip;
+        assert_eq!(all.alert_line(&e, &[]), None);
+        e.platform = Twitch;
+        e.kind = GiftedSub;
+        assert_eq!(all.alert_line(&e, &[]), None);
+        e.kind = Cheer;
+        assert_eq!(
+            TtsRules {
+                kicks: true,
+                ..rules()
+            }
+            .alert_line(&e, &[]),
+            None
+        );
     }
 
     #[test]

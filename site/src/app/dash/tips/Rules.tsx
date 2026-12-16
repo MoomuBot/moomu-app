@@ -103,7 +103,7 @@ export function Voice({ c }: { c: TipsCtx }) {
           <p>{!s.ttsVolume ? 'Voice volume is off.' : s.ttsMin > s.max ? 'The speech minimum exceeds your maximum tip.'
             : /[\p{L}\p{N}]/u.test(line) ? line : 'This message would be skipped.'}</p>
         </div>}
-        {s.tts && view.brianReady === false && <Notice>Brian is unavailable. A backup voice is active for tips and rewards.</Notice>}
+        {s.tts && view.brianReady === false && <Notice>Brian is temporarily unavailable. Tip alerts still appear without speech.</Notice>}
       </Section>
       {s.tts && <Section title="Word filter" lead="Matches include parts of words. Names with filtered words are read as “Someone”. This filter only applies to speech.">
         <ChipList label="Filtered words" hint={s.ttsWords.length + ' of 200'} items={s.ttsWords} max={200} placeholder="Add a word, then Enter" disabled={false}

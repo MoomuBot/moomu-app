@@ -105,6 +105,7 @@ pub struct PublicStore {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicItem {
+    pub tts: bool,
     /// What to type after `!redeem`.
     pub number: usize,
     pub name: String,
@@ -217,9 +218,10 @@ impl ChannelDo {
         let mut len = 0;
         for (i, item) in shown.iter().enumerate() {
             let part = format!(
-                "{}. {} ({})",
+                "{}. {}{} ({})",
                 i + 1,
                 item.name,
+                if item.tts { " !tts" } else { "" },
                 grouped(i64::from(item.cost))
             );
             if len + part.len() > LIST_CHARS {
@@ -241,7 +243,7 @@ impl ChannelDo {
 
     /// The answer to `!store` or `!redeem`, if `trigger` is one. With
     /// `ask.dry` (the test chat) nothing is bought.
-    pub(crate) fn store_reply(
+    pub(crate) async fn store_reply(
         &self,
         trigger: &str,
         args: &[String],
@@ -262,14 +264,29 @@ impl ChannelDo {
                 }
                 Ok(Some(self.list_line(&s, name)?))
             }
-            "redeem" => {
+            "redeem" | "tts" => {
+                let shortcut = trigger == "tts";
+                if shortcut && !s.items.iter().any(|i| i.enabled && i.tts) {
+                    return Ok(None);
+                }
+                if shortcut && args.is_empty() {
+                    return Ok(Some("Use !tts followed by your message.".into()));
+                }
                 if args.is_empty() {
                     return Ok(Some(
                         "Redeem with !redeem and a reward's number or name. See them with !store."
                             .into(),
                     ));
                 }
-                let Some((item, input)) = s.find(args).map(|(i, rest)| (i.clone(), rest)) else {
+                let selected = if shortcut {
+                    s.items
+                        .iter()
+                        .find(|i| i.enabled && i.tts)
+                        .map(|i| (i.clone(), args.join(" ")))
+                } else {
+                    s.find(args).map(|(i, rest)| (i.clone(), rest))
+                };
+                let Some((item, input)) = selected else {
                     return Ok(Some(
                         "There is no reward like that. See them with !store.".into(),
                     ));
@@ -320,6 +337,53 @@ impl ChannelDo {
                         grouped(have)
                     )));
                 }
+                let speech = if item.tts {
+                    let Some(text) = self.store_speech_line(who, &input)? else {
+                        return Ok(Some(
+                            "Speech is offline or the message was filtered. No points spent."
+                                .into(),
+                        ));
+                    };
+                    let Ok(audio) = crate::polly::render(&self.env, &text).await else {
+                        return Ok(Some("Brian is unavailable. No points spent.".into()));
+                    };
+                    // Other purchases, wallet changes or edits can land while Polly runs.
+                    s = self.store_settings()?;
+                    let at = Date::now().as_millis() as i64;
+                    if !s.enabled
+                        || !self.loyalty_settings()?.enabled
+                        || !s.items.contains(&item)
+                        || self.viewer(&who.id)?.map_or(0, |v| v.balance) < cost
+                        || self.wait_left(&item, &who.id, at)?.is_some()
+                        || self.store_speech_line(who, &input)?.as_ref() != Some(&text)
+                    {
+                        return Ok(Some(
+                            "Couldn’t complete that reward. No points spent.".into(),
+                        ));
+                    }
+                    let id = format!("moomu:store:{}", crate::util::random_hex(12)?);
+                    self.attach_speech(&id, &text, &audio)?;
+                    Some(moomu_core::Event {
+                        id,
+                        channel: self.key().unwrap_or_default(),
+                        platform: Platform::Moomu,
+                        kind: moomu_core::EventKind::Redemption,
+                        raw_type: "moomu.store.speech".into(),
+                        created_at: js_sys::Date::new_0().to_iso_string().into(),
+                        actor: Some(who.clone()),
+                        amount: Some(f64::from(item.cost)),
+                        currency: None,
+                        message: Some(text),
+                        tier: None,
+                        gifted: false,
+                        sender: None,
+                        redemption: Some(item.name.clone()),
+                        chat: None,
+                        raw: serde_json::Value::Null,
+                    })
+                } else {
+                    None
+                };
                 self.credit(who, -cost, &format!("Redeemed {}", item.name), ask.now)?;
                 if let Some(stored) = s.items.iter_mut().find(|i| i.id == item.id) {
                     if let Some(left) = stored.stock.as_mut() {
@@ -327,9 +391,9 @@ impl ChannelDo {
                         self.save_store(&s)?;
                     }
                 }
-                self.sql.exec(
+                let inserted = self.sql.exec(
                     "INSERT INTO redemptions (item_id, item_name, cost, user_id, login, name, input, at, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending') RETURNING id",
                     vec![
                         item.id.as_str().into(),
                         item.name.as_str().into(),
@@ -340,7 +404,20 @@ impl ChannelDo {
                         input.into(),
                         ask.now.into(),
                     ],
-                )?;
+                )?.to_array::<serde_json::Value>()?;
+                if let Some(event) = speech {
+                    let id = inserted
+                        .first()
+                        .and_then(|row| row["id"].as_f64())
+                        .ok_or_else(|| Error::RustError("Missing redemption id".into()))?
+                        as i64;
+                    let queued = Box::pin(self.ingest(event)).await.is_ok_and(|r| r.alert);
+                    self.settle(id, if queued { "done" } else { "refund" })?
+                        .map_err(|(_, why)| Error::RustError(why))?;
+                    if !queued {
+                        return Ok(Some("Speech could not be queued. Points returned.".into()));
+                    }
+                }
                 self.trim_redemptions()?;
                 Ok(Some(format!(
                     "{} redeemed {} for {} {name}.",
@@ -351,6 +428,20 @@ impl ChannelDo {
             }
             _ => Ok(None),
         }
+    }
+
+    fn store_speech_line(&self, who: &Actor, input: &str) -> Result<Option<String>> {
+        let s = self.redeem_settings()?;
+        if s.tts.volume == 0
+            || !s.overlay.enabled
+            || self.setting("muted")?
+            || self.setting("paused")?
+            || self.sockets(moomu_core::protocol::Role::Redeems).is_empty()
+        {
+            return Ok(None);
+        }
+        Ok(s.tts
+            .speech(&self.mod_settings()?.words, &who.display_name, input))
     }
 
     /// Switching to another linked chat must not reset the reward cooldown.
@@ -512,6 +603,7 @@ impl ChannelDo {
                     cost: item.cost,
                     stock: item.stock,
                     cooldown: item.cooldown,
+                    tts: item.tts,
                     input: item.input,
                 })
                 .collect()
