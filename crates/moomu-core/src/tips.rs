@@ -406,7 +406,7 @@ pub struct TipSettings {
     pub tts: bool,
     /// Tips below this are not read aloud.
     pub tts_min: f64,
-    /// Extra sound-alike slur checks for tip alerts.
+    /// Channel speech guard, also used when preparing the public tip alert.
     pub tts_guard: bool,
     /// What is read: `{name}`, `{amount}` and `{message}` are filled in.
     pub tts_template: String,
@@ -518,7 +518,7 @@ impl Default for TipSettings {
 impl TipSettings {
     /// Applies to both the public alert and speech. The payment record is unchanged.
     pub fn unsafe_tip_text(&self, text: &str) -> bool {
-        crate::blocklist::tip_slur(text) || (self.tts_guard && crate::blocklist::speech_risk(text))
+        crate::blocklist::speech_blocked(text, self.tts_guard)
     }
 
     /// What is read aloud for a tip, or None when there is nothing to read.
@@ -564,6 +564,10 @@ impl TipSettings {
                 msg.push(' ');
             }
             msg.push_str(w);
+        }
+        // Screen the cleaned message even if a template joins it to other text.
+        if msg != message && self.unsafe_tip_text(&msg) {
+            msg.clear();
         }
         let template = if self.tts_template.trim().is_empty() {
             TTS_TEMPLATE

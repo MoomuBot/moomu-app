@@ -117,6 +117,11 @@ DROP TABLE IF EXISTS tip_voice";
 /// (tips from before the column, checked with Stripe later, see
 /// `check_tip_modes`). Tips with test ids were made on test keys.
 pub(crate) fn migrate(sql: &SqlStorage) {
+    // Earlier clips don't have a verified final script. Never replay them.
+    let _ = sql.exec(
+        "ALTER TABLE tts ADD COLUMN safety INTEGER NOT NULL DEFAULT 0",
+        None,
+    );
     // Fails harmlessly when the column is already there.
     let _ = sql.exec("ALTER TABLE tips ADD COLUMN livemode INTEGER", None);
     // What the tip asked to play on the media overlay, as JSON.
@@ -722,11 +727,18 @@ fn error(message: &str, status: u16) -> Result<Response> {
 /* ---------------- The channel's side ---------------- */
 
 impl ChannelDo {
-    pub(crate) fn tip_settings(&self) -> Result<TipSettings> {
-        let mut s: TipSettings = self
+    pub(crate) fn stored_tip_settings(&self) -> Result<TipSettings> {
+        Ok(self
             .config("tip_settings")?
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+            .unwrap_or_default())
+    }
+
+    pub(crate) fn tip_settings(&self) -> Result<TipSettings> {
+        let mut s = self.stored_tip_settings()?;
+        if let Some(value) = self.config("speech_guard")? {
+            s.tts_guard = value != "off";
+        }
         // Legacy defaults and test account choices must not enable automation
         // or publish the tip page on a different Stripe account.
         let account = self.stripe_account()?.filter(|a| a.matches_mode(&self.env));
@@ -1736,13 +1748,14 @@ impl ChannelDo {
         )?;
         // Only send a message to a speech provider once approved.
         if let Some(text) = self.spoken(&s, t) {
-            if !self.has_speech(&t.id) {
+            if self.speech_duration(&t.id).is_none() {
                 self.make_speech(t, &text).await;
             }
         }
         if !self.tip(&t.id)?.is_some_and(|row| row.status == "shown") {
             return Ok(());
         }
+        let s = self.tip_settings()?;
         // Keep the private payment row intact. Sanitize the copy that feeds
         // overlays, activity replays and downstream widgets.
         let display = if s.unsafe_tip_text(&t.name) {
@@ -1838,7 +1851,23 @@ impl ChannelDo {
         )
     }
 
+    /// Level 1 passed explicit checks. Level 2 also passed disguised-spelling
+    /// checks. Record the result without keeping a copy of the tip script.
+    pub(crate) fn required_speech_safety(&self) -> Result<i32> {
+        Ok(if self.speech_guard()? { 2 } else { 1 })
+    }
+
     pub(crate) fn keep_speech(&self, id: &str, text: &str, audio: &[u8]) -> Result<()> {
+        let safety = if !moomu_core::blocklist::speech_blocked(text, true) {
+            2
+        } else if !moomu_core::blocklist::speech_blocked(text, false) {
+            1
+        } else {
+            0
+        };
+        if safety < self.required_speech_safety()? {
+            return Err(Error::RustError("TTS blocked by current filters".into()));
+        }
         let ms = moomu_core::speech::mp3_ms(audio)
             .unwrap_or(text.chars().count() as u32 * 65 + 800)
             .min(60_000) as i64;
@@ -1849,12 +1878,13 @@ impl ChannelDo {
             vec![((now - 2 * 86_400_000) as f64).into()],
         )?;
         self.sql.exec(
-            "INSERT OR REPLACE INTO tts (id, audio, ms, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO tts (id, audio, ms, created_at, safety) VALUES (?, ?, ?, ?, ?)",
             vec![
                 id.into(),
                 audio.into(),
                 (ms as f64).into(),
                 (now as f64).into(),
+                safety.into(),
             ],
         )?;
         Ok(())
@@ -1869,21 +1899,25 @@ impl ChannelDo {
             .id
             .strip_prefix("moomu:test:stripe:")
             .or_else(|| event.id.strip_prefix("stripe:"))?;
-        let rows = self
-            .sql
-            .exec("SELECT ms AS value FROM tts WHERE id = ?", vec![id.into()])
-            .ok()?
-            .to_array::<NumRow>()
-            .ok()?;
-        let ms = rows.first()?.value?;
-        Some((id.to_string(), ms as u32))
+        Some((id.to_string(), self.speech_duration(id)?))
     }
 
-    fn has_speech(&self, id: &str) -> bool {
+    fn speech_duration(&self, id: &str) -> Option<u32> {
         self.sql
-            .exec("SELECT ms AS value FROM tts WHERE id = ?", vec![id.into()])
-            .and_then(|c| c.to_array::<NumRow>())
-            .is_ok_and(|r| !r.is_empty())
+            .exec(
+                "SELECT ms AS value FROM tts WHERE id = ? AND safety >= ? AND created_at >= ?",
+                vec![
+                    id.into(),
+                    self.required_speech_safety().ok()?.into(),
+                    ((now() - 2 * 86_400_000) as f64).into(),
+                ],
+            )
+            .ok()?
+            .to_array::<NumRow>()
+            .ok()?
+            .first()?
+            .value
+            .map(|ms| ms as u32)
     }
 
     pub(crate) fn tts_file(&self, id: &str) -> Result<Response> {
@@ -1892,7 +1926,14 @@ impl ChannelDo {
         }
         let rows = self
             .sql
-            .exec("SELECT audio FROM tts WHERE id = ?", vec![id.into()])?
+            .exec(
+                "SELECT audio FROM tts WHERE id = ? AND safety >= ? AND created_at >= ?",
+                vec![
+                    id.into(),
+                    self.required_speech_safety()?.into(),
+                    ((now() - 2 * 86_400_000) as f64).into(),
+                ],
+            )?
             .to_array::<TtsRow>()?;
         let Some(row) = rows.first() else {
             return error("Not found", 404);
@@ -1901,7 +1942,7 @@ impl ChannelDo {
         let mut res = Response::from_bytes(bytes)?;
         let h = res.headers_mut();
         h.set("Content-Type", "audio/mpeg")?;
-        h.set("Cache-Control", "public, max-age=86400, immutable")?;
+        h.set("Cache-Control", "private, no-store")?;
         h.set("X-Content-Type-Options", "nosniff")?;
         h.set("Access-Control-Allow-Origin", "*")?;
         Ok(res)
@@ -2110,7 +2151,7 @@ impl ChannelDo {
     /// The dashboard and moderation queue only show the active Stripe environment.
     pub(crate) async fn tips_view(&self, origin: &str, host: &str) -> Result<Value> {
         let ready = platform_ready(&self.env);
-        let brian = crate::polly::ready(&self.env).await;
+        let tts_ready = crate::polly::ready(&self.env).await;
         let mut account = self.stripe_account()?;
         if let (true, Some(a)) = (ready, account.as_mut()) {
             if a.test_mode.is_none() || a.matches_mode(&self.env) {
@@ -2187,7 +2228,7 @@ impl ChannelDo {
                 "decimals":c.decimals,
             }))).collect::<std::collections::BTreeMap<_,_>>(),
             "countries": rules::STRIPE_COUNTRIES,
-            "brianReady": brian,
+            "ttsReady": tts_ready,
         }))
     }
 
@@ -2314,7 +2355,8 @@ impl ChannelDo {
         &self,
         changes: TipChanges,
     ) -> std::result::Result<TipSettings, String> {
-        let s = changes.settings.validate().map_err(|e| e.0)?;
+        let mut s = changes.settings.validate().map_err(|e| e.0)?;
+        s.tts_guard = self.speech_guard().map_err(|e| e.to_string())?;
         for id in s.images() {
             if !self.media_exists(id).map_err(|e| e.to_string())? {
                 return Err("That image is no longer in your files. Pick another one.".into());

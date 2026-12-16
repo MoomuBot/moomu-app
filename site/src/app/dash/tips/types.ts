@@ -23,7 +23,7 @@ export interface StripeAccount { id: string; country: string; testMode?: boolean
 export interface TipsView {
   platformReady: boolean; testMode?: boolean; account: StripeAccount | null; settings: TipSettings; tips: Tip[];
   currencyRules?: Record<string, { min: number; max: number; decimals: number; perUsd?: number }>;
-  pageUrl: string | null; currencies: string[]; countries: string[]; brianReady?: boolean;
+  pageUrl: string | null; currencies: string[]; countries: string[]; ttsReady?: boolean;
 }
 
 const METHOD_NAMES: Record<string, string> = {

@@ -10,6 +10,8 @@
 //!   then also get the alert that is playing, if any, so an OBS reload never
 //!   loses it.
 //! * `ack { alertId }` when an overlay finished showing an alert.
+//! * `speechCue` when the visual's effect ends, then `speechStarted` and
+//!   `speechDone` from the single source selected to play that alert's voice.
 //! * `ping` keeps a connection alive without waking a hibernating object (the
 //!   server answers `pong` automatically).
 //!
@@ -50,6 +52,8 @@ pub enum Role {
     Redeems,
     /// The viewer media overlay: videos and clips viewers asked for.
     Media,
+    /// Audio only. Does not receive events, widget data or alert details.
+    Speech,
 }
 
 impl Role {
@@ -60,6 +64,7 @@ impl Role {
             Role::Widget => "widget",
             Role::Redeems => "redeems",
             Role::Media => "media",
+            Role::Speech => "speech",
         }
     }
 }
@@ -72,10 +77,27 @@ pub enum ClientFrame {
         role: Role,
         #[serde(default)]
         last_seq: Option<u64>,
+        /// Older OBS sources play a clip directly from the alert view.
+        #[serde(default)]
+        speech_cues: bool,
     },
     #[serde(rename_all = "camelCase")]
     Ack {
         alert_id: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeechCue {
+        alert_id: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeechStarted {
+        alert_id: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeechDone {
+        alert_id: u64,
+        #[serde(default)]
+        failed: bool,
     },
     /// The media overlay finished an item. `failed` when it could not play
     /// (a video that can't be embedded, a file that won't load).
@@ -130,6 +152,8 @@ pub enum ServerFrame {
     Play {
         alert_id: u64,
         muted: bool,
+        #[serde(default)]
+        speech_linked: bool,
         event: StoredEvent,
         /// What to show, from the channel's alert settings.
         view: crate::alerts::AlertView,
@@ -140,12 +164,34 @@ pub enum ServerFrame {
     Redeem {
         alert_id: u64,
         muted: bool,
+        #[serde(default)]
+        speech_linked: bool,
         event: StoredEvent,
         view: crate::redeems::RedeemView,
     },
     #[serde(rename_all = "camelCase")]
     Stop {
         alert_id: u64,
+    },
+    /// Only the chosen player gets a clip. Other overlays receive timing only.
+    #[serde(rename_all = "camelCase")]
+    SpeechPlay {
+        alert_id: u64,
+        tts: String,
+        volume: u8,
+        timeout_ms: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeechStarted {
+        alert_id: u64,
+    },
+    #[serde(rename_all = "camelCase")]
+    SpeechDone {
+        alert_id: u64,
+    },
+    SpeechState {
+        muted: bool,
+        paused: bool,
     },
     State(AlertState),
     Widgets(crate::widgets::WidgetData),
@@ -207,6 +253,7 @@ mod tests {
             f,
             ClientFrame::Hello {
                 role: Role::Overlay,
+                speech_cues: false,
                 last_seq: Some(42)
             }
         );
@@ -215,6 +262,7 @@ mod tests {
             f,
             ClientFrame::Hello {
                 role: Role::Feed,
+                speech_cues: false,
                 last_seq: None
             }
         );

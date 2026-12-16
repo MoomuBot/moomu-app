@@ -26,7 +26,6 @@ import { Panel } from '../commands/parts';
 import { MediaPick, useMedia } from '../overlays/Media';
 import { REDEEMS } from '../overlays/model';
 import { Stage, type StageHandle } from '../overlays/Stage';
-import { ChipList } from './Moderation';
 
 /* --------------------------------------------------------------- Types */
 
@@ -48,22 +47,10 @@ interface PointRedeem {
   icon: string;
   iconOnly: boolean;
 }
-const spokenEvents = [
-  ['bits', 'Twitch Bits', 'Cheer messages'],
-  ['kicks', 'Kick Kicks', 'Messages sent with Kicks'],
-  ['youtubeSupers', 'YouTube Supers', 'Super Chats and Super Stickers'],
-  ['youtubeGifts', 'YouTube gifts', 'Gifts purchased with Jewels'],
-  ['subscriptions', 'Subscriptions and memberships', 'New subs, renewals and member milestones'],
-  ['giftSubs', 'Gift subscriptions and memberships', 'One announcement per gift batch'],
-  ['charity', 'Twitch charity donations', 'Donations to charity campaigns'],
-] as const;
-type SpokenSource = typeof spokenEvents[number][0];
-interface TtsRules extends Partial<Record<SpokenSource, boolean>> { maxChars: number; words: string[]; wordMode: 'remove' | 'skip'; readName: boolean; volume: number; delayMs: number; alertSound: boolean }
 interface RedeemOverlay { enabled: boolean; sound: string | null; volume: number; durationMs: number; showCost: boolean; accent: string }
-interface RedeemSettings { redeems: PointRedeem[]; tts: TtsRules; overlay: RedeemOverlay }
+interface RedeemSettings { redeems: PointRedeem[]; overlay: RedeemOverlay }
 interface RedeemIcon { id: string; name: string; svg: string }
 interface RedeemsView {
-  brianReady?: boolean;
   settings: RedeemSettings;
   icons: RedeemIcon[];
   twitch: { linked: boolean; permission: 'ok' | 'missing' | 'expired' };
@@ -74,7 +61,6 @@ interface RedeemsView {
 const TABS = [
   { id: 'rewards', label: 'Rewards' },
   { id: 'overlay', label: 'Overlay' },
-  { id: 'speech', label: 'Text to speech' },
   { id: 'platforms', label: 'Platforms' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -127,7 +113,8 @@ function where(r: PointRedeem, view: RedeemsView): { text: string; bad: boolean 
   return on.length ? { text: `On ${on.join(' and ')}`, bad: false } : { text: 'No active reward menu', bad: false };
 }
 
-const pick = (v: RedeemsView) => v.settings;
+// Never send a stale copy of the shared TTS settings with reward edits.
+const pick = ({ settings: { redeems, overlay } }: RedeemsView) => ({ redeems, overlay });
 
 /* ---------------------------------------------------------------- Page */
 
@@ -137,7 +124,7 @@ export function Redeems() {
   const showToast = useToast();
   const asked = query.get('tab') ?? '';
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : 'rewards';
-  const v = useView<RedeemsView>('redeems', tab === 'speech' ? 65000 : undefined);
+  const v = useView<RedeemsView>('redeems');
   const onSaved = useCallback((r: RedeemsView) => v.set(r), [v.set]); // eslint-disable-line react-hooks/exhaustive-deps
   const store = useAutosave('redeems', v.view, pick, onSaved, 500);
 
@@ -149,7 +136,8 @@ export function Redeems() {
   }, [query, path, showToast]);
 
   return (
-    <Page title="Platform rewards" lead="Choose how viewers spend points in chat and in their channel’s reward menu." actions={<SaveState state={store.state} />}>
+    <Page title="Platform rewards" lead="Choose how viewers spend points in chat and in their channel’s reward menu."
+      actions={<><SaveState state={store.state} /><ButtonLink href="/app/tts" variant="secondary" className="min-h-11">Text to speech</ButtonLink></>}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of point redeems">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -159,7 +147,6 @@ export function Redeems() {
         {({ view, s }) => {
           const set = store.setDraft as (s: RedeemSettings) => void;
           if (tab === 'overlay') return <Overlay view={view} s={s} set={set} />;
-          if (tab === 'speech') return <Speech s={s} set={set} brianReady={view.brianReady} />;
           if (tab === 'platforms') return <Platforms view={view} />;
           return <Rewards view={view} s={s} set={set} />;
         }}
@@ -314,7 +301,7 @@ function RedeemPanel({ redeem, isNew, view, ro, canTry, onSave, onClose, onDelet
         <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
         <Button variant="primary" className="min-h-11" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
       </>}>
-      {tts && <p className="text-sm leading-6 text-muted-foreground">Viewers type a message when they redeem this, and moomu reads it aloud. How it reads is under Text to speech.</p>}
+      {tts && <p className="text-sm leading-6 text-muted-foreground">Viewers enter a message to be read aloud. Manage playback and filters under <a href="/app/tts" className="font-medium underline underline-offset-4">Text to speech</a>.</p>}
       <Input label="Name" value={d.title} maxLength={45} placeholder="Hydrate" disabled={ro} onChange={(title) => set({ title })} classNames={{ input: 'min-h-11' }} />
       <Input label="Description" value={d.prompt} maxLength={200} placeholder={tts ? 'Type a message and I read it aloud' : 'I take a drink of water on stream'} disabled={ro} onChange={(prompt) => set({ prompt })} classNames={{ input: 'min-h-11' }} />
       <Settings>
@@ -403,7 +390,7 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
       <section aria-label="Preview" className="flex flex-col gap-4">
         <Stage ref={stage} code={REDEEMS} values={{}} title="Redeems overlay preview" onLoaded={() => play(true)} />
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" className="min-h-11" onClick={() => play(true)}><Play className="size-4" aria-hidden />Text to speech</Button>
+          <Button variant="secondary" className="min-h-11" onClick={() => play(true)}><Play className="size-4" aria-hidden />TTS animation</Button>
           <Button variant="secondary" className="min-h-11" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
         </div>
       </section>
@@ -411,7 +398,7 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
         steps={<li>Put it above your game. It stays empty until someone redeems.</li>} />
       <Section title="On stream" lead={open === undefined ? undefined : open === 0 ? 'Waiting for the overlay to connect.' : `Connected ${open === 1 ? 'in one place' : `in ${open} places`}.`}>
         <Settings>
-          <ToggleSetting title="Show on stream" desc={o.enabled ? 'Every redemption shows, and text to speech is read aloud.' : 'Off. Nothing shows, and viewers who redeem text to speech get their points back.'}
+          <ToggleSetting title="Show on stream" desc={<>Turning this off also silences spoken rewards unless you use a <a className="underline underline-offset-4" href="/app/tts">separate TTS source</a>.</>}
             on={o.enabled} disabled={ro} onChange={(enabled) => put({ enabled })} />
           <Setting title="Colour" desc="The icon tile, and the words as they’re read.">
             <ColorPicker value={o.accent} onValueChange={(c) => put({ accent: c.toLowerCase() })}>
@@ -465,121 +452,6 @@ function Held({ queue, setQueue }: { queue: AlertQueue; setQueue: (q: AlertQueue
           {queue.muted ? <Volume2 className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}{queue.muted ? 'Unmute' : 'Resume'}
         </Button>
       )}
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------- Speech */
-
-/** A voice the dashboard plays itself. One at a time. */
-let voice: HTMLAudioElement | null = null;
-function playHere(key: string, id: string, volume: number) {
-  voice?.pause();
-  voice = new Audio(`/tts/${key}/${encodeURIComponent(id)}`);
-  voice.volume = Math.min(1, Math.max(0, volume / 100));
-  return voice.play();
-}
-
-const cleanWord = (raw: string) => {
-  const w = raw.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  return w ? { value: w.slice(0, 50) } : { error: 'Letters and numbers only.' };
-};
-
-function Speech({ s, set, brianReady }: { s: RedeemSettings; set: (s: RedeemSettings) => void; brianReady?: boolean }) {
-  const { api, can, channel } = useChannel();
-  const t = s.tts;
-  const o = s.overlay;
-  const ro = !can.edit;
-  const put = (p: Partial<TtsRules>) => set({ ...s, tts: { ...t, ...p } });
-  const [sample, setSample] = useState('');
-  const [heard, setHeard] = useState<{ text: string; note?: string; ok: boolean } | null>(null);
-  const [trying, setTrying] = useState(false);
-  useEffect(() => () => { voice?.pause(); }, []);
-
-  const hear = async () => {
-    const m = sample.trim();
-    if (!m) return;
-    setTrying(true);
-    try {
-      const r = await api.post<{ text: string; tts?: string; overlays?: number; muted?: boolean }>('redeems/test', { message: m });
-      const silent = !r.overlays || r.muted;
-      let note = r.muted ? 'Alerts are muted, so your overlay showed it silently. It played here instead.'
-        : !r.overlays ? 'Your redeems overlay isn’t connected, so it played here.'
-          : `Playing on your redeems overlay${r.overlays > 1 ? `, open in ${r.overlays} places` : ''}.`;
-      if (silent && r.tts) {
-        try { await playHere(channel.key, r.tts, t.volume); } catch { note = 'Your browser blocked the sound here. Press Play again.'; }
-      }
-      setHeard({ text: r.text, note, ok: true });
-    } catch (x) {
-      setHeard({ text: (x as Error).message, ok: false });
-    } finally {
-      setTrying(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-4 rounded-3xl bg-mist p-6 text-brand-ink dark:bg-card dark:text-foreground">
-        <div>
-          <h2 className="text-lg font-semibold">Brian</h2>
-          <p className="mt-1 max-w-[60ch] text-sm leading-6 opacity-80">{brianReady === false ? 'Brian is temporarily unavailable. Speech is paused until he reconnects.' : 'Play a filtered message on your Redeems overlay. Anyone watching your stream can hear it.'}</p>
-        </div>
-        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void hear(); }}>
-          <Input aria-label="A message to hear" value={sample} maxLength={500} placeholder="hello chat, check out my site example.com"
-            onChange={(x) => { setSample(x); setHeard(null); }} className="min-w-0 flex-1" classNames={{ input: 'min-h-11 bg-white dark:bg-background' }} />
-          <Button type="submit" variant="primary" className="min-h-11 shrink-0" disabled={ro || trying || !sample.trim() || !o.enabled}>
-            <Volume2 className="size-4" aria-hidden />{trying ? 'Playing' : 'Play'}
-          </Button>
-        </form>
-        {!o.enabled && <p className="text-sm">Turn on Show on stream under Overlay to hear it.</p>}
-        {heard && (
-          <p role="status" className={cn('text-sm leading-6', !heard.ok && 'text-danger')}>
-            {heard.ok ? <>Reads “<span className="font-semibold">{heard.text}</span>”. {heard.note}</> : heard.text}
-          </p>
-        )}
-      </section>
-      <Section title="Alerts" lead="Brian reads messages on your Alerts overlay. Without a message, he announces the event. Your alert minimums still apply.">
-        <Settings>
-          {spokenEvents.map(([key, title, desc]) => <ToggleSetting key={key} title={title} desc={desc} on={!!t[key]} disabled={ro} onChange={on => put({ [key]: on })} />)}
-        </Settings>
-        {can.own && <a className="text-sm font-medium text-brand-ink underline underline-offset-4" href="/app/tips?tab=voice">Manage tip speech, minimums and message format</a>}
-      </Section>
-      <Section title="Points" lead="Channel rewards and store messages play on the Redeems overlay.">
-        <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium underline underline-offset-4">
-          <a href="/app/redeems">Channel point rewards</a>
-          <a href="/app/points">Set up !tts in the loyalty store</a>
-        </div>
-      </Section>
-      <Section title="How it reads">
-        <Settings>
-          <ToggleSetting title="Say who sent it" desc={t.readName ? '“Mia says: hello chat”' : '“hello chat”'} on={t.readName} disabled={ro} onChange={(readName) => put({ readName })} />
-          <Setting title="Voice volume" desc="For alerts and point rewards. Tips have their own volume.">
-            <Slide label="Voice volume" value={t.volume} min={0} max={100} step={5} unit="%" disabled={ro} onCommit={(volume) => put({ volume })} />
-          </Setting>
-          <Setting title="Longest message read" desc="Longer ones stop at the last whole word.">
-            <Slide label="Longest message read" value={t.maxChars} min={20} max={300} step={10} disabled={ro} onCommit={(maxChars) => put({ maxChars })} />
-          </Setting>
-          <ToggleSetting title="Play the redeem sound first"
-            desc={!o.sound ? 'Pick a sound under Overlay first. Until then the message is read straight away.' : t.alertSound ? 'Your redeem sound plays, then the message.' : 'The message is read straight away.'}
-            on={t.alertSound} disabled={ro} onChange={(alertSound) => put({ alertSound })} />
-          {((t.alertSound && o.sound) || spokenEvents.some(([key]) => t[key])) && (
-            <Setting title="Wait after the sound">
-              <Slide label="Wait after the sound" value={t.delayMs / 1000} min={0} max={10} step={0.5} unit=" s" disabled={ro} onCommit={(n) => put({ delayMs: Math.round(n * 1000) })} />
-            </Setting>
-          )}
-        </Settings>
-      </Section>
-      <Section title="Filtered words" lead="Never read aloud, on top of your banned words from Moderation. Parts of words count. Slurs and their usual misspellings are always blocked.">
-        <ChipList label="Filtered words" hint={`${t.words.length} of 200`} items={t.words} max={200} placeholder="Type a word, then Enter" disabled={ro}
-          clean={cleanWord} onChange={(words) => put({ words })} />
-        <Settings>
-          <Setting title="When a message has one">
-            <Choice<'remove' | 'skip'> label="When a message has a filtered word" value={t.wordMode} disabled={ro} className="w-56" onChange={(wordMode) => put({ wordMode })}
-              options={[{ value: 'remove', label: 'Leave the word out' }, { value: 'skip', label: 'Give the points back' }]} />
-          </Setting>
-        </Settings>
-        <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">Links, symbols and long nonsense words are never read. When nothing is left, the viewer gets their points back.</p>
-      </Section>
     </div>
   );
 }

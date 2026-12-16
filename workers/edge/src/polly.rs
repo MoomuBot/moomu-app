@@ -41,7 +41,7 @@ async fn brian(env: &Env, text: &str) -> Option<Vec<u8>> {
         Ok(bytes) if !bytes.is_empty() => Some(bytes),
         Ok(_) => None,
         Err(e) => {
-            console_warn!("Brian is unavailable: {e}");
+            console_warn!("TTS is unavailable: {e}");
             None
         }
     };
@@ -61,7 +61,7 @@ pub(crate) async fn ready(env: &Env) -> bool {
 pub(crate) async fn render(env: &Env, text: &str) -> Result<Vec<u8>> {
     brian(env, text)
         .await
-        .ok_or_else(|| Error::RustError("Brian is unavailable".into()))
+        .ok_or_else(|| Error::RustError("TTS is unavailable".into()))
 }
 
 /// `text` read by Brian, as MP3.

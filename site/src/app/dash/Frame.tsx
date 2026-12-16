@@ -1,5 +1,5 @@
 import {
-  Activity, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
+  Activity, AudioLines, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
   ListChecks, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
@@ -33,6 +33,7 @@ export const NAV: NavPage[] = [
   { path: '/app/activity', label: 'Activity', icon: Activity, group: '', keywords: ['events', 'history', 'feed'] },
   { path: '/app/analytics', label: 'Analytics', icon: ChartNoAxesCombined, group: '', keywords: ['statistics', 'streams', 'recap'] },
   { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'Stream', keywords: ['follow', 'sub', 'raid', 'obs', 'meld'] },
+  { path: '/app/tts', label: 'Text to speech', icon: AudioLines, group: 'Stream', keywords: ['tts', '!tts', 'voice', 'audio', 'obs', 'meld', 'read aloud', 'spoken alerts'] },
   { path: '/app/overlays', label: 'Overlays', icon: LayoutTemplate, group: 'Stream', keywords: ['widgets', 'obs', 'meld', 'html'] },
   { path: '/app/marketplace', label: 'Marketplace', icon: Store, group: 'Stream', keywords: ['designs', 'themes', 'alerts', 'overlays', 'chat'] },
   { path: '/app/media', label: 'Viewer media', icon: Video, group: 'Stream', keywords: ['youtube', 'clips', 'videos'] },
@@ -50,7 +51,7 @@ export const NAV: NavPage[] = [
 ];
 
 const shortcuts = [
-  ['Brian · Text to speech (TTS)', '/app/redeems?tab=speech'],
+  ['TTS filters and slur protection', '/app/tts?tab=filters'], ['TTS sources', '/app/tts?tab=sources'],
   ['Timers', '/app/commands?tab=timers'], ['Quotes', '/app/commands?tab=quotes'],
   ['Counters', '/app/commands?tab=counters'], ['AI chatbot', '/app/commands?tab=chatbot'],
   ['Sign-in & security', '/app/settings?section=security'], ['Chat, Control & connected apps', '/app/settings?section=apps'],

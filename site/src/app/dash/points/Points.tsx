@@ -163,7 +163,7 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
                         className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-xl text-left focus-visible:outline-2 focus-visible:outline-ring', !item.enabled && 'opacity-60')}>
                         <span className="w-full truncate font-semibold">{item.name}</span>
                         <span className="w-full truncate text-sm text-muted-foreground">
-                          {[item.enabled ? `!redeem ${shown.indexOf(item) + 1}` : 'Hidden from the store', item.cooldown ? `${wait(item.cooldown)} each` : '', item.stock === null ? '' : item.stock === 0 ? 'Sold out' : `${num(item.stock)} left`, item.tts ? 'Brian · !tts' : item.input ? 'asks for a message' : ''].filter(Boolean).join(' · ')}
+                          {[item.enabled ? `!redeem ${shown.indexOf(item) + 1}` : 'Hidden from the store', item.cooldown ? `${wait(item.cooldown)} each` : '', item.stock === null ? '' : item.stock === 0 ? 'Sold out' : `${num(item.stock)} left`, item.tts ? '!tts' : item.input ? 'asks for a message' : ''].filter(Boolean).join(' · ')}
                         </span>
                       </button>
                       <span className="shrink-0 text-right font-semibold tabular-nums">{num(item.cost)}<span className="sr-only"> {name}</span></span>
@@ -176,7 +176,7 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
           </SortableList>
         )}
         <p className="text-sm text-muted-foreground">
-          Speech rewards play automatically. Other purchases wait under <A href="/app/activity?tab=rewards" className="font-semibold underline underline-offset-4">Activity</A>{view.pending ? `, where ${num(view.pending)} ${view.pending === 1 ? 'is' : 'are'} waiting now` : ''}.
+          <A href="/app/tts" className="font-semibold underline underline-offset-4">Text to speech</A> rewards play automatically. Other purchases wait under <A href="/app/activity?tab=rewards" className="font-semibold underline underline-offset-4">Activity</A>{view.pending ? `, where ${num(view.pending)} ${view.pending === 1 ? 'is' : 'are'} waiting now` : ''}.
         </p>
       </Section>
       {editing && (
@@ -220,7 +220,7 @@ function RewardPanel({ voiceTaken, item, isNew, name, ro, onSave, onClose, onDel
             onChange={(x) => set({ stock: x === 'any' ? null : item.stock ?? 10 })} options={[{ value: 'any', label: 'Unlimited' }, { value: 'some', label: 'Limited' }]} />
           {d.stock !== null && <NumberBox label="How many are left" value={d.stock} max={1_000_000} disabled={ro} onCommit={(stock) => set({ stock })} />}
         </Setting>
-        <ToggleSetting title="Read aloud with Brian" desc="Adds !tts to chat. Requires a connected, unmuted Redeems overlay. Only one active reward can use this command." on={!!d.tts} disabled={ro} onChange={tts => set({ tts, input: tts || item.input })} />
+        <ToggleSetting title="Read messages aloud" desc="Viewers use !tts in chat. Only one active reward can use this command. Check the audio source under Text to speech." on={!!d.tts} disabled={ro} onChange={tts => set({ tts, input: tts || item.input })} />
         {!d.tts && <ToggleSetting title="Viewer adds a message" desc="Such as a song name." on={d.input} disabled={ro} onChange={(input) => set({ input })} />}
         <ToggleSetting title="Shown in the store" on={d.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
       </Settings>

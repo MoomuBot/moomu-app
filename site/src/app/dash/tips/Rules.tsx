@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { A } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { Choice, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../kit';
 import { Section } from '../page';
@@ -70,7 +71,8 @@ export function Voice({ c }: { c: TipsCtx }) {
   const [custom, setCustom] = useState(s.ttsTemplate !== full && s.ttsTemplate !== message);
   return (
     <div className="tips-settings">
-      <Section title="Spoken alerts" lead={view.brianReady ? 'Brian reads the message after your alert sound. Only released tips can play.' : 'Speech plays after your alert sound. Only released tips can play.'}>
+      <Section title="Spoken tips" lead="Only released tips can play. Set the minimum and script here."
+        actions={<A href="/app/tts" className="text-sm font-medium text-brand-ink hover:underline">TTS playback</A>}>
         <Settings>
           <ToggleSetting title="Read tips aloud" on={s.tts} onChange={tts => set({ tts })} />
           {s.tts && <>
@@ -95,16 +97,14 @@ export function Voice({ c }: { c: TipsCtx }) {
             </Setting>
           </>}
         </Settings>
-        {s.tts && view.brianReady === false && <Notice>Brian is temporarily unavailable. Tip alerts still appear without speech.</Notice>}
+        {s.tts && view.ttsReady === false && <Notice>TTS is temporarily unavailable. Tip alerts still appear without speech.</Notice>}
       </Section>
-      <Section title="Tip protection" lead="Applies to new alerts. Your payment and private tip history stay intact.">
-        <Settings>
-          <ToggleSetting title="Block disguised slurs" desc="Catch sound-alikes and coded spellings of severe slurs. Brian and the overlay use “Someone” for flagged names and omit flagged messages." on={s.ttsGuard ?? true} onChange={ttsGuard => set({ ttsGuard })} />
-        </Settings>
-        <p className="tips-foot">Explicit slurs are always filtered. This switch adds sound-alikes, which can also match real names. It doesn’t filter slogans or general profanity.</p>
+      <Section title="Slur protection" lead="Tip alerts replace flagged names with “Someone” and omit flagged messages. Payments and private history stay intact."
+        actions={<A href="/app/tts?tab=filters" className="text-sm font-medium text-brand-ink hover:underline">Manage TTS filters</A>}>
+        <p className="tips-foot">Explicit severe slurs are always blocked. Protection against disguised spellings is {s.ttsGuard === false ? 'off' : 'on'} across all TTS.</p>
         <SpeechCheck settings={s} />
       </Section>
-      {s.tts && <Section title="Your filtered words" lead="These rules only affect speech. Partial matches count. Brian replaces filtered names with Someone.">
+      {s.tts && <Section title="Extra words for tips" lead="These rules only affect spoken tips. Partial matches count. Filtered names become “Someone”.">
         <ChipList label="Filtered words" hint={s.ttsWords.length + ' of 200'} items={s.ttsWords} max={200} placeholder="Add a word, then Enter" disabled={false}
           clean={cleanWord} onChange={ttsWords => set({ ttsWords })} />
         <Setting title="When a message matches">
@@ -139,7 +139,7 @@ function SpeechCheck({settings}: {settings: TipSettings}) {
   }
   return <details className="tips-check">
     <summary>Check a sample privately</summary>
-    <p className="tips-foot">See what Brian would read at the minimum amount. This sample isn’t saved or played on stream.</p>
+    <p className="tips-foot">See what TTS would read at the minimum amount. This sample isn’t saved or played on stream.</p>
     <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       <Input label="Tipper name" value={name} onChange={setName} maxLength={25} />
       <Input label="Tip message" value={message} onChange={setMessage} maxLength={255} />
@@ -149,7 +149,7 @@ function SpeechCheck({settings}: {settings: TipSettings}) {
       {current?.error && <p className="tips-foot">{current.error}</p>}
       {data && <div className="tips-script">
         <span>{[data.nameHidden && 'Name hidden', data.messageHidden && 'Message omitted'].filter(Boolean).join(' · ') || (!data.script ? 'Speech skipped' : 'Alert name and message unchanged')}</span>
-        <p>{!settings.tts || !settings.ttsVolume ? 'Speech is off.' : settings.ttsMin > settings.max ? 'The speech minimum exceeds the maximum tip.' : data.script ? 'Brian would read “' + data.script + '”' : 'No speech for this sample.'}</p>
+        <p>{!settings.tts || !settings.ttsVolume ? 'Speech is off.' : settings.ttsMin > settings.max ? 'The speech minimum exceeds the maximum tip.' : data.script ? 'TTS would read “' + data.script + '”' : 'No speech for this sample.'}</p>
       </div>}
     </div>
   </details>;

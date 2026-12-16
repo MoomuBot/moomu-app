@@ -345,7 +345,7 @@ impl ChannelDo {
                         ));
                     };
                     let Ok(audio) = crate::polly::render(&self.env, &text).await else {
-                        return Ok(Some("Brian is unavailable. No points spent.".into()));
+                        return Ok(Some("TTS is unavailable. No points spent.".into()));
                     };
                     // Other purchases, wallet changes or edits can land while Polly runs.
                     s = self.store_settings()?;
@@ -432,12 +432,7 @@ impl ChannelDo {
 
     fn store_speech_line(&self, who: &Actor, input: &str) -> Result<Option<String>> {
         let s = self.redeem_settings()?;
-        if s.tts.volume == 0
-            || !s.overlay.enabled
-            || self.setting("muted")?
-            || self.setting("paused")?
-            || self.sockets(moomu_core::protocol::Role::Redeems).is_empty()
-        {
+        if !self.reward_speech_online(&s)? {
             return Ok(None);
         }
         Ok(s.tts

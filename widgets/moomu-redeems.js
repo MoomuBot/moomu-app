@@ -24,7 +24,7 @@
   var IN_MS = reduce ? 200 : 560;
   var OUT_MS = reduce ? 200 : 300;
   // The page gives up on an alert 38 seconds after it shows.
-  var MAX_MS = 36000;
+  var MAX_MS = 83000;
   var PLATFORMS = { twitch: 'Twitch', kick: 'Kick', moomu: 'Test' };
   document.documentElement.style.setProperty('--in', IN_MS + 'ms');
   document.documentElement.style.setProperty('--out', OUT_MS + 'ms');
@@ -120,6 +120,7 @@
   var readAlong = function (cur) {
     if (current !== cur || !cur.reading || cur.read) return;
     cur.read = true;
+    card.classList.add('reading');
     var v = cur.view;
     var lead = Math.max(0, Number(v.ttsLead) || 0);
     var total = lead + cur.text.length || 1;
@@ -163,10 +164,10 @@
       var solo = !!v.iconOnly;
       var message = !solo && v.message ? String(v.message) : '';
       cur.text = message ? words(message) : { list: [], length: 0 };
-      cur.reading = !!(message && v.tts);
+      cur.reading = !!(message && (v.tts || v.speechLinked));
       fillEl.style.transition = 'none';
       fillEl.style.transform = 'scaleX(0)';
-      card.className = 'card' + (solo ? ' solo' : '') + (message ? '' : ' bare') + (cur.reading ? ' reading' : '');
+      card.className = 'card' + (solo ? ' solo' : '') + (message ? '' : ' bare');
       fit();
       void card.offsetWidth;
       card.classList.add('in');
@@ -174,8 +175,8 @@
       // The sound plays as the card lands.
       later(cur, function () { api.shown(id); }, IN_MS * 0.5);
       leaveAt(cur, Math.max(Number(v.durationMs) || 6000, IN_MS + 1500));
-      if (cur.reading) {
-        // Muted, or the voice never started: follow the expected timing.
+      if (cur.reading && !v.speechLinked) {
+        // Older sources have no shared playback clock.
         // The page reads after the sound ends, or after 6 seconds of it.
         var lead = (v.sound ? 6000 : 400) + (Number(v.ttsDelayMs) || 0);
         later(cur, function () { readAlong(cur); }, IN_MS * 0.5 + lead + 1500);

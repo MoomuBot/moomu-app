@@ -151,29 +151,35 @@ export const FOLLOW_RULE = 'Twitch followers qualify with follower access. Kick 
 export const seconds = (n: number) => (n < 60 ? `${n} seconds` : n % 60 === 0 ? `${n / 60} minute${n === 60 ? '' : 's'}` : `${Math.floor(n / 60)}m ${n % 60}s`);
 
 /** Both broadcasters open the same private URL. */
-export function BrowserSteps({ height = 1080 }: { height?: number }) {
+export function BrowserSteps({ height = 1080, audioOnly = false }: { height?: number; audioOnly?: boolean }) {
   return <>
     <li>Copy the link and keep it private. Anyone with the link can open this source.</li>
     <li>
       <p><strong>OBS Studio</strong> · Add a Browser source and paste the URL. For mixer controls, select “Control audio via OBS”.</p>
       <p className="mt-2"><strong>Meld Studio</strong> · Add a Browser layer and paste the URL. For sound, enable “Add an audio track for the source” and check the Audio Mixer.</p>
     </li>
-    <li>Set the browser size to {Math.round(height * 16 / 9)} × {height} and fit the layer to your scene.</li>
+    {audioOnly
+      ? <li>This source stays transparent. Reuse it across scenes. In OBS, leave “Shutdown source when not visible” and “Refresh browser when scene becomes active” off.</li>
+      : <li>Set the browser size to {Math.round(height * 16 / 9)} × {height} and fit the layer to your scene.</li>}
   </>;
 }
 
-export function BrowserLink({ widget, title, steps, open }: { widget: string; title: string; steps?: ReactNode; open?: boolean }) {
-  const { api, can } = useChannel();
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!can.edit) return;
-    api.get<{ url: string }>('overlay').then((r) => setUrl(`${r.url}&widget=${widget}`), () => setUrl(null));
-  }, [api, can.edit, widget]);
-  if (!url) return null;
+interface BrowserLinkProps { widget: string; title: string; steps?: ReactNode; open?: boolean }
+export function BrowserLink(props: BrowserLinkProps) {
+  const { can } = useChannel();
+  return can.edit ? <PrivateBrowserLink {...props} /> : null;
+}
+
+function PrivateBrowserLink({ widget, title, steps, open }: BrowserLinkProps) {
+  const { view, error, reload } = useView<{ url: string }>('overlay');
+  if (error) return <p role="alert" className="text-sm text-danger">Couldn’t load the private browser source.{' '}
+    <button type="button" className="underline" onClick={reload}>Try again</button></p>;
+  if (!view) return null;
+  const url = `${view.url}&widget=${widget}`;
   const body = (
     <div className="flex flex-col gap-4 pb-2">
       <ol className="flex list-decimal flex-col gap-2 pl-6 text-sm leading-6">
-        <BrowserSteps/>
+        <BrowserSteps audioOnly={widget === 'speech'} />
         {steps}
       </ol>
       <div className="flex flex-wrap items-center gap-2">

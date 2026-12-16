@@ -62,13 +62,15 @@ pub(crate) struct Spoken {
 
 impl ChannelDo {
     pub(crate) fn redeem_settings(&self) -> Result<RedeemSettings> {
-        Ok(self
+        let mut settings: RedeemSettings = self
             .config("redeems")?
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        settings.tts.guard = self.speech_guard()?;
+        Ok(settings)
     }
 
-    fn save_redeem_settings(&self, s: &RedeemSettings) -> Result<()> {
+    pub(crate) fn save_redeem_settings(&self, s: &RedeemSettings) -> Result<()> {
         self.set_config("redeems", &serde_json::to_string(s)?)
     }
 
@@ -91,7 +93,6 @@ impl ChannelDo {
             .collect();
         Ok(json!({
             "settings": self.redeem_settings()?,
-            "brianReady": crate::polly::ready(&self.env).await,
             "icons": icons,
             "twitch": twitch,
             "kick": {
@@ -108,6 +109,8 @@ impl ChannelDo {
         mut sent: RedeemSettings,
     ) -> Result<std::result::Result<Value, String>> {
         let before = self.redeem_settings()?;
+        // Reward editors can have this page open while another editor adjusts TTS.
+        sent.tts = before.tts.clone();
         // New redeems come without an id: Moomu gives them one.
         for r in &mut sent.redeems {
             if r.id.is_empty() && r.kind != RedeemKind::Tts {
@@ -414,12 +417,11 @@ impl ChannelDo {
         }
     }
 
-    async fn speak_redemption(
+    fn redemption_script(
         &self,
-        stored: &StoredEvent,
+        event: &Event,
         test: bool,
-    ) -> Result<std::result::Result<(), &'static str>> {
-        let event = &stored.event;
+    ) -> Result<std::result::Result<String, &'static str>> {
         let s = self.redeem_settings()?;
         let Some(r) = s.tts_redeem() else {
             return Ok(Err("no text to speech redeem"));
@@ -427,8 +429,8 @@ impl ChannelDo {
         if !test && !r.enabled {
             return Ok(Err("text to speech is switched off"));
         }
-        if !s.overlay.enabled {
-            return Ok(Err("redemptions are not shown on stream"));
+        if !self.reward_speech_online(&s)? {
+            return Ok(Err("TTS output is offline, muted or paused"));
         }
         // Kick has no cooldown of its own, so Moomu keeps it for both.
         let last: i64 = self
@@ -450,6 +452,19 @@ impl ChannelDo {
         else {
             return Ok(Err("nothing safe to read"));
         };
+        Ok(Ok(text))
+    }
+
+    async fn speak_redemption(
+        &self,
+        stored: &StoredEvent,
+        test: bool,
+    ) -> Result<std::result::Result<(), &'static str>> {
+        let event = &stored.event;
+        let text = match self.redemption_script(event, test)? {
+            Ok(text) => text,
+            Err(reason) => return Ok(Err(reason)),
+        };
         let audio = match crate::polly::render(&self.env, &text).await {
             Ok(audio) => audio,
             Err(e) => {
@@ -457,6 +472,11 @@ impl ChannelDo {
                 return Ok(Err("the voice did not answer"));
             }
         };
+        // Connections, the filter and the shared cooldown may all change
+        // while the provider is synthesizing this message.
+        if self.redemption_script(event, test)?.as_ref() != Ok(&text) {
+            return Ok(Err("TTS availability changed during synthesis"));
+        }
         self.attach_speech(&event.id, &text, &audio)?;
         let at = now();
         if !test {
@@ -574,8 +594,8 @@ impl ChannelDo {
             .sql
             .exec(
                 "SELECT r.tts AS tts, r.text AS text, r.ms AS ms FROM redeem_speech r
-                 JOIN tts t ON t.id = r.tts WHERE r.event_id = ?",
-                vec![event.id.as_str().into()],
+                 JOIN tts t ON t.id = r.tts WHERE r.event_id = ? AND t.safety >= ? AND t.created_at >= ?",
+                vec![event.id.as_str().into(), self.required_speech_safety().ok()?.into(), ((now() - KEEP_MS) as f64).into()],
             )
             .ok()?
             .to_array::<SpeechRow>()
@@ -589,24 +609,17 @@ impl ChannelDo {
         })
     }
 
-    /// The dashboard's Try it buttons: show a redeem on the redeems overlay
-    /// as a viewer's redemption would show, reading the message aloud for
-    /// text to speech. `redeem` is the redeem's id, or None for text to
-    /// speech. Returns what is read, with the voice's id and length so the
-    /// dashboard can play it too.
+    /// Explicitly send to stream. Private TTS previews never use this path.
     pub(crate) async fn test_redeem(
         &self,
         message: &str,
         redeem: Option<&str>,
     ) -> Result<std::result::Result<Value, String>> {
         let s = self.redeem_settings()?;
-        if !s.overlay.enabled {
-            return Ok(Err(
-                "Redemptions are switched off for the stream. Switch on Show on stream first."
-                    .into(),
-            ));
+        if message.chars().count() > 1000 {
+            return Ok(Err("Use up to 1,000 characters.".into()));
         }
-        let message: String = message.chars().take(1000).collect();
+        let message = message.to_owned();
         let picked = match redeem {
             Some(id) => match s.redeems.iter().find(|r| r.id == id) {
                 Some(r) => Some(r),
@@ -615,6 +628,12 @@ impl ChannelDo {
             None => None,
         };
         let plain = picked.filter(|r| r.kind != RedeemKind::Tts);
+        if !s.overlay.enabled && (plain.is_some() || !s.tts.separate) {
+            return Ok(Err(
+                "Redemptions are switched off for the stream. Switch on Show on stream first."
+                    .into(),
+            ));
+        }
         let text = if plain.is_some() {
             String::new()
         } else {
@@ -625,6 +644,11 @@ impl ChannelDo {
                         .into(),
                 ));
             };
+            if !self.reward_speech_online(&s)? {
+                return Ok(Err(
+                    "Connect your TTS output and make sure playback is unmuted and running.".into(),
+                ));
+            }
             text
         };
         let at = now();
@@ -670,13 +694,11 @@ impl ChannelDo {
                 "The voice did not answer, so nothing played. Try again in a minute.".into(),
             ));
         };
-        // Whether anything on stream will be heard, so the dashboard can
-        // play the voice itself when nothing would.
         Ok(Ok(json!({
             "text": text,
             "tts": spoken.id,
             "ms": spoken.ms,
-            "overlays": self.sockets(moomu_core::protocol::Role::Redeems).len(),
+            "overlays": self.reward_speech_outputs(&self.redeem_settings()?),
             "muted": self.setting("muted")?,
         })))
     }

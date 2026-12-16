@@ -2,7 +2,7 @@
 import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { Loader } from '@/components/motion/loader';
 import type { Me, ProfileUpdate } from '@/app/api';
-import { go } from '@/app/router';
+import { go, useQuery } from '@/app/router';
 import { ChannelProvider } from './channel';
 import { Frame, NAV } from './Frame';
 import { Page } from './page';
@@ -15,6 +15,7 @@ const Checks = lazy(() => import('./pages/Checks').then(m => ({ default: m.Strea
 const Setup = lazy(() => import('./pages/Setup').then(m => ({ default: m.Setup })));
 const Activity = lazy(() => import('./pages/Activity').then(m => ({ default: m.Activity })));
 const Alerts = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Alerts })));
+const Speech = lazy(() => import('./pages/Speech').then(m => ({ default: m.Speech })));
 const Overlays = lazy(() => import('./pages/Alerts').then(m => ({ default: m.Overlays })));
 const Marketplace = lazy(() => import('./overlays/Marketplace').then(m => ({ default: m.Marketplace })));
 const PublicMarketplace = lazy(() => import('./overlays/Marketplace').then(m => ({ default: m.PublicMarketplace })));
@@ -40,6 +41,7 @@ const PAGES: Record<string, ComponentType> = {
   '/app/analytics': Overview,
   '/app/activity': Activity,
   '/app/alerts': Alerts,
+  '/app/tts': Speech,
   '/app/overlays': Overlays,
   '/app/marketplace': Marketplace,
   '/app/media': Media,
@@ -69,15 +71,22 @@ const MOVED: Record<string, string> = {
 };
 
 export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefined; path: string; updateProfile: ProfileUpdate }) {
+  const tab = useQuery().get('tab');
+  const oldSpeech = path === '/app/redeems' && tab === 'speech';
   useEffect(() => {
     if (me === null) go(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true });
     else if (me && !me.channels.length && path !== '/app/marketplace' && path !== '/app/marketplace/sell') {
       go(path === '/app' || path === '/app/' ? '/viewer' : '/viewer/start', { replace: true });
     }
     else if (MOVED[path]) go(MOVED[path], { replace: true });
+    else if (oldSpeech) {
+      const query = new URLSearchParams(location.search);
+      query.delete('tab');
+      go('/app/tts' + (query.size ? '?' + query.toString() : ''), { replace: true });
+    }
     // The one-tap link from chat replies is the server's own page.
     else if (path === '/app/reconnect') location.replace(location.pathname + location.search);
-  }, [me, path]);
+  }, [me, path, oldSpeech]);
 
   if (!me) {
     return (
@@ -92,7 +101,7 @@ export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefin
   if (me.channels.length === 0) return null;
 
   const nav = NAV.find((p) => p.path === path);
-  const View = PAGES[path];
+  const View = oldSpeech ? Speech : PAGES[path];
   // One alert or overlay opens full window, outside the frame.
   const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (

@@ -64,7 +64,7 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         // Only the owner decides where their money goes and how tips work.
         ["tips", "held"] if !post => role >= Role::Moderator,
         ["tips", _, "approve" | "hide"] if post => role >= Role::Moderator,
-        ["tips", ..] => false,
+        ["tips", ..] | ["speech", "guard"] => false,
         // `!ask` spends the owner's own AI credit.
         ["bot", "ask"] => false,
         // The Spotify sign in is the owner's own account.

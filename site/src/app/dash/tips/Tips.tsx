@@ -59,7 +59,9 @@ function OwnerTips() {
     setSaving(true);
     setError('');
     try {
-      const settings = await v.api.post<TipSettings>('tips/settings', { ...s, reviewedAccount: v.view?.account?.id });
+      // The channel-wide guard is managed separately under Text to speech.
+      const { ttsGuard: _guard, ...tipSettings } = s;
+      const settings = await v.api.post<TipSettings>('tips/settings', { ...tipSettings, reviewedAccount: v.view?.account?.id });
       v.set(cur => cur && { ...cur, settings });
       if (!toggle) edit({});
       toast({ title: toggle ? settings.enabled ? 'Tips enabled' : 'Tips paused' : 'Tip settings saved', status: 'success' });

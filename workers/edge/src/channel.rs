@@ -336,6 +336,12 @@ struct SocketInfo {
     role: Option<Role>,
     #[serde(default)]
     owner: Option<crate::account::SocketOwner>,
+    #[serde(default)]
+    speech_cues: bool,
+    /// Only this socket may report playback of this clip. A reconnect gets
+    /// a fresh attachment, never a second copy of a clip in progress.
+    #[serde(default)]
+    speaker: Option<u64>,
 }
 
 fn socket_info(ws: &WebSocket) -> Option<SocketInfo> {
@@ -354,6 +360,39 @@ struct AlertRow {
     id: f64,
     event_seq: f64,
     started_at: Option<f64>,
+    lane: String,
+    voice: Option<String>,
+}
+
+/// A voice is part of its original alert, never a second queued alert. Keep the
+/// two completion signals across hibernation and claim the clip before sending.
+#[derive(Default, Serialize, Deserialize)]
+struct VoiceRoute {
+    legacy: bool,
+    sent: bool,
+    ended: bool,
+    failed: bool,
+    visual_done: bool,
+    timeout_ms: i64,
+}
+
+impl AlertRow {
+    fn route(&self) -> Result<Option<VoiceRoute>> {
+        Ok(self
+            .voice
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?)
+    }
+
+    fn deadline(&self) -> i64 {
+        let timeout = self
+            .route()
+            .ok()
+            .flatten()
+            .map_or(ALERT_TIMEOUT_MS, |r| r.timeout_ms);
+        self.started_at.unwrap_or(0.0) as i64 + timeout
+    }
 }
 
 #[derive(Deserialize)]
@@ -484,6 +523,7 @@ impl DurableObject for ChannelDo {
             "ALTER TABLE alerts ADD COLUMN lane TEXT NOT NULL DEFAULT 'alert'",
             None,
         );
+        let _ = sql.exec("ALTER TABLE alerts ADD COLUMN voice TEXT", None);
         let _ = sql.exec(
             "CREATE INDEX IF NOT EXISTS alerts_lane ON alerts(lane, status, priority DESC, id)",
             None,
@@ -650,6 +690,8 @@ impl DurableObject for ChannelDo {
                     access: access.unwrap_or(Access::Overlay),
                     role: None,
                     owner: owner.clone(),
+                    speech_cues: false,
+                    speaker: None,
                 })?;
                 if let Some(owner) = owner {
                     // Register before rechecking. If a concurrent revocation
@@ -1273,6 +1315,10 @@ impl DurableObject for ChannelDo {
                     Err((status, message)) => Response::error(message, status),
                 }
             }
+            (Method::Get, ["speech"]) => Response::from_json(&self.speech_view().await?),
+            (Method::Post, ["speech"]) => self.save_speech(req).await,
+            (Method::Post, ["speech", "preview"]) => self.preview_speech(req).await,
+            (Method::Post, ["speech", "guard"]) => self.save_speech_guard(req).await,
             (Method::Get, ["redeems"]) => Response::from_json(&self.redeems_view().await?),
             (Method::Post, ["redeems"]) => {
                 let Ok(body) = req.json::<moomu_core::redeems::RedeemSettings>().await else {
@@ -1544,7 +1590,13 @@ impl DurableObject for ChannelDo {
                     if socket_info(&ws).is_some_and(|i| {
                         matches!(
                             i.role,
-                            Some(Role::Overlay | Role::Widget | Role::Redeems | Role::Media)
+                            Some(
+                                Role::Overlay
+                                    | Role::Widget
+                                    | Role::Redeems
+                                    | Role::Media
+                                    | Role::Speech
+                            )
                         )
                     }) {
                         let _ = ws.send_with_str(r#"{"type":"reload"}"#);
@@ -1571,9 +1623,8 @@ impl DurableObject for ChannelDo {
             let Some(p) = self.playing_in(lane)? else {
                 continue;
             };
-            let started = p.started_at.unwrap_or(0.0) as i64;
-            if now - started >= ALERT_TIMEOUT_MS {
-                if self.sockets(lane_role(lane)).is_empty() {
+            if now >= p.deadline() {
+                if p.voice.is_none() && self.sockets(lane_role(lane)).is_empty() {
                     // Nobody is watching: keep it for when OBS comes back.
                     self.sql.exec(
                         "UPDATE alerts SET status = 'queued', started_at = NULL WHERE id = ?",
@@ -1650,8 +1701,15 @@ impl DurableObject for ChannelDo {
             }
         };
         match frame {
-            ClientFrame::Hello { role, last_seq } => {
+            ClientFrame::Hello {
+                role,
+                last_seq,
+                speech_cues,
+            } => {
                 let info = socket_info(&ws);
+                if info.as_ref().is_some_and(|i| i.role.is_some()) {
+                    return Ok(());
+                }
                 let access = info.as_ref().map_or(Access::Overlay, |i| i.access);
                 if access == Access::Overlay && role == Role::Feed {
                     let _ = send(
@@ -1667,7 +1725,20 @@ impl DurableObject for ChannelDo {
                     access,
                     role: Some(role),
                     owner: info.and_then(|i| i.owner),
+                    speech_cues,
+                    speaker: None,
                 })?;
+                if role == Role::Speech {
+                    send(
+                        &ws,
+                        &ServerFrame::SpeechState {
+                            muted: self.setting("muted")?,
+                            paused: self.setting("paused")?,
+                        },
+                    )?;
+                    self.dispatch().await?;
+                    return Ok(());
+                }
                 // Overlay links do not get to read the log.
                 let last_seq = if access == Access::Owner {
                     last_seq
@@ -1711,7 +1782,12 @@ impl DurableObject for ChannelDo {
                     };
                     // An OBS reload lands here: show the alert it was in the middle of.
                     if let Some(p) = self.playing_in(lane)? {
-                        self.send_lane(&ws, lane, p.id as u64, p.event_seq as u64)?;
+                        let route = p.route()?;
+                        if !route.as_ref().is_some_and(|r| r.visual_done)
+                            && (lane != LANE_REDEEM || self.redeem_settings()?.overlay.enabled)
+                        {
+                            self.send_lane(&ws, &p, route.as_ref(), false)?;
+                        }
                     } else if self.dispatch().await?.is_some() {
                         return Ok(());
                     }
@@ -1726,10 +1802,52 @@ impl DurableObject for ChannelDo {
                     _ => return Ok(()),
                 };
                 if let Some(p) = self.playing_in(lane)?.filter(|p| p.id as u64 == alert_id) {
-                    self.finish(&p, "done")?;
-                    self.tip_alert_done(alert_id)?;
-                    if self.dispatch().await?.is_none() {
-                        self.broadcast_state()?;
+                    let route = p.route()?;
+                    // A tip was shown only when its visual source confirmed it.
+                    // Audio-only rows already have visual_done set on dispatch.
+                    if lane == LANE_ALERT && !route.as_ref().is_some_and(|r| r.visual_done) {
+                        self.tip_alert_done(alert_id)?;
+                    }
+                    if let Some(mut route) = route {
+                        route.visual_done = true;
+                        if route.legacy
+                            && socket_info(&ws).is_some_and(|i| i.speaker == Some(alert_id))
+                        {
+                            route.ended = true;
+                        }
+                        if !route.sent && !route.ended {
+                            // Custom alerts can finish without ever emitting "shown".
+                            self.cue_voice(&p, route).await?;
+                        } else {
+                            self.advance_voice(&p, route).await?;
+                        }
+                    } else {
+                        self.complete_alert(&p, "done").await?;
+                    }
+                }
+            }
+            ClientFrame::SpeechCue { alert_id } => {
+                if let Some((p, route)) = self.active_voice(alert_id)? {
+                    if socket_info(&ws).is_some_and(|i| i.role == Some(lane_role(&p.lane))) {
+                        self.cue_voice(&p, route).await?;
+                    }
+                }
+            }
+            ClientFrame::SpeechStarted { alert_id } => {
+                if socket_info(&ws).is_some_and(|i| i.speaker == Some(alert_id)) {
+                    if let Some((p, route)) = self.active_voice(alert_id)? {
+                        if route.sent && !route.ended {
+                            self.tell_visuals(&p, &ServerFrame::SpeechStarted { alert_id });
+                        }
+                    }
+                }
+            }
+            ClientFrame::SpeechDone { alert_id, failed } => {
+                if socket_info(&ws).is_some_and(|i| i.speaker == Some(alert_id)) {
+                    if let Some((p, route)) = self.active_voice(alert_id)? {
+                        if route.sent && !route.ended {
+                            self.end_voice(&p, route, failed).await?;
+                        }
                     }
                 }
             }
@@ -1760,11 +1878,11 @@ impl DurableObject for ChannelDo {
             code as u16
         };
         let _ = ws.close(Some(code), Some("bye"));
-        Ok(())
+        self.speaker_left(&ws).await
     }
 
-    async fn websocket_error(&self, _ws: WebSocket, _error: Error) -> Result<()> {
-        Ok(())
+    async fn websocket_error(&self, ws: WebSocket, _error: Error) -> Result<()> {
+        self.speaker_left(&ws).await
     }
 }
 
@@ -1875,7 +1993,12 @@ impl ChannelDo {
         } else {
             false
         };
-        let is_redeem = redemption && !tts_redeem && self.redeem_settings()?.overlay.enabled;
+        let is_redeem = if redemption && !tts_redeem {
+            let s = self.redeem_settings()?;
+            s.overlay.enabled || (s.tts.separate && event.raw_type == "moomu.store.speech")
+        } else {
+            false
+        };
         // Deduplication and alert eligibility precede any paid synthesis. Defer
         // queue insertion until audio is ready so another dispatch cannot race it.
         let narration = if is_alert
@@ -1942,6 +2065,7 @@ impl ChannelDo {
                 Some(Role::Feed) => {
                     let _ = ws.send_with_str(&text);
                 }
+                Some(Role::Speech) => {}
                 Some(_) => {
                     if let Some(t) = &on_stream {
                         let _ = ws.send_with_str(t);
@@ -2246,7 +2370,10 @@ impl ChannelDo {
         self.state
             .get_websockets()
             .into_iter()
-            .filter(|ws| socket_info(ws).is_some_and(|i| i.role == Some(role)))
+            .filter(|ws| {
+                ws.as_ref().ready_state() == 1
+                    && socket_info(ws).is_some_and(|i| i.role == Some(role))
+            })
             .collect()
     }
 
@@ -2648,7 +2775,7 @@ impl ChannelDo {
         Ok(self
             .sql
             .exec(
-                "SELECT id, event_seq, started_at FROM alerts
+                "SELECT id, event_seq, started_at, lane, voice FROM alerts
                  WHERE lane = ? AND status = 'playing' LIMIT 1",
                 vec![lane.into()],
             )?
@@ -2682,10 +2809,15 @@ impl ChannelDo {
     }
 
     pub(crate) fn broadcast_state(&self) -> Result<()> {
-        let text = serde_json::to_string(&ServerFrame::State(self.alert_state()?))?;
+        let state = self.alert_state()?;
+        let audio = serde_json::to_string(&ServerFrame::SpeechState {
+            muted: state.muted,
+            paused: state.paused,
+        })?;
+        let text = serde_json::to_string(&ServerFrame::State(state))?;
         for ws in self.state.get_websockets() {
-            if socket_info(&ws).is_some_and(|i| i.role.is_some()) {
-                let _ = ws.send_with_str(&text);
+            if let Some(role) = socket_info(&ws).and_then(|i| i.role) {
+                let _ = ws.send_with_str(if role == Role::Speech { &audio } else { &text });
             }
         }
         Ok(())
@@ -2694,7 +2826,11 @@ impl ChannelDo {
     pub(crate) fn diagnose_queued(&self, event: &Event, lane: &str) {
         let detail = if self.setting("paused").unwrap_or(false) {
             "Playback is paused. Resume alerts to play the queue."
-        } else if self.sockets(lane_role(lane)).is_empty() {
+        } else if self.sockets(lane_role(lane)).is_empty()
+            && !(self.redeem_settings().is_ok_and(|s| s.tts.separate)
+                && !self.sockets(Role::Speech).is_empty()
+                && (self.redeem_speech(event).is_some() || self.tip_speech(event).is_some()))
+        {
             "Waiting for the overlay to connect. Check its browser source."
         } else {
             "Added to the overlay queue."
@@ -2703,17 +2839,32 @@ impl ChannelDo {
     }
 
     fn finish(&self, alert: &AlertRow, status: &str) -> Result<()> {
+        let stored_status = if status == "muted" { "skipped" } else { status };
         self.sql.exec(
-            "UPDATE alerts SET status = ?, ended_at = ? WHERE id = ?",
+            "UPDATE alerts SET status = ?, ended_at = ?, voice = NULL WHERE id = ?",
             vec![
-                status.into(),
+                stored_status.into(),
                 (Date::now().as_millis() as i64).into(),
                 (alert.id as i64).into(),
             ],
         )?;
+        if matches!(status, "timeout" | "skipped") {
+            let stop = ServerFrame::Stop {
+                alert_id: alert.id as u64,
+            };
+            self.tell_visuals(alert, &stop);
+            if alert.voice.is_some() {
+                self.tell_speaker(alert.id as u64, &stop);
+            }
+        }
         if let Ok(ev) = self.event(alert.event_seq as u64) {
             let (outcome, detail) = match status {
                 "done" => (DiagnosticStatus::Played, "The overlay confirmed playback."),
+                "muted" => (DiagnosticStatus::Skipped, "The TTS source was muted."),
+                "failed" => (
+                    DiagnosticStatus::Failed,
+                    "The TTS source disconnected or could not play the message.",
+                ),
                 "timeout" => (
                     DiagnosticStatus::Failed,
                     "The overlay timed out before confirming playback. Check its browser source.",
@@ -2725,17 +2876,54 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Send what plays in a lane to one of its overlays.
-    fn send_lane(&self, ws: &WebSocket, lane: &str, alert_id: u64, event_seq: u64) -> Result<()> {
-        if lane == LANE_REDEEM {
-            self.send_redeem(ws, alert_id, event_seq)
+    /// Only older integrated sources need a clip in the visual's frame. New
+    /// sources ask for a cue when the effect ends, including after a reload.
+    fn send_lane(
+        &self,
+        ws: &WebSocket,
+        p: &AlertRow,
+        route: Option<&VoiceRoute>,
+        first: bool,
+    ) -> Result<()> {
+        let alert_id = p.id as u64;
+        let seq = p.event_seq as u64;
+        let mut frame = if p.lane == LANE_REDEEM {
+            self.redeem_frame(alert_id, seq)?
         } else {
-            self.send_play(ws, alert_id, event_seq)
+            self.play_frame(alert_id, seq)?
+        };
+        let direct = first
+            && route.is_some_and(|r| r.legacy)
+            && socket_info(ws).is_some_and(|i| i.speaker == Some(alert_id));
+        let linked = route.is_some_and(|r| !r.legacy && !r.ended);
+        match &mut frame {
+            ServerFrame::Play {
+                view,
+                speech_linked,
+                ..
+            } => {
+                *speech_linked = linked;
+                if !direct {
+                    view.tts = None;
+                }
+            }
+            ServerFrame::Redeem {
+                view,
+                speech_linked,
+                ..
+            } => {
+                *speech_linked = linked;
+                if !direct {
+                    view.tts = None;
+                }
+            }
+            _ => unreachable!(),
         }
+        send(ws, &frame)
     }
 
     /// A redemption for the redeems overlay.
-    fn send_redeem(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
+    fn redeem_frame(&self, alert_id: u64, event_seq: u64) -> Result<ServerFrame> {
         let stored = self.event(event_seq)?;
         // Speech was made from the original; what is shown is the stream copy.
         let speech = self.redeem_speech(&stored.event);
@@ -2756,16 +2944,16 @@ impl ChannelDo {
             event.event.message = Some(sp.text.clone());
         }
         let view = settings.view(&event.event, redeem.as_ref(), speech.as_ref());
-        let frame = ServerFrame::Redeem {
+        Ok(ServerFrame::Redeem {
             alert_id,
             muted: self.setting("muted")?,
+            speech_linked: false,
             view,
             event,
-        };
-        send(ws, &frame)
+        })
     }
 
-    fn send_play(&self, ws: &WebSocket, alert_id: u64, event_seq: u64) -> Result<()> {
+    fn play_frame(&self, alert_id: u64, event_seq: u64) -> Result<ServerFrame> {
         let stored = self.event(event_seq)?;
         // Speech was made from the original; what is shown is the stream copy.
         let speech = self.redeem_speech(&stored.event);
@@ -2794,13 +2982,13 @@ impl ChannelDo {
             }
             view.tts_volume = Some(rules.volume);
             view.duration_ms = view.duration_ms.max(sp.ms + view.tts_delay_ms + 1500);
-            let frame = ServerFrame::Play {
+            return Ok(ServerFrame::Play {
                 alert_id,
                 muted: self.setting("muted")?,
+                speech_linked: false,
                 view,
                 event,
-            };
-            return send(ws, &frame);
+            });
         }
         let mut view = self.alert_settings()?.view(&event.event);
         if let Some(sp) = speech {
@@ -2822,13 +3010,13 @@ impl ChannelDo {
             // Keep the alert up while its message is read.
             view.duration_ms = view.duration_ms.max(ms + s.tts_delay_ms + 1500);
         }
-        let frame = ServerFrame::Play {
+        Ok(ServerFrame::Play {
             alert_id,
             muted: self.setting("muted")?,
+            speech_linked: false,
             view,
             event,
-        };
-        send(ws, &frame)
+        })
     }
 
     /// Start the next alert if nothing is playing, the queue is not paused and
@@ -2853,7 +3041,7 @@ impl ChannelDo {
         let alert = [self.playing_in(LANE_ALERT)?, self.playing_in(LANE_REDEEM)?]
             .into_iter()
             .flatten()
-            .map(|p| p.started_at.unwrap_or(0.0) as i64 + ALERT_TIMEOUT_MS)
+            .map(|p| p.deadline())
             .min();
         let timer = self.next_timer_at(now)?;
         let points = self.next_loyalty_at()?;
@@ -2895,21 +3083,206 @@ impl ChannelDo {
         Ok(())
     }
 
-    fn has_voice(&self, seq: u64) -> Result<bool> {
+    fn voice_clip(&self, seq: u64) -> Result<Option<(String, u32, u8)>> {
         let event = self.event(seq)?.event;
-        Ok(self.tip_speech(&event).is_some() || self.redeem_speech(&event).is_some())
+        if let Some((id, ms)) = self.tip_speech(&event) {
+            return Ok(Some((id, ms, self.tip_settings()?.tts_volume)));
+        }
+        if let Some(sp) = self.redeem_speech(&event) {
+            return Ok(Some((sp.id, sp.ms, self.redeem_settings()?.tts.volume)));
+        }
+        Ok(None)
+    }
+
+    fn active_voice(&self, alert_id: u64) -> Result<Option<(AlertRow, VoiceRoute)>> {
+        let Some(p) = self
+            .sql
+            .exec(
+                "SELECT id, event_seq, started_at, lane, voice FROM alerts
+             WHERE id = ? AND status = 'playing' AND voice IS NOT NULL",
+                vec![(alert_id as i64).into()],
+            )?
+            .to_array::<AlertRow>()?
+            .into_iter()
+            .next()
+        else {
+            return Ok(None);
+        };
+        Ok(p.route()?.map(|r| (p, r)))
+    }
+
+    fn save_route(&self, p: &AlertRow, route: &VoiceRoute) -> Result<()> {
+        self.sql.exec(
+            "UPDATE alerts SET voice = ? WHERE id = ? AND status = 'playing'",
+            vec![serde_json::to_string(route)?.into(), (p.id as i64).into()],
+        )?;
+        Ok(())
+    }
+
+    fn tell_visuals(&self, p: &AlertRow, frame: &ServerFrame) {
+        for ws in self.sockets(lane_role(&p.lane)) {
+            let _ = send(&ws, frame);
+        }
+    }
+
+    fn tell_speaker(&self, id: u64, frame: &ServerFrame) -> bool {
+        self.state
+            .get_websockets()
+            .into_iter()
+            .find(|ws| socket_info(ws).is_some_and(|i| i.speaker == Some(id)))
+            .is_some_and(|ws| send(&ws, frame).is_ok())
+    }
+
+    // Never accept an audio URL or text from an overlay. Resolve the clip from
+    // the active row again at the cue, in case the filter changed during the effect.
+    fn send_voice(&self, p: &AlertRow, route: &mut VoiceRoute) -> Result<bool> {
+        let Some((tts, _, volume)) = self.voice_clip(p.event_seq as u64)? else {
+            return Ok(false);
+        };
+        let timeout = p.deadline() - Date::now().as_millis() as i64 - 500;
+        if timeout <= 0 || volume == 0 || self.setting("muted")? {
+            return Ok(false);
+        }
+        route.sent = true;
+        self.save_route(p, route)?;
+        Ok(self.tell_speaker(
+            p.id as u64,
+            &ServerFrame::SpeechPlay {
+                alert_id: p.id as u64,
+                tts,
+                volume,
+                timeout_ms: timeout as u32,
+            },
+        ))
+    }
+
+    async fn cue_voice(&self, p: &AlertRow, mut route: VoiceRoute) -> Result<()> {
+        if !route.sent && !route.ended && !self.send_voice(p, &mut route)? {
+            self.end_voice(p, route, true).await?;
+        }
+        Ok(())
+    }
+
+    async fn end_voice(&self, p: &AlertRow, mut route: VoiceRoute, failed: bool) -> Result<()> {
+        route.ended = true;
+        route.failed = failed;
+        self.tell_visuals(
+            p,
+            &ServerFrame::SpeechDone {
+                alert_id: p.id as u64,
+            },
+        );
+        self.advance_voice(p, route).await
+    }
+
+    async fn advance_voice(&self, p: &AlertRow, route: VoiceRoute) -> Result<()> {
+        if route.visual_done && route.ended {
+            self.complete_alert(p, if route.failed { "failed" } else { "done" })
+                .await
+        } else {
+            self.save_route(p, &route)
+        }
+    }
+
+    async fn complete_alert(&self, p: &AlertRow, status: &str) -> Result<()> {
+        self.finish(p, status)?;
+        if self.dispatch().await?.is_none() {
+            self.broadcast_state()?;
+        }
+        Ok(())
+    }
+
+    async fn speaker_left(&self, ws: &WebSocket) -> Result<()> {
+        let Some(mut info) = socket_info(ws) else {
+            return Ok(());
+        };
+        let role = info.role.take();
+        let speaker = info.speaker.take();
+        let _ = ws.serialize_attachment(info);
+        if !matches!(role, Some(Role::Speech | Role::Overlay | Role::Redeems)) {
+            return Ok(());
+        }
+        for lane in [LANE_ALERT, LANE_REDEEM] {
+            let Some(p) = self.playing_in(lane)? else {
+                continue;
+            };
+            let Some(mut route) = p.route()? else {
+                continue;
+            };
+            let lost_visuals =
+                role == Some(lane_role(lane)) && self.sockets(lane_role(lane)).is_empty();
+            if lost_visuals {
+                route.visual_done = true;
+            }
+            if speaker == Some(p.id as u64) && !route.ended {
+                // A disconnect is never a reason to play this message again.
+                self.end_voice(&p, route, true).await?;
+            } else if lost_visuals {
+                if !route.sent && !route.ended {
+                    self.cue_voice(&p, route).await?;
+                } else {
+                    self.advance_voice(&p, route).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Audio-only OBS setups can have thousands of unvoiced visual alerts
+    /// waiting. Skip over them without moving, completing or replaying them.
+    fn next_spoken(&self, lane: &str, now: i64, muted: bool) -> Result<Option<AlertRow>> {
+        let rows = self.sql.exec(
+            "SELECT a.id, a.event_seq, a.started_at, a.lane, a.voice
+             FROM alerts a JOIN events e ON e.seq = a.event_seq
+             LEFT JOIN redeem_speech r ON r.event_id = e.event_id
+             JOIN tts t ON t.id = COALESCE(r.tts, CASE
+                 WHEN e.event_id LIKE 'stripe:%' THEN substr(e.event_id, length('stripe:') + 1)
+                 WHEN e.event_id LIKE 'moomu:test:stripe:%' THEN substr(e.event_id, length('moomu:test:stripe:') + 1)
+             END)
+             WHERE a.lane = ? AND a.status = 'queued' AND t.safety >= ? AND t.created_at >= ?
+             AND (a.lane != 'redeem' OR a.priority > 0 OR e.received_at >= ?)
+             ORDER BY a.priority DESC, a.id",
+            vec![lane.into(), self.required_speech_safety()?.into(),
+                (now - 2 * 86_400_000).into(), (now - REDEEM_STALE_MS).into()],
+        )?.to_array::<AlertRow>()?;
+        for row in rows {
+            if self
+                .voice_clip(row.event_seq as u64)?
+                .is_some_and(|(_, _, volume)| volume > 0)
+            {
+                // Mute silences incoming clips. Only pause retains them for later.
+                if muted {
+                    self.finish(&row, "muted")?;
+                } else {
+                    return Ok(Some(row));
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn start_next(&self, lane: &str) -> Result<Option<u64>> {
         if self.setting("paused")? || self.playing_in(lane)?.is_some() {
             return Ok(None);
         }
-        let overlays = self.sockets(lane_role(lane));
-        if overlays.is_empty() {
+        let settings = self.redeem_settings()?;
+        let overlays = if lane == LANE_REDEEM && !settings.overlay.enabled {
+            Vec::new()
+        } else {
+            self.sockets(lane_role(lane))
+        };
+        let separate = settings.tts.separate;
+        let speakers = if separate {
+            self.sockets(Role::Speech)
+        } else {
+            Vec::new()
+        };
+        let muted = self.setting("muted")?;
+        if overlays.is_empty() && speakers.is_empty() {
             return Ok(None);
         }
         let now = Date::now().as_millis() as i64;
-        if lane == LANE_REDEEM {
+        if lane == LANE_REDEEM && !overlays.is_empty() {
             // A backlog from while no redeems overlay was open is let go;
             // ones played again from Activity stay.
             let expired = self.sql.exec(
@@ -2922,15 +3295,16 @@ impl ChannelDo {
                 self.diagnose_expired_redeems(now);
             }
         }
-        let next = self
-            .sql
-            .exec(
-                "SELECT id, event_seq, started_at FROM alerts WHERE lane = ? AND status = 'queued'
+        let next = if overlays.is_empty() {
+            self.next_spoken(lane, now, muted)?
+        } else {
+            self.sql.exec(
+                "SELECT id, event_seq, started_at, lane, voice FROM alerts WHERE lane = ? AND status = 'queued'
                  ORDER BY priority DESC, id LIMIT 1",
                 vec![lane.into()],
-            )?
-            .to_array::<AlertRow>()?;
-        let Some(next) = next.into_iter().next() else {
+            )?.to_array::<AlertRow>()?.into_iter().next()
+        };
+        let Some(mut next) = next else {
             return Ok(None);
         };
         // Separate overlays can animate together, but only one should speak.
@@ -2940,20 +3314,65 @@ impl ChannelDo {
         } else {
             LANE_ALERT
         };
-        if let Some(active) = self.playing_in(other)? {
-            if self.has_voice(active.event_seq as u64)? && self.has_voice(next.event_seq as u64)? {
+        let outputs = if separate { &speakers } else { &overlays };
+        let clip = if muted || outputs.is_empty() {
+            None
+        } else {
+            self.voice_clip(next.event_seq as u64)?
+                .filter(|(_, _, volume)| *volume > 0)
+        };
+        let id = next.id as u64;
+        let can_cue = |ws: &&WebSocket| socket_info(ws).is_some_and(|i| i.speech_cues);
+        let route = if let Some((_, ms, _)) = clip {
+            if self.playing_in(other)?.is_some_and(|p| p.voice.is_some()) {
                 return Ok(None);
             }
-        }
+            let Some(ws) = outputs.iter().find(can_cue).or_else(|| outputs.first()) else {
+                return Ok(None);
+            };
+            let Some(mut info) = socket_info(ws) else {
+                return Ok(None);
+            };
+            let legacy = !separate && !info.speech_cues;
+            info.speaker = Some(id);
+            ws.serialize_attachment(info)?;
+            Some(VoiceRoute {
+                legacy,
+                sent: legacy,
+                visual_done: overlays.is_empty(),
+                timeout_ms: (i64::from(ms) + 25_000).clamp(ALERT_TIMEOUT_MS, 85_000),
+                ..VoiceRoute::default()
+            })
+        } else if overlays.is_empty() {
+            return Ok(None);
+        } else {
+            None
+        };
+        next.started_at = Some(now as f64);
+        next.voice = route.as_ref().map(serde_json::to_string).transpose()?;
         self.sql.exec(
-            "UPDATE alerts SET status = 'playing', started_at = ? WHERE id = ?",
-            vec![now.into(), (next.id as i64).into()],
+            "UPDATE alerts SET status = 'playing', started_at = ?, voice = NULLIF(?, '') WHERE id = ?",
+            vec![now.into(), next.voice.as_deref().unwrap_or_default().into(), (next.id as i64).into()],
         )?;
         for ws in &overlays {
-            let _ = self.send_lane(ws, lane, next.id as u64, next.event_seq as u64);
+            let _ = self.send_lane(ws, &next, route.as_ref(), true);
+        }
+        // No visuals (or a browser source from before cues were supported).
+        // There is no effect completion callback to wait for in that case.
+        if let Some(mut r) = route.filter(|r| !r.legacy && overlays.iter().find(can_cue).is_none())
+        {
+            if !self.send_voice(&next, &mut r)? {
+                if r.visual_done {
+                    self.finish(&next, "failed")?;
+                } else {
+                    r.ended = true;
+                    r.failed = true;
+                    self.save_route(&next, &r)?;
+                }
+            }
         }
         self.broadcast_state()?;
-        Ok(Some(next.id as u64))
+        Ok(Some(id))
     }
 
     async fn replay(&self, seq: u64) -> Result<()> {
@@ -2980,8 +3399,32 @@ impl ChannelDo {
         match action {
             AlertAction::Pause => self.set_setting("paused", true)?,
             AlertAction::Resume => self.set_setting("paused", false)?,
-            AlertAction::Mute => self.set_setting("muted", true)?,
-            AlertAction::Unmute => self.set_setting("muted", false)?,
+            AlertAction::Mute => {
+                self.set_setting("muted", true)?;
+                for lane in [LANE_ALERT, LANE_REDEEM] {
+                    let Some(p) = self.playing_in(lane)? else {
+                        continue;
+                    };
+                    if let Some(route) = p.route()?.filter(|r| !r.ended) {
+                        self.tell_speaker(
+                            p.id as u64,
+                            &ServerFrame::SpeechDone {
+                                alert_id: p.id as u64,
+                            },
+                        );
+                        if route.visual_done {
+                            self.finish(&p, "muted")?;
+                        } else {
+                            self.end_voice(&p, route, false).await?;
+                        }
+                    }
+                }
+            }
+            AlertAction::Unmute => {
+                self.set_setting("muted", false)?;
+                // A pending audio-only item can start during dispatch below.
+                self.broadcast_state()?;
+            }
             AlertAction::Skip | AlertAction::SkipRedeem => {
                 let lane = if action == AlertAction::SkipRedeem {
                     LANE_REDEEM
@@ -2990,12 +3433,6 @@ impl ChannelDo {
                 };
                 if let Some(p) = self.playing_in(lane)? {
                     self.finish(&p, "skipped")?;
-                    let stop = serde_json::to_string(&ServerFrame::Stop {
-                        alert_id: p.id as u64,
-                    })?;
-                    for ws in self.sockets(lane_role(lane)) {
-                        let _ = ws.send_with_str(&stop);
-                    }
                 }
             }
         }

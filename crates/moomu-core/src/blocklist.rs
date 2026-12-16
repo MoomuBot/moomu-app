@@ -1,7 +1,6 @@
-//! Words that are never read aloud or shown on stream, whatever a channel
-//! sets: slurs and hate phrases, and the usual ways people sneak them past a
-//! plain word filter (look-alike letters, numbers for letters, spaces or dots
-//! between letters, stretched letters, fancy Unicode).
+//! Stream moderation and speech filters share spelling normalization.
+//! Chat and general stream visuals use the broad list. Speech and tip alerts
+//! use a narrower list of severe slurs with optional sound-alike checks.
 //!
 //! The list is kept ROT13-encoded so the words themselves do not show up in
 //! searches of the code. It is never sent to a page.
@@ -484,7 +483,7 @@ const SOUNDS: &[&str] = &[
     "jrgonpx",
     "fnaqavttre",
 ];
-/// Tips deliberately use a narrower list than general chat moderation.
+/// Tips and speech deliberately use a narrower list than general chat moderation.
 /// Check explicit slurs inside longer words and across split spellings.
 /// Do not apply the general phrase, numeric or harassment rules here.
 pub fn tip_slur(text: &str) -> bool {
@@ -576,6 +575,12 @@ pub fn speech_risk(text: &str) -> bool {
         }
         false
     })
+}
+
+/// All speech sources reject explicit slurs. The channel guard adds
+/// sound-alikes without applying the broader chat phrase filters.
+pub fn speech_blocked(text: &str, guard: bool) -> bool {
+    tip_slur(text) || (guard && speech_risk(text))
 }
 
 /// The name shown in place of a blocked name.

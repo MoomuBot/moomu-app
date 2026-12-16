@@ -1,10 +1,9 @@
 //! Channel point redeems that Moomu makes on the streamer's platforms.
 //!
 //! The streamer lists them once on the Point redeems page and Moomu creates
-//! the matching reward on Twitch and on Kick. Text to speech is built in: a
-//! viewer types a message when they redeem it, and Moomu reads it aloud on
-//! the redeems overlay after cleaning it, or gives the points back when
-//! there is nothing safe left to read.
+//! the matching reward on Twitch and on Kick. With Text to speech, a viewer
+//! types a message and Moomu reads it aloud after filtering it, or gives the
+//! points back when there is nothing safe left to read.
 //!
 //! Every redemption, Moomu's rewards and the platforms' own, plays on the
 //! redeems overlay, a browser source of its own with a queue of its own, so
@@ -14,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blocklist::speech_blocked;
 use crate::moderation::{has_banned_word, is_link};
 use crate::tips::{fold, WordMode};
 use crate::{Event, Platform};
@@ -246,6 +246,11 @@ impl Redeem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TtsRules {
+    /// Also check for sound-alike slurs across all speech sources.
+    pub guard: bool,
+    /// Play speech on its own browser source. Existing setups use the
+    /// alerts and redeems overlays until the creator switches over.
+    pub separate: bool,
     pub bits: bool,
     pub kicks: bool,
     pub youtube_supers: bool,
@@ -274,6 +279,8 @@ pub struct TtsRules {
 impl Default for TtsRules {
     fn default() -> Self {
         Self {
+            guard: true,
+            separate: false,
             bits: false,
             kicks: false,
             youtube_supers: false,
@@ -685,13 +692,16 @@ impl TtsRules {
         } else {
             "Someone".into()
         };
-        Some(format!("{who} {announcement}."))
+        self.checked_line(format!("{who} {announcement}."))
     }
 
     /// What is read aloud for a redemption, or None when nothing safe is
     /// left, in which case the viewer gets their points back. `banned` is
     /// the channel's banned words from its chat rules.
     pub fn speech(&self, banned: &[String], name: &str, message: &str) -> Option<String> {
+        if speech_blocked(message, self.guard) {
+            return None;
+        }
         // Links go first, while they still look like links. Then only
         // letters, digits and everyday punctuation are read: no control or
         // invisible characters, no symbols that a voice spells out one by one.
@@ -702,7 +712,8 @@ impl TtsRules {
             .map(|w| w.chars().filter(keep).collect::<String>())
             .filter(|w| !w.is_empty() && !is_link(w))
             .collect();
-        if crate::blocklist::blocked(message) || has_banned_word(banned, &plain.join(" ")) {
+        let cleaned = plain.join(" ");
+        if has_banned_word(banned, &cleaned) {
             return None;
         }
         let filtered = |w: &str| {
@@ -732,14 +743,23 @@ impl TtsRules {
             }
             msg.push_str(&w);
         }
-        if !msg.chars().any(char::is_alphanumeric) {
+        // Link and word removal can bring previously separated pieces together.
+        if !msg.chars().any(char::is_alphanumeric)
+            || (msg != message && speech_blocked(&msg, self.guard))
+            || (msg != cleaned && has_banned_word(banned, &msg))
+        {
             return None;
         }
         if !self.read_name {
             return Some(msg);
         }
-        Some(format!("{} says: {msg}", self.safe_name(name, banned)))
+        self.checked_line(format!("{} says: {msg}", self.safe_name(name, banned)))
     }
+
+    fn checked_line(&self, line: String) -> Option<String> {
+        (!speech_blocked(&line, self.guard)).then_some(line)
+    }
+
     fn safe_name(&self, name: &str, banned: &[String]) -> String {
         let filtered = |w: &str| {
             let f = fold(w);
@@ -753,7 +773,8 @@ impl TtsRules {
             .collect();
         let name = name.trim();
         let name = if name.is_empty()
-            || crate::blocklist::blocked(raw_name)
+            || speech_blocked(raw_name, self.guard)
+            || (name != raw_name && speech_blocked(name, self.guard))
             || has_banned_word(banned, name)
             || name.split(['_', ' ']).any(filtered)
         {

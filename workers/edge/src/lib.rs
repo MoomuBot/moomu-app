@@ -83,6 +83,7 @@ mod redeems;
 mod shoutout;
 mod site;
 mod songs;
+mod speech;
 mod spotify;
 mod stats;
 mod store;
@@ -580,6 +581,8 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 | (Method::Post, ["giveaways", ..])
                 | (Method::Get, ["redeems"])
                 | (Method::Post, ["redeems", ..])
+                | (Method::Get, ["speech"])
+                | (Method::Post, ["speech", ..])
                 | (Method::Get, ["loyalty", ..])
                 | (Method::Post, ["loyalty", ..])
                 | (Method::Get, ["media"])
