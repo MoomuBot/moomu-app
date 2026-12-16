@@ -5,7 +5,7 @@ import './desktop.css';
 
 export const apps = [
   { id:'chat', name:'Chat', text:'Read Kick, Twitch and YouTube together. Choose where to reply, find an emote and moderate each chat.' },
-  { id:'control', name:'Control', text:'Watch each stream, edit titles and categories, run the alert queue and manage song requests.' },
+  { id:'control', name:'Control', text:'Customize your overview with live activity, stream details and music. Edit titles, run alerts and manage song requests.' },
 ] as const;
 export type DesktopApp = typeof apps[number];
 const builds = [

@@ -16,7 +16,7 @@ const views = [
 
 function Screenshot({ name, file }: { name: string; file: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const src = `/assets/${file}.webp${file === 'chat' || file === 'control' ? '?v=desktop-2' : ''}`;
+  const src = `/assets/${file}.webp${file === 'control' ? '?v=0.28.0' : file === 'chat' ? '?v=desktop-2' : ''}`;
   return (
     <>
       <button className="capture" aria-label={`Enlarge Moomu ${name} screenshot`} onClick={() => dialog.current?.showModal()}>
