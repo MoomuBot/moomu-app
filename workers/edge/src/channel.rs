@@ -764,6 +764,15 @@ impl DurableObject for ChannelDo {
                 Response::from_json(&self.tips_view(&origin, &host).await?)
             }
             (Method::Get, ["tips", "held"]) => Response::from_json(&self.tips_held()?),
+            (Method::Post, ["tips", "speech-check"]) => {
+                let Ok(sample) = req.json::<crate::tips::SpeechCheck>().await else {
+                    return Response::error("Check the sample fields.", 400);
+                };
+                match sample.check() {
+                    Ok(v) => Response::from_json(&v),
+                    Err(m) => Response::error(m, 400),
+                }
+            }
             (Method::Post, ["tips", "settings"]) => {
                 let s: crate::tips::TipChanges = match req.json().await {
                     Ok(s) => s,

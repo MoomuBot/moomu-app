@@ -638,6 +638,27 @@ struct NewTip {
     media: moomu_core::viewer_media::TipMedia,
 }
 
+/// Owner-only dry run. No payment, storage, overlay event or speech request.
+#[derive(Deserialize)]
+pub(crate) struct SpeechCheck {
+    settings: TipSettings,
+    name: String,
+    message: String,
+}
+
+impl SpeechCheck {
+    pub(crate) fn check(self) -> std::result::Result<Value, String> {
+        let name = rules::clean_name(&self.name)?;
+        let message = rules::clean_message(&self.message)?;
+        let s = self.settings.validate().map_err(|e| e.0)?;
+        let amount = rules::spoken_amount(s.tts_min.max(s.min), &s.currency);
+        let script = s.speech(&name, &amount, &message);
+        Ok(
+            json!({"script":script,"nameHidden":s.unsafe_tip_text(&name),"messageHidden":s.unsafe_tip_text(&message)}),
+        )
+    }
+}
+
 /// Bind publishing and payment automation to the account the owner reviewed.
 #[derive(Deserialize)]
 pub(crate) struct TipChanges {
@@ -1722,8 +1743,14 @@ impl ChannelDo {
         if !self.tip(&t.id)?.is_some_and(|row| row.status == "shown") {
             return Ok(());
         }
-        let login: String = t
-            .name
+        // Keep the private payment row intact. Sanitize the copy that feeds
+        // overlays, activity replays and downstream widgets.
+        let display = if s.unsafe_tip_text(&t.name) {
+            moomu_core::blocklist::SOMEONE
+        } else {
+            t.name.as_str()
+        };
+        let login: String = display
             .chars()
             .filter(|c| c.is_alphanumeric() || *c == '_')
             .collect::<String>()
@@ -1752,11 +1779,11 @@ impl ChannelDo {
                     format!("tip:{}", &who[..12.min(who.len())])
                 },
                 login,
-                display_name: t.name.clone(),
+                display_name: display.into(),
             }),
             amount: Some(t.paid_amount()),
             currency: Some(t.currency.clone()),
-            message: Some(t.message.clone()).filter(|m| !m.is_empty()),
+            message: Some(t.message.clone()).filter(|m| !m.is_empty() && !s.unsafe_tip_text(m)),
             tier: None,
             gifted: false,
             sender: None,

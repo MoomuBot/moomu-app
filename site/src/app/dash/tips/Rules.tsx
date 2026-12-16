@@ -6,7 +6,10 @@ import { ready } from './Stripe';
 import { MessageBox } from '../commands/parts';
 import { ChipList } from '../pages/Moderation';
 import type { TipsCtx } from './Tips';
-import { tipMoney, type TipSettings } from './types';
+import type { TipSettings } from './types';
+import { Button } from '@/components/motion/button/base';
+import { Input } from '@/components/motion/input';
+import { useChannel } from '../channel';
 
 export function Protection({ c }: { c: TipsCtx }) {
   const { s, set, view } = c;
@@ -65,12 +68,6 @@ const cleanWord = (raw: string) => {
 export function Voice({ c }: { c: TipsCtx }) {
   const { view, s, set } = c;
   const [custom, setCustom] = useState(s.ttsTemplate !== full && s.ttsTemplate !== message);
-  const sample = Math.min(s.max, Math.max(s.ttsMin, s.min, s.suggested[1] || s.suggested[0] || 5));
-  const matches = (word: string) => s.ttsWords.some(w => word.toLowerCase().includes(w));
-  let words = 'Thanks for the stream'.split(' ');
-  if (words.some(matches)) words = s.ttsWordMode === 'skip' ? [] : words.filter(w => !matches(w));
-  const line = (s.ttsTemplate.trim() || full).replaceAll('{name}', matches('Sam') ? 'Someone' : 'Sam')
-    .replaceAll('{amount}', tipMoney(sample, s.currency)).replaceAll('{message}', words.join(' ')).replace(/\s+/g, ' ').trim();
   return (
     <div className="tips-settings">
       <Section title="Spoken alerts" lead={view.brianReady ? 'Brian reads the message after your alert sound. Only released tips can play.' : 'Speech plays after your alert sound. Only released tips can play.'}>
@@ -98,14 +95,16 @@ export function Voice({ c }: { c: TipsCtx }) {
             </Setting>
           </>}
         </Settings>
-        {s.tts && <div className="tips-script">
-          <span>Sample script</span>
-          <p>{!s.ttsVolume ? 'Voice volume is off.' : s.ttsMin > s.max ? 'The speech minimum exceeds your maximum tip.'
-            : /[\p{L}\p{N}]/u.test(line) ? line : 'This message would be skipped.'}</p>
-        </div>}
         {s.tts && view.brianReady === false && <Notice>Brian is temporarily unavailable. Tip alerts still appear without speech.</Notice>}
       </Section>
-      {s.tts && <Section title="Word filter" lead="Matches include parts of words. Names with filtered words are read as “Someone”. This filter only applies to speech.">
+      <Section title="Tip protection" lead="Applies to new alerts. Your payment and private tip history stay intact.">
+        <Settings>
+          <ToggleSetting title="Block disguised abuse" desc="Check names and messages for sound-alike slurs, coded threats and harassment. Hide flagged names as Someone and omit flagged messages from the overlay and speech." on={s.ttsGuard ?? true} onChange={ttsGuard => set({ ttsGuard })} />
+        </Settings>
+        <p className="tips-foot">The standard blocklist always applies. Extra checks can flag legitimate names and miss context. Use alert review for manual approval.</p>
+        <SpeechCheck settings={s} />
+      </Section>
+      {s.tts && <Section title="Your filtered words" lead="These rules only affect speech. Partial matches count. Brian replaces filtered names with Someone.">
         <ChipList label="Filtered words" hint={s.ttsWords.length + ' of 200'} items={s.ttsWords} max={200} placeholder="Add a word, then Enter" disabled={false}
           clean={cleanWord} onChange={ttsWords => set({ ttsWords })} />
         <Setting title="When a message matches">
@@ -115,4 +114,43 @@ export function Voice({ c }: { c: TipsCtx }) {
       </Section>}
     </div>
   );
+}
+
+type CheckResult = {script: string | null; nameHidden: boolean; messageHidden: boolean};
+
+function SpeechCheck({settings}: {settings: TipSettings}) {
+  const {api} = useChannel();
+  const [name, setName] = useState('Sam');
+  const [message, setMessage] = useState('Thanks for the stream');
+  const [result, setResult] = useState<{key:string; data?:CheckResult; error?:string}>();
+  const [busy, setBusy] = useState(false);
+  const key = JSON.stringify({name, message, settings});
+  const current = result?.key === key ? result : undefined;
+  const data = current?.data;
+  async function check() {
+    if (busy) return;
+    setBusy(true);
+    setResult(undefined);
+    try {
+      const data = await api.post<CheckResult>('tips/speech-check', {name, message, settings});
+      setResult({key,data});
+    } catch(e) { setResult({key,error:(e as Error).message}); }
+    finally { setBusy(false); }
+  }
+  return <details className="tips-check">
+    <summary>Check a sample privately</summary>
+    <p className="tips-foot">See what Brian would read at the minimum amount. This sample isn’t saved or played on stream.</p>
+    <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <Input label="Tipper name" value={name} onChange={setName} maxLength={25} />
+      <Input label="Tip message" value={message} onChange={setMessage} maxLength={255} />
+    </div>
+    <Button variant="secondary" className="mt-4 min-h-11" disabled={busy || !name.trim()} onClick={check}>{busy ? 'Checking…' : 'Check message'}</Button>
+    <div role="status">
+      {current?.error && <p className="tips-foot">{current.error}</p>}
+      {data && <div className="tips-script">
+        <span>{[data.nameHidden && 'Name hidden', data.messageHidden && 'Message omitted'].filter(Boolean).join(' · ') || (!data.script ? 'Speech skipped' : 'Alert name and message unchanged')}</span>
+        <p>{!settings.tts || !settings.ttsVolume ? 'Speech is off.' : settings.ttsMin > settings.max ? 'The speech minimum exceeds the maximum tip.' : data.script ? 'Brian would read “' + data.script + '”' : 'No speech for this sample.'}</p>
+      </div>}
+    </div>
+  </details>;
 }

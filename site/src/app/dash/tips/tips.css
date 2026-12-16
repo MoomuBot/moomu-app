@@ -125,3 +125,7 @@ dialog.tips-confirm { padding:0; border:0; margin:auto; width:min(440px,94vw); m
   .tips-save { gap:8px; bottom:6px; padding:12px }
   .tips-save .tips-actions { margin-left:0; width:100%; justify-content:space-between }
 }
+
+.tips-check { margin-top:16px; border-top:1px solid var(--border); padding-top:12px }
+.tips-check summary { cursor:pointer; font-size:14px; font-weight:600; padding:8px 0 }
+.tips-check .tips-script { margin-top:16px }

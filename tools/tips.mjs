@@ -298,6 +298,14 @@ try {
   assert.equal(connected.account.chargesEnabled, true);
   assert.equal(connected.testMode, true);
   assert.equal(connected.settings.autoEvidence, false);
+  assert.equal(connected.settings.ttsGuard, true);
+  const check = (name, message, guard) => own(tips + '/speech-check', {
+    name, message, settings: { ...connected.settings, tts: true, ttsGuard: guard, ttsTemplate: '{name} says {message}' }
+  });
+  assert.deepEqual(await check('N.G.A', 'hello chat', true), { nameHidden:true, messageHidden:false, script:'Someone says hello chat' });
+  assert.deepEqual(await check('Sam', 'n g a', true), { nameHidden:false, messageHidden:true, script:'Sam says' });
+  assert.equal((await check('Sam','nga',false)).script, 'Sam says nga');
+  assert.equal((await view()).settings.ttsGuard, true, 'preview never saves settings');
   assert.equal(connected.settings.refundOnWarning, false);
   assert.equal(connected.settings.enabled, false);
   await request(page, checkout, 400);

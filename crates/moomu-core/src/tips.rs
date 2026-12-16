@@ -406,6 +406,8 @@ pub struct TipSettings {
     pub tts: bool,
     /// Tips below this are not read aloud.
     pub tts_min: f64,
+    /// Extra sound-alike and abuse checks for tip alerts.
+    pub tts_guard: bool,
     /// What is read: `{name}`, `{amount}` and `{message}` are filled in.
     pub tts_template: String,
     /// The wait after the alert sound before the message is read.
@@ -494,6 +496,7 @@ impl Default for TipSettings {
             auto_evidence: false,
             tts: true,
             tts_min: 3.0,
+            tts_guard: true,
             tts_template: TTS_TEMPLATE.into(),
             tts_delay_ms: 0,
             tts_volume: 80,
@@ -513,13 +516,18 @@ impl Default for TipSettings {
 }
 
 impl TipSettings {
+    /// Applies to both the public alert and speech. The payment record is unchanged.
+    pub fn unsafe_tip_text(&self, text: &str) -> bool {
+        crate::blocklist::blocked(text) || (self.tts_guard && crate::blocklist::speech_risk(text))
+    }
+
     /// What is read aloud for a tip, or None when there is nothing to read.
     pub fn speech(&self, name: &str, amount: &str, message: &str) -> Option<String> {
         let blocked = |w: &str| {
             let f = fold(w);
             !f.is_empty() && self.tts_words.iter().any(|b| f.contains(b.as_str()))
         };
-        let name = if crate::blocklist::blocked(name) || name.split_whitespace().any(blocked) {
+        let name = if self.unsafe_tip_text(name) || name.split_whitespace().any(blocked) {
             "Someone"
         } else {
             name
@@ -534,7 +542,7 @@ impl TipSettings {
         // The always-on block list drops the whole message, whatever the
         // channel's own word mode: a slur split over words has no one word
         // to remove.
-        if crate::blocklist::blocked(message) {
+        if self.unsafe_tip_text(message) {
             words.clear();
         } else if words.iter().any(|w| blocked(w)) {
             match self.tts_word_mode {
@@ -562,11 +570,32 @@ impl TipSettings {
         } else {
             &self.tts_template
         };
-        let out = template
-            .replace("{name}", name)
-            .replace("{amount}", amount)
-            .replace("{message}", &msg);
+        // Only expand placeholders in the creator's template. A viewer's
+        // name must never be able to insert the message a second time.
+        let mut out = String::new();
+        let mut rest = template;
+        while let Some((head, tail)) = rest.split_once('{') {
+            out.push_str(head);
+            if let Some(t) = tail.strip_prefix("name}") {
+                out.push_str(name);
+                rest = t;
+            } else if let Some(t) = tail.strip_prefix("amount}") {
+                out.push_str(amount);
+                rest = t;
+            } else if let Some(t) = tail.strip_prefix("message}") {
+                out.push_str(&msg);
+                rest = t;
+            } else {
+                out.push('{');
+                rest = tail;
+            }
+        }
+        out.push_str(rest);
         let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Filtering, truncation and substitution can create new phrases.
+        if self.unsafe_tip_text(&out) {
+            return None;
+        }
         out.chars().any(char::is_alphanumeric).then_some(out)
     }
 }
@@ -1429,6 +1458,42 @@ mod tests {
         assert!(verify_stripe(secret, &header, b"{}", 1_700_000_100).is_err());
         assert!(verify_stripe(secret, "t=-9223372036854775808,v1=1", body, 1_700_000_100).is_err());
         assert!(verify_stripe("", &header, body, 1_700_000_100).is_err());
+    }
+
+    #[test]
+    fn tip_protection_checks_the_actual_script() {
+        let mut s: TipSettings = serde_json::from_str("{}").unwrap();
+        assert!(s.tts_guard);
+        assert_eq!(
+            s.speech("N_G_A42", "5 dollars", "good game").as_deref(),
+            Some("Someone tipped 5 dollars. good game")
+        );
+        assert_eq!(
+            s.speech("Sam", "5 dollars", "nice nga!").as_deref(),
+            Some("Sam tipped 5 dollars.")
+        );
+        s.tts_template = "{message}".into();
+        s.tts_words = vec!["omit".into()];
+        assert_eq!(s.speech("Sam", "5 dollars", "n omit ga"), None);
+        assert_eq!(
+            s.speech("Sam", "5 dollars", "n https://example.com ga"),
+            None
+        );
+        s.tts_template = "{name} {message}".into();
+        assert_eq!(s.speech("N", "5 dollars", "ga"), None);
+        s.tts_guard = false;
+        assert_eq!(
+            s.speech("Nga", "5 dollars", "hello").as_deref(),
+            Some("Nga hello")
+        );
+        assert_eq!(
+            s.speech("Sam", "5 dollars", "k y s").as_deref(),
+            Some("Sam")
+        );
+        assert_eq!(
+            s.speech("Sam", "5 dollars", "omit hello").as_deref(),
+            Some("Sam hello")
+        );
     }
 
     #[test]

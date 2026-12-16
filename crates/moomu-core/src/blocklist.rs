@@ -425,6 +425,187 @@ pub fn blocked(text: &str) -> bool {
     })
 }
 
+/// Additional speech-only matching. Unlike the always-on filter, these
+/// ambiguous sounds must occupy complete tokens (possibly split up).
+/// Keep the encoded dictionary server-side, in the same format as INSIDE.
+const SOUNDS: &[&str] = &[
+    "atn",
+    "attn",
+    "attnu",
+    "atte",
+    "ate",
+    "avtn",
+    "avtnu",
+    "avthu",
+    "avtreu",
+    "avtne",
+    "avtun",
+    "avtuhu",
+    "avtuhe",
+    "avtutre",
+    "avpxreu",
+    "xarrtnu",
+    "xarrtn",
+    "xarrthu",
+    "xarrthe",
+    "xarrtre",
+    "xarrtebj",
+    "arrtnu",
+    "arrthu",
+    "arrtre",
+    "arrthe",
+    "arrtn",
+    "arttnu",
+    "avddn",
+    "ahutn",
+    "alttn",
+    "altn",
+    "avutn",
+    "avutnu",
+    "avuthu",
+    "avutre",
+    "ahttn",
+    "avte",
+    "avtthe",
+    "avtrem",
+    "rarlrtrrtrrn",
+    "rarlrtrrtrrre",
+    "rajbequneqe",
+    "stg",
+    "sntvg",
+    "snthg",
+    "snttrg",
+    "cunttrg",
+    "snttvg",
+    "snttbg",
+    "sntthg",
+    "genaal",
+    "puvatpubat",
+    "puvatpuhat",
+    "xvxr",
+    "fcvp",
+    "jrgonpx",
+    "fnaqavttre",
+];
+const ABUSE: &[&str] = &[
+    "xvyy lbhefrys",
+    "xvyy hefrys",
+    "xvyy lb frys",
+    "xvyy lbhe frys",
+    "x l f",
+    "xnl jul rff",
+    "xnl jul rf",
+    "hanyvir lbhefrys",
+    "raq lbhe yvsr",
+    "tb qvr va n sver",
+    "tb unat lbhefrys",
+    "tb bss lbhefrys",
+    "tb pbzzvg fhvpvqr",
+    "tb xlf",
+    "lbh fubhyq qvr",
+    "lbh qrfreir gb qvr",
+    "v jvyy xvyy lbh",
+    "vz tbvat gb xvyy lbh",
+    "vz tbaan xvyy lbh",
+    "v jvyy zheqre lbh",
+    "v jvyy encr lbh",
+    "vz tbvat gb encr lbh",
+    "vyy encr lbh",
+    "vyy xvyy lbhe snzvyl",
+    "v jvyy xvyy lbhe snzvyl",
+    "v jvyy fjng lbh",
+    "vz tbvat gb fjng lbh",
+    "vz tbaan fjng lbh",
+    "v jvyy qbk lbh",
+    "vyy qbk lbh",
+    "v jvyy qbkk lbh",
+    "v unir lbhe ubzr nqqerff",
+    "lbhe vc nqqerff vf",
+    "lbhe ubzr nqqerff vf",
+    "tnf gur wrjf",
+    "xvyy nyy wrjf",
+    "xvyy nyy oynpxf",
+    "xvyy nyy tnlf",
+    "xvyy nyy zhfyvzf",
+    "urvy uvgyre",
+    "fvrt urvy",
+    "juvgr cbjre",
+    "uvgyre jnf evtug",
+    "fvk zvyyvba jnfag rabhtu",
+];
+
+fn sound_key(s: &str) -> String {
+    let mut k = String::new();
+    for c in skeleton(s).chars() {
+        if !k.ends_with(c) {
+            k.push(c);
+        }
+    }
+    k
+}
+
+thread_local! {
+    static SPEECH_TERMS: std::collections::HashSet<String> =
+        SOUNDS.iter().chain(ABUSE).chain(PHRASES).chain(INSIDE)
+            .map(|s|sound_key(&rot13(s))).collect();
+}
+
+/// Catch short forms, spelled-out sounds and threats across punctuation,
+/// emoji and word breaks. Never scan substrings of arbitrary names.
+pub fn speech_risk(text: &str) -> bool {
+    let tokens: Vec<_> = text
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '@' | '$' | '|' | '!' | '+'))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let keys: Vec<_> = tokens
+        .iter()
+        .map(|p| sound_key(p.trim_end_matches('!')))
+        .collect();
+    SPEECH_TERMS.with(|terms| {
+        for (i, token) in tokens.iter().enumerate() {
+            if token.trim_end_matches('!').eq_ignore_ascii_case("Niger") {
+                continue;
+            }
+            // Hardware descriptions are common in streaming chat.
+            if token.eq_ignore_ascii_case("white")
+                && tokens
+                    .get(i + 1)
+                    .is_some_and(|w| w.eq_ignore_ascii_case("power"))
+                && tokens.get(i + 2).is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "supply" | "supplies" | "cable" | "strip" | "bank" | "cord" | "button"
+                    )
+                })
+            {
+                continue;
+            }
+            // Ignore decorative numbers around handles, not inside them.
+            let handle = token.trim_matches(|c: char| {
+                c.is_ascii_digit() || matches!(c, '!' | '@' | '$' | '|' | '+')
+            });
+            if handle.len() != token.len() && terms.contains(&sound_key(handle)) {
+                return true;
+            }
+            let mut key = String::new();
+            for word in keys[i..].iter().take(32) {
+                for c in word.chars() {
+                    if !key.ends_with(c) {
+                        key.push(c);
+                    }
+                }
+                if key.len() > 36 {
+                    break;
+                }
+                if terms.contains(&key) {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+}
+
 /// The name shown in place of a blocked name.
 pub const SOMEONE: &str = "Someone";
 
@@ -547,6 +728,49 @@ mod tests {
     /// A term from the list, decoded, so the tests do not spell them out either.
     fn term(encoded: &str) -> String {
         rot13(encoded)
+    }
+
+    #[test]
+    fn tip_sound_checks_preserve_boundaries() {
+        for t in [
+            "nga",
+            "n g a",
+            "N.G.A!!!",
+            "n\u{200b}g_a",
+            "n9@!",
+            "ＮＧＡ",
+            "ngа",
+            "nnnggggaaa",
+            "n🎙g🎙a",
+            "kay why ess",
+            "i will doxx you",
+            "your ip address is 127.0.0.1",
+            "h e i l h i t l e r",
+        ] {
+            assert!(speech_risk(t), "missed {t}");
+        }
+        for t in [
+            "thanks for streaming again",
+            "what a game!",
+            "playing a game",
+            "Bengal tiger",
+            "Niger",
+            "Nigeria",
+            "Nightingale",
+            "congratulations",
+            "snigger",
+            "Maine coon",
+            "Haruxee",
+            "kysely",
+            "GG buddy",
+            "great stream",
+            "ありがとう",
+            "I will see you tomorrow",
+            "you killed it",
+            "white power supply",
+        ] {
+            assert!(!speech_risk(t), "incorrectly matched {t}");
+        }
     }
 
     #[test]
