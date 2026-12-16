@@ -13,7 +13,7 @@ import type { Profile } from './Channel';
 import { Missing, Waiting, num } from './shared';
 import { Crash, type Mode } from './arcade/Flight';
 import { Mines, Plinko, SlideGame } from './arcade/Boards';
-import { type Game, type Move, type View, labels, short, multiplier, resultLine } from './arcade/types';
+import { type Game, type Move, type View, LAUNCH_GAP, labels, short, multiplier, resultLine } from './arcade/types';
 import { useTable, type Table } from './arcade/useTable';
 import './arcade/arcade.css';
 
@@ -68,8 +68,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
   const min = view[game]?.minBet ?? 1;
   const plinko = game === 'plinko';
   const balance = plinko ? table.plinko.available : me?.balance ?? 0;
-  const waiting = plinko ? !!table.plinko.pending : locked;
-  const blockPlay = plinko ? table.plinko.full : locked;
+  const waiting = !!table.plinko.pending;
   const limit = plinko ? Math.max(1, Math.min(10, view.plinko.maxBalls ?? 1, Math.floor(ceiling / min))) : 1;
   const countBalls = plinko ? balls : 1;
   const drops = plinko ? queued || runs : 1;
@@ -110,7 +109,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
   // A stopped series is never resumed by a focus change, refresh or retry.
   const cancel = !plinko || !me || !view.plinko.on || !!error || !!invalid || uncertain;
   const nextDrop = useEffectEvent(() => {
-    if (!queued || cancel || waiting || wait || document.hidden) return;
+    if (!queued || cancel || waiting || document.hidden) return;
     setQueued(queued-1);
     if (queued===1) setRuns(1);
     void table.play(move);
@@ -121,13 +120,13 @@ function Room({p, initial, preferred, signedIn, refresh}: {
     const hide = () => { if (document.hidden) stopAuto(); };
     document.addEventListener('visibilitychange',hide);
     window.addEventListener('pagehide',stopAuto);
-    const timer = !waiting && !wait ? window.setTimeout(nextDrop,550) : undefined;
+    const timer = !waiting ? window.setTimeout(nextDrop,LAUNCH_GAP*1000) : undefined;
     return () => {
       document.removeEventListener('visibilitychange',hide);
       window.removeEventListener('pagehide',stopAuto);
       clearTimeout(timer);
     };
-  },[queued,cancel,waiting,wait]);
+  },[queued,cancel,waiting]);
   if (!available.length) return <Missing title="Games are off" lead={'No games are available here right now.'}/>;
 
   return <section className="arcade" aria-label={'Play for ' + name}>
@@ -227,9 +226,9 @@ function Room({p, initial, preferred, signedIn, refresh}: {
           </div>
           <div className="play-area">
             {queued>0 && !cancel ? <Button type="button" className="game-primary" onClick={stopAuto}>
-              Stop autoplay · {queued} left{wait>0 && !waiting ? ' ('+wait+'s)' : ''}
+              Stop autoplay · {queued} left
             </Button> : uncertain ? <Button className="game-primary" onClick={()=>refresh(game)}>Refresh balance</Button> :
-              <Button className="game-primary" type="button" disabled={blockPlay || !!invalid || !!wait || noGems || !!(flying && me.crash!.elapsed<0)}
+              <Button className="game-primary" type="button" disabled={(!plinko && locked) || !!invalid || !!wait || noGems || !!(flying && me.crash!.elapsed<0)}
                 onClick={submit}>
                 {busy ? 'Checking…' : rolling ? 'Sliding…' :
                   playing ? noGems ? 'Pick a tile' : flying && me.crash!.elapsed<0 ? 'Starting…' :

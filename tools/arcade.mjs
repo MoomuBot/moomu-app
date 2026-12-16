@@ -147,9 +147,7 @@ try {
   assert.equal((await view()).on, false);
   await save({ arcade: undefined });
   assert.equal((await view()).plinko.on, true);
-  await save({ plinkoCooldown: undefined, pageCooldown: 30 });
-  assert.equal((await view()).plinko.cooldown, 30);
-  await save({ plinkoCooldown: 0, pageCooldown: 30 });
+  await save({ pageCooldown: 30 });
   assert.equal((await view()).plinko.cooldown, 0);
   await save({});
   await internal(channel, 'twitch-link', { platform: 'twitch', id: '911', login: 'creator', name: 'Creator' });
@@ -302,11 +300,19 @@ try {
     assert.equal(ball.back, Math.floor(bet * ball.multiplier / 100));
     assert.equal(ball.balls, undefined);
   };
-  // Send 32 drops at the same instant through linked identities. Every
+  // Send 64 drops at the same instant through linked identities. Every
   // accepted stake settles once, regardless of the order responses arrive.
+  const legacyWaits = { pageCooldown: 3600, plinkoCooldown: 3600 };
+  await save(legacyWaits);
+  const rapid = await view();
+  assert.equal(rapid.cooldown, 3600);
+  assert.equal(rapid.plinko.cooldown, 0);
+  assert.equal(rapid.me.wait.plinko, 0);
+  assert.ok(rapid.me.wait.slide > 0);
+  assert.equal('plinkoCooldown' in (await api(loyalty, owner)).settings.games, false);
   const plinkoLedger = async () => (await api(loyalty + '/viewers/717/ledger', owner)).entries;
   const previousId = (await plinkoLedger())[0].id;
-  const burst = Array.from({ length: 32 }, (_, i) => ({
+  const burst = Array.from({ length: 64 }, (_, i) => ({
     platform: platforms[i % 3], rows: [8, 12, 16][i % 3], bet: 20, balls: i % 2 + 1,
   }));
   const receipts = await Promise.all(burst.map(drop => play('plinko', drop)));
@@ -326,19 +332,10 @@ try {
   assert.ok(entries.every(e => e.reason === 'Plinko'));
   assert.deepEqual(entries.map(e => e.delta).sort(), netChanges.filter(Boolean).sort());
   assert.equal(await balance(), expected);
-  await play('plinko', burst[0], 429);
-  await advance(59);
-  await play('plinko', burst[1], 429);
-  await advance(1);
-  const refill = await play('plinko', burst[0]);
-  expected += refill.result.back - refill.result.bet;
-  assert.equal(await balance(), expected);
-  console.log('Rapid Plinko accepted 32 concurrent drops, reconciled all stakes and shared one burst limit.');
+  console.log('Plinko accepted 64 concurrent drops and reconciled all stakes without a cooldown.');
 
-  // A creator can still set a separate cooldown shared by all identities.
-  await save({ plinkoCooldown: 1 });
+  // Follow with ordinary taps without advancing the clock.
   for (const [platform, rows] of [['kick', 8], ['twitch', 12], ['youtube', 16]]) {
-    await advance(2100);
     const table = anon.plinko.payouts[rows];
     assert.equal(table.length, rows + 1);
     assert.deepEqual(table, [...table].reverse());
@@ -348,14 +345,12 @@ try {
     expected += result.back - 41;
     assert.deepEqual(after.me.platforms, platforms);
     assert.equal(after.me.balance, expected);
-    assert.equal(after.plinko.cooldown, 1);
-    assert.equal(after.me.wait.plinko, 1000);
-    await play('plinko', { ...payload, platform: platform === 'kick' ? 'twitch' : 'kick' }, 429);
+    assert.equal(after.plinko.cooldown, 0);
+    assert.equal(after.me.wait.plinko, 0);
   }
   assert.equal(await balance(), expected);
 
-  // A malformed volley never spends a stake or consumes a cooldown.
-  await advance(2100);
+  // A malformed volley never spends a stake.
   const volley = { action: 'volley', rows: 16, balls: 10, bet: 50 };
   for (const balls of [0, 1, 11, -1, 2.5, '3', undefined]) {
     await play('plinko', { ...volley, balls }, 400);
@@ -367,16 +362,11 @@ try {
   await save({ arcade: { ...arcade, maxBet: 0 } });
   await Promise.all(platforms.map(platform =>
     play('plinko', { ...volley, platform, bet: Math.floor(expected / 10) + 1 }, 400)));
-  await save({ plinkoCooldown: 1 });
+  await save(legacyWaits);
   assert.equal(await balance(), expected);
   for (const payload of [volley, { rows: 12, balls: 3, bet: 47 }, { action: 'drop', rows: 8, balls: 2, bet: 27 }]) {
-    await advance(2100);
     const prior = await plinkoLedger();
-    const replies = await Promise.all(['youtube', 'twitch'].map(platform =>
-      play('plinko', { ...payload, platform, back: 999999, path: [1] }, [200, 429])));
-    const settled = replies.filter(r => r.result);
-    assert.equal(settled.length, 1);
-    const { result, view: after } = settled[0];
+    const { result, view: after } = await play('plinko', { ...payload, back: 999999, path: [1] });
     assert.equal(result.game, 'plinko');
     assert.equal(result.rows, payload.rows);
     assert.equal(result.bet, payload.bet * payload.balls);
@@ -386,13 +376,13 @@ try {
     const net = result.back - result.bet;
     expected += net;
     assert.equal(after.me.balance, expected);
-    assert.ok(after.me.wait.plinko > 0);
+    assert.equal(after.me.wait.plinko, 0);
     const entries = (await plinkoLedger()).filter(e => e.id > prior[0].id);
     assert.deepEqual(entries.map(e => [e.reason, e.delta]), net ? [['Plinko', net]] : []);
-    await play('plinko', { platform: 'kick', bet: 20, rows: 8 }, 429);
     assert.equal(await balance(), expected);
   }
-  console.log('Plinko volleys settle once with independent paths, combined limits and one cooldown.');
+  await save({});
+  console.log('Plinko volleys settle once with independent paths and combined stake limits.');
 
   // Never predict the mine location. A first-pick loss must also settle once.
   const start = { platform: 'kick', action: 'start', bet: 100, mines: 1 };

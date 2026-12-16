@@ -51,8 +51,10 @@ try {
   console.log('Default sound, persistent mute, fixed stage and four games across six screen sizes passed');
 
   const state=answer('/v1/public/maplestream/games');
-  state.plinko.cooldown=0;
-  state.me.balance=120;
+  // Even a stale wait in an older channel snapshot cannot lock Plinko.
+  state.plinko.cooldown=3600;
+  state.me.wait.plinko=3600000;
+  state.me.balance=400;
   let block, fail=false;
   const moves=[];
   await page.route('**/v1/public/maplestream/games',route=>route.fulfill({json:state}));
@@ -88,14 +90,14 @@ try {
   assert.ok(await drop.isEnabled());
   await page.waitForTimeout(250);
   assert.deepEqual(moves,[1],'Only one request before the first reply');
-  await tap(8);
-  assert.equal(await balls.count(),12,'Reserve all 12 stakes and reject the extra taps');
+  await tap(38);
+  assert.equal(await balls.count(),40,'Reserve all 40 stakes and reject only the unaffordable taps');
   assert.ok(await drop.isDisabled());
   release();
   await balls.first().waitFor({state:'detached'});
-  assert.deepEqual(moves,[1,10,1]);
-  assert.equal(state.me.balance,60);
-  assert.equal(await page.locator('.pocket[data-landed=true]').getAttribute('data-hits'),'12');
+  assert.deepEqual(moves,[1,10,10,10,9]);
+  assert.equal(state.me.balance,200);
+  assert.equal(await page.locator('.drop-stage circle[fill="url(#ball-sheen)"]').count(),0);
   assert.ok(await drop.isEnabled());
   await page.locator('#ball-count').selectOption('2');
   await drop.click();
@@ -105,9 +107,14 @@ try {
   assert.equal(await balls.count(),4);
   const time=()=>balls.first().evaluate(node=>node.getAnimations()[0].currentTime);
   assert.ok(await time()>250,'Later taps must not restart balls already in motion');
+  await balls.first().evaluate(node=>node.getAnimations()[0].finish());
+  await page.waitForFunction(()=>document.querySelectorAll('.drop-stage [data-ball]').length===3);
+  assert.equal(await page.locator('.drop-stage circle[fill="url(#ball-sheen)"]').count(),3,'No marker stays behind on landing');
+  assert.ok(await drop.isEnabled());
   await balls.first().waitFor({state:'detached'});
-  assert.equal(await page.locator('.pocket[data-landed=true]').getAttribute('data-hits'),'4');
-  assert.equal(state.me.balance,40);
+  assert.equal(await page.locator('.pocket circle').count(),0);
+  assert.equal(state.me.balance,180);
+  state.me.balance=40;
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:390,height:850});
   await ready();

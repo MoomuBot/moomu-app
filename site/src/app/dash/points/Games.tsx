@@ -67,9 +67,7 @@ export function Games({ l }: { l: Loyalty }) {
   const ro = !can.edit;
   const arcade = g.arcade;
   const [open, setOpen] = useState<Open>(null);
-  // Freeze the legacy limit before a creator edits the other games.
-  const plinkoWait = g.plinkoCooldown ?? (g.pageCooldown > 2 ? g.pageCooldown : 0);
-  const setGames = (patch: Partial<GameSettings>) => set({ ...s, games: { ...g, plinkoCooldown: plinkoWait, ...patch } });
+  const setGames = (patch: Partial<GameSettings>) => set({ ...s, games: { ...g, ...patch } });
 
   const updateArcade = (patch: Partial<GameSettings['arcade']>) => setGames({arcade:{...arcade,...patch}});
   const row = (key: string, title: string, alias: string | undefined, text: string, meta: string, on: boolean, toggle: (v: boolean) => void, which: Open) => (
@@ -111,12 +109,9 @@ export function Games({ l }: { l: Loyalty }) {
             <Setting title="Largest bet" desc="Use 0 to allow bets up to the viewer’s balance, capped at 10 million.">
               <NumberBox label="Largest page bet" value={arcade.maxBet} min={0} max={MAX_BET} disabled={ro} onCommit={n=>updateArcade({maxBet:n?Math.max(n,arcade.minBet):0})}/>
             </Setting>
-            <Setting title="Seconds between plays" desc="Applies separately to Crash, Mines and Slide for each viewer.">
+            <Setting title="Seconds between plays" desc="Applies separately to Crash, Mines and Slide for each viewer. Plinko has no wait.">
               <NumberBox label="Seconds between plays" value={g.pageCooldown} min={1} max={3600} disabled={ro} onCommit={pageCooldown=>setGames({pageCooldown})}/>
             </Setting>
-            {arcade.plinko && <Setting title="Seconds between Plinko drops" desc="Set to 0 to let viewers drop again immediately.">
-              <NumberBox label="Seconds between Plinko drops" value={plinkoWait} min={0} max={3600} disabled={ro} onCommit={plinkoCooldown=>setGames({plinkoCooldown})}/>
-            </Setting>}
           </>}
         </Settings>
       </Section>

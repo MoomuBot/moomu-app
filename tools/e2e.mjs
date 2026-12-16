@@ -1887,7 +1887,7 @@ if (!fake || !usesFake) {
     const points = (await getJson(`${base}/loyalty`)).settings;
     const bot = (await getJson(`${base}/bot`)).settings;
     const arcade = { crash: true, mines: true, plinko: true, slide: true, minBet: 10, maxBet: 0 };
-    const games = { ...points.games, page: true, pageCooldown: 1, plinkoCooldown: 1, arcade };
+    const games = { ...points.games, page: true, pageCooldown: 3600, plinkoCooldown: 3600, arcade };
     await admin(`${base}/loyalty`, { ...points, enabled: true, name: 'leaves', games });
     await admin(`${base}/bot`, { ...bot, enabled: true });
     try {
@@ -1928,19 +1928,27 @@ if (!fake || !usesFake) {
       assert.match((await big.json()).error, /You only have/);
 
       // The board, its public payout table and the account must agree.
-      const response = await play('plinko', drop);
-      assert.equal(response.status, 200);
-      const { result, view } = await response.json();
-      assert.equal(result.path.length, drop.rows);
-      assert.ok(result.path.every(step => step === 0 || step === 1));
-      assert.equal(result.slot, result.path.reduce((a, b) => a + b, 0));
-      assert.equal(result.multiplier, anon.plinko.payouts[drop.rows][result.slot]);
-      assert.equal(result.back, Math.floor(drop.bet * result.multiplier / 100));
-      const balance = me.balance - drop.bet + result.back;
-      assert.equal(view.me.balance, balance);
-      const again = await play('plinko', drop);
-      assert.equal(again.status, 429, 'the creator’s Plinko cooldown is enforced');
-      assert.equal((await again.json()).view.me.balance, balance);
+      assert.equal(anon.cooldown, 3600);
+      assert.equal(anon.plinko.cooldown, 0);
+      const changes = [];
+      let balance = me.balance;
+      for (let i = 0; i < 3; i++) {
+        const response = await play('plinko', drop);
+        assert.equal(response.status, 200);
+        const { result, view } = await response.json();
+        assert.equal(result.path.length, drop.rows);
+        assert.ok(result.path.every(step => step === 0 || step === 1));
+        assert.equal(result.slot, result.path.reduce((a, b) => a + b, 0));
+        assert.equal(result.multiplier, anon.plinko.payouts[drop.rows][result.slot]);
+        assert.equal(result.back, Math.floor(drop.bet * result.multiplier / 100));
+        balance += result.back - drop.bet;
+        if (result.back !== drop.bet) changes.push(result.back - drop.bet);
+        assert.equal(view.me.balance, balance);
+        assert.equal(view.me.wait.plinko, 0);
+      }
+      const { entries } = await getJson(`${base}/loyalty/viewers/${gamer.id}/ledger`);
+      assert.deepEqual(entries.filter(e => e.reason === 'Plinko').map(e => e.delta), changes.reverse());
+      assert.equal(entries.reduce((sum, e) => sum + e.delta, 0), balance);
 
       // Concurrent all-in requests in a different game must settle just once.
       const slide = { platform: 'twitch', bet: balance, target: 200 };

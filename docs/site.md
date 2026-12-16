@@ -234,7 +234,7 @@ Under **Loyalty points → Games**, creators can enable the channel Games page, 
 - **Mines** has a five-by-five board with one to ten mines. Viewers can resume an open board. Turning it off settles the last safe amount or returns an untouched stake.
 - **Plinko** drops one to ten balls through eight, twelve or sixteen rows. Taps can overlap. The page reserves each stake immediately and combines queued taps into volleys within the channel’s bet and ball limits. The Worker draws a separate path and payout for each ball. Autoplay repeats 3, 5 or 10 drops and stops on cancellation, navigation, hiding the tab or any error. Only submitted drops spend points. An interrupted request is never replayed automatically.
 
-  **Seconds between Plinko drops** defaults to zero. Older channels with a custom page wait above two seconds keep that wait until they change it. Crash, Mines and Slide use the separate **Seconds between plays** setting.
+  Plinko has no cooldown. Each ball disappears and credits its return when it lands, even while the rest of a volley is still falling. **Seconds between plays** applies to Crash, Mines and Slide.
 - **Slide** pays at the selected target when the center card reaches or exceeds it.
 
 Slots and Blackjack have been retired from the page and chat. Each channel returns any outstanding Blackjack stakes once on startup, without counting them as new earnings.

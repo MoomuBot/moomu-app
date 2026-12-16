@@ -42,7 +42,7 @@ export function useTable(initial: View, preferred?: Game) {
   const reduce = !!useReducedMotion();
   const me = view.me;
   const playing = active(view, game);
-  const wait = playing ? (game === 'crash' ? 0 : me?.wait.action) : me?.wait[game];
+  const wait = game==='plinko' ? 0 : playing ? (game === 'crash' ? 0 : me?.wait.action) : me?.wait[game];
   const deadline = snapshot + (wait || 0);
   const delay = Math.max(0, deadline - now);
   const name = view.pointsName || 'points';

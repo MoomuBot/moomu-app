@@ -30,10 +30,6 @@ mod rounds;
 /// The platforms a viewer can hold points under.
 const SEAT_PLATFORMS: [&str; 3] = ["twitch", "kick", "youtube"];
 const MAX_BALLS: u8 = 10;
-// Rapid Plinko permits 32 immediate drops per wallet, then refills one
-// drop every 60 ms. Each drop can be a full volley.
-const PLINKO_BURST: i64 = 32;
-const PLINKO_REFILL_MS: i64 = 60;
 
 /// One of the signed in person's platform accounts, as the points table
 /// names viewers.
@@ -253,15 +249,6 @@ fn limits(g: &GameSettings, game: &str) -> (bool, u32, u32) {
     (g.page && on, a.min_bet, a.max_bet)
 }
 
-fn page_gap_ms(g: &GameSettings, game: &str) -> i64 {
-    let seconds = if game == "plinko" {
-        g.plinko_cooldown()
-    } else {
-        g.page_cooldown
-    };
-    i64::from(seconds) * 1000
-}
-
 fn tagged(game: &str, view: impl Serialize) -> serde_json::Value {
     let mut value = json!(view);
     value["game"] = json!(game);
@@ -271,9 +258,6 @@ fn tagged(game: &str, view: impl Serialize) -> serde_json::Value {
 impl ChannelDo {
     /// Milliseconds before `key` may be used again.
     fn page_wait(&self, key: &str, wait_ms: i64, now: i64) -> Result<i64> {
-        if wait_ms == 0 {
-            return Ok(0);
-        }
         Ok(self
             .last_used(key)?
             .map_or(0, |at| (at + wait_ms - now).max(0)))
@@ -335,7 +319,7 @@ impl ChannelDo {
         };
         let mut drop = game("plinko");
         drop["maxBalls"] = json!(MAX_BALLS);
-        drop["cooldown"] = json!(g.plinko_cooldown());
+        drop["cooldown"] = json!(0);
         drop["payouts"] =
             json!({"8":plinko_payouts(8),"12":plinko_payouts(12),"16":plinko_payouts(16)});
         let me = match seat {
@@ -346,15 +330,20 @@ impl ChannelDo {
                     .map(|id| Platform::of_user_id(id).as_str())
                     .collect();
                 let wallet = self.wallet_key(&st.id)?;
-                let wait =
-                    |k: &str| self.page_wait(&format!("pg:{k}:{wallet}"), page_gap_ms(g, k), now);
+                let wait = |k: &str| {
+                    self.page_wait(
+                        &format!("pg:{k}:{wallet}"),
+                        i64::from(g.page_cooldown) * 1000,
+                        now,
+                    )
+                };
                 json!({
                     "platforms": platforms,
                     "balance": v.as_ref().map_or(0, |v| v.balance),
                     "mines":self.mine_board(&st.id)?.map(|board|tagged("mines",board.active())),
                     "crash":self.flight(&st.id,now)?.filter(|f|f.outcome.is_none()).map(|f|tagged("crash",f)),
                     "wait": {
-                        "plinko": wait("plinko")?,
+                        "plinko": 0,
                         "crash": wait("crash")?,
                         "slide": wait("slide")?,
                         "mines": wait("mines")?,
@@ -448,23 +437,17 @@ impl ChannelDo {
                 _ => {}
             }
         }
-        // A poll or time-sensitive collection may not be delayed by a move
-        // in a different game. A round can still settle just once.
-        let mut limit = if !starts && game == "crash" {
+        // Plinko drops settle independently. Crash polls and collection
+        // must also stay available while a round is in progress.
+        let mut limit = if game == "plinko" || (!starts && game == "crash") {
             None
-        } else if game == "plinko" && g.plinko_cooldown() == 0 {
-            // Store the time at which the burst allowance will be full again.
-            // Separate from the creator's cooldown so switching modes is safe.
-            let key = format!("pg:rapid:{}", self.wallet_key(&st.id)?);
-            let refill = self.last_used(&key)?.unwrap_or(now).max(now) + PLINKO_REFILL_MS;
-            if refill > now + PLINKO_BURST * PLINKO_REFILL_MS {
-                return error(429, "Too many drops at once. Try again in a moment.");
-            }
-            Some((key, refill))
         } else {
             let wallet = self.wallet_key(&st.id)?;
             let (key, ms) = if starts {
-                (format!("pg:{game}:{wallet}"), page_gap_ms(g, game))
+                (
+                    format!("pg:{game}:{wallet}"),
+                    i64::from(g.page_cooldown) * 1000,
+                )
             } else {
                 (format!("pg:act:{wallet}"), PAGE_MIN_ACTION_MS)
             };
@@ -479,7 +462,7 @@ impl ChannelDo {
                     ),
                 );
             }
-            Some((key, now))
+            Some(key)
         };
         let bet = body.bet.unwrap_or(0);
         if starts {
@@ -606,8 +589,8 @@ impl ChannelDo {
             }
             _ => return error(400, "Unknown game."),
         };
-        if let Some((key, at)) = limit {
-            self.mark_used(&key, at)?;
+        if let Some(key) = limit {
+            self.mark_used(&key, now)?;
         }
         let seat = (st.clone(), self.viewer(&st.id)?);
         Response::from_json(&json!({ "result": result, "view": self.page_view(Some(&seat),now)? }))

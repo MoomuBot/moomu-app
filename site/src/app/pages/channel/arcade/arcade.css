@@ -106,7 +106,6 @@
 .mine-status { gap:12px; justify-content:center; margin-top:20px; color:#dcdddf; font-size:13px }
 .mine-status span { font-weight:600; color:var(--hue) }
 .drop-stage { width:96%; height:calc(100% - 74px); max-height:410px; margin-block:42px 20px; overflow:visible }
-.pocket[data-landed=true] rect { stroke:#fff; stroke-width:2; filter:drop-shadow(0 3px 9px #ffffff99) }
 .slide-stage { position:relative; width:100%; height:230px; display:grid; align-content:center }
 .slide-track { width:100%; height:210px; position:relative; perspective:730px; mask-image:linear-gradient(to right,transparent,#000 12%,#000 88%,transparent) }
 .slide-tile { position:absolute; top:50%; left:50%; display:grid; place-items:center; width:88px; height:132px; border-radius:13px; letter-spacing:-.04em; font-size:19px; font-weight:610; color:white; background:linear-gradient(160deg,#505258,#252629); box-shadow:inset 0 1px 1px #ffffff5c,0 15px 23px -9px #060607b8; backface-visibility:hidden }

@@ -4,18 +4,16 @@ import type { Drop, Move, Reply, View } from './types';
 
 export interface Launch {
   id: number;
-  burst: number;
   started: number;
-  count: number;
-  stake: number;
+  flying: number[];
+  held: number;
   result?: Drop;
 }
 
 // A tap enters the board immediately. Keep one wallet request in flight and
 // pack matching taps behind it into the existing server-validated volley.
 // The server still draws every path and settles the exact total once.
-const maxPending = 24;
-const reserved = (drops: Launch[]) => drops.reduce((n,d) => n + (d.result?.back ?? d.stake), 0);
+const reserved = (drops: Launch[]) => drops.reduce((n,d) => n + d.held, 0);
 
 export function useDrops(key:string|undefined, view: View, take: (v:View)=>void, landed: (r:Drop)=>void, fail: (e:unknown)=>void) {
   const [drops,render] = useState<Launch[]>([]);
@@ -29,7 +27,6 @@ export function useDrops(key:string|undefined, view: View, take: (v:View)=>void,
   }, []);
   const pending = drops.filter(d=>!d.result).length;
   const available = Math.max(0,(view.me?.balance ?? 0) - reserved(drops));
-  const full = pending >= maxPending || (!!view.plinko.cooldown && !!pending);
 
   useEffect(() => {
     function cancel() {
@@ -57,7 +54,7 @@ export function useDrops(key:string|undefined, view: View, take: (v:View)=>void,
         if (!queue.length) return;
         const max = Math.min(v.plinko.maxBet || 10_000_000,10_000_000);
         const count = Math.min(queue.length, Math.floor((v.plinko.maxBalls ?? 1)/size), Math.floor(max/(bet*size)));
-        if (!key || !count || !v.plinko.on || !v.me || (sending.current && v.me.wait.plinko) || document.hidden ||
+        if (!key || !count || !v.plinko.on || !v.me || document.hidden ||
             v.me.balance < reserved(active.current)) {
           throw new Problem('Remaining drops canceled. Check your balance and the channel limits.',409,{view:v});
         }
@@ -75,9 +72,9 @@ export function useDrops(key:string|undefined, view: View, take: (v:View)=>void,
           const group = paths.slice(i,i+size);
           i+=size;
           const receipt:Drop = size===1 ? group[0] : {
-            game:'plinko',rows:result.rows,balls:group,bet:d.stake,back:group.reduce((n,b)=>n+b.back,0),
+            game:'plinko',rows:result.rows,balls:group,bet:d.held,back:group.reduce((n,b)=>n+b.back,0),
           };
-          return {...d,result:receipt};
+          return {...d,result:receipt,held:receipt.back};
         }));
         v = next;
         wallet.current = next.me.balance;
@@ -96,20 +93,27 @@ export function useDrops(key:string|undefined, view: View, take: (v:View)=>void,
     const count = move.balls ?? 1;
     const stake = move.bet!*count;
     if (!active.current.length) wallet.current = view.me?.balance ?? 0;
-    if (document.hidden || full || active.current.filter(d=>!d.result).length>=maxPending ||
-        (sending.current && view.plinko.cooldown) || !Number.isSafeInteger(stake) ||
-        stake<=0 || stake> wallet.current-reserved(active.current)) return;
+    if (document.hidden || !Number.isSafeInteger(stake) || stake<=0 || stake>wallet.current-reserved(active.current)) return;
     const id = ++serial.current;
-    sync([...active.current,{id,burst:active.current[0]?.burst ?? id,started:performance.now(),count,stake}]);
+    const flying = Array.from({length:count},(_,i)=>i);
+    sync([...active.current,{id,started:performance.now(),flying,held:stake}]);
     if (!sending.current) void drain(move,view);
   }
 
-  const land = useCallback((id:number)=>{
+  // Release a ball's confirmed payout on contact, even mid-volley. History
+  // still records one result per tap once the last ball from that tap lands.
+  const land = useCallback((id:number,index:number)=>{
     const drop = active.current.find(d=>d.id===id);
-    if (!drop?.result) return;
+    if (!drop?.result || !drop.flying.includes(index)) return;
+    if (drop.flying.length>1) {
+      const flying=drop.flying.filter(i=>i!==index);
+      const held=drop.held-drop.result.balls![index].back;
+      sync(active.current.map(d=>d===drop ? {...drop,flying,held} : d));
+      return;
+    }
     sync(active.current.filter(d=>d!==drop));
     landed(drop.result);
   },[sync,landed]);
 
-  return { drops, launch, land, pending, available, full };
+  return { drops, launch, land, pending, available };
 }
