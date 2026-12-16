@@ -38,6 +38,10 @@ async function once() {
       problems.push(name + ' does not match this release');
     }
   }));
+  const unlink = await get('/auth/viewer/kick/unlink', {
+    method: 'POST', headers: { Origin: site, 'Content-Type': 'application/json' }, body: '{}',
+  });
+  if (unlink.status !== 401) problems.push(`viewer unlink needs a browser session, got ${unlink.status}`);
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');

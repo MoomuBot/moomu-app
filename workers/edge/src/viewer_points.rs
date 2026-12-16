@@ -179,12 +179,63 @@ pub(crate) fn channels(sql: &SqlStorage, lookup: Lookup) -> Result<Response> {
     Response::from_json(&Directory { ids, creators })
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Membership {
     ids: Vec<String>,
     wallet: String,
     checked: i64,
     manual: bool,
+}
+
+/// A session read can precede an unlink while its request is still in flight.
+/// Select only the group that still belongs to that same account, even when
+/// one of the submitted IDs has already been linked to somebody else.
+async fn membership(env: &Env, lookup: &Lookup) -> Result<(Membership, Vec<Creator>)> {
+    let directory = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
+    let checked = Date::now().as_millis() as i64;
+    let mut res = auth::post(&directory, "/points/channels", lookup).await?;
+    if res.status_code() != 200 {
+        return Err(Error::RustError("Could not load linked accounts".into()));
+    }
+    let Directory { ids, creators } = res.json().await?;
+    let group = Membership {
+        ids,
+        wallet: wallets::group_key(&lookup.account),
+        checked,
+        manual: lookup.manual,
+    };
+    Ok((group, creators))
+}
+
+impl Membership {
+    pub(crate) async fn for_game(
+        env: &Env,
+        account: String,
+        ids: Vec<String>,
+    ) -> Result<Option<Self>> {
+        let lookup = Lookup {
+            account,
+            ids,
+            manual: true,
+        };
+        let (group, _) = membership(env, &lookup).await?;
+        Ok(lookup
+            .ids
+            .iter()
+            .all(|id| group.ids.contains(id))
+            .then_some(group))
+    }
+
+    /// An out-of-order snapshot must never operate on another wallet.
+    pub(crate) fn apply(&self, ch: &ChannelDo) -> Result<bool> {
+        let Some(first) = self.ids.first() else {
+            return Ok(false);
+        };
+        ch.snapshot_members(&self.ids, &self.wallet, self.checked)?;
+        let mut actual = ch.point_ids(first)?;
+        actual.sort();
+        Ok(actual == self.ids && (self.ids.len() == 1 || ch.wallet_key(first)? == self.wallet))
+    }
 }
 
 // Moderators can type arbitrary descriptions in the internal ledger. Keep
@@ -236,10 +287,7 @@ pub(crate) async fn channel(ch: &ChannelDo, group: Membership) -> Result<Respons
     if updated == 0 {
         return Response::from_json(&Value::Null);
     }
-    ch.snapshot_members(&group.ids, &group.wallet, group.checked)?;
-    let mut actual = ch.point_ids(first)?;
-    actual.sort();
-    if actual != group.ids {
+    if !group.apply(ch)? {
         return Response::error("Refresh linked accounts", 409);
     }
     let Some(v) = ch.viewer(first)? else {
@@ -313,19 +361,7 @@ async fn private_overview(req: &Request, env: &Env) -> Result<Response> {
             .collect(),
         manual: requested.is_some(),
     };
-    let directory = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
-    let checked = Date::now().as_millis() as i64;
-    let mut res = auth::post(&directory, "/points/channels", &lookup).await?;
-    if res.status_code() != 200 {
-        return Response::error("Could not load linked accounts", 503);
-    }
-    let Directory { ids, mut creators } = res.json().await?;
-    let group = Membership {
-        ids,
-        wallet: wallets::group_key(&lookup.account),
-        checked,
-        manual: lookup.manual,
-    };
+    let (group, mut creators) = membership(env, &lookup).await?;
     if group.ids.is_empty() {
         return Response::from_json(&json!({"channels":[],"partial":false}));
     }

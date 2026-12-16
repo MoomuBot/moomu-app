@@ -85,7 +85,7 @@ try {
     at += ms;
     await internal(channel, 'state');
   }
-  async function signIn(identities) {
+  async function signIn(identities, viewer) {
     const accountId = randomBytes(16).toString('hex');
     const secret = randomBytes(32).toString('hex');
     const account = accounts.get(accounts.idFromName('account:' + accountId));
@@ -95,12 +95,12 @@ try {
         accountId, channel: (platform + ':' + platformUserId) === key ? key : '',
         identity: {
           platform, platformUserId, login: 'player' + platformUserId, displayName: 'Player',
-          avatar: '', scopes: [], accessToken: 'fixture', refreshToken: '', expiresAt: 0,
+          avatar: '', scopes: [], accessToken: viewer ? '' : 'fixture', refreshToken: '', expiresAt: 0,
         },
       });
     }
     await internal(account, 'sessions', {
-      hash: createHash('sha256').update(secret).digest('hex'), expiresAt: at + 3_600_000,
+      hash: createHash('sha256').update(secret).digest('hex'), expiresAt: at + 3_600_000, viewer,
     });
     return { Cookie: 'moomu_session=' + accountId + '.' + secret };
   }
@@ -466,6 +466,66 @@ try {
     assert.equal(await balance(),expected);
   }
   console.log('Verified connections before first sign-in, unlink, relink and isolation passed.');
+
+  // A viewer disconnects the wrong profile with a board still in progress.
+  // Native contributions, history and the board must follow the correct ID.
+  const split = { kick: '801', youtube: 'UC' + 'D'.repeat(22), twitch: '802' };
+  const kept = await signIn(split, { platform: 'kick', id: split.kick });
+  const { accountId } = await api('/v1/me', kept);
+  for (const platform of ['kick', 'twitch']) {
+    await advance(250);
+    await internal(channel, 'ingest', {
+      channel: key, platform, rawType: events[platform], kind: 'subscriber', id: 'split-' + platform,
+      actor: { id: platform === 'kick' ? 'kick:' + split.kick : split.twitch, login: 'split', displayName: 'Split' },
+      createdAt: new Date(at).toISOString(),
+    });
+    if (platform === 'kick') await change('kick:' + split.kick, -1990);
+  }
+  assert.equal((await view(null,kept)).me.balance, 2010);
+  const activeBoard = await play('mines', start, 200, kept);
+  assert.equal(activeBoard.view.me.balance, 1910);
+  assert.equal((await api(points,kept)).channels[0].balance, 1910);
+  await advance(500);
+  await api('/auth/viewer/twitch/unlink', kept, { accountId, id: split.twitch });
+  const remaining = (await view(null,kept)).me;
+  assert.deepEqual(remaining.platforms, ['kick','youtube']);
+  assert.equal(remaining.balance, 10);
+  assert.equal(remaining.mines, null);
+  assert.equal((await view('twitch',kept)).me, null);
+  // An older portfolio read arriving later must not revive the cached link.
+  const delayed = await channel.fetch('https://channel.invalid/viewer-points', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ids: [split.twitch, 'kick:' + split.kick, 'youtube:' + split.youtube],
+      wallet: 'm:' + createHash('sha256').update('points/' + accountId).digest('hex'),
+      checked: 1, manual: false,
+    }),
+  });
+  assert.equal(delayed.status, 409);
+  const [keptCard] = (await api(points,kept)).channels;
+  assert.equal(keptCard.balance, 10);
+  assert.equal(keptCard.entries.length, 2);
+  assert.equal(keptCard.entries.reduce((sum,e)=>sum+e.delta,0), 10);
+  await play('plinko', { rows: 8, bet: 20 }, 400, kept);
+  await play('mines', { action:'pick', tile: 1, round: activeBoard.result.round }, 409, kept);
+  const moved = await signIn({ twitch: split.twitch, kick: '803' });
+  const independent = (await view(null,moved)).me;
+  assert.equal(independent.balance, 1900);
+  assert.equal(independent.mines.round, activeBoard.result.round);
+  const [movedCard] = (await api(points + '?channel=%40' + handle,moved)).channels;
+  assert.equal(movedCard.balance, 1900);
+  assert.equal(movedCard.entries.length, 2);
+  assert.equal((await view(null,kept)).me.balance, 10);
+  // Simulate a session read that still contained the old first identity. Its
+  // account no longer owns that profile in the directory.
+  const stale = await signIn({ twitch: split.twitch });
+  await api(profile + '/games', stale, undefined, 409);
+  await play('plinko', { rows: 8, bet: 20 }, 409, stale);
+  const rejected = await play('crash', { action:'check', round:'old' }, 409, stale);
+  assert.equal(rejected.view, undefined);
+  assert.deepEqual((await api(points,stale)).channels, []);
+  assert.equal((await view(null,moved)).me.balance, 1900);
+  console.log('Viewer unlink splits live boards, native points and history, including stale session reads.');
 } finally {
   await mf.dispose();
 }

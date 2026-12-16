@@ -43,7 +43,7 @@ use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::wasm_bindgen_futures::JsFuture;
 use worker::*;
 
-use crate::account::SessionRequest;
+use crate::account::{SessionRequest, ViewerProof};
 use crate::auth::{is_https, origin, same_origin, Session};
 use crate::util::{random_bytes, random_hex, SealKeys};
 
@@ -63,7 +63,7 @@ const MFA_TTL: i64 = 10 * MINUTE;
 /// How long a passkey prompt may take.
 const PASSKEY_TTL: i64 = 5 * MINUTE;
 /// How long a confirmation (or a fresh sign-in) counts as recent.
-const RECENT: i64 = 10 * MINUTE;
+pub(crate) const RECENT: i64 = 10 * MINUTE;
 const MAX_PASSKEYS: usize = 10;
 
 /// Platforms the sign-in page offers a button for: each has a GET
@@ -354,7 +354,7 @@ async fn send_mail(env: &Env, mail: Mail) -> Result<std::result::Result<(), Stri
 
 /// Tells the account's address about a change to how it signs in. Best
 /// effort: a failure never blocks the change.
-async fn notify(env: &Env, account_id: &str, what: &str) {
+pub(crate) async fn notify(env: &Env, account_id: &str, what: &str) {
     let Ok(Some(state)) = state(env, account_id).await else {
         return;
     };
@@ -418,7 +418,11 @@ fn method_count(v: &Value) -> usize {
     platforms + email + password + passkeys
 }
 
-async fn new_session(env: &Env, account_id: &str) -> Result<SessionToken> {
+async fn new_session(
+    env: &Env,
+    account_id: &str,
+    viewer: Option<ViewerProof>,
+) -> Result<SessionToken> {
     let token = SessionToken {
         account_id: account_id.to_string(),
         secret: random_hex(32)?,
@@ -427,6 +431,7 @@ async fn new_session(env: &Env, account_id: &str) -> Result<SessionToken> {
         &crate::auth::account(env, account_id)?,
         "https://account/sessions",
         &serde_json::to_value(SessionRequest {
+            viewer,
             hash: hash_secret(&token.secret),
             expires_at: now_ms() + SESSION_DAYS * 86_400_000,
         })?,
@@ -461,6 +466,7 @@ async fn begin(
     account_id: &str,
     method: &str,
     next: &str,
+    viewer: Option<ViewerProof>,
 ) -> Result<Begun> {
     if method != "passkey" {
         let totp = ok_json(acct(env, account_id, "totp/get", json!({})).await?).await?;
@@ -473,7 +479,7 @@ async fn begin(
                 json!({
                     "id": id,
                     "kind": "mfa",
-                    "data": { "accountId": account_id, "next": next, "method": method },
+                    "data": { "accountId": account_id, "next": next, "method": method, "viewer":viewer },
                     "tokenHash": hash_secret(&secret),
                     "codeHash": "",
                     "expiresAt": now_ms() + MFA_TTL,
@@ -492,7 +498,7 @@ async fn begin(
             )));
         }
     }
-    let token = new_session(env, account_id).await?;
+    let token = new_session(env, account_id, viewer).await?;
     Ok(Begun::Session(
         next.to_string(),
         session_cookie(req, &token),
@@ -510,8 +516,9 @@ pub async fn begin_session(
     account_id: &str,
     method: &str,
     next: &str,
+    viewer: Option<ViewerProof>,
 ) -> Result<Response> {
-    let (location, cookie) = match begin(req, env, account_id, method, next).await? {
+    let (location, cookie) = match begin(req, env, account_id, method, next, viewer).await? {
         Begun::Session(next, cookie) => (next, cookie),
         Begun::TwoFactor(cookie) => ("/signin?step=2fa".to_string(), cookie),
     };
@@ -532,7 +539,7 @@ async fn begin_json(
     next: &str,
     mut cookies: Vec<String>,
 ) -> Result<Response> {
-    match begin(req, env, account_id, method, next).await? {
+    match begin(req, env, account_id, method, next, None).await? {
         Begun::Session(next, cookie) => {
             cookies.push(cookie);
             reply(json!({ "next": next }), 200, &cookies)
@@ -1173,7 +1180,8 @@ async fn two_factor(req: &Request, env: &Env, v: &Value) -> Result<Response> {
         );
     }
     dir(env, "request/delete", json!({ "id": id })).await?;
-    let token = new_session(env, &account_id).await?;
+    let viewer = serde_json::from_value::<Option<ViewerProof>>(data["viewer"].clone())?;
+    let token = new_session(env, &account_id, viewer).await?;
     reply(
         json!({ "next": next_of(data) }),
         200,

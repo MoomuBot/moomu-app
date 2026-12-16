@@ -188,6 +188,9 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         (Method::Get, ["auth", "twitch", "start" | "bot"]) if site::moved(&req, &env).is_some() => {
             Response::redirect_with_status(site::moved(&req, &env).unwrap(), 302)
         }
+        (Method::Post, ["auth", "viewer", p @ ("twitch" | "kick" | "youtube"), "unlink"]) => {
+            auth::viewer::unlink(req, &env, p).await
+        }
         (Method::Get, ["v1", "viewer", "points"]) => viewer_points::overview(&req, &env).await,
         (Method::Get, ["auth", "viewer", p @ ("twitch" | "kick" | "youtube"), "start"]) => {
             if let Some(to) = site::moved(&req, &env) {

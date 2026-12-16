@@ -734,7 +734,9 @@ impl DurableObject for ChannelDo {
                 let Ok(ask) = req.json::<crate::page_games::PlayAsk>().await else {
                     return Response::error("That play could not be read", 400);
                 };
-                ask.verify_links(self).await?;
+                if !ask.verify_links(self).await? {
+                    return crate::page_games::changed_links();
+                }
                 let schedule = ask.starts_flight();
                 let response = self.play_page(ask, Date::now().as_millis() as i64)?;
                 // Complete settlement before yielding to the alarm scheduler.

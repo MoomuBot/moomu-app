@@ -19,6 +19,7 @@ import { call, Problem } from '@/app/api';
 import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
 import { answerWithPasskey, canUsePasskeys, makePasskey, passkeyTrouble } from '@/app/passkeys';
 import { useToast } from '@/app/toasts';
+import { A } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { Setting, Settings as Rows } from '../kit';
@@ -99,12 +100,14 @@ export function Security() {
           onDone={async () => { const again = retry; setRetry(null); await guarded(again)(); }} />
       )}
 
-      <Section title="Ways in" lead={lastOne ? 'You have one way in. Add a second so losing it never locks you out.' : `${st.methods} ways in. Any one of them signs you in.`}>
+      <Section title="Ways in"
+        actions={<A href="/viewer" className="inline-flex min-h-11 items-center text-sm font-medium text-foreground hover:underline">Manage linked profiles</A>}
+        lead={lastOne ? 'You have one way in. Add a second so losing it never locks you out.' : `${st.methods} ways in. Any one of them signs you in.`}>
         <Rows>
           {st.platforms.map((p) => (
             <Row key={p.platform + p.login}
               icon={p.platform in BRANDS ? <Mark brand={p.platform as Brand} chip className="size-11" /> : null} title={BRANDS[p.platform as Brand]?.name ?? p.platform}
-              desc={`Signed in as ${p.displayName || p.login}. Manage your linked profiles in My points.`} />
+              desc={`Linked as ${p.displayName || p.login}.`} />
           ))}
 
           <Row icon={<Tile><KeyRound className="size-5" /></Tile>} title={'Password'} desc={passwordDesc(st)}>

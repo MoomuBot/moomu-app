@@ -97,6 +97,46 @@ fn go(intent: &str, url: &str, cookies: &[String]) -> Result<Response> {
     Ok(res)
 }
 
+/// The browser supplies only the profile it intends to remove and the
+/// account it saw on screen. The proof of a *different* sign-in is stored
+/// on the session, and is checked again inside the account object.
+pub(crate) async fn unlink(mut req: Request, env: &Env, platform: &str) -> Result<Response> {
+    if !same_origin(&req) {
+        return Response::error("Forbidden", 403);
+    }
+    let Some(s) = session(&req, env).await? else {
+        return Response::error("Sign in again", 401);
+    };
+    let body = req.json::<serde_json::Value>().await.unwrap_or_default();
+    let id = body["id"].as_str().unwrap_or_default();
+    let account = &s.me.account_id;
+    if body["accountId"].as_str() != Some(account.as_str())
+        || !crate::valid_key(&format!("{platform}:{id}"))
+    {
+        return Ok(Response::from_json(&json!({"why":"changed"}))?.with_status(409));
+    }
+    let res = call(
+        &account_stub(env, account)?,
+        "/viewer/unlink",
+        &(account, platform, id, hash_secret(&s.token.secret)),
+    )
+    .await?;
+    if res.status_code() == 200 {
+        let label = match platform {
+            "kick" => "Kick",
+            "youtube" => "YouTube",
+            _ => "Twitch",
+        };
+        crate::login::notify(
+            env,
+            account,
+            &format!("A {label} sign-in was removed from your Moomu account"),
+        )
+        .await;
+    }
+    crate::no_store(res)
+}
+
 pub(crate) async fn start(
     mut req: Request,
     env: &Env,
@@ -245,6 +285,10 @@ pub(crate) async fn callback(req: &Request, env: &Env, p: Platform) -> Result<Re
             Ok(Err(reason)) => return fail(reason),
             _ => return fail("failed"),
         };
+    let proof = crate::account::ViewerProof {
+        platform: identity.platform.clone(),
+        id: identity.id.clone(),
+    };
     let account = match remember(env, identity, session.as_ref()).await {
         Ok(Ok(a)) => a,
         Ok(Err(reason)) => return fail(reason),
@@ -259,7 +303,9 @@ pub(crate) async fn callback(req: &Request, env: &Env, p: Platform) -> Result<Re
     }
     // Reuse the standard two-factor gate and session expiry, including when
     // a creator signs back in through one of their linked viewer profiles.
-    let mut res = crate::login::begin_session(req, env, &account, p.as_str(), &flow.next).await?;
+    let mut res =
+        crate::login::begin_session(req, env, &account, p.as_str(), &flow.next, Some(proof))
+            .await?;
     res.headers_mut().append("Set-Cookie", &clear)?;
     Ok(res)
 }

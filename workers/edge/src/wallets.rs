@@ -201,9 +201,12 @@ impl ChannelDo {
         let records = serde_json::to_string(links)?;
         // A removed connection must leave its old group, including when
         // only the other account has made a request since disconnection.
+        // Keep the check time on the now independent native ID. Deleting
+        // the row would let a slower, older lookup put it straight back.
         self.sql.exec(
                 "WITH fresh(uid,w) AS (SELECT json_extract(value,'$.user_id'),json_extract(value,'$.wallet') FROM json_each(?1))
-                 DELETE FROM points_links WHERE wallet GLOB 'm:*' AND checked_at<=?2
+                 UPDATE points_links SET wallet=user_id,checked_at=?2
+                 WHERE wallet GLOB 'm:*' AND checked_at<=?2
                    AND wallet IN (SELECT w FROM fresh)
                    AND user_id NOT IN (SELECT uid FROM fresh)",
                 vec![records.as_str().into(),stamp.into()])?;

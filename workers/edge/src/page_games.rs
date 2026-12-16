@@ -23,6 +23,7 @@ use worker::*;
 use crate::channel::ChannelDo;
 use crate::loyalty::Viewer;
 use crate::util::{random_bytes, random_hex};
+use crate::viewer_points::Membership;
 
 mod rounds;
 
@@ -45,30 +46,45 @@ pub(crate) struct PlayAsk {
     #[serde(default)]
     seats: Vec<Seat>,
     #[serde(default)]
+    membership: Option<Membership>,
+    #[serde(default)]
+    poll_wallet: Option<String>,
+    #[serde(default)]
     game: Option<String>,
     #[serde(flatten)]
     body: PlayBody,
 }
 
 impl PlayAsk {
-    pub(crate) async fn verify_links(&self, channel: &ChannelDo) -> Result<()> {
-        // For a flight, confirmed session identities can poll or collect
-        // without a second network hop. Recheck connection-only identities.
-        if self.game.as_deref() == Some("crash")
-            && matches!(self.body.action.as_deref(), Some("check" | "collect"))
-        {
-            if let Some(first) = self.seats.first() {
-                if channel
-                    .point_ids(&first.id)?
-                    .iter()
-                    .all(|id| self.seats.iter().any(|s| &s.id == id))
-                {
-                    return Ok(());
-                }
-            }
+    fn polling(&self) -> bool {
+        self.game.as_deref() == Some("crash") && self.body.action.as_deref() == Some("check")
+    }
+
+    pub(crate) async fn verify_links(&self, channel: &ChannelDo) -> Result<bool> {
+        if let Some(group) = &self.membership {
+            return group.apply(channel);
         }
+        // Each poll has a fresh session. Skip the directory round trip while
+        // its exact members still match the active round's cached members.
+        if let (Some(wallet), Some(first)) = (&self.poll_wallet, self.seats.first()) {
+            let matches = |members: &[String]| -> Result<bool> {
+                Ok(self.seats.iter().all(|s| members.contains(&s.id))
+                    && (members.len() == 1 || channel.wallet_key(&first.id)? == *wallet))
+            };
+            let members = channel.point_ids(&first.id)?;
+            if members.len() == self.seats.len() && matches(&members)? {
+                return Ok(true);
+            }
+            // A concurrent unlink may have moved an active round to a
+            // different wallet. A stale poll may not read its new balance.
+            let ids: Vec<_> = self.seats.iter().map(|s| s.id.clone()).collect();
+            channel.sync_wallets(&ids).await?;
+            return matches(&channel.point_ids(&first.id)?);
+        }
+        // Requests from the previous Worker version during a rolling deploy.
         let ids: Vec<_> = self.seats.iter().map(|s| s.id.clone()).collect();
-        channel.sync_wallets(&ids).await
+        channel.sync_wallets(&ids).await?;
+        Ok(true)
     }
 
     pub fn starts_flight(&self) -> bool {
@@ -104,10 +120,28 @@ fn seats_of(s: &crate::auth::Session) -> Vec<Seat> {
         .collect()
 }
 
-async fn ask_channel(env: &Env, key: &str, ask: &PlayAsk) -> Result<Response> {
+async fn ask_channel(
+    env: &Env,
+    key: &str,
+    account: Option<String>,
+    mut ask: PlayAsk,
+) -> Result<Response> {
+    // Resolve before dispatch, without sending the account ID to the channel.
+    // Refuse stale seats instead of spending from the first seat's new group.
+    if let Some(account) = account.filter(|_| !ask.seats.is_empty()) {
+        if ask.polling() {
+            ask.poll_wallet = Some(crate::wallets::group_key(&account));
+        } else {
+            let ids = ask.seats.iter().map(|s| s.id.clone()).collect();
+            let Some(group) = Membership::for_game(env, account, ids).await? else {
+                return changed_links();
+            };
+            ask.membership = Some(group);
+        }
+    }
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
-        .with_body(Some(serde_json::to_string(ask)?.into()));
+        .with_body(Some(serde_json::to_string(&ask)?.into()));
     let req = Request::new_with_init("https://channel/play", &init)?;
     let mut res = crate::stub(env, key)?.fetch_with_request(req).await?;
     let status = res.status_code();
@@ -121,10 +155,8 @@ async fn ask_channel(env: &Env, key: &str, ask: &PlayAsk) -> Result<Response> {
 /// `GET /v1/public/{login}/games`: what the page offers, and, for someone
 /// signed in, their points and any rounds they are playing.
 pub(crate) async fn view(req: &Request, env: &Env, key: &str) -> Result<Response> {
-    let seats = crate::auth::session(req, env)
-        .await?
-        .map(|s| seats_of(&s))
-        .unwrap_or_default();
+    let session = crate::auth::session(req, env).await?;
+    let seats = session.as_ref().map(seats_of).unwrap_or_default();
     let platform = req
         .url()?
         .query_pairs()
@@ -138,7 +170,7 @@ pub(crate) async fn view(req: &Request, env: &Env, key: &str) -> Result<Response
         },
         ..PlayAsk::default()
     };
-    ask_channel(env, key, &ask).await
+    ask_channel(env, key, session.map(|s| s.me.account_id), ask).await
 }
 
 /// `POST /v1/games/{key}/{game}`: a new round or a move in an existing one.
@@ -171,10 +203,12 @@ pub(crate) async fn play(mut req: Request, env: &Env, key: &str, game: &str) -> 
     }
     let ask = PlayAsk {
         seats,
+        membership: None,
+        poll_wallet: None,
         game: Some(game.into()),
         body,
     };
-    ask_channel(env, key, &ask).await
+    ask_channel(env, key, Some(session.me.account_id), ask).await
 }
 
 /// A random number below `n` from the secure source.
@@ -192,6 +226,15 @@ fn below(n: u32) -> Result<u32> {
 
 fn refuse(status: u16, message: &str, view: serde_json::Value) -> Result<Response> {
     Ok(Response::from_json(&json!({ "error": message, "view": view }))?.with_status(status))
+}
+
+pub(crate) fn changed_links() -> Result<Response> {
+    crate::no_store(
+        Response::from_json(&json!({
+            "error": "Your linked accounts changed. Refresh your balance."
+        }))?
+        .with_status(409),
+    )
 }
 
 fn limits(g: &GameSettings, game: &str) -> (bool, u32, u32) {

@@ -54,7 +54,13 @@
 .viewer-profile { position:relative; gap:15px; min-width:0; min-height:84px; padding:12px clamp(15px,2vw,26px); border-radius:12px; text-align:left }
 .viewer-profile+.viewer-profile::before { position:absolute; content:''; inset:20px auto 20px -3px; width:1px; background:#ffffff1c }
 .viewer-profile>svg { flex:none }
-.viewer-profile>svg:last-of-type:not(:first-child) { margin-left:auto; color:var(--viewer-sub) }
+.viewer-linked { flex:1; min-width:0; color:var(--viewer-sub) }
+.viewer-linked>div { display:flex; align-items:center; gap:10px; min-width:0 }
+.viewer-linked>div+div { border-top:1px solid var(--viewer-rule); padding-top:8px; margin-top:8px }
+.viewer-linked .viewer-handle { flex:1; color:white }
+.viewer-linked>div>span:not(.viewer-handle),.viewer-linked button { font-size:13px; font-weight:510 }
+.viewer-linked button { min-height:44px; padding-inline:8px; margin-right:-8px; text-underline-offset:4px }
+.viewer-linked button:enabled:hover { color:white; text-decoration:underline }
 button.viewer-profile:hover:enabled { background-color:#ffffff0a }
 button.viewer-profile:active:enabled { background-color:#ffffff12 }
 .viewer-profile:disabled { cursor:wait; opacity:.72 }
@@ -65,9 +71,32 @@ button.viewer-profile:active:enabled { background-color:#ffffff12 }
 .viewer-action { margin-left:auto; color:var(--viewer-accent); font-size:14px; font-weight:550; gap:5px }
 .viewer-hint { margin-top:16px; text-wrap:pretty }
 .viewer-profiles+.viewer-hint { font-size:13px; margin-top:12px }
+.viewer-profiles+.viewer-hint:empty { display:none }
 .viewer-message { font-size:14px; line-height:1.55; margin-block:12px; color:#96e7d0; overflow-wrap:anywhere }
 .viewer-message[role=alert] { color:#ffbeae }
 .viewer-message a,.viewer-message button,.viewer-lookup a { font-weight:550; text-decoration:underline; text-underline-offset:3px }
+
+.viewer-unlink {
+  margin:auto; width:min(430px,calc(100% - 32px)); max-height:calc(100dvh - 40px);
+  background:#181920; color:#f7f8fc; border-radius:19px; box-shadow:0 20px 80px #0007,inset 0 0 0 1px #ffffff0d;
+  overflow-wrap:anywhere;
+}
+.viewer-unlink::backdrop { background:#03040acc; backdrop-filter:blur(5px) }
+.viewer-unlink>div { padding:clamp(20px,5vw,30px) }
+.viewer-unlink h2 { font-size:24px; line-height:1.2; font-weight:590; letter-spacing:-.04em }
+.viewer-unlink-profile { display:flex; align-items:center; gap:14px; margin-block:22px; padding-bottom:20px; border-bottom:1px solid var(--viewer-rule) }
+.viewer-unlink-profile svg { flex:none }
+.viewer-unlink-profile div { display:grid; min-width:0 }
+.viewer-unlink-profile strong { font-size:16px; font-weight:580 }
+.viewer-unlink-profile div>bdi,.viewer-unlink p { color:#bcc0ce; font-size:14px; line-height:1.55 }
+.viewer-unlink p+p { margin-top:12px }
+.viewer-unlink-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:24px; flex-wrap:wrap }
+.viewer-unlink-actions>* { display:grid; place-items:center; min-height:44px; padding-inline:15px; font-size:14px; font-weight:550; border-radius:9px }
+.viewer-unlink-actions>*:last-child { background:var(--viewer-accent); color:#11131c }
+.viewer-unlink-actions>.viewer-confirm { background:#ffb4a9; color:#3e1715 }
+.viewer-unlink-actions>*:first-child:hover:enabled { background:#ffffff0c }
+.viewer-unlink-actions>*:last-child:hover { filter:brightness(1.08) }
+.viewer-unlink-actions button:disabled { opacity:.65; cursor:wait }
 
 .viewer-points { margin-top:clamp(42px,5vw,68px) }
 .viewer-searchbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:18px }

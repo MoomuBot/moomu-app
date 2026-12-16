@@ -20,6 +20,10 @@ The landing page introduces the dashboard, Chat and Control. Sign in opens a cho
 
 Viewer sign-in uses `/auth/viewer/{platform}/start`. It verifies a chat identity and discards the provider tokens. It creates no Moomu channel. YouTube needs an existing YouTube profile to provide a chat ID. At [My points](/viewer) a recently authenticated browser can link other accounts through `POST /auth/viewer/{platform}/link`. Sign in to the same Moomu account before linking. A profile claimed by a different account cannot be taken over. [Set up a channel](/viewer/start) starts a separate creator authorization for a matching linked profile. Creator connections and event permissions are separate from viewer sign-in.
 
+To correct a wrong link, choose **Unlink** next to the profile on [My points](/viewer), confirm, then choose **Link** for its replacement. Keep one streaming profile and sign in through a profile you’re keeping within ten minutes before unlinking. A creator’s home profile stays linked. Disconnect any other active stream integration in Platforms before removing its viewer sign-in.
+
+`POST /auth/viewer/{platform}/unlink` checks the current account and exact profile ID. The confirming browser stays signed in, and the other browser sessions and app tokens are revoked. Team access, unspent points and open games follow their respective native identities. Unlinking doesn’t reverse earlier spending. A detached profile can be linked to a different account or used to start a separate sign-in.
+
 Add a password, email or passkeys in [Viewer security](/viewer/security) or **Settings > Sign-in & security** (`/app/settings?section=security`), which lists every way in as one list and also turns on two-factor and signs out other browsers. A forgotten password is fixed by signing in another way and changing it there. An email address that is not on an account gets the same "sent" answer, and the email itself says the address isn't on an account, so the page never reveals who has one.
 
 | Way in | How it works |

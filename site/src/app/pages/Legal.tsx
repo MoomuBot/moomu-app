@@ -125,6 +125,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
         { id: 'delete', title: 'Deleting your data', body: (
           <>
             <p>In <A href="/viewer/security">Security</A>, open Account deletion and choose Delete account. This permanently deletes your sign-ins, private list of recent channels, settings and app connections. It also deletes the Moomu channels you own, including their chat history and overlay links. Other creators keep their own chat and points records.</p>
+            <p>Open <A href="/viewer">My points</A> to unlink a viewer profile. Its remaining points stay with that profile on each channel. Your other browsers and connected apps will be signed out.</p>
             <p>Creators can disconnect a stream integration with Unlink on the <A href="/app/platforms">Platforms</A> page. Viewer sign-ins are separate. You can also remove moomu’s access from your Google, Kick, Twitch, TikTok or Spotify account settings at any time.</p>
           </>
         ) },

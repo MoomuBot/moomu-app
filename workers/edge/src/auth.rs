@@ -156,6 +156,7 @@ pub async fn session(req: &Request, env: &Env) -> Result<Option<Session>> {
         &stub,
         "/sessions/check",
         &SessionRequest {
+            viewer: None,
             hash: hash_secret(&token.secret),
             expires_at: 0,
         },
@@ -498,7 +499,7 @@ pub async fn callback(req: &Request, env: &Env) -> Result<Response> {
         // Two-factor, when the account has it on, comes before the session.
         Ok(SignIn::Done(account_id)) => {
             let mut res =
-                crate::login::begin_session(req, env, &account_id, "twitch", &next).await?;
+                crate::login::begin_session(req, env, &account_id, "twitch", &next, None).await?;
             res.headers_mut().append("Set-Cookie", &clear_state)?;
             res.headers_mut().append("Set-Cookie", &clear_next)?;
             Ok(res)
@@ -828,7 +829,8 @@ pub async fn platform_signin(
         }
     };
     // Two-factor, when the account has it on, comes before the session.
-    let mut res = crate::login::begin_session(req, env, &account_id, p.as_str(), &next).await?;
+    let mut res =
+        crate::login::begin_session(req, env, &account_id, p.as_str(), &next, None).await?;
     for c in &clear {
         res.headers_mut().append("Set-Cookie", c)?;
     }
@@ -1006,6 +1008,7 @@ pub async fn sign_out(req: &Request, env: &Env) -> Result<Response> {
             &account_stub(env, &s.token.account_id)?,
             "/sessions/delete",
             &SessionRequest {
+                viewer: None,
                 hash: hash_secret(&s.token.secret),
                 expires_at: 0,
             },

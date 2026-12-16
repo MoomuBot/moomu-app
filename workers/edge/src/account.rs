@@ -14,6 +14,8 @@
 //! query across accounts; until then a Durable Object per account needs no
 //! extra service.
 
+mod unlink;
+
 use moomu_core::apps::{AppBuild, AppToken};
 use moomu_core::team::Role;
 use serde::{Deserialize, Serialize};
@@ -210,6 +212,8 @@ pub struct ChannelRole {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Membership {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     pub channel: String,
     pub role: String,
     pub name: String,
@@ -247,7 +251,15 @@ impl Me {
 pub struct SessionRequest {
     pub hash: String,
     #[serde(default)]
+    pub viewer: Option<ViewerProof>,
+    #[serde(default)]
     pub expires_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ViewerProof {
+    pub platform: String,
+    pub id: String,
 }
 
 #[derive(Deserialize)]
@@ -402,7 +414,10 @@ impl DurableObject for AccountDo {
         let _ = sql.exec("ALTER TABLE api_tokens ADD COLUMN os TEXT", None);
         apply_schema(&sql, crate::login_store::ACCOUNT_SCHEMA);
         apply_schema(&sql, crate::market_gallery::ACCOUNT_SCHEMA);
-        Self { sql, state, env }
+        let _ = sql.exec("ALTER TABLE sessions ADD COLUMN viewer TEXT", None);
+        let account = Self { sql, state, env };
+        account.recover_unlink();
+        account
     }
 
     async fn alarm(&self) -> Result<Response> {
@@ -420,6 +435,16 @@ impl DurableObject for AccountDo {
         match (req.method(), path.as_str()) {
             (Method::Post, "/link") => {
                 let link: LinkRequest = req.json().await?;
+                if !self
+                    .accepts_identity(
+                        &link.account_id,
+                        &link.identity.platform,
+                        &link.identity.platform_user_id,
+                    )
+                    .await?
+                {
+                    return Response::error("This profile has been unlinked", 409);
+                }
                 // A legacy Twitch reconnect URL may be opened by a viewer.
                 // Only explicit activation can promote their viewer identity.
                 if link.identity.platform == "twitch" && link.channel.starts_with("twitch:") {
@@ -439,6 +464,7 @@ impl DurableObject for AccountDo {
                 self.link(link)?;
                 Response::from_json(&self.me()?)
             }
+            (Method::Post, "/viewer/unlink") => self.unlink_viewer(req.json().await?).await,
             (Method::Post, "/viewer/activate") => {
                 let link: LinkRequest = req.json().await?;
                 let me = self.me()?;
@@ -459,6 +485,12 @@ impl DurableObject for AccountDo {
             (Method::Post, "/viewer/identity") => {
                 // A viewer proof must never touch channel roles, tokens or feature grants.
                 let (account_id, i): (String, Identity) = req.json().await?;
+                if !self
+                    .accepts_identity(&account_id, &i.platform, &i.id)
+                    .await?
+                {
+                    return Response::error("This profile has been unlinked", 409);
+                }
                 self.sql.exec(
                     "INSERT OR IGNORE INTO meta(key,value) VALUES ('id',?), ('created_at',?)",
                     vec![account_id.into(), now_ms().to_string().into()],
@@ -479,9 +511,27 @@ impl DurableObject for AccountDo {
                     "DELETE FROM sessions WHERE expires_at < ?",
                     vec![now.into()],
                 )?;
+                let viewer = if let Some(v) = s.viewer {
+                    if !self
+                        .me()?
+                        .identities
+                        .iter()
+                        .any(|i| i.platform == v.platform && i.id == v.id)
+                    {
+                        return Response::error("Sign-in changed", 409);
+                    }
+                    format!("{}:{}", v.platform, v.id)
+                } else {
+                    String::new()
+                };
                 self.sql.exec(
-                    "INSERT INTO sessions (hash, created_at, expires_at) VALUES (?, ?, ?)",
-                    vec![s.hash.into(), now.into(), s.expires_at.into()],
+                    "INSERT INTO sessions (hash, created_at, expires_at,viewer) VALUES (?, ?, ?,?)",
+                    vec![
+                        s.hash.into(),
+                        now.into(),
+                        s.expires_at.into(),
+                        viewer.into(),
+                    ],
                 )?;
                 Response::empty().map(|r| r.with_status(204))
             }
@@ -737,7 +787,7 @@ impl DurableObject for AccountDo {
             (Method::Post, "/memberships/put") => {
                 let m: Membership = req.json().await?;
                 let previous = self.me()?;
-                self.put_membership(&m)?;
+                Self::put_membership(&self.sql, &m)?;
                 self.disconnect_changed(previous).await?;
                 Response::empty().map(|r| r.with_status(204))
             }
@@ -757,7 +807,7 @@ impl DurableObject for AccountDo {
                 let previous = self.me()?;
                 self.sql.exec("DELETE FROM memberships", None)?;
                 for m in &list {
-                    self.put_membership(m)?;
+                    Self::put_membership(&self.sql, m)?;
                 }
                 self.disconnect_changed(previous).await?;
                 Response::empty().map(|r| r.with_status(204))
@@ -814,12 +864,27 @@ impl AccountDo {
         Ok(())
     }
 
-    fn put_membership(&self, m: &Membership) -> Result<()> {
+    fn put_membership(sql: &SqlStorage, m: &Membership) -> Result<()> {
         // Never over an owned channel, and never as owner.
         if Role::parse(&m.role).is_none_or(|r| r == Role::Owner) {
             return Ok(());
         }
-        self.sql.exec(
+        // A role change or a full sync may have been sent before unlink.
+        if let Some(key) = &m.source {
+            if sql
+                .exec(
+                    "SELECT 1 FROM identities WHERE platform||':'||platform_user_id=?",
+                    vec![key.as_str().into()],
+                )?
+                .raw()
+                .next()
+                .transpose()?
+                .is_none()
+            {
+                return Ok(());
+            }
+        }
+        sql.exec(
             "INSERT INTO memberships (channel, role, name, login, avatar, added_at)
              SELECT ?, ?, ?, ?, ?, ?
              WHERE NOT EXISTS (SELECT 1 FROM channels WHERE channel = ?)
@@ -1084,6 +1149,7 @@ impl DurableObject for DirectoryDo {
             "/points/activity" => crate::viewer_points::record(&self.sql, req.json().await?),
             "/points/channels" => crate::viewer_points::channels(&self.sql, req.json().await?),
             "/viewer/claim" => self.claim_viewer(req.json().await?),
+            "/viewer/release" => self.release_viewer(req.json().await?),
             "/points/links" => crate::wallets::directory(&self.sql, req.json().await?),
             "/resolve" => self.resolve(req.json().await?),
             "/lookup" => {
@@ -1507,6 +1573,7 @@ struct TeamRow {
 
 #[derive(Deserialize)]
 struct MemberOfRow {
+    source: String,
     channel: String,
     role: String,
     channel_name: String,
@@ -1518,6 +1585,7 @@ impl From<MemberOfRow> for Membership {
     fn from(r: MemberOfRow) -> Self {
         Self {
             channel: r.channel,
+            source: Some(r.source),
             role: r.role,
             name: r.channel_name,
             login: r.channel_login,
@@ -1695,7 +1763,7 @@ impl DirectoryDo {
                 channel_login = excluded.channel_login, channel_avatar = excluded.channel_avatar",
             vec![
                 t.channel.clone().into(),
-                t.platform.into(),
+                t.platform.as_str().into(),
                 t.member.id.clone().into(),
                 t.member.login.into(),
                 t.member.name.into(),
@@ -1711,6 +1779,7 @@ impl DirectoryDo {
             account_id,
             membership: Membership {
                 channel: t.channel,
+                source: Some(format!("{}:{}", t.platform, t.member.id)),
                 role: t.role,
                 name: t.owner.name,
                 login: t.owner.login,
@@ -1726,7 +1795,7 @@ impl DirectoryDo {
         let t = update.member;
         let mut changed = self.sql.exec(
             "UPDATE team SET role = ? WHERE channel = ? AND platform = ? AND platform_user_id = ?
-             RETURNING channel, role, channel_name, channel_login, channel_avatar",
+             RETURNING channel, role, channel_name, channel_login, channel_avatar, platform||':'||platform_user_id AS source",
             vec![update.role.into(), t.channel.into(), t.platform.as_str().into(), t.id.as_str().into()]
         )?.to_array::<MemberOfRow>()?;
         let Some(row) = changed.pop() else {
@@ -1758,6 +1827,7 @@ impl DirectoryDo {
             account_id: self.account_of(&t.platform, &t.id)?,
             membership: Membership {
                 channel: t.channel,
+                source: None,
                 role: String::new(),
                 name: String::new(),
                 login: String::new(),
@@ -1794,13 +1864,17 @@ impl DirectoryDo {
                 format!("{}:{}", t.platform, p.id).into(),
             ],
         )?;
+        self.memberships_for(&t.account_id)
+    }
+
+    fn memberships_for(&self, account_id: &str) -> Result<Response> {
         let list: Vec<Membership> = self
             .sql
             .exec(
-                "SELECT t.channel, t.role, t.channel_name, t.channel_login, t.channel_avatar FROM team t
+                "SELECT t.channel, t.role, t.channel_name, t.channel_login, t.channel_avatar, t.platform||':'||t.platform_user_id AS source FROM team t
                  JOIN identities i ON i.platform = t.platform AND i.platform_user_id = t.platform_user_id
                  WHERE i.account_id = ? ORDER BY t.added_at",
-                vec![t.account_id.into()],
+                vec![account_id.into()],
             )?
             .to_array::<MemberOfRow>()?
             .into_iter()

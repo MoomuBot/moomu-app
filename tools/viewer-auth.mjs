@@ -256,6 +256,28 @@ async function login(p, id, next = '/viewer') {
   return { browser, user: await me(browser) };
 }
 
+async function connect(browser, p, id) {
+  const result = await (await start(p, id, 'link', browser)).finish();
+  assert.equal(redirect(result, '/viewer').get('linked'), p);
+  assert.ok(!session(result));
+}
+
+function unlink({ browser, user }, p, id, origin = base) {
+  return request('/auth/viewer/' + p + '/unlink', browser, { id, accountId: user.accountId }, origin);
+}
+
+async function refused(pending, why) {
+  const res = await pending;
+  assert.equal(res.status, why === 'recent' ? 403 : 409, 'expected ' + why);
+  assert.equal((await res.json()).why, why);
+}
+
+async function removed(pending) {
+  const res = await pending;
+  assert.equal(res.status, 200, 'unlink');
+  assert.equal((await res.json()).unlinked, true);
+}
+
 async function fixture(stub, path, body) {
   const res = await stub.fetch('https://fixture.invalid/' + path, {
     method: body ? 'POST' : 'GET',
@@ -418,6 +440,13 @@ try {
   assert.deepEqual(links(await me(twitch.browser)), { twitch: '401', kick: '765' });
   assert.deepEqual(await fixture(prior, 'fixture'), before);
 
+  // A broadcaster connection is managed separately, and the creator's
+  // original sign-in always stays with the channel it owns.
+  await refused(unlink({ browser, user: player }, 'youtube', ids.youtube), 'owner');
+  await refused(unlink(twitch, 'kick', '765'), 'creator');
+  assert.deepEqual(links(await me(browser)), ids);
+  assert.deepEqual(await fixture(prior, 'fixture'), before);
+
   // A linked viewer may help with someone else's stream. Removing their
   // account must never revoke a broadcaster grant or change that channel.
   const viewer = await login('kick', '450');
@@ -457,9 +486,122 @@ try {
   assert.notEqual(returning.user.accountId, viewer.user.accountId);
   assert.deepEqual(links(returning.user), { twitch: '451' });
   assert.deepEqual(returning.user.channels, []);
+
+  // Correct a mistaken link. The same numeric ID on different services
+  // must not give the profile being removed permission to remove itself.
+  const keep = await login('kick', '610');
+  const { accountId } = keep.user;
+  const channelId = 'UC' + 'D'.repeat(22);
+  await refused(unlink(keep, 'kick', '610'), 'last');
+  await connect(keep.browser, 'twitch', '610');
+  await connect(keep.browser, 'youtube', channelId);
+  const grant = JSON.parse(await fixture(dir, 'team/put', {
+    channel: 'twitch:401', platform: 'twitch', role: 'editor',
+    owner: { id: '401', login: 'user', name: 'User', avatar: '' },
+    member: { id: '610', login: 'twitch610', name: 'Viewer', avatar: '' },
+  }));
+  const wrong = await login('twitch', '610');
+  assert.equal(wrong.user.accountId, accountId);
+  assert.deepEqual(wrong.user.channels.map(c => c.role), ['editor']);
+  assert.equal((await unlink({ ...keep, browser: '' }, 'twitch', '610')).status, 401);
+  assert.equal((await unlink(keep, 'twitch', '610', 'https://elsewhere.invalid')).status, 403);
+  await refused(unlink(wrong, 'twitch', '610'), 'recent');
+  await refused(unlink(keep, 'twitch', '611'), 'changed');
+  await refused(unlink({ ...keep, user: returning.user }, 'twitch', '610'), 'changed');
+
+  // A session created before sign-in provenance was available is not proof
+  // of a remaining profile. A desktop token must never be accepted instead.
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const secret = hash(randomUUID());
+  const accountDo = account(keep.user);
+  await fixture(accountDo, 'sessions', { hash: hash(secret), expiresAt: Date.now() + 120000 });
+  const oldSession = 'moomu_session=' + accountId + '.' + secret;
+  assert.equal((await me(oldSession)).accountId, accountId);
+  await refused(unlink({ ...keep, browser: oldSession }, 'twitch', '610'), 'recent');
+  const device = await api('/v1/device/code', '', { clientName: 'Moomu Control' });
+  await api('/v1/device', wrong.browser, { userCode: device.user_code, accountId, approve: true });
+  const token = await api('/v1/device/token', '', { deviceCode: device.device_code });
+  const app = { Authorization: 'Bearer ' + token.access_token };
+  const appMe = () => fetch(base + '/v1/me', { headers: app });
+  assert.equal((await appMe()).status, 200);
+  const asApp = await fetch(base + '/auth/viewer/twitch/unlink', {
+    headers: { ...app, Origin: base, 'Content-Type': 'application/json' },
+    method: 'POST',
+    body: JSON.stringify({ accountId, id: '610' }),
+  });
+  assert.equal(asApp.status, 401);
+  assert.deepEqual(links(await me(keep.browser)), { kick: '610', twitch: '610', youtube: channelId });
+
+  const beforeRemoval = twitchCalls;
+  await removed(unlink(keep, 'twitch', '610'));
+  assert.equal(twitchCalls, beforeRemoval, 'viewer identities hold no Twitch grant');
+  assert.deepEqual(links(await me(keep.browser)), { kick: '610', youtube: channelId });
+  assert.deepEqual((await me(keep.browser)).channels, []);
+  // A delayed OAuth response or role update cannot restore access.
+  const staleIdentity = wrong.user.identities.find(i => i.platform === 'twitch');
+  const lateLogin = await accountDo.fetch('https://fixture.invalid/viewer/identity', {
+    method: 'POST', body: JSON.stringify([accountId, staleIdentity]),
+  });
+  assert.equal(lateLogin.status, 409);
+  await fixture(accountDo, 'memberships/put', grant.membership);
+  const retained = await me(keep.browser);
+  assert.deepEqual(links(retained), { kick: '610', youtube: channelId });
+  assert.deepEqual(retained.channels, []);
+  for (const cookie of [wrong.browser, oldSession]) assert.equal((await request('/v1/me', cookie)).status, 401);
+  assert.equal((await appMe()).status, 401);
+  await connect(keep.browser, 'twitch', '611');
+  await refused(unlink(keep, 'twitch', '610'), 'changed');
+  const detached = await login('twitch', '610');
+  assert.notEqual(detached.user.accountId, accountId);
+  assert.deepEqual(links(detached.user), { twitch: '610' });
+  assert.deepEqual(detached.user.channels.map(c => c.role), ['editor']);
+  const replacement = await login('twitch', '611');
+  assert.equal(replacement.user.accountId, accountId);
+  assert.deepEqual(links(replacement.user), { kick: '610', twitch: '611', youtube: channelId });
+  assert.deepEqual(await fixture(accountDo, 'fixture'), { grants: 0, authorized: 0, channels: 0 });
+  await removed(unlink(replacement, 'youtube', channelId));
+  assert.equal(youtubeRevocations, 1, 'a viewer unlink cannot revoke creator credentials');
+  assert.notEqual((await login('youtube', channelId)).user.accountId, accountId);
+
+  // Complete a real two-factor challenge using a test recovery code. The
+  // proof of which profile signed in must survive the second step.
+  const code = 'testrecovery610';
+  const staleCode = 'testrecovery611';
+  await fixture(accountDo, 'login/totp/pending', { sealed: 'fixture' });
+  await fixture(accountDo, 'login/totp/enable', { step: 1, recovery: [hash(code), hash(staleCode)] });
+  const staleGate = await (await start('kick', '610')).finish();
+  assert.equal(redirect(staleGate, '/signin').get('step'), '2fa');
+  const challenge = await (await start('twitch', '611')).finish();
+  assert.equal(redirect(challenge, '/signin').get('step'), '2fa');
+  const completion = await request('/v1/login/2fa', cookies(challenge).join('; '), { code });
+  assert.equal(completion.status, 200);
+  const verified = { ...replacement, browser: session(completion) };
+  assert.ok(verified.browser);
+  await refused(unlink(verified, 'twitch', '611'), 'recent');
+  await removed(unlink(verified, 'kick', '610'));
+  assert.deepEqual(links(await me(verified.browser)), { twitch: '611' });
+  await refused(unlink(verified, 'twitch', '611'), 'last');
+  const expiredGate = await request('/v1/login/2fa', cookies(staleGate).join('; '), { code: staleCode });
+  assert.ok(!expiredGate.ok && !session(expiredGate), 'pending sign-in cannot survive unlinking its profile');
+
+  // Opposite requests can both start with two identities. Only one profile
+  // may be released, and only the surviving browser may retain its session.
+  const left = await login('kick', '620');
+  await connect(left.browser, 'twitch', '621');
+  const right = await login('twitch', '621');
+  const race = await Promise.all([unlink(left, 'twitch', '621'), unlink(right, 'kick', '620')]);
+  assert.equal(race.filter(r => r.ok).length, 1, 'exactly one removal must win');
+  const [winner, loser] = race[0].ok ? [left, right] : [right, left];
+  assert.ok([401, 403, 409].includes(race.find(r => !r.ok).status));
+  assert.equal((await request('/v1/me', loser.browser)).status, 401);
+  const profiles = [['kick', '620'], ['twitch', '621']];
+  const [survivor, released] = race[0].ok ? profiles : profiles.reverse();
+  assert.deepEqual(links(await me(winner.browser)), Object.fromEntries([survivor]));
+  assert.equal((await login(...survivor)).user.accountId, left.user.accountId);
+  assert.notEqual((await login(...released)).user.accountId, left.user.accountId);
   if (outboundError) throw outboundError;
   console.log(
-    'Viewer OAuth passed for Twitch, Kick and YouTube, including linking, points, upgrade and deletion.'
+    'Viewer OAuth passed for Twitch, Kick and YouTube, including linking, safe unlink, points, upgrade and deletion.'
   );
 } finally {
   await mf.dispose();

@@ -1,6 +1,6 @@
 // Personal sign-ins and per-creator balances. None of these reads or links
 // should require a streaming channel, even for a viewer on somebody's team.
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Gamepad2, Gift, LogOut, Search, X } from 'lucide-react';
 import { call, PLATFORM, Problem, signOut, type Identity, type Me, type Platform } from '@/app/api';
 import { Wordmark } from '@/app/brand/logo';
@@ -88,7 +88,7 @@ function issue(why: string, source?: Platform) {
     case 'scopes': return name + ' didn’t grant the requested permissions. Review them and try again.';
     case 'claimed': return 'That profile belongs to another Moomu account. Sign in with it to use that account, or choose a different profile here.';
     case 'different': return 'Choose the same profile you linked to Moomu when you approve creator permissions.';
-    case 'connected': return 'An account for this platform is already linked. Review your sign-ins in Security.';
+    case 'connected': return 'This platform is already linked. Refresh your profiles before trying again.';
     case 'offline': return 'Couldn’t reach Moomu. Check your connection and try again.';
     default: return 'Couldn’t connect your account. Try again in a moment.';
   }
@@ -113,16 +113,93 @@ function home(channel: string, back: string) {
   return params.size ? '/viewer?' + params : '/viewer';
 }
 
+interface Selection { platform: Platform; profile: Identity }
+
+function UnlinkProfile({ me, next, platform, profile, close }: Selection & { me: Me; next: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const label = PLATFORM[platform];
+  const name = profileName(profile);
+  const handle = profile.login === profile.id ? profile.id : '@' + profile.login.replace(/^@/, '');
+  const remaining = providers.filter(p => me.identities.some(i => i.platform === p && i !== profile));
+  const signIns = remaining.map(p => PLATFORM[p]).join(' or ');
+
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function unlink() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const reply = await call<{ unlinked: boolean }>('POST', '/auth/viewer/' + platform + '/unlink', {
+        accountId: me.accountId, id: profile.id,
+      });
+      if (reply?.unlinked) {
+        // Reload the browser session, team roles and balances together.
+        location.replace(next + (next.includes('?') ? '&' : '?') + 'unlinked=' + platform);
+        return;
+      }
+      setError('failed');
+    } catch (e) {
+      const why = e instanceof Problem && (e.body as { why?: string } | null)?.why;
+      setError(e instanceof Problem && e.status === 401 ? 'recent' : why || 'failed');
+    }
+    setBusy(false);
+  }
+
+  const messages: Record<string, string> = {
+    recent: 'Sign in with the ' + signIns + ' profile you’re keeping, then choose Unlink again within 10 minutes.',
+    last: 'You need one streaming profile to stay linked. Link another platform first.',
+    owner: 'This profile owns your Moomu channel and must stay linked.',
+    creator: 'This profile also connects your stream. To remove it, disconnect it in Platforms first, then return here.',
+    changed: 'Your linked profiles have changed. Refresh them before trying again.',
+  };
+  return <dialog ref={dialog} className="viewer-unlink" aria-labelledby={title}
+    onCancel={e => { e.preventDefault(); if (!busy) close(); }}
+    onClick={e => { if (e.target === e.currentTarget && !busy) close(); }}>
+    <div>
+      <h2 id={title}>Unlink {label}?</h2>
+      <div className="viewer-unlink-profile">
+        <Mark brand={platform} className="size-6" />
+        <div><strong><bdi>{name}</bdi></strong>
+          {profile.login && handle !== name && <bdi>{handle}</bdi>}
+        </div>
+      </div>
+      {error ? <p role="alert">{messages[error] || 'We couldn’t confirm whether the profile was unlinked. Refresh your profiles to check.'}</p> : <>
+        <p>This profile will lose access to your Moomu account. Its remaining points stay with it and leave your shared balances.</p>
+        {me.channels.some(c => c.role !== 'owner') && <p>Team access granted to this profile stays with it too.</p>}
+        <p>You’ll stay signed in here. Moomu will sign you out of all other browsers and connected apps.</p>
+      </>}
+      <div className="viewer-unlink-actions">
+        <button type="button" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</button>
+        {!error ? <button type="button" className="viewer-confirm" disabled={busy} onClick={unlink}>
+          {busy ? 'Unlinking…' : 'Unlink ' + label}
+        </button> : error === 'recent' ? <A href={'/signin?again=1&next=' + encodeURIComponent(next)}>Sign in again</A> :
+          error === 'creator' ? <A href={'/app/platforms?connect=' + platform}>Open Platforms</A> :
+          <button type="button" onClick={() => location.replace(next)}>Refresh profiles</button>}
+      </div>
+    </div>
+  </dialog>;
+}
+
 function Accounts({ me, create = false, next }: { me: Me; create?: boolean; next: string }) {
   const q = useQuery();
   const [pending, setPending] = useState<Platform>();
+  const [selected, select] = useState<Selection>();
   const [error, setError] = useState('');
   const linked = platformName(q.get('linked'));
+  const unlinked = platformName(q.get('unlinked'));
   const why = q.get('why') || '';
   const confirmed = !create && linked && me.identities.find(i => i.platform === linked);
   const entries = providers.map(platform => ({
     platform, profiles: me.identities.filter(i => i.platform === platform),
   })).filter(row => !create || row.profiles.length);
+  const only = entries.reduce((n, row) => n + row.profiles.length, 0) === 1;
 
   async function connect(platform: Platform) {
     if (pending) return;
@@ -146,35 +223,50 @@ function Accounts({ me, create = false, next }: { me: Me; create?: boolean; next
       {issue(problem, error ? undefined : platformName(q.get('platform')))}{' '}
       {(problem === 'recent' || problem === 'claimed') &&
         <A href={'/signin?again=1&next=' + encodeURIComponent(next)}>{problem === 'claimed' ? 'Switch account' : 'Sign in again'}</A>}
-      {problem === 'connected' && <A href="/viewer/security">Security</A>}
-    </p> : confirmed && <p role="status" className="viewer-message">
+      {problem === 'connected' && <button type="button" onClick={() => location.replace(next)}>Refresh profiles</button>}
+    </p> : confirmed ? <p role="status" className="viewer-message">
       {PLATFORM[linked]} linked as <bdi>{profileName(confirmed)}</bdi>.
-    </p>}
+    </p> : !create && unlinked && !me.identities.some(i => i.platform === unlinked) &&
+      <p role="status" className="viewer-message">{PLATFORM[unlinked]} unlinked. Choose Link to use a different profile.</p>}
     {!entries.length ? <A href="/viewer" className="viewer-link">Link an account first <ArrowRight size={16} /></A> :
       <div className="viewer-profiles" aria-busy={!!pending}>
         {entries.map(({ platform, profiles }) => {
           const label = PLATFORM[platform];
           const opening = pending === platform;
-          const profile = <>
-            <Mark brand={platform} className="size-6" />
-            <span className="viewer-handle">
-              <strong>{label}</strong>
-              {profiles.map(identity => <bdi key={identity.id} title={profileName(identity)}>{profileName(identity)}</bdi>)}
-            </span>
-          </>;
+          const handle = (identities: Identity[]) => <span className="viewer-handle">
+            <strong>{label}</strong>
+            {identities.map(i => <bdi key={i.id} title={profileName(i)}>{profileName(i)}</bdi>)}
+          </span>;
           if (profiles.length && !create) return <div className="viewer-profile" key={platform}>
-            {profile}<Check aria-hidden size={18} /><span className="sr-only">Linked</span>
+            <Mark brand={platform} className="size-6" />
+            <div className="viewer-linked">
+              {profiles.map(profile => {
+                const owner = me.channels.some(c => c.role === 'owner' && c.key === platform + ':' + profile.id);
+                return <div key={profile.id}>
+                  {handle([profile])}
+                  {owner ? <span title="This profile owns your Moomu channel">Creator</span> :
+                    only ? <><Check aria-hidden size={18} /><span className="sr-only">Linked</span></> :
+                    <button type="button" disabled={!!pending} aria-haspopup="dialog"
+                      aria-label={'Unlink ' + label + ' profile ' + profileName(profile)}
+                      onClick={() => select({ platform, profile })}>Unlink</button>}
+                </div>;
+              })}
+            </div>
           </div>;
           return <button type="button" key={platform} className="viewer-profile" disabled={!!pending}
             aria-label={create ? 'Set up a channel with ' + label : 'Link ' + label} onClick={() => connect(platform)}>
-            {profile}
+            <Mark brand={platform} className="size-6" />
+            {handle(profiles)}
             <span className="viewer-action">{opening ? 'Opening…' : create ? 'Continue' : 'Link'}
               {!opening && <ArrowUpRight size={16} />}</span>
           </button>;
         })}
       </div>}
-    {!create && !me.identities.some(i => i.platform === 'youtube') &&
-      <p className="viewer-hint">YouTube asks for read-only access to identify the channel you use in chat.</p>}
+    {!create && <div className="viewer-hint">
+      {only && !me.channels.some(c => c.role === 'owner') && 'To replace your only profile, link another platform first. '}
+      {!me.identities.some(i => i.platform === 'youtube') && 'YouTube asks for read-only access to identify the channel you use in chat.'}
+    </div>}
+    {selected && <UnlinkProfile me={me} next={next} {...selected} close={() => select(undefined)} />}
   </section>;
 }
 
