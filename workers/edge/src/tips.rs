@@ -2207,7 +2207,6 @@ impl ChannelDo {
             "use_case": {
                 "type": "account_onboarding",
                 "account_onboarding": {
-                    "configurations": ["merchant"],
                     "refresh_url": format!("{origin}/app/tips?tab=payouts&stripe=again&channel={channel}"),
                     "return_url": format!("{origin}/app/tips?tab=payouts&stripe=back&channel={channel}"),
                     // Collect everything Stripe will ever ask for in one pass.

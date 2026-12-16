@@ -12,6 +12,9 @@ const channel = '/v1/channels/' + encodeURIComponent(key);
 const tips = channel + '/tips';
 const payments = new Map();
 const refunds = new Map();
+let base;
+let accountCreations = 0;
+let linkAttempts = 0;
 let refundCalls = 0;
 let disputeDrafts = 0;
 let refundResult = 'succeeded';
@@ -24,13 +27,30 @@ async function stripe(req) {
   assert.equal(req.headers.get('Authorization'), 'Bearer sk_test_localfixture');
   const path = req.method + ' ' + url.pathname;
   if (path === 'POST /v2/core/accounts') {
+    accountCreations++;
     const data = await req.json();
     assert.equal(data.metadata.moomu_channel, key);
     assert.equal(data.dashboard, 'full');
+    assert.equal(data.configuration.merchant.capabilities.card_payments.requested, true);
     return Reply.json({ id: account, livemode: false });
   }
   if (path === 'POST /v2/core/account_links') {
-    assert.equal((await req.json()).account, account);
+    // Endive infers configurations from the account and rejects them on links.
+    assert.equal(req.headers.get('Stripe-Version'), '2026-11-18.endive');
+    assert.deepEqual(await req.json(), {
+      account,
+      use_case: {
+        type: 'account_onboarding',
+        account_onboarding: {
+          refresh_url: base + '/app/tips?tab=payouts&stripe=again&channel=' + encodeURIComponent(key),
+          return_url: base + '/app/tips?tab=payouts&stripe=back&channel=' + encodeURIComponent(key),
+          collection_options: { fields: 'eventually_due', future_requirements: 'include' },
+        },
+      },
+    });
+    if (++linkAttempts === 1) {
+      return Reply.json({ error: { message: 'Could not issue onboarding link' } }, { status: 400 });
+    }
     return Reply.json({ url: 'https://connect.stripe.com/setup/fixture' });
   }
   if (path === 'GET /v2/core/accounts/' + account) {
@@ -165,7 +185,7 @@ const options = (overrides = {}) => convertV4MiniflareOptions({
 const mf = new Miniflare(options());
 
 try {
-  let base = (await mf.ready).origin;
+  base = (await mf.ready).origin;
   const directory = await mf.getDurableObjectNamespace('DIRECTORY');
   const accounts = await mf.getDurableObjectNamespace('ACCOUNT');
   const dir = directory.get(directory.idFromName('directory'));
@@ -230,7 +250,13 @@ try {
   };
 
   assert.equal((await request(page)).open, false);
-  await own(tips + '/connect', { country: 'US' });
+  // A failed onboarding link must be retryable without creating a second account.
+  await own(tips + '/connect', { country: 'US' }, 502);
+  assert.equal((await request(page)).open, false);
+  const retry = await own(tips + '/connect', { country: 'US' });
+  assert.equal(retry.url, 'https://connect.stripe.com/setup/fixture');
+  assert.equal(accountCreations, 1);
+  assert.equal(linkAttempts, 2);
   const connected = await view();
   assert.equal(connected.account.chargesEnabled, true);
   assert.equal(connected.testMode, true);
