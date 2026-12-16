@@ -38,13 +38,18 @@ pub struct GameSettings {
     pub odds: Odds,
     /// Master switch for the channel's public Games page.
     pub page: bool,
-    /// Seconds a viewer waits before starting another round of the same game.
+    /// Seconds between rounds of Crash, Mines or Slide for each viewer.
     pub page_cooldown: u32,
+    /// Seconds between Plinko drops. Zero allows rapid play. Older saves
+    /// have no field and may contain a custom page-wide limit.
+    #[serde(default)]
+    pub plinko_cooldown: Option<u32>,
     /// Older channels inherit their existing public game availability and limits.
     pub arcade: Option<arcade::ArcadeSettings>,
 }
 
-/// The fewest seconds between plays on the page, whatever the settings say.
+const DEFAULT_PAGE_COOLDOWN: u32 = 2;
+/// The fewest seconds between rounds of Crash, Mines or Slide.
 pub const PAGE_MIN_COOLDOWN: u32 = 1;
 /// The fewest milliseconds between picks on a Mines board.
 pub const PAGE_MIN_ACTION_MS: i64 = 250;
@@ -169,13 +174,24 @@ impl Default for GameSettings {
             rules: GameRules::default(),
             odds: Odds::default(),
             page: true,
-            page_cooldown: 2,
+            page_cooldown: DEFAULT_PAGE_COOLDOWN,
+            plinko_cooldown: Some(0),
             arcade: None,
         }
     }
 }
 
 impl GameSettings {
+    pub fn plinko_cooldown(&self) -> u32 {
+        self.plinko_cooldown
+            .unwrap_or(if self.page_cooldown > DEFAULT_PAGE_COOLDOWN {
+                self.page_cooldown
+            } else {
+                0
+            })
+            .min(3600)
+    }
+
     pub fn validated(mut self) -> GameSettings {
         self.min_bet = self.min_bet.clamp(1, MAX_BET as u32);
         self.max_bet = self.max_bet.min(MAX_BET as u32);
@@ -184,6 +200,7 @@ impl GameSettings {
         }
         self.cooldown = self.cooldown.min(3600);
         self.page_cooldown = self.page_cooldown.clamp(PAGE_MIN_COOLDOWN, 3600);
+        self.plinko_cooldown = Some(self.plinko_cooldown());
         for r in [
             &mut self.rules.gamble,
             &mut self.rules.roulette,
@@ -625,6 +642,26 @@ mod tests {
         assert_eq!(bet("all", 0), None);
         assert_eq!(bet("abc", 10), None);
         assert_eq!(bet("150%", 10), None);
+    }
+
+    #[test]
+    fn plinko_cooldown_migrates_and_then_stays_independent() {
+        let load = |json: &str| serde_json::from_str::<GameSettings>(json).unwrap();
+        assert_eq!(GameSettings::default().plinko_cooldown(), 0);
+        assert_eq!(load(r#"{"pageCooldown":2}"#).plinko_cooldown(), 0);
+        let mut legacy = load(r#"{"pageCooldown":45}"#).validated();
+        assert_eq!(legacy.plinko_cooldown, Some(45));
+        legacy.page_cooldown = 1;
+        assert_eq!(legacy.plinko_cooldown(), 45);
+        let rapid = load(r#"{"pageCooldown":45,"plinkoCooldown":0}"#).validated();
+        assert_eq!(rapid.plinko_cooldown(), 0);
+        assert_eq!(rapid.page_cooldown, 45);
+        assert_eq!(
+            load(r#"{"plinkoCooldown":5000}"#)
+                .validated()
+                .plinko_cooldown,
+            Some(3600)
+        );
     }
 
     #[test]

@@ -1,8 +1,9 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Bomb, Check } from 'lucide-react';
 import { animate, useMotionValue, useMotionValueEvent } from 'motion/react';
-import { BALL, GAP, PEG, ROW, SLOT, TOP, DETENT, SLIDE_EASE, slidePose, decorativeValue, plan, ringFrom, seeded } from '@/components/motion/casino/motion';
-import { LAUNCH_GAP, multiplier, short, type Board, type Drop, type Slide } from './types';
+import { BALL, FIRST_FALL, GAP, PEG, ROW, SLOT, TOP, DETENT, SLIDE_EASE, slidePose, decorativeValue, plan, ringFrom, seeded } from '@/components/motion/casino/motion';
+import { LAUNCH_GAP, multiplier, short, type Board, type Slide } from './types';
+import type { Launch } from './useDrops';
 
 function Crystal() {
   return <svg viewBox="0 0 48 44" aria-hidden>
@@ -84,62 +85,79 @@ const PegField = memo(function PegField({rows, width}:{rows:number; width:number
   }))}</g>;
 });
 
-export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
-  rows:number; payouts:number[]; drop:Drop|null; round:number; reduce:boolean; rolling:boolean;
+// One animation group per tap. Only the path to the first peg is known
+// before the receipt arrives. Later taps never reset an earlier timeline.
+const Falling = memo(function Falling({drop,width,reduce,hit,land}:{
+  drop:Launch; width:number; reduce:boolean; hit:(burst:number,slot:number)=>void; land:(id:number)=>void;
+}) {
+  const layer = useRef<SVGGElement>(null);
+  const arrived = useRef(0);
+  useLayoutEffect(()=>{
+    const group = layer.current!;
+    const board = group.ownerSVGElement!;
+    const animations:Animation[]=[];
+    const result = drop.result;
+    const paths = result && (result.balls ?? [result]);
+    const elapsed = performance.now()-drop.started;
+    for(let i=arrived.current;i<drop.count;i++){
+      const ball = group.children[i];
+      const delay = Math.max(-FIRST_FALL*1000,i*LAUNCH_GAP*1000-elapsed);
+      if (!paths) {
+        if (!reduce && ball.animate) animations.push(ball.animate([
+          {transform:'translate('+width/2+'px,'+BALL+'px)',opacity:1},
+          {transform:'translate('+width/2+'px,'+(TOP-PEG-BALL)+'px)',opacity:1},
+        ],{duration:FIRST_FALL*1000,delay,easing:'cubic-bezier(.55,0,1,.45)',fill:'forwards'}));
+        continue;
+      }
+      const {path,slot} = paths[i];
+      const finish = ()=>{
+        hit(drop.burst,slot);
+        if (++arrived.current === drop.count) land(drop.id);
+      };
+      if (reduce || !ball.animate) { finish(); continue; }
+      const route = plan(path,width);
+      const duration = route.duration*1000;
+      const motion = ball.animate(route.path.map(({x,y},j)=>({
+        transform:'translate('+x+'px,'+y+'px)', opacity:1, offset:j===route.path.length-1 ? 1 : route.times[j],
+        easing: j%2===1 ? 'cubic-bezier(0,0.55,0.45,1)' : 'cubic-bezier(.55,0,1,.45)',
+      })),{duration,delay});
+      motion.onfinish=()=>{
+        board.querySelector('[data-pocket="'+slot+'"]')?.animate([
+          {transform:'translateY(0)'},{transform:'translateY(3px)',offset:.28},{transform:'translateY(0)'},
+        ],{duration:190,easing:'ease-out'});
+        finish();
+      };
+      animations.push(motion);
+      route.pegs.forEach((peg,j)=>{
+        const node=board.querySelector('[data-peg="'+peg+'"]')!;
+        animations.push(node.animate([{opacity:0},{opacity:1,offset:.14},{opacity:0}],{
+          duration:220,delay:delay+route.times[2*j+1]*duration,composite:'add',
+        }));
+      });
+    }
+    return ()=>animations.forEach(a=>{a.onfinish=null;a.cancel();});
+  },[drop,width,reduce,hit,land]);
+  return <g ref={layer}>{Array.from({length:drop.count},(_,i)=>
+    <g key={i} data-ball={drop.id+'-'+i} opacity="0"><PlinkoBall/></g>)}</g>;
+});
+
+export function Plinko({rows,payouts,drops,land,reduce}:{
+  rows:number; payouts:number[]; drops:Launch[]; land:(id:number)=>void; reduce:boolean;
 }) {
   const width = (rows + 2) * GAP;
   const baseline = TOP + rows * ROW;
-  const panel = useRef<SVGSVGElement>(null);
-  const routes = useMemo(()=>(drop ? drop.balls ? drop.balls : [drop] : []).map(b=>plan(b.path,width)),[drop,width]);
-  const [landed,setLanded] = useState({round:-1,count:0});
-  const moving = rolling && !reduce;
-  const arrived = !moving ? routes.length : landed.round===round ? landed.count : 0;
-  const hits = payouts.map(()=>0);
-  for (const route of routes.slice(0,arrived)) hits[route.slot]++;
-  useLayoutEffect(()=>{
-    const board=panel.current;
-    if (!moving || !board || !routes.length) return;
-    const balls=board.querySelectorAll('[data-ball]');
-    const pockets=board.querySelectorAll('[data-pocket]');
-    const animations:Animation[]=[];
-    const lights = new Map<string, SVGCircleElement>();
-    const contacts = new Map<string, number[]>();
-    board.querySelectorAll<SVGCircleElement>('[data-peg]').forEach(node=>lights.set(node.dataset.peg!,node));
-    routes.forEach((route,index)=>{
-      const delay = index*(LAUNCH_GAP*1000);
-      const duration = route.duration*1000;
-      const frames = route.path.map(({x,y},i)=>({
-        transform:'translate('+x+'px,'+y+'px)', opacity:1, offset:i===route.path.length-1 ? 1 : route.times[i],
-        easing: i%2===1 ? 'cubic-bezier(0,0.55,0.45,1)' : 'cubic-bezier(.55,0,1,.45)',
-      }));
-      const motion = balls[index].animate(frames,{duration,delay});
-      // Every path has the same number of rows, so balls arrive in launch order.
-      motion.onfinish=()=>setLanded(last=>last.round===round && last.count>index ? last : {round,count:index+1});
-      animations.push(motion);
-      route.pegs.forEach((peg,i)=>{
-        const instant=delay+route.times[2*i+1]*duration;
-        const hits=contacts.get(peg);
-        if (hits) hits.push(instant);
-        else contacts.set(peg,[instant]);
-      });
-      animations.push(pockets[route.slot].animate([
-        {transform:'translateY(0)'},{transform:'translateY(3px)',offset:.28},{transform:'translateY(0)'},
-      ],{duration:190,delay:delay+duration,easing:'ease-out'}));
+  const [score,setScore] = useState<{burst:number;slots:number[]}>({burst:0,slots:[]});
+  const hit = useCallback((burst:number,slot:number)=>{
+    setScore(last=>{
+      const slots=last.burst===burst ? last.slots.slice() : [];
+      slots[slot]=(slots[slot] ?? 0)+1;
+      return {burst,slots};
     });
-    // A single timeline per peg keeps repeated hits from fighting over opacity.
-    for (const [peg,hits] of contacts) {
-      const end=hits.at(-1)!+220;
-      const frames=hits.flatMap((hit,i)=>{
-        const until=Math.min(hit+220,hits[i+1] ?? end);
-        return [{opacity:0,offset:hit/end},{opacity:1,offset:(hit+30)/end},{opacity:0,offset:until/end}];
-      });
-      animations.push(lights.get(peg)!.animate(frames,{duration:end}));
-    }
-    return ()=>animations.forEach(a=>{a.onfinish=null;a.cancel();});
-  },[round,routes,moving]);
-
+  },[]);
+  const same = !drops.length || drops[0].burst===score.burst;
+  const hits = payouts.map((_,i)=>same ? score.slots[i] ?? 0 : 0);
   const results = hits.flatMap((n,i)=>n ? [n+' '+(n===1?'ball':'balls')+' at '+short(payouts[i])] : []);
-  return <svg className="drop-stage" role="img" ref={panel} aria-label={'Plinko board. Payouts from left to right, '+payouts.map(short).join(', ')+'. '+results.join(', ')}
+  return <svg className="drop-stage" role="img" aria-label={'Plinko board. Payouts from left to right, '+payouts.map(short).join(', ')+'. '+results.join(', ')}
     viewBox={'0 0 '+width+' '+(baseline+SLOT+10)}>
     <defs>
       <radialGradient id="ball-sheen" cx=".3" cy=".24" r=".84">
@@ -160,8 +178,8 @@ export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
       </g>
       {hits[i]>0 && <g transform={'translate(0 '+(3-BALL)+')'}><PlinkoBall count={hits[i]}/></g>}
     </g>)}
-    {!routes.length && <g transform={'translate('+(width/2)+' '+BALL+')'}><PlinkoBall/></g>}
-    {moving && routes.map((_,i)=><g key={i} data-ball={i} opacity="0"><PlinkoBall/></g>)}
+    {!drops.length && !score.burst && <g transform={'translate('+(width/2)+' '+BALL+')'}><PlinkoBall/></g>}
+    {drops.map(drop=><Falling key={drop.id} drop={drop} width={width} hit={hit} land={land} reduce={reduce}/>)}
   </svg>;
 }
 

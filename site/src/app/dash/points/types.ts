@@ -14,7 +14,7 @@ export interface GameSettings {
   minBet: number; maxBet: number; cooldown: number;
   rules: Record<GameKey, GameRule>;
   odds: GameOdds;
-  page: boolean; pageCooldown: number;
+  page: boolean; pageCooldown: number; plinkoCooldown?: number | null;
   arcade: { crash: boolean; mines: boolean; plinko: boolean; slide: boolean; minBet: number; maxBet: number };
 }
 export interface RaffleSettings { enabled: boolean; duration: number; maxAmount: number; start: string; running: string; end: string }

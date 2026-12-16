@@ -25,7 +25,7 @@ export type Result = Flight | Board | Drop | Slide;
 interface Limits { on: boolean; minBet: number; maxBet: number }
 export interface View extends Record<Game, Limits> {
   key?: string; on: boolean; pointsName: string; cooldown: number;
-  plinko: Limits & { maxBalls?:number; payouts: Record<number, number[]> };
+  plinko: Limits & { maxBalls?:number; cooldown?:number; payouts: Record<number, number[]> };
   me: null | {
     platforms: string[]; balance: number;
     mines: Board | null; crash: Flight | null;

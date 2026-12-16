@@ -48,6 +48,80 @@ try {
       }
     }
   }
-  assert.deepEqual(errors,[]);
   console.log('Default sound, persistent mute, fixed stage and four games across six screen sizes passed');
+
+  const state=answer('/v1/public/maplestream/games');
+  state.plinko.cooldown=0;
+  state.me.balance=120;
+  let block, fail=false;
+  const moves=[];
+  await page.route('**/v1/public/maplestream/games',route=>route.fulfill({json:state}));
+  await page.route('**/v1/games/demo/plinko',async route=>{
+    const {rows,bet,balls=1}=route.request().postDataJSON();
+    moves.push(balls);
+    await block;
+    if(fail) return route.abort();
+    assert.ok(bet*balls<=state.me.balance && bet*balls<=state.plinko.maxBet && balls<=10);
+    const path=Array.from({length:rows},(_,i)=>i%2);
+    const slot=rows/2, multiplier=state.plinko.payouts[rows][slot];
+    const ball={game:'plinko',rows,bet,slot,path,multiplier,back:Math.floor(bet*multiplier/100)};
+    const result=balls===1?ball:{game:'plinko',rows,bet:bet*balls,back:ball.back*balls,balls:Array(balls).fill(ball)};
+    state.me.balance+=result.back-result.bet;
+    // Only the initial public GET includes the routing key.
+    const {key,...view}=state;
+    return route.fulfill({json:{view,result}});
+  });
+  const drop=page.locator('.game-primary');
+  const tap=count=>drop.evaluate((button,n)=>{for(let i=0;i<n;i++) button.click();},count);
+  const ready=async()=>{
+    await page.reload();
+    await page.locator('[data-name=plinko]').click();
+    await page.getByRole('button',{name:'Drop ball',exact:true}).waitFor();
+  };
+  const balls=page.locator('.drop-stage [data-ball]');
+  await ready();
+  let release;
+  block=new Promise(resolve=>{release=resolve;});
+  await tap(6);
+  await balls.nth(5).waitFor({state:'attached'});
+  assert.equal(await drop.textContent(),'Drop ball');
+  assert.ok(await drop.isEnabled());
+  await page.waitForTimeout(250);
+  assert.deepEqual(moves,[1],'Only one request before the first reply');
+  await tap(8);
+  assert.equal(await balls.count(),12,'Reserve all 12 stakes and reject the extra taps');
+  assert.ok(await drop.isDisabled());
+  release();
+  await balls.first().waitFor({state:'detached'});
+  assert.deepEqual(moves,[1,10,1]);
+  assert.equal(state.me.balance,60);
+  assert.equal(await page.locator('.pocket[data-landed=true]').getAttribute('data-hits'),'12');
+  assert.ok(await drop.isEnabled());
+  await page.locator('#ball-count').selectOption('2');
+  await drop.click();
+  await page.waitForTimeout(350);
+  await drop.click();
+  assert.equal(await drop.textContent(),'Drop 2 balls');
+  assert.equal(await balls.count(),4);
+  const time=()=>balls.first().evaluate(node=>node.getAnimations()[0].currentTime);
+  assert.ok(await time()>250,'Later taps must not restart balls already in motion');
+  await balls.first().waitFor({state:'detached'});
+  assert.equal(await page.locator('.pocket[data-landed=true]').getAttribute('data-hits'),'4');
+  assert.equal(state.me.balance,40);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:390,height:850});
+  await ready();
+  await page.locator('#repeat-count').selectOption('3');
+  await drop.click();
+  await page.getByRole('button',{name:'Drop ball',exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.game-wallet strong').textContent.includes('25'));
+  assert.equal(state.me.balance,25);
+  fail=true;
+  const before=moves.length;
+  await tap(2);
+  await page.getByRole('button',{name:'Refresh balance'}).waitFor();
+  assert.equal(moves.length,before+1,'Never replay an ambiguous request or send the rest of its queue');
+  assert.equal(await balls.count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('Rapid taps, overlapping volleys, spend limits, autoplay, reduced motion and connection loss passed');
 } finally { await browser.close(); }

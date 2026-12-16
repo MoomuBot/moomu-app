@@ -92,6 +92,7 @@ export const SLOT = 34; // slot height
 const HOP_TIME = 0.066; // seconds rising after a peg
 const DROP_TIME = 0.122; // seconds falling to the next peg
 const HOP_HEIGHT = 7;
+export const FIRST_FALL = 0.22;
 
 const contactY = (row: number) => TOP + row * ROW - PEG - BALL;
 
@@ -99,7 +100,7 @@ export function plan(path: number[], width: number) {
   const rows = path.length;
   const center = width / 2;
   const points = [{ x: center, y: BALL }]; // enters fully inside the board
-  const steps: number[] = [0.22]; // first fall from the chute to the top peg
+  const steps: number[] = [FIRST_FALL]; // first fall from the chute to the top peg
   const pegs: string[] = [];
   let k = 0; // rightward steps so far
   for (let row = 0; row < rows; row++) {

@@ -1887,7 +1887,7 @@ if (!fake || !usesFake) {
     const points = (await getJson(`${base}/loyalty`)).settings;
     const bot = (await getJson(`${base}/bot`)).settings;
     const arcade = { crash: true, mines: true, plinko: true, slide: true, minBet: 10, maxBet: 0 };
-    const games = { ...points.games, page: true, pageCooldown: 1, arcade };
+    const games = { ...points.games, page: true, pageCooldown: 1, plinkoCooldown: 1, arcade };
     await admin(`${base}/loyalty`, { ...points, enabled: true, name: 'leaves', games });
     await admin(`${base}/bot`, { ...bot, enabled: true });
     try {
@@ -1939,7 +1939,7 @@ if (!fake || !usesFake) {
       const balance = me.balance - drop.bet + result.back;
       assert.equal(view.me.balance, balance);
       const again = await play('plinko', drop);
-      assert.equal(again.status, 429, 'a viewer waits between drops');
+      assert.equal(again.status, 429, 'the creator’s Plinko cooldown is enforced');
       assert.equal((await again.json()).view.me.balance, balance);
 
       // Concurrent all-in requests in a different game must settle just once.

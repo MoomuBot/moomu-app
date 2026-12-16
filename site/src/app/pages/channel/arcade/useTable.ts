@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { call, Problem } from '@/app/api';
 import { createGameSounds, type GameSounds } from '@/components/motion/casino/game-sounds';
-import { plan } from '@/components/motion/casino/motion';
-import { games, LAUNCH_GAP, resultLine, type Game, type Move, type Reply, type Result, type View } from './types';
+import { useDrops } from './useDrops';
+import { games, resultLine, type Drop, type Game, type Move, type Reply, type Result, type View } from './types';
 
 const active = (v: View, g: Game) => g === 'mines' ? v.me?.mines : g === 'crash' ? v.me?.crash : null;
 
@@ -76,7 +76,7 @@ export function useTable(initial: View, preferred?: Game) {
     setSound(!sound);
   }
   function choose(next: Game) {
-    if (lock.current || me?.crash || next === game) return;
+    if (lock.current || plinko.drops.length || me?.crash || next === game) return;
     setNow(performance.now());
     setGame(next);
     setResult(undefined);
@@ -96,19 +96,35 @@ export function useTable(initial: View, preferred?: Game) {
     setNow(stamp);
   }, []);
 
-  const finish = useCallback((v: View, r: Result, received = performance.now()) => {
-    // Cooldowns run during the animation too.
-    take(v, 0, received);
+  const record = useCallback((r: Result) => {
     const ended = r.game === 'mines' || r.game === 'crash' ? r.outcome : true;
     if (ended) {
-      const line = resultLine(r, v.pointsName || 'points');
+      const line = resultLine(r, current.current.pointsName || 'points');
       setRecent(old => [{line, game:r.game}, ...old].slice(0,6));
       const {bet,back} = r;
       if (back > bet) speaker.current?.cashOut();
       else if (r.game === 'mines' && r.outcome === 'mine') speaker.current?.mine();
       else speaker.current?.land();
     } else if (r.game === 'mines' && r.picks.length) speaker.current?.gem(r.picks.length);
+  }, []);
+
+  const fail = useCallback((e: unknown, which: Game, polling = false) => {
+    const next = e instanceof Problem ? (e.body as {view?:View} | null)?.view : undefined;
+    if (next) {
+      take(next);
+      setResult(undefined);
+      if (!next[which]?.on && !active(next,which)) setGame(initialGame(next));
+    }
+    if (!next && (polling || !(e instanceof Problem) || e.status === 0 || e.status >= 500)) {
+      setUncertain(true);
+      setError('Connection interrupted. Check your balance and any open round before playing again.');
+    } else setError(e instanceof Error ? e.message : 'Couldn’t complete that play.');
   }, [take]);
+  const landed = useCallback((drop: Drop) => {
+    setResult(drop);
+    record(drop);
+  }, [record]);
+  const plinko = useDrops(initial.key, view, take, landed, e=>fail(e,'plinko'));
 
   const request = useCallback(async (which: Game, move: Move) => {
     const polling = move.action === 'check';
@@ -126,33 +142,26 @@ export function useTable(initial: View, preferred?: Game) {
       }
       setResult(r);
       setRound(n => n + 1);
-      const duration = reduce ? 0 : r.game === 'plinko' ?
-        (plan(r.balls ? r.balls[0].path : r.path,0).duration + ((r.balls?.length ?? 1) - 1) * LAUNCH_GAP) * 1000 :
-        r.game === 'slide' ? 2650 : 0;
+      const duration = !reduce && r.game === 'slide' ? 2650 : 0;
       if (duration) {
         const received = performance.now();
         setRolling(true);
         timer.current = window.setTimeout(() => {
-          finish(v,r,received);
+          take(v,0,received);
+          record(r);
           timer.current = undefined;
           setRolling(false);
           lock.current = false;
         }, duration + 35);
-      } else finish(v,r);
+      } else {
+        take(v);
+        record(r);
+      }
     } catch (e) {
       if (!alive.current || sequence.current !== id) return;
-      const next = e instanceof Problem ? (e.body as {view?:View} | null)?.view : undefined;
-      if (next) {
-        take(next);
-        setResult(undefined);
-        if (!next[which]?.on && !active(next,which)) setGame(initialGame(next));
-      }
-      if (!next && (polling || !(e instanceof Problem) || e.status === 0 || e.status >= 500)) {
-        setUncertain(true);
-        setError('Connection interrupted. Check your balance and any open round before playing again.');
-      } else setError(e instanceof Error ? e.message : 'Couldn’t complete that play.');
+      fail(e,which,polling);
     }
-  }, [finish, initial, reduce, take]);
+  }, [fail, initial, record, reduce, take]);
 
   // The browser animates between checks. The Worker alone knows the stopping
   // point. Stop the polling loop as soon as a manual collect is requested.
@@ -167,18 +176,19 @@ export function useTable(initial: View, preferred?: Game) {
 
   async function play(move: Move) {
     if (lock.current || uncertain || !initial.key || !initial.me || delay > 0) return;
+    setError('');
+    // Browsers unlock Web Audio only during a user gesture. A denied
+    // audio context must never stop a play or a time-sensitive collection.
+    if (sound && !speaker.current) {
+      try {
+        speaker.current = createGameSounds();
+        speaker.current.prepare();
+      } catch { speaker.current?.dispose(); speaker.current = undefined; }
+    }
+    if (game==='plinko') return plinko.launch(move);
     lock.current = true;
     setBusy(true);
-    setError('');
     try {
-      // Browsers unlock Web Audio only during a user gesture. A denied
-      // audio context must never stop a play or a time-sensitive collection.
-      if (sound && !speaker.current) {
-        try {
-          speaker.current = createGameSounds();
-          speaker.current.prepare();
-        } catch { speaker.current?.dispose(); speaker.current = undefined; }
-      }
       // Don't queue a time-sensitive collection behind a slow status request.
       // The new sequence number discards its stale reply.
       await request(game,move);
@@ -189,6 +199,6 @@ export function useTable(initial: View, preferred?: Game) {
   }
 
   return { view, game, available, choose, me, name, wait: Math.ceil(delay/1000), playing, play,
-    busy, locked: busy || rolling, rolling, result, round, recent, error, uncertain, sound, toggleSound, reduce, takeoff };
+    busy, locked: busy || rolling || !!plinko.drops.length, plinko, rolling, result, round, recent, error, uncertain, sound, toggleSound, reduce, takeoff };
 }
 export type Table = ReturnType<typeof useTable>;
