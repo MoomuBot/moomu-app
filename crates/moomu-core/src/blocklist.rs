@@ -425,7 +425,7 @@ pub fn blocked(text: &str) -> bool {
     })
 }
 
-/// Additional speech-only matching. Unlike the always-on filter, these
+/// Additional matching for tip alerts and speech. Unlike the always-on filter, these
 /// ambiguous sounds must occupy complete tokens (possibly split up).
 /// Keep the encoded dictionary server-side, in the same format as INSIDE.
 const SOUNDS: &[&str] = &[
@@ -433,7 +433,6 @@ const SOUNDS: &[&str] = &[
     "attn",
     "attnu",
     "atte",
-    "ate",
     "avtn",
     "avtnu",
     "avthu",
@@ -443,7 +442,6 @@ const SOUNDS: &[&str] = &[
     "avtuhu",
     "avtuhe",
     "avtutre",
-    "avpxreu",
     "xarrtnu",
     "xarrtn",
     "xarrthu",
@@ -470,8 +468,9 @@ const SOUNDS: &[&str] = &[
     "avtrem",
     "rarlrtrrtrrn",
     "rarlrtrrtrrre",
-    "rajbequneqe",
     "stg",
+    "snt",
+    "sntf",
     "sntvg",
     "snthg",
     "snttrg",
@@ -482,57 +481,44 @@ const SOUNDS: &[&str] = &[
     "genaal",
     "puvatpubat",
     "puvatpuhat",
-    "xvxr",
-    "fcvp",
     "jrgonpx",
     "fnaqavttre",
 ];
-const ABUSE: &[&str] = &[
-    "xvyy lbhefrys",
-    "xvyy hefrys",
-    "xvyy lb frys",
-    "xvyy lbhe frys",
-    "x l f",
-    "xnl jul rff",
-    "xnl jul rf",
-    "hanyvir lbhefrys",
-    "raq lbhe yvsr",
-    "tb qvr va n sver",
-    "tb unat lbhefrys",
-    "tb bss lbhefrys",
-    "tb pbzzvg fhvpvqr",
-    "tb xlf",
-    "lbh fubhyq qvr",
-    "lbh qrfreir gb qvr",
-    "v jvyy xvyy lbh",
-    "vz tbvat gb xvyy lbh",
-    "vz tbaan xvyy lbh",
-    "v jvyy zheqre lbh",
-    "v jvyy encr lbh",
-    "vz tbvat gb encr lbh",
-    "vyy encr lbh",
-    "vyy xvyy lbhe snzvyl",
-    "v jvyy xvyy lbhe snzvyl",
-    "v jvyy fjng lbh",
-    "vz tbvat gb fjng lbh",
-    "vz tbaan fjng lbh",
-    "v jvyy qbk lbh",
-    "vyy qbk lbh",
-    "v jvyy qbkk lbh",
-    "v unir lbhe ubzr nqqerff",
-    "lbhe vc nqqerff vf",
-    "lbhe ubzr nqqerff vf",
-    "tnf gur wrjf",
-    "xvyy nyy wrjf",
-    "xvyy nyy oynpxf",
-    "xvyy nyy tnlf",
-    "xvyy nyy zhfyvzf",
-    "urvy uvgyre",
-    "fvrt urvy",
-    "juvgr cbjre",
-    "uvgyre jnf evtug",
-    "fvk zvyyvba jnfag rabhtu",
-];
+/// Tips deliberately use a narrower list than general chat moderation.
+/// Check explicit slurs inside longer words and across split spellings.
+/// Do not apply the general phrase, numeric or harassment rules here.
+pub fn tip_slur(text: &str) -> bool {
+    let words: Vec<_> = text
+        .split_whitespace()
+        .map(skeleton)
+        .filter(|w| !w.is_empty())
+        .collect();
+    TERMS.with(|t| {
+        if words.iter().any(|w| inside_hit(w, t)) {
+            return true;
+        }
+        for pair in words.windows(2) {
+            if !raw_inside_hit(&pair[0], t)
+                && !raw_inside_hit(&pair[1], t)
+                && inside_hit(&format!("{}{}", pair[0], pair[1]), t)
+            {
+                return true;
+            }
+        }
+        let mut pieces = String::new();
+        for word in &words {
+            if word.len() <= 2 {
+                pieces.push_str(word);
+            } else {
+                if inside_hit(&pieces, t) {
+                    return true;
+                }
+                pieces.clear();
+            }
+        }
+        inside_hit(&pieces, t)
+    })
+}
 
 fn sound_key(s: &str) -> String {
     let mut k = String::new();
@@ -546,11 +532,11 @@ fn sound_key(s: &str) -> String {
 
 thread_local! {
     static SPEECH_TERMS: std::collections::HashSet<String> =
-        SOUNDS.iter().chain(ABUSE).chain(PHRASES).chain(INSIDE)
+        SOUNDS.iter().chain(INSIDE)
             .map(|s|sound_key(&rot13(s))).collect();
 }
 
-/// Catch short forms, spelled-out sounds and threats across punctuation,
+/// Catch short forms and spelled-out slurs across punctuation,
 /// emoji and word breaks. Never scan substrings of arbitrary names.
 pub fn speech_risk(text: &str) -> bool {
     let tokens: Vec<_> = text
@@ -564,20 +550,6 @@ pub fn speech_risk(text: &str) -> bool {
     SPEECH_TERMS.with(|terms| {
         for (i, token) in tokens.iter().enumerate() {
             if token.trim_end_matches('!').eq_ignore_ascii_case("Niger") {
-                continue;
-            }
-            // Hardware descriptions are common in streaming chat.
-            if token.eq_ignore_ascii_case("white")
-                && tokens
-                    .get(i + 1)
-                    .is_some_and(|w| w.eq_ignore_ascii_case("power"))
-                && tokens.get(i + 2).is_some_and(|w| {
-                    matches!(
-                        w.to_ascii_lowercase().as_str(),
-                        "supply" | "supplies" | "cable" | "strip" | "bank" | "cord" | "button"
-                    )
-                })
-            {
                 continue;
             }
             // Ignore decorative numbers around handles, not inside them.
@@ -618,6 +590,12 @@ pub const SOMEONE: &str = "Someone";
 /// anything is changed the platform's original payload goes too, so an
 /// overlay's own code cannot read the words back out of it.
 pub fn for_stream(ev: &Event) -> Option<Event> {
+    let blocked: fn(&str) -> bool =
+        if ev.platform == crate::Platform::Stripe && ev.kind == EventKind::Tip {
+            tip_slur
+        } else {
+            blocked
+        };
     let name_blocked = ev
         .actor
         .as_ref()
@@ -731,6 +709,26 @@ mod tests {
     }
 
     #[test]
+    fn stripe_stream_copy_keeps_context_and_drops_explicit_slurs() {
+        let line = "when people say white power they dont mean it";
+        let mut tip = event(EventKind::Tip, "Sam", line);
+        tip.platform = crate::Platform::Stripe;
+        assert_eq!(for_stream(&tip).unwrap().message.as_deref(), Some(line));
+        for code in ["avttre", "snttbg"] {
+            let word = rot13(code);
+            for message in [
+                word.clone(),
+                format!("hello {word} chat"),
+                format!("xx{word}99"),
+            ] {
+                tip.message = Some(message.clone());
+                assert!(tip_slur(&message));
+                assert!(for_stream(&tip).unwrap().message.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn tip_sound_checks_preserve_boundaries() {
         for t in [
             "nga",
@@ -742,10 +740,6 @@ mod tests {
             "ngа",
             "nnnggggaaa",
             "n🎙g🎙a",
-            "kay why ess",
-            "i will doxx you",
-            "your ip address is 127.0.0.1",
-            "h e i l h i t l e r",
         ] {
             assert!(speech_risk(t), "missed {t}");
         }
@@ -768,8 +762,17 @@ mod tests {
             "I will see you tomorrow",
             "you killed it",
             "white power supply",
+            "when people say white power they dont mean it",
+            "kay why ess",
+            "i will doxx you",
+            "your ip address is 127.0.0.1",
+            "h e i l h i t l e r",
+            "1488",
+            "kill yourself",
+            "retard",
+            "the n word",
         ] {
-            assert!(!speech_risk(t), "incorrectly matched {t}");
+            assert!(!tip_slur(t) && !speech_risk(t), "incorrectly matched {t}");
         }
     }
 

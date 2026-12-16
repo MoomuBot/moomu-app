@@ -304,6 +304,8 @@ try {
   });
   assert.deepEqual(await check('N.G.A', 'hello chat', true), { nameHidden:true, messageHidden:false, script:'Someone says hello chat' });
   assert.deepEqual(await check('Sam', 'n g a', true), { nameHidden:false, messageHidden:true, script:'Sam says' });
+  const discussion = 'when people say white power they dont mean it';
+  assert.equal((await check('Sam', discussion, true)).script, 'Sam says ' + discussion);
   assert.equal((await check('Sam','nga',false)).script, 'Sam says nga');
   assert.equal((await view()).settings.ttsGuard, true, 'preview never saves settings');
   assert.equal(connected.settings.refundOnWarning, false);

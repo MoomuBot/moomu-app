@@ -99,9 +99,9 @@ export function Voice({ c }: { c: TipsCtx }) {
       </Section>
       <Section title="Tip protection" lead="Applies to new alerts. Your payment and private tip history stay intact.">
         <Settings>
-          <ToggleSetting title="Block disguised abuse" desc="Check names and messages for sound-alike slurs, coded threats and harassment. Hide flagged names as Someone and omit flagged messages from the overlay and speech." on={s.ttsGuard ?? true} onChange={ttsGuard => set({ ttsGuard })} />
+          <ToggleSetting title="Block disguised slurs" desc="Catch sound-alikes and coded spellings of severe slurs. Brian and the overlay use “Someone” for flagged names and omit flagged messages." on={s.ttsGuard ?? true} onChange={ttsGuard => set({ ttsGuard })} />
         </Settings>
-        <p className="tips-foot">The standard blocklist always applies. Extra checks can flag legitimate names and miss context. Use alert review for manual approval.</p>
+        <p className="tips-foot">Explicit slurs are always filtered. This switch adds sound-alikes, which can also match real names. It doesn’t filter slogans or general profanity.</p>
         <SpeechCheck settings={s} />
       </Section>
       {s.tts && <Section title="Your filtered words" lead="These rules only affect speech. Partial matches count. Brian replaces filtered names with Someone.">

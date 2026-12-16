@@ -406,7 +406,7 @@ pub struct TipSettings {
     pub tts: bool,
     /// Tips below this are not read aloud.
     pub tts_min: f64,
-    /// Extra sound-alike and abuse checks for tip alerts.
+    /// Extra sound-alike slur checks for tip alerts.
     pub tts_guard: bool,
     /// What is read: `{name}`, `{amount}` and `{message}` are filled in.
     pub tts_template: String,
@@ -518,7 +518,7 @@ impl Default for TipSettings {
 impl TipSettings {
     /// Applies to both the public alert and speech. The payment record is unchanged.
     pub fn unsafe_tip_text(&self, text: &str) -> bool {
-        crate::blocklist::blocked(text) || (self.tts_guard && crate::blocklist::speech_risk(text))
+        crate::blocklist::tip_slur(text) || (self.tts_guard && crate::blocklist::speech_risk(text))
     }
 
     /// What is read aloud for a tip, or None when there is nothing to read.
@@ -1481,6 +1481,17 @@ mod tests {
         );
         s.tts_template = "{name} {message}".into();
         assert_eq!(s.speech("N", "5 dollars", "ga"), None);
+        for line in [
+            "when people say white power they dont mean it",
+            "kill yourself",
+            "1488",
+            "a discussion about hate speech",
+        ] {
+            assert_eq!(
+                s.speech("Sam", "5 dollars", line),
+                Some(format!("Sam {line}"))
+            );
+        }
         s.tts_guard = false;
         assert_eq!(
             s.speech("Nga", "5 dollars", "hello").as_deref(),
@@ -1488,7 +1499,7 @@ mod tests {
         );
         assert_eq!(
             s.speech("Sam", "5 dollars", "k y s").as_deref(),
-            Some("Sam")
+            Some("Sam k y s")
         );
         assert_eq!(
             s.speech("Sam", "5 dollars", "omit hello").as_deref(),
