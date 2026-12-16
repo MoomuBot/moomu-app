@@ -123,7 +123,7 @@ export function MediaPick({ media, kind, value, onChange, label, empty = 'None',
           show(undefined);
           onChange(v === 'none' ? undefined : v);
         }} className="min-w-0">
-          <SelectTrigger className="min-h-11" aria-label={label}>
+          <SelectTrigger aria-label={label}>
             <SelectValue placeholder={empty} />
           </SelectTrigger>
           <SelectContent>

@@ -120,7 +120,7 @@ function ConnectSpotify({ label, v, primary }: { label: string; v: V; primary?: 
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
   return (
-    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Spotify'} variant={primary ? 'primary' : 'secondary'} className="min-h-11" disabled={busy} onClick={async () => {
+    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Spotify'} variant={primary ? 'primary' : 'secondary'} disabled={busy} onClick={async () => {
       setBusy(true);
       try {
         location.href = (await v.api.post<{ url: string }>('songs/spotify/connect')).url;
@@ -146,7 +146,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="max-w-[56ch] text-base leading-7">Requests go somewhere other than Spotify on this channel, which moomu no longer plays from.</p>
-        {can.edit && <Button variant="primary" className="min-h-11" onClick={() => void v.run(v.api.post<SongsView>('songs/changes', { service: 'spotify' }), 'Requests go to Spotify')}>Send requests to Spotify</Button>}
+        {can.edit && <Button variant="primary" onClick={() => void v.run(v.api.post<SongsView>('songs/changes', { service: 'spotify' }), 'Requests go to Spotify')}>Send requests to Spotify</Button>}
       </div>
     );
   }
@@ -193,14 +193,14 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
           view.skipping ? `${view.skipping === 1 ? 'One removed song is' : `${view.skipping} removed songs are`} still in Spotify’s queue and will be skipped when it gets there.` : '',
         ].filter(Boolean).join(' ')}
         actions={can.moderate && q.length > 0
-          ? <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/clear'), 'Requests cleared')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every request?', deleted: 'Cleared' }} className="min-h-11" />
+          ? <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/clear'), 'Requests cleared')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every request?', deleted: 'Cleared' }} />
           : undefined}
       >
         {can.moderate && (
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (query.trim()) void add(); }}>
             <Input aria-label="Song name or Spotify link" placeholder="Song name or Spotify link" value={query} maxLength={200} onChange={setQuery}
-              leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1 basis-64" classNames={{ input: 'min-h-11' }} />
-            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" className="min-h-11" disabled={busy || !query.trim()}>
+              leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1 basis-64" />
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" disabled={busy || !query.trim()}>
               <Plus className="size-4" aria-hidden />{'Add song'}
             </StatefulButton>
           </form>
@@ -215,7 +215,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
                   <p className="truncate text-sm text-muted-foreground">{[s.author, clock(s.durationS), `from ${s.by}`].filter(Boolean).join(' · ')}</p>
                 </div>
                 {can.moderate && (
-                  <Button variant="ghost" size="icon" className="size-11" aria-label={`Remove ${s.title}`}
+                  <Button variant="ghost" size="icon" aria-label={`Remove ${s.title}`}
                     onClick={() => void v.run(v.api.post<SongsView>(`songs/${s.id}/remove`), 'Removed. moomu skips it when it comes up')}>
                     <X className="size-4" aria-hidden />
                   </Button>
@@ -229,7 +229,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">Requests go to the Spotify queue of <span className="font-semibold text-foreground">{sp.name}</span>. Keep Spotify playing on your streaming computer.</p>
         {can.own && (
-          <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/spotify/disconnect'), 'Spotify disconnected')} showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Spotify?', deleted: 'Disconnected' }} className="min-h-11" />
+          <DeleteButton onDelete={() => v.run(v.api.post<SongsView>('songs/spotify/disconnect'), 'Spotify disconnected')} showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Spotify?', deleted: 'Disconnected' }} />
         )}
       </div>
     </div>
@@ -262,7 +262,7 @@ function NowPlayingCard({ view, v }: { view: SongsView; v: V }) {
               </p>
             </div>
             {can.moderate && (
-              <Button variant="secondary" className="min-h-11" onClick={() => void v.run(v.api.post<SongsView>('songs/skip', { id: n.requestId }), 'Skipped')}>
+              <Button variant="secondary" onClick={() => void v.run(v.api.post<SongsView>('songs/skip', { id: n.requestId }), 'Skipped')}>
                 <SkipForward className="size-4" aria-hidden />Skip
               </Button>
             )}
@@ -315,7 +315,7 @@ function Rules({ view, v, s, set }: { view: SongsView; v: V; s: SongSettings; se
                   {b.author && <p className="truncate text-sm text-muted-foreground">{b.author}</p>}
                 </div>
                 {can.moderate && (
-                  <Button variant="secondary" size="sm" className="min-h-11"
+                  <Button variant="secondary" size="sm"
                     onClick={() => void v.run(v.api.post<SongsView>('songs/unban', { track: b.track }), `${b.title} can be asked for again`)}>Unban</Button>
                 )}
               </li>

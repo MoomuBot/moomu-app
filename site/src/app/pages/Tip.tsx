@@ -157,7 +157,7 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
         const other=p.currencies.find(c=>c.code===code);
         if(other && other!==cur){choose(other);change(pick(other));setClip('');setVideo('');setError('');}
       }}/>
-    <label>Display name<Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="Your name" autoComplete="nickname" required
+    <label>Display name<Input className="send-field" placeholder="Your name" autoComplete="nickname" required
       maxLength={p.nameMax} dir="auto" value={name} onChange={nextText =>setName(nextText)}/></label>
     <label>Message <small>{message?message.length+' / '+p.messageMax:'Optional'}</small>
       <textarea rows={2} className="send-input" placeholder="Leave a note" dir="auto" maxLength={p.messageMax}
@@ -166,13 +166,13 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
     {(showVideo || offers.length>0) && <details open={!!clip || !!video}>
       <summary>Request media on stream</summary>
       {showVideo && <label>YouTube link · {short(cur.video!,currency)} minimum
-        <Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  type="url" maxLength={200} placeholder="https://youtu.be/…" value={video} onChange={nextText =>setVideo(nextText)}/></label>}
+        <Input className="send-field" type="url" maxLength={200} placeholder="https://youtu.be/…" value={video} onChange={nextText =>setVideo(nextText)}/></label>}
       {offers.length>0 && <div>Clip
         <Picker className="mt-2" label="Clip" value={clip} onChange={setClip}
           options={[{value:"",label:"No clip"}, ...offers.map(o=>({value:o.name,label:o.name+" · "+short(o.min,currency)+" minimum",disabled:amount<o.min}))]}/></div>}
     </details>}
     <label>Receipt email <small>Optional</small>
-      <Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  type="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
+      <Input className="send-field" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
         value={email} onChange={nextText =>setEmail(nextText)}/></label>
     {p.leaderboard && <Checkbox className="send-agree" checked={leaderboard} onCheckedChange={share}
       label="Show my tip on the leaderboard" description="Publish my display name and amount if this tip ranks."/>}

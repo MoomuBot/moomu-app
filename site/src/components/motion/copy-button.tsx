@@ -89,6 +89,7 @@ export function CopyButton({
     <>
       <motion.button
         type="button"
+        data-ui-size={showLabel ? "md" : "icon"}
         aria-label={showLabel ? undefined : t("copy")}
         whileTap={reduce ? undefined : { scale: 0.99 }}
         transition={SPRING_PRESS}
@@ -108,12 +109,13 @@ export function CopyButton({
           timer.current = setTimeout(() => setCopied(false), timeout);
         }}
         className={cn(
-          "inline-flex min-h-9 justify-center items-center rounded-md border px-3 text-sm font-medium transition-colors duration-200",
+          "inline-flex shrink-0 justify-center items-center rounded-lg border text-sm font-medium transition-colors duration-200",
+          showLabel ? "min-h-(--control-height) px-3.5" : "size-(--control-height)",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           "disabled:pointer-events-none disabled:opacity-50",
           copied
             ? "border-primary/30 bg-primary/10 text-primary"
-            : "border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            : "border-border-strong bg-card text-foreground hover:bg-muted",
           className,
         )}
         {...rest}
@@ -156,7 +158,7 @@ export function CopyButton({
         </span>
         {showLabel ? (
           // Copy → Copied keeps "Cop" and springs the rest in letter by letter.
-          <span className="px-1.5">
+          <span className="ml-2">
             <TextMorph>{copied ? t("copied") : t("copy")}</TextMorph>
           </span>
         ) : null}

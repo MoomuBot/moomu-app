@@ -1,9 +1,10 @@
 import { Loader } from '@/components/motion/loader';
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CircleAlert } from 'lucide-react';
 import { loadConnectAndInitialize, type AppearanceOptions, type StripeConnectInstance } from '@stripe/connect-js/pure';
-import { Button } from '@/components/motion/button/base';
+import { Button, ButtonLink } from '@/components/motion/button/base';
+import { Card } from '@/components/motion/card';
 import { Problem, registerConnectLogout } from '@/app/api';
 import { useChannel } from '../channel';
 import type { StripeAccount } from './types';
@@ -11,20 +12,50 @@ import type { StripeAccount } from './types';
 type Surface = 'payouts' | 'payments' | 'payment-details' | 'account-management';
 interface Session { publishableKey: string; clientSecret: string }
 
+const unavailable: Record<Surface, string> = {
+  payouts: 'Balance unavailable in Moomu',
+  'account-management': 'Account details unavailable in Moomu',
+  payments: 'Payment history unavailable in Moomu',
+  'payment-details': 'Payment details unavailable in Moomu',
+};
+
 function appearance(host: HTMLElement): AppearanceOptions {
   const css = getComputedStyle(host);
-  const token = (name: string) => css.getPropertyValue('--' + name).trim();
-  const dark = document.documentElement.classList.contains('dark');
+  // Connect accepts RGB, hex and HSL. Resolve the site's OKLCH colors in
+  // sRGB and composite translucent borders over the actual panel color.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const surface = css.getPropertyValue('--card').trim();
+  const token = (name: string) => {
+    const value = css.getPropertyValue('--' + name).trim();
+    if (!value || !ctx || !CSS.supports('color', value)) return undefined;
+    ctx.fillStyle = surface;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = value;
+    ctx.fillRect(0, 0, 1, 1);
+    try {
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return `rgb(${r}, ${g}, ${b})`;
+    } catch {
+      // Some browser privacy settings disable canvas reads.
+      return value.startsWith('#') ? value : undefined;
+    }
+  };
+  const border = token('border-strong');
+  const primary = token('primary');
+  const foreground = token('foreground');
   return {
     overlays: 'drawer',
     variables: {
-      fontFamily: 'Inter, system-ui, sans-serif', fontSizeBase: '15px', borderRadius: '9px',
-      colorBackground: token('background'), colorText: token('foreground'),
+      fontFamily: 'Inter, system-ui, sans-serif', fontSizeBase: '14px', borderRadius: '8px',
+      colorBackground: token('card'), colorText: foreground,
       colorPrimary: token('brand-ink'), colorSecondaryText: token('muted-foreground'),
-      colorDanger: token('danger'), colorBorder: dark ? '#343434' : '#dedede',
-      buttonPrimaryColorBackground: token('primary'), buttonPrimaryColorText: token('primary-foreground'),
-      buttonSecondaryColorBackground: token('card'), buttonSecondaryColorText: token('foreground'),
-      overlayBorderRadius: '14px', overlayZIndex: 1000, overlayBackdropColor: 'rgba(5,7,18,0.55)',
+      colorDanger: token('danger'), colorBorder: border,
+      buttonLabelFontSize: '14px', buttonPaddingX: '14px', buttonPaddingY: '10px',
+      buttonPrimaryColorBackground: primary, buttonPrimaryColorBorder: primary, buttonPrimaryColorText: token('primary-foreground'),
+      buttonSecondaryColorBackground: token('background'), buttonSecondaryColorBorder: border, buttonSecondaryColorText: foreground,
+      overlayBorderRadius: '12px', overlayZIndex: 1000, overlayBackdropColor: 'rgba(0,0,0,0.55)',
     },
   };
 }
@@ -95,15 +126,20 @@ export function Connect({ account, surface, payment, fallback, close }: {
         clearTimeout(timer);
         if (!disposed) { setLoading(false); setError(''); }
       });
-      element.setOnLoadError(() => {
+      element.setOnLoadError(({ error }) => {
         clearTimeout(timer);
-        fail('Stripe couldn’t open this section. Allow Stripe sign-in popups and try again.');
+        if (error.type === 'authentication_error') fail('Allow Stripe sign-in popups, then try again.');
+        else if (error.type === 'rate_limit_error') fail('Stripe is busy. Try again in a minute.');
+        else if (error.type === 'api_connection_error') fail('Check your connection and try again.');
+        else fail('Try again or open this section directly in Stripe.');
       });
       node.replaceChildren(element);
     }
     void mount().catch(e => {
       clearTimeout(timer);
-      fail(e instanceof Problem ? e.message : 'Couldn’t load Stripe. Check your connection and try again.');
+      if (e instanceof Problem && e.status === 403 && e.message.includes('Stripe')) {
+        fail('Stripe denied access to this view. You can open it directly in Stripe.');
+      } else fail(e instanceof Problem ? e.message : 'Couldn’t load Stripe. Check your connection and try again.');
     });
     return () => {
       disposed = true;
@@ -116,16 +152,26 @@ export function Connect({ account, surface, payment, fallback, close }: {
     if (host.current) active.current?.update({ appearance: appearance(host.current) });
   }, [resolvedTheme]);
 
-  return <div className="tips-connect-panel" data-detail={surface === 'payment-details'}>
-    {(loading || error) && <div className="tips-connect-status" role={error ? 'alert' : 'status'}>
-      {loading && <Loader variant="ascii" size={22} label="Connecting to Stripe" />}
-      <span>{error || 'Connecting to Stripe…'}</span>
-      {error && <>
-        <Button variant="secondary" onClick={() => retry(n => n + 1)}>Try again</Button>
-        <a className="tips-external" href={fallback} target="_blank" rel="noreferrer">Open in Stripe <ArrowUpRight aria-hidden /></a>
-      </>}
+  const detail = surface === 'payment-details';
+  const Panel = detail ? 'div' : Card;
+  return <Panel className="tips-connect-panel" data-detail={detail}>
+    {loading && <div className="tips-connect-status tips-connect-loading">
+      <Loader variant="ascii" size={22} label="Connecting to Stripe" />
       {close && <Button variant="ghost" onClick={close}>Close</Button>}
     </div>}
+    {error && <div className="tips-connect-status">
+      <div className="tips-connect-error" role="alert">
+        <CircleAlert className="size-4 text-warning" aria-hidden />
+        <div><strong>{unavailable[surface]}</strong><p>{error}</p></div>
+      </div>
+      <div className="tips-actions">
+        {close && <Button variant="ghost" onClick={close}>Close</Button>}
+        <Button variant="secondary" onClick={() => retry(n => n + 1)}>Try again</Button>
+        <ButtonLink href={fallback} target="_blank" rel="noreferrer">
+          Open in Stripe <ArrowUpRight className="size-4" aria-hidden />
+        </ButtonLink>
+      </div>
+    </div>}
     <div ref={host} />
-  </div>;
+  </Panel>;
 }

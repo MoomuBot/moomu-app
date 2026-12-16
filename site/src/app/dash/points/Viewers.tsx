@@ -51,7 +51,7 @@ export function Viewers({ name }: { name: string }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <Input aria-label="Search viewers" placeholder="Search viewers" value={q} onChange={setQ} leftIcon={<Search className="size-4" aria-hidden />}
-          className="w-full sm:max-w-xs" classNames={{ input: 'min-h-11' }} />
+          className="w-full sm:max-w-xs" />
         <Tabs value={on} onValueChange={(v) => { setList(null); setOn(v as typeof on); }} variant="segment" className="max-w-full self-start overflow-x-auto">
           <TabsList aria-label="Platform">
             <TabsTrigger value="all" className="min-h-11 shrink-0 px-4">All</TabsTrigger>
@@ -93,7 +93,7 @@ export function Viewers({ name }: { name: string }) {
         </ol>
       )}
       {!!list && list.length < total && (
-        <Button variant="secondary" className="min-h-11 self-start" onClick={() => void load(q, list.length)}>Show more</Button>
+        <Button variant="secondary" className="self-start" onClick={() => void load(q, list.length)}>Show more</Button>
       )}
       {open && (
         <ViewerPanel viewer={open} name={name} onClose={() => setOpen(null)}
@@ -156,12 +156,12 @@ function ViewerPanel({ viewer, name, onClose, onSaved }: { viewer: PointsViewer;
       {can.moderate && (
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void apply(1); }}>
           <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
-            <Input label="Amount" inputMode="numeric" placeholder="100" value={amount} onChange={(x) => setAmount(x.replace(/[^\d,]/g, ''))} classNames={{ input: 'min-h-11 tabular-nums' }} />
-            <Input label="Reason" maxLength={60} placeholder="Won the raffle" value={reason} onChange={setReason} classNames={{ input: 'min-h-11' }} />
+            <Input label="Amount" inputMode="numeric" placeholder="100" value={amount} onChange={(x) => setAmount(x.replace(/[^\d,]/g, ''))} classNames={{ input: 'tabular-nums' }} />
+            <Input label="Reason" maxLength={60} placeholder="Won the raffle" value={reason} onChange={setReason} />
           </div>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" className="min-h-11" disabled={busy || !valid} onClick={() => void apply(-1)}>Take away</Button>
-            <Button type="submit" variant="primary" className="min-h-11" disabled={busy || !valid}>Add</Button>
+            <Button variant="secondary" disabled={busy || !valid} onClick={() => void apply(-1)}>Take away</Button>
+            <Button type="submit" variant="primary" disabled={busy || !valid}>Add</Button>
           </div>
         </form>
       )}

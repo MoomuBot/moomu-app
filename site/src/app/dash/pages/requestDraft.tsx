@@ -70,8 +70,8 @@ export function RequestSave({ dirty, state, discard, save, blocked }: {
       <span className={blocked ? "mr-auto px-2 text-sm text-muted-foreground" : "mr-auto hidden w-40 px-2 text-sm text-muted-foreground sm:block"} role="status">
         {blocked || <span className="hidden sm:inline">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : ''}</span>}
       </span>
-      <Button variant="ghost" className="min-h-11" disabled={saving || (!dirty && !blocked)} onClick={discard}>Discard</Button>
-      <StatefulButton variant="primary" className="min-h-11 w-36" disabled={saving || !dirty || !!blocked} onClick={save}
+      <Button variant="ghost" disabled={saving || (!dirty && !blocked)} onClick={discard}>Discard</Button>
+      <StatefulButton variant="primary" className="w-36" disabled={saving || !dirty || !!blocked} onClick={save}
         state={(dirty || blocked) && state === 'success' ? 'idle' : state} loadingText="Saving" successText="Saved">
         Save changes
       </StatefulButton>

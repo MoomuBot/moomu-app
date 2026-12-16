@@ -89,7 +89,7 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
         excludedPaymentMethodTypes:excluded,
         appearance:{ theme:dark?'night':'stripe',variables:{
           colorPrimary:dark?'#57b9f1':'#068dcc',colorBackground:dark?'#262626':'#f3f3f3',
-          colorText:dark?'#fafafa':'#17181a',borderRadius:'10px',fontSizeBase:'16px',
+          colorText:dark?'#fafafa':'#17181a',borderRadius:'8px',fontSizeBase:'16px',
           fontFamily:'system-ui, sans-serif',
         },rules:{'.Input':{boxShadow:'none',border:'1px solid transparent'},'.Label':{fontWeight:'500'}}},
       });

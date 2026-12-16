@@ -122,7 +122,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
   return (
     <div
-      className={cn("flex flex-col gap-1.5", className, classNames?.root)}
+      className={cn("flex min-w-0 flex-col gap-1.5", className, classNames?.root)}
     >
       {label ? (
         <label
@@ -138,6 +138,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
       <div
         ref={fieldRef}
+        data-slot="input-field"
         data-state={
           hasError
             ? "error"
@@ -148,9 +149,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                 : "idle"
         }
         className={cn(
-          "relative h-11 overflow-hidden rounded-md border transition-colors duration-200",
-          "border-border",
-          focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
+          "relative h-(--control-height) overflow-hidden rounded-lg border bg-background transition-colors duration-200",
+          "border-border-strong",
+          focused && !hasError && "border-primary ring-2 ring-ring/40",
           hasError && "border-destructive ring-2 ring-destructive/25",
           disabled && "opacity-60",
           classNames?.field,
@@ -186,8 +187,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             onBlur?.(event);
           }}
           className={cn(
-            "peer h-full w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none",
-            "placeholder:text-muted-foreground/60",
+            "peer h-full w-full bg-transparent text-base sm:text-sm leading-5 text-foreground caret-foreground outline-none",
+            "placeholder:text-muted-foreground",
             leftIcon ? "pl-10" : "pl-3.5",
             rightSlot || success ? "pr-10" : "pr-3.5",
             disabled && "cursor-not-allowed",

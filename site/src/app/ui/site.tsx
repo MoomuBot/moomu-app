@@ -11,13 +11,13 @@ export function SiteFrame({ signedIn, children, wide, bar }: { signedIn: boolean
     <div className="flex public-site min-h-dvh flex-col bg-background text-foreground">
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-foreground focus:px-4 focus:py-2 focus:text-background">Skip to the page</a>
       <header className={cn('mx-auto flex w-full items-center justify-between gap-4 px-4 py-4 sm:px-8', wide ? 'max-w-6xl' : 'max-w-4xl')}>
-        <A href="/" className="inline-flex min-h-11 items-center rounded-full" aria-label="moomu home">
-          <Wordmark className="h-6 w-auto text-blue dark:text-white" title="moomu" />
+        <A href="/" className="inline-flex min-h-11 items-center rounded-lg" aria-label="moomu home">
+          <Wordmark className="h-6 w-auto text-foreground" title="moomu" />
         </A>
         <div className="flex items-center gap-2">
           {bar}
           <A href="/#help" className="hidden text-sm text-muted-foreground hover:text-foreground sm:block">Help</A>
-          <A href={signedIn ? '/viewer' : '/signin'} className="inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold hover:bg-muted">
+          <A href={signedIn ? '/viewer' : '/signin'} className="inline-flex min-h-(--control-height) items-center rounded-lg px-3.5 text-sm font-medium hover:bg-muted">
             {signedIn ? 'My points' : 'Sign in'}
           </A>
         </div>

@@ -23,7 +23,7 @@ export function Songs({ name }: { name: string }) {
           <ol className="flex flex-col divide-y divide-border">
             {data.queue.map((s, i) => (
               <li key={`${i}-${s.videoId || s.track}`} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-4 py-2">
-                <span className="text-right font-extrabold tabular-nums text-blue dark:text-brand-ink">{i + 1}</span>
+                <span className="text-right font-semibold tabular-nums text-brand-ink">{i + 1}</span>
                 <div className="min-w-0">
                   <a href={songLink(s)} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:underline">{s.title}</a>
                   <p className="truncate text-sm text-muted-foreground">{[s.author, s.by && `from ${s.by}`].filter(Boolean).join(' · ')}</p>
@@ -45,16 +45,16 @@ function Playing({ s }: { s: Songs }) {
   const total = c.durationS * 1000;
   const shown = Math.min(pos, total || pos);
   return (
-    <section className="flex flex-col gap-4 song-now rounded-xl bg-foreground p-6 text-background sm:p-8">
-      <p className="text-sm font-semibold uppercase tracking-wider text-background/80">{s.playing ? 'Playing now' : 'Paused'}</p>
+    <section className="flex flex-col gap-4 song-now rounded-xl bg-card p-(--panel-inset)">
+      <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{s.playing ? 'Playing now' : 'Paused'}</p>
       <div className="min-w-0">
-        <a href={songLink(c)} target="_blank" rel="noreferrer" className="block text-2xl font-extrabold tracking-tight hover:underline sm:text-3xl">{c.title}</a>
-        <p className="mt-1 text-background/80">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
+        <a href={songLink(c)} target="_blank" rel="noreferrer" className="block text-2xl font-semibold tracking-tight hover:underline sm:text-3xl">{c.title}</a>
+        <p className="mt-1 text-muted-foreground">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
       </div>
       <div className="flex items-center gap-4 font-mono text-sm tabular-nums">
         <span>{clock(shown / 1000)}</span>
-        <div className="h-2 flex-1 overflow-hidden rounded-full bg-background/25" role="progressbar" aria-label="Song progress" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={shown}>
-          <div className="h-full rounded-full bg-background" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Song progress" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={shown}>
+          <div className="h-full rounded-full bg-primary" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
         </div>
         <span>{total ? clock(total / 1000) : '-'}</span>
       </div>

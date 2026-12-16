@@ -66,7 +66,7 @@ export function Look({ c }: { c: TipsCtx }) {
           <MessageBox label="Note" value={s.note} max={300} rows={3} placeholder="Thanks for supporting the stream!" onChange={(note) => set({ note })} />
           <div>
             <Input type="email" label="Public support email (optional)" value={s.supportEmail ?? ''} maxLength={254}
-              placeholder="tips@example.com" onChange={supportEmail => set({ supportEmail })} classNames={{ input: 'min-h-11' }} />
+              placeholder="tips@example.com" onChange={supportEmail => set({ supportEmail })} />
             <p className="tips-foot">Viewers can use this address to report a payment error or ask to leave the leaderboard. Leave it empty to show Moomu’s payment help address.</p>
           </div>
           <MediaPick media={media} kind="cover" label="Profile picture" empty="Channel picture" value={s.avatar || undefined} onChange={(v) => set({ avatar: v ?? '' })} />
@@ -81,14 +81,14 @@ export function Look({ c }: { c: TipsCtx }) {
             <Setting title="Color">
               <div className="flex items-center gap-2">
                 <ColorPicker value={s.bgColor || '#10131a'} onValueChange={(v) => set({ bgColor: v.toLowerCase() })}>
-                  <ColorPickerTrigger className="min-h-11" aria-label="Background color" />
+                  <ColorPickerTrigger className="h-(--control-height) rounded-lg border-border-strong" aria-label="Background color" />
                   <ColorPickerContent>
                     <ColorPickerArea label="Background color: shade" />
                     <ColorPickerHue label="Background color: hue" />
                     <ColorPickerHexInput aria-label="Background color: hex" />
                   </ColorPickerContent>
                 </ColorPicker>
-                {s.bgColor && <Button variant="ghost" className="min-h-11" onClick={() => set({ bgColor: '' })}>Reset</Button>}
+                {s.bgColor && <Button variant="ghost" onClick={() => set({ bgColor: '' })}>Reset</Button>}
               </div>
             </Setting>
           </Settings>
@@ -160,7 +160,7 @@ function AmountChips({ values, currency, onChange, min, max, decimals }: {
           <li key={v} className="inline-flex items-center gap-1 rounded-lg bg-muted pl-3 font-medium tabular-nums">
             {short(v, currency)}
             <Button variant="plain" type="button" aria-label={`Remove ${short(v, currency)}`} onClick={() => onChange(values.filter((x) => x !== v))}
-              className="grid size-9 place-items-center rounded-full hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring">
+              className="grid size-(--control-compact) place-items-center rounded-lg hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
             </Button>
           </li>
@@ -170,8 +170,8 @@ function AmountChips({ values, currency, onChange, min, max, decimals }: {
         <div className="flex items-start gap-2">
           <Input aria-label="Add an amount" inputMode={decimals ? 'decimal' : 'numeric'} placeholder={'Amount in ' + currency} value={text} error={error || undefined}
             onChange={x => { setText(x.replace(/[^\d.,]/g, '')); setError(''); }}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} classNames={{ input: 'min-h-11 tabular-nums' }} className="min-w-0 flex-1" />
-          <Button variant="secondary" disabled={!text} onClick={add} className="h-11">Add</Button>
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} classNames={{ input: 'tabular-nums' }} className="min-w-0 flex-1" />
+          <Button variant="secondary" disabled={!text} onClick={add}>Add</Button>
         </div>
       )}
     </div>

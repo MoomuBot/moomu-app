@@ -156,10 +156,10 @@ function PaymentDetails({ t, busy, act, open }: PaymentProps) {
           {t.evidenceSent && <p>Moomu previously saved a draft in Stripe. Check Stripe for its submission status.</p>}
         </>}
         <div className="tips-actions">
-          {open && <Button className="min-h-11" disabled={busy} onClick={() => open(t)}>
+          {open && <Button disabled={busy} onClick={() => open(t)}>
             {dispute ? 'View dispute' : 'Review payment'}
           </Button>}
-          {review && <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => act('review-warning')}>Mark reviewed</Button>}
+          {review && <Button variant="secondary" disabled={busy} onClick={() => act('review-warning')}>Mark reviewed</Button>}
           {external}
         </div>
       </div>}
@@ -186,14 +186,14 @@ function PaymentDetails({ t, busy, act, open }: PaymentProps) {
       {t.status === 'refund_pending' && <p>Waiting for Stripe to confirm the refund.</p>}
       <div className="tips-actions">
         {!review && !dispute && <>
-          {open && <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => open(t)}>View payment</Button>}
+          {open && <Button variant="secondary" disabled={busy} onClick={() => open(t)}>View payment</Button>}
           {external}
         </>}
         {t.clip && <a className="tips-external" href={t.clip} target="_blank" rel="noreferrer">View clip <ArrowUpRight aria-hidden /></a>}
-        {t.listed && (t.status === 'shown' || t.status === 'held') && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act('remove-ranking')}>
+        {t.listed && (t.status === 'shown' || t.status === 'held') && <Button variant="ghost" disabled={busy} onClick={() => act('remove-ranking')}>
           Remove from leaderboard
         </Button>}
-        {t.status !== 'failed' && t.status !== 'pending' && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act(t.blocked ? 'unblock' : 'block')}>
+        {t.status !== 'failed' && t.status !== 'pending' && <Button variant="ghost" disabled={busy} onClick={() => act(t.blocked ? 'unblock' : 'block')}>
           {t.blocked ? 'Remove block' : 'Block tipper'}
         </Button>}
       </div>
@@ -252,8 +252,8 @@ function Payment({ t, busy, act, open: openStripe }: PaymentProps) {
 
 function AlertActions({ disabled, act }: { disabled: boolean; act: PaymentProps['act'] }) {
   return <div className="tips-actions">
-    <Button variant="primary" className="min-h-11" disabled={disabled} onClick={() => act('approve')}>Show alert</Button>
-    <Button variant="secondary" className="min-h-11" disabled={disabled} onClick={() => act('hide')}>Hide alert</Button>
+    <Button variant="primary" disabled={disabled} onClick={() => act('approve')}>Show alert</Button>
+    <Button variant="secondary" disabled={disabled} onClick={() => act('hide')}>Hide alert</Button>
   </div>;
 }
 
@@ -328,16 +328,16 @@ export function Activity({ view, update, reload, stale, openPayment, openHistory
         <ul className="tips-payments tips-held">{held.map(row)}</ul>
       </Section>}
       <Section title="Recent payments" lead={recent.some(t=>t.status==='pending') ? 'Pending payments update automatically.' : undefined}
-        actions={connected && openHistory && <Button variant="secondary" className="min-h-11" disabled={!!stale || !!busy} onClick={openHistory}>Full payment history</Button>}>
+        actions={connected && openHistory && <Button variant="secondary" disabled={!!stale || !!busy} onClick={openHistory}>Full payment history</Button>}>
         {recent.length > 0 ? <>
           <div className="tips-find">
             <Input aria-label="Find a tip" placeholder="Name, message, method, currency or ID" value={search} onChange={setSearch}
-              leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />
+              leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1" />
             <Choice label="Payment status" value={filter} onChange={setFilter} options={filters} className="w-full sm:w-48" />
           </div>
           {shown.length > 0
             ? <ul className="tips-payments">{shown.map(row)}</ul>
-            : <div className="tips-empty">No matching payments. <Button variant="ghost" className="min-h-11" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</Button></div>}
+            : <div className="tips-empty">No matching payments. <Button variant="ghost" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</Button></div>}
         </> : <p className="tips-empty">
           {held.length || cases.length ? 'All recent payments are listed above.' : 'New payments will appear here automatically.'}
         </p>}

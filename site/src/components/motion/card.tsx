@@ -11,18 +11,18 @@ export type CardSize = "default" | "compact";
 const CardSizeContext = createContext<CardSize>("default");
 
 const VARIANT_CLASS: Record<CardVariant, string> = {
-  outlined: "border-border bg-background",
+  outlined: "border-border bg-card",
   muted: "border-transparent bg-muted",
 };
 
 // Each part pads itself on the inline axis, so a part can be left out without
 // the others losing their edges. The root owns the block padding and the gap.
 const ROOT_SIZE_CLASS: Record<CardSize, string> = {
-  default: "gap-6 py-6",
+  default: "gap-5 py-(--panel-inset)",
   compact: "gap-4 py-4",
 };
 const INSET_CLASS: Record<CardSize, string> = {
-  default: "px-6",
+  default: "px-(--panel-inset)",
   compact: "px-4",
 };
 
@@ -111,7 +111,7 @@ export function Card({
         data-slot="card"
         data-selected={selected || undefined}
         className={cn(
-          "relative flex flex-col rounded-2xl border text-card-foreground",
+          "relative flex min-w-0 flex-col rounded-xl border text-card-foreground",
           "transition-[border-color,box-shadow,background-color] duration-200",
           VARIANT_CLASS[variant],
           ROOT_SIZE_CLASS[size],

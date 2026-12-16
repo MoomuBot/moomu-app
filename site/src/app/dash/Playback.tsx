@@ -60,17 +60,17 @@ export function Playback({ compact = false }: { compact?: boolean }) {
         {queue.muted && ' · Muted'}
       </p>
       {can.moderate && (
-        <div className="flex flex-wrap gap-2">
-          <StatefulButton state={busy === "pause" || busy === "resume" ? "loading" : "idle"} loadingText={queue.paused ? "Resuming" : "Pausing"} variant="secondary" size="sm" className="min-h-11" disabled={!!busy}
+        <div className="playback-actions">
+          <StatefulButton state={busy === "pause" || busy === "resume" ? "loading" : "idle"} loadingText={queue.paused ? "Resume" : "Pause"} variant="secondary" disabled={!!busy}
             onClick={() => act(queue.paused ? 'resume' : 'pause', queue.paused ? 'Alert queue resumed' : 'Alerts paused. New ones wait.')}>
             {queue.paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
             {queue.paused ? 'Resume' : 'Pause'}
           </StatefulButton>
           <Tooltip content={queue.muted ? "Unmute alerts" : "Mute alerts"}>
-            <MuteToggle className="size-11" labels={{ mute: "Mute alerts" }} muted={queue.muted} disabled={!!busy}
+            <MuteToggle labels={{ mute: "Mute alerts" }} muted={queue.muted} disabled={!!busy}
               onMutedChange={muted => act(muted ? "mute" : "unmute", muted ? "Alert sounds are off" : "Alert sounds are back on")}/>
           </Tooltip>
-          <StatefulButton state={busy === "skip" ? "loading" : "idle"} loadingText="Skipping" variant="secondary" size="sm" className="min-h-11" disabled={!!busy || queue.playing === null}
+          <StatefulButton state={busy === "skip" ? "loading" : "idle"} loadingText="Skip" variant="secondary" disabled={!!busy || queue.playing === null}
             onClick={() => act('skip', 'Skipped current alert')}>
             <SkipForward className="size-4" aria-hidden /> Skip
           </StatefulButton>

@@ -113,9 +113,9 @@ export function MuteToggle({
         onMutedChange?.(next);
       }}
       className={cn(
-        "inline-flex size-10 items-center justify-center rounded-full border border-border transition-colors duration-200",
-        "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        "disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex size-(--control-height) shrink-0 items-center justify-center rounded-lg border border-border-strong bg-card transition-colors duration-200",
+        "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "disabled:pointer-events-none disabled:opacity-60",
         muted ? "text-muted-foreground" : "text-foreground",
         className,
       )}
@@ -129,7 +129,7 @@ export function MuteToggle({
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className="size-5 overflow-visible"
+        className="size-4 overflow-visible"
       >
         <defs>
           {/* The slash cuts a gap through the speaker as it draws. */}

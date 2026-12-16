@@ -18,19 +18,19 @@ import { useChannel } from './channel';
 /** One setting: what it is on the left, the control on the right (stacked on phones). */
 export function Setting({ title, desc, children, className }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <div className={cn('field-row flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8', className)}>
+    <div className={cn('field-row', className)}>
       <div className="min-w-0">
         <div className="font-semibold">{marked(title)}</div>
         {desc && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{marked(desc)}</p>}
       </div>
-      {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+      {children && <div className="field-control">{children}</div>}
     </div>
   );
 }
 
 /** A list of settings with hairlines between them. */
 export function Settings({ children, className }: { children: ReactNode; className?: string }) {
-  return <Card className={cn('field-group gap-0 divide-y divide-border px-5 py-0 sm:px-6', className)}>{children}</Card>;
+  return <Card className={cn('field-group gap-0 divide-y divide-border py-0', className)}>{children}</Card>;
 }
 
 /** A switch that reads as its own setting. */
@@ -75,7 +75,7 @@ export function NumberBox({ label, value, min = 0, max = 1_000_000, onCommit, di
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         className="w-28"
-        classNames={{ input: 'min-h-11 tabular-nums' }}
+        classNames={{ input: 'tabular-nums' }}
       />
       {suffix && <span className="text-sm text-muted-foreground">{suffix}</span>}
     </div>
@@ -91,7 +91,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
       const o = options.find((x) => String(x.value) === v);
       if (o) onChange(o.value);
     }} className={cn('w-56', className)}>
-      <SelectTrigger className="min-h-11" aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
       <SelectContent>
         {options.map((o) => <SelectItem key={String(o.value)} value={String(o.value)}>{o.label}</SelectItem>)}
       </SelectContent>
@@ -199,7 +199,7 @@ function PrivateBrowserLink({ widget, title, steps, open }: BrowserLinkProps) {
         <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
           {url.replace(/token=[^&]+/, 'token=…')}
         </code>
-        <CopyButton value={url} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} className="min-h-11" />
+        <CopyButton value={url} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} />
       </div>
     </div>
   );

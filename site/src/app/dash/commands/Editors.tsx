@@ -74,7 +74,7 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
 
   return (
     <Panel open={open} onClose={() => { if (!busy) onClose(); }} title={isNew ? 'New command' : `!${command.name}`}
-      footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
+      footer={ro ? <Button variant="secondary" className="ml-auto" onClick={onClose}>Close</Button> : <>
         {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
           onDelete={async () => {
             setDeleting(true);
@@ -87,13 +87,13 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
               onClose();
             } finally { setDeleting(false); }
           }} />}
-        <Button variant="ghost" className="ml-auto min-h-11" disabled={busy} onClick={onClose}>Cancel</Button>
-        <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add command' : 'Save'}</StatefulButton>
+        <Button variant="ghost" className="ml-auto" disabled={busy} onClick={onClose}>Cancel</Button>
+        <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add command' : 'Save'}</StatefulButton>
       </>}>
       <form inert={busy} aria-busy={busy} className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Input label="Command" leftIcon={<span className="font-mono text-base">!</span>} placeholder="discord" maxLength={26} value={draft.name.replace(/^!+/, '')}
           onChange={(v) => set({ name: v.replace(/\s/g, '') })} disabled={ro} autoFocus={isNew}
-          error={clash ? 'Another of your commands already answers to that.' : undefined} classNames={{ input: 'min-h-11 font-mono' }} />
+          error={clash ? 'Another of your commands already answers to that.' : undefined} classNames={{ input: 'font-mono' }} />
         <Aliases label="Also answers to" values={draft.aliases} onChange={(aliases) => set({ aliases })} disabled={ro} placeholder="Other names, like !dc" taken={[full.name]} />
         <MessageBox label="Reply" value={draft.reply} onChange={(reply) => set({ reply })} vars={VARIABLES} disabled={ro} placeholder="Come hang out on Discord: discord.gg/…" />
         <Settings>
@@ -241,7 +241,7 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
       {setup.error && <Notice tone="error">{setup.error}</Notice>}
       {!ro && (
         <div className="flex items-center justify-end gap-4">
-          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-h-11 min-w-40" disabled={setup.busy || !changed}>{'Save shoutouts'}</StatefulButton>
+          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-w-40" disabled={setup.busy || !changed}>{'Save shoutouts'}</StatefulButton>
         </div>
       )}
     </form>
@@ -282,7 +282,7 @@ function TranslateSetup({ bot }: { bot: Bot }) {
       {setup.error && <Notice tone="error">{setup.error}</Notice>}
       {!ro && (
         <div className="flex items-center justify-end gap-4">
-          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-h-11 min-w-40" disabled={setup.busy || !changed}>{'Save translations'}</StatefulButton>
+          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-w-40" disabled={setup.busy || !changed}>{'Save translations'}</StatefulButton>
         </div>
       )}
     </form>

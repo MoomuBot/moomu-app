@@ -34,13 +34,13 @@ export function RegionPicker({ kind, codes, value, onChange, disabled }: {
         if (q.length === (country ? 2 : 3) && codes.includes(q.toUpperCase())) return code.toLowerCase() === q;
         return code.toLowerCase().startsWith(q) || keywords.some(k => k.includes(q));
       }}>
-      <ComboboxTrigger className="h-11 min-w-0 rounded-lg border-transparent bg-muted px-3">
+      <ComboboxTrigger className="h-(--control-height) min-w-0 rounded-lg border-border-strong bg-background px-3">
         <ComboboxInput aria-label={label} placeholder={country ? 'Find your country' : 'Find a currency'} spellCheck={false} />
       </ComboboxTrigger>
       <ComboboxContent className="rounded-xl bg-card shadow-lg">
         <ComboboxList ariaLabel={label}>
           {options.map(({ code, name, keywords }) => (
-            <ComboboxItem key={code} value={code} keywords={keywords} className="min-h-11"
+            <ComboboxItem key={code} value={code} keywords={keywords} className="min-h-(--control-compact)"
               textValue={country || code === name ? name : code + ' · ' + name}>
               <span className="flex items-center gap-3">
                 <span className="w-8 shrink-0 font-mono text-xs font-medium">{code}</span>

@@ -5,7 +5,6 @@ import { useMemo, useState } from 'react';
 import type { Platform } from '@/app/api';
 import { Named } from '@/app/brand/platforms';
 import { Input } from '@/components/motion/input';
-import { cn } from '@/lib/utils';
 import { Card, Empty, Failed, Missing, Waiting, num, ready } from './shared';
 import { usePage, usePages } from './pages';
 
@@ -45,21 +44,21 @@ export function Commands() {
     <div className="flex flex-col gap-6">
       <Card title="Chat commands" lead="Type one in chat and the bot answers.">
         {chats && chats.length > 1 && (
-          <div role="group" aria-label="Chat platform" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Chat platform" className="channel-filters">
             {[null, ...chats].map((p) => (
               <Button variant="plain" key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setPlatform(p)}
-                className={cn('inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium', selected === p ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                className="channel-filter">
                 {p ? <Named brand={p} /> : 'All chats'}
               </Button>
             ))}
           </div>
         )}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-          <Input label="Search" value={q} onChange={setQ} placeholder="!lurk" autoComplete="off" className="sm:flex-1" />
-          <div role="group" aria-label="Who can use them" className="flex flex-wrap gap-2">
+        <div className="flex flex-col gap-3 md:flex-row md:items-end">
+          <Input label="Search" value={q} onChange={setQ} placeholder="!lurk" autoComplete="off" className="min-w-0 md:flex-1" />
+          <div role="group" aria-label="Who can use them" className="channel-filters">
             {FILTERS.map((f) => (
               <Button variant="plain" key={f} type="button" aria-pressed={who === f} onClick={() => setWho(f)}
-                className={cn('min-h-11 rounded-full px-4 text-sm font-semibold', who === f ? 'bg-foreground text-background' : 'bg-mist hover:bg-muted dark:bg-muted dark:hover:bg-border')}>
+                className="channel-filter">
                 {FILTER_LABEL[f]}
               </Button>
             ))}
@@ -70,7 +69,7 @@ export function Commands() {
             {list.map((c) => (
               <li key={c.name} className="grid gap-2 py-4 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:gap-4">
                 <div className="min-w-0">
-                  <code className="font-mono text-base font-bold text-blue dark:text-brand-ink">{c.usage || `!${c.name}`}</code>
+                  <code className="font-mono text-sm font-semibold text-brand-ink">{c.usage || `!${c.name}`}</code>
                   {!selected && c.platforms && c.platforms.length !== chats?.length && (
                     <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">{c.platforms.map((p) => <Named key={p} brand={p} />)}</div>
                   )}
@@ -91,7 +90,7 @@ export function Commands() {
             {data.counters.map((c) => (
               <CounterCard size="compact" variant="muted" key={c.name} className="p-4 dark:bg-muted">
                 <dt className="truncate text-sm text-muted-foreground">{c.label || c.name}</dt>
-                <dd className="text-3xl font-extrabold tabular-nums tracking-tight">{num(c.value)}</dd>
+                <dd className="text-2xl font-semibold tabular-nums tracking-tight">{num(c.value)}</dd>
               </CounterCard>
             ))}
           </dl>

@@ -87,9 +87,9 @@ export function Games({ l }: { l: Loyalty }) {
     <div className="flex flex-col gap-8">
       {(!s.enabled || !view.botOn) && (
         !s.enabled ? (
-          <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm leading-6">Games are played with {name}, which are off.</p>
-            <ButtonLink href="/app/points?tab=earning" variant="secondary" className="min-h-11 shrink-0">Set up earning</ButtonLink>
+            <ButtonLink href="/app/points?tab=earning" variant="secondary" className="shrink-0">Set up earning</ButtonLink>
           </Card>
         ) : <Notice>Chat games need the bot turned on under Commands. The Games page works independently.</Notice>
       )}
@@ -159,8 +159,8 @@ function GamePanel({ k, s, name, ro, onClose, onSave }: { k: GameKey; s: Loyalty
   return (
     <Panel open title={<span className="font-mono">{CMD[k].cmd}</span>} onClose={onClose}
       footer={<>
-        <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={ro || !changed} onClick={save}>Save</Button>
+        <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={ro || !changed} onClick={save}>Save</Button>
       </>}>
       <p className="text-sm leading-6">Viewers type <code className="rounded-lg bg-muted px-2 py-1 font-mono">{CMD[k].usage}</code></p>
       <Settings>
@@ -199,8 +199,8 @@ function RafflePanel({ raffle, ro, onClose, onSave }: { raffle: RaffleSettings; 
   return (
     <Panel open title={<span className="font-mono">!raffle</span>} onClose={onClose}
       footer={<>
-        <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={ro || !changed} onClick={() => onSave(d)}>Save</Button>
+        <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={ro || !changed} onClick={() => onSave(d)}>Save</Button>
       </>}>
       <p className="text-sm leading-6">A moderator starts a raffle with <code className="rounded-lg bg-muted px-2 py-1 font-mono">!raffle 1000</code>. Viewers type <code>!join</code> in that same chat. Only that chat receives the reminder and winner announcement.</p>
       <Settings>
@@ -208,7 +208,7 @@ function RafflePanel({ raffle, ro, onClose, onSave }: { raffle: RaffleSettings; 
         <Setting title="Largest amount"><NumberBox label="Largest amount" value={d.maxAmount} min={1} max={MAX_BET} disabled={ro} onCommit={(maxAmount) => setD({ ...d, maxAmount })} /></Setting>
       </Settings>
       {msgs.map(([key, label]) => (
-        <Input key={key} label={label} value={d[key]} maxLength={300} disabled={ro} onChange={(x) => setD({ ...d, [key]: x })} classNames={{ input: 'min-h-11' }} />
+        <Input key={key} label={label} value={d[key]} maxLength={300} disabled={ro} onChange={(x) => setD({ ...d, [key]: x })} />
       ))}
       <p className="text-sm text-muted-foreground">Messages can use {'{points}'}, {'{pointsname}'}, {'{time}'} and {'{winner}'}.</p>
     </Panel>

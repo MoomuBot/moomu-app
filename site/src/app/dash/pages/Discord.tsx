@@ -173,8 +173,8 @@ function Connection({ view, liveTest, saving, setView }: { view: DiscordView; li
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {can.edit && liveTest && <Button variant="secondary" className="min-h-11" disabled={busy || saving || !view.settings.platforms.some(p => view.available.includes(p))} onClick={() => void run('discord/test', 'Test post sent')}>Send live test</Button>}
-          {can.own && <DeleteButton showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Discord?' }} onDelete={() => void run('discord/disconnect', 'Discord disconnected')} className="min-h-11" />}
+          {can.edit && liveTest && <Button variant="secondary" disabled={busy || saving || !view.settings.platforms.some(p => view.available.includes(p))} onClick={() => void run('discord/test', 'Test post sent')}>Send live test</Button>}
+          {can.own && <DeleteButton showLabel labels={{ delete: 'Disconnect', confirm: 'Disconnect Discord?' }} onDelete={() => void run('discord/disconnect', 'Discord disconnected')} />}
         </div>
         {view.error && <Notice tone="error" className="sm:basis-full">{view.error}</Notice>}
       </section>
@@ -183,42 +183,42 @@ function Connection({ view, liveTest, saving, setView }: { view: DiscordView; li
 
   if (!can.own) return <Notice>{channel.name} can connect Discord on this page.</Notice>;
   return (
-    <section className="flex flex-col items-start gap-6 rounded-3xl bg-blue p-8 text-white">
+    <section className="flex flex-col items-start gap-5 rounded-xl border border-border bg-card p-(--panel-inset) text-foreground">
       <div className="flex items-center gap-4">
         <Mark brand="discord" chip className="size-11" />
         <div>
           <h2 className="text-2xl font-bold">Post to a Discord channel</h2>
-          <p className="mt-1 max-w-[56ch] text-base leading-6 text-white/85">Go-live notices, stream recaps and new videos, in the channel you choose.</p>
+          <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">Go-live notices, stream recaps and new videos, in the channel you choose.</p>
         </div>
       </div>
       {view.ready && (
         <div className="flex flex-wrap gap-2">
-          <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="primary" className="min-h-11" disabled={busy} onClick={() => void open('discord/connect')}>{'Connect Discord'}</StatefulButton>
-          {!pasting && <Button variant="ghost" className="min-h-11 text-white hover:bg-white/10" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
+          <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="primary" disabled={busy} onClick={() => void open('discord/connect')}>{'Connect Discord'}</StatefulButton>
+          {!pasting && <Button variant="ghost" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
         </div>
       )}
-      {pasting && <Paste busy={busy} onUse={(url) => void run('discord/webhook', 'Discord connected', { url })} onDark />}
+      {pasting && <Paste busy={busy} onUse={(url) => void run('discord/webhook', 'Discord connected', { url })} />}
     </section>
   );
 }
 
-function Paste({ busy, onUse, onDark }: { busy: boolean; onUse: (url: string) => void; onDark?: boolean }) {
+function Paste({ busy, onUse }: { busy: boolean; onUse: (url: string) => void }) {
   const [link, setLink] = useState('');
   return (
     <form className="flex w-full max-w-xl flex-col gap-2" onSubmit={(e) => { e.preventDefault(); if (link.trim()) onUse(link.trim()); }}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <Input label="Webhook link" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://discord.com/api/webhooks/…"
-          value={link} onChange={setLink} className={cn('min-w-0 flex-1', onDark && '[&_input]:bg-white [&_input]:text-black [&_label]:text-white')} classNames={{ input: 'min-h-11 font-mono text-sm' }} />
-        <Button type="submit" variant={onDark ? 'secondary' : 'secondary'} className="min-h-11" disabled={busy || !link.trim()}>Use this link</Button>
+          value={link} onChange={setLink} className="min-w-0 flex-1" classNames={{ input: 'font-mono text-sm' }} />
+        <Button type="submit" variant="secondary" disabled={busy || !link.trim()}>Use this link</Button>
       </div>
-      <p className={cn('text-sm leading-5', onDark ? 'text-white/85' : 'text-muted-foreground')}>In Discord, open the channel’s settings, then Integrations, Webhooks, New Webhook, and Copy Webhook URL.</p>
+      <p className="text-sm leading-5 text-muted-foreground">In Discord, open the channel’s settings, then Integrations, Webhooks, New Webhook, and Copy Webhook URL.</p>
     </form>
   );
 }
 
 /** A short line on the card, empty meaning moomu's own words. */
 function Line({ label, value, placeholder, disabled, onChange }: { label: string; value: string; placeholder: string; disabled: boolean; onChange: (v: string) => void }) {
-  return <Input label={label} value={value} maxLength={100} placeholder={placeholder} disabled={disabled} onChange={onChange} classNames={{ input: 'min-h-11' }} />;
+  return <Input label={label} value={value} maxLength={100} placeholder={placeholder} disabled={disabled} onChange={onChange} />;
 }
 
 function OnSwitch({ title, desc, on, disabled, onChange }: { title: string; desc?: string; on: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
@@ -302,7 +302,7 @@ function Ping({ roles, addBotUrl, mention, role, custom, disabled, onChange }: {
       </Settings>
       {mention === 'role' && roles.length === 0 && (
         <div className="flex flex-col gap-2">
-          <Input label="Role ID" inputMode="numeric" value={role} disabled={disabled} onChange={(x) => onChange({ role: x.replace(/\D/g, '') })} classNames={{ input: 'min-h-11 font-mono' }} className="sm:w-72" />
+          <Input label="Role ID" inputMode="numeric" value={role} disabled={disabled} onChange={(x) => onChange({ role: x.replace(/\D/g, '') })} classNames={{ input: 'font-mono' }} className="sm:w-72" />
           <p className="px-1 text-sm leading-5 text-muted-foreground">
             {addBotUrl && <><a href={addBotUrl} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">Add moomu to your server</a> to pick from your roles, or paste a role ID. </>}
             In Discord, turn on Developer Mode under Advanced, then right-click the role and choose Copy Role ID.
@@ -311,7 +311,7 @@ function Ping({ roles, addBotUrl, mention, role, custom, disabled, onChange }: {
       )}
       {mention === 'custom' && (
         <div className="flex flex-col gap-2">
-          <Input label="Your ping" maxLength={200} placeholder="@Stream pings" value={custom} disabled={disabled} onChange={(x) => onChange({ custom: x })} classNames={{ input: 'min-h-11' }} />
+          <Input label="Your ping" maxLength={200} placeholder="@Stream pings" value={custom} disabled={disabled} onChange={(x) => onChange({ custom: x })} />
           <p className="px-1 text-sm leading-5 text-muted-foreground">@here, @everyone, or a role by name, like @Stream pings. For a person, use &lt;@their user ID&gt;.</p>
         </div>
       )}
@@ -393,14 +393,14 @@ function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; set
                 {hook.name ? `Posting as ${hook.name}. ` : ''}
                 {hook.channelUrl ? <a href={hook.channelUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open the channel in Discord</a> : 'Posts go to the channel you picked.'}
               </p>
-              {can.own && <DeleteButton showLabel labels={{ delete: 'Remove', confirm: 'Remove this channel?' }} onDelete={() => void run('discord/videos/disconnect', 'Video channel removed')} className="min-h-11" />}
+              {can.own && <DeleteButton showLabel labels={{ delete: 'Remove', confirm: 'Remove this channel?' }} onDelete={() => void run('discord/videos/disconnect', 'Video channel removed')} />}
             </Card>
           ) : can.own ? (
             <div className="flex flex-col items-start gap-4">
               {view.ready && (
                 <div className="flex flex-wrap gap-2">
-                  <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="secondary" className="min-h-11" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{'Pick a channel on Discord'}</StatefulButton>
-                  {!pasting && <Button variant="ghost" className="min-h-11" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
+                  <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="secondary" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{'Pick a channel on Discord'}</StatefulButton>
+                  {!pasting && <Button variant="ghost" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
                 </div>
               )}
               {pasting && <Paste busy={busy} onUse={(url) => void run('discord/videos/webhook', 'Video channel connected', { url })} />}
@@ -412,7 +412,7 @@ function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; set
           <Ping roles={view.videoRoles} addBotUrl={own ? null : view.addBotUrl} mention={s.videoMention} role={s.videoMentionRole} custom={s.videoMentionCustom} disabled={!on}
             onChange={(p) => set({ ...(p.mention && { videoMention: p.mention }), ...(p.role !== undefined && { videoMentionRole: p.role }), ...(p.custom !== undefined && { videoMentionCustom: p.custom }) })} />
           <Line label="Footer" value={s.videoFooter} placeholder="New on YouTube" disabled={!on} onChange={(videoFooter) => set({ videoFooter })} />
-          <Button variant="secondary" className="min-h-11 self-start" disabled={busy || saving || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
+          <Button variant="secondary" className="self-start" disabled={busy || saving || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
           <p className="text-sm text-muted-foreground">A test sends your latest verified upload to the selected Discord channel without pinging anyone.</p>
           {view.videoError && on && <Notice tone="error">{view.videoError}</Notice>}
         </Section>
@@ -482,7 +482,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
           </p>
         ) : (
           <div className="flex gap-4">
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-blue text-white"><Symbol className="w-6" /></span>
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><Symbol className="w-6" /></span>
             <div className="min-w-0 flex-1">
               <p className="flex flex-wrap items-baseline gap-2">
                 <b className="font-semibold text-white">{sender || 'moomu'}</b>
@@ -494,7 +494,7 @@ function Preview({ stage, view, s }: { stage: Stage; view: DiscordView; s: Disco
                   {showPing && <span className="mr-1 rounded bg-[#5865f2]/30 px-0.5 text-[#c9cdfb]">{ping}</span>}{content}
                 </p>
               )}
-              <div className={cn('mt-1 max-w-[26rem] rounded border-l-4 bg-[#2b2d31] p-4', ended ? 'border-[#4e5058]' : stage === 'video' ? 'border-[#ff0033]' : 'border-blue')}>
+              <div className={cn('mt-1 max-w-[26rem] rounded border-l-4 bg-[#2b2d31] p-4', ended ? 'border-[#4e5058]' : stage === 'video' ? 'border-[#ff0033]' : 'border-primary')}>
                 <p className="flex items-center gap-2 text-sm font-semibold text-white">
                   <span aria-hidden className="grid size-6 place-items-center overflow-hidden rounded-full bg-[#4e5058] text-xs">
                     {avatar ? <img src={avatar} alt="" className="size-full object-cover" referrerPolicy="no-referrer" /> : author.charAt(0)}

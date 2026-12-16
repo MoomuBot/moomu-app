@@ -48,7 +48,7 @@ export function ProfileSettings() {
           <span className="truncate">{location.host}{path}</span><ArrowUpRight size={15} className="shrink-0"/>
         </A>
       </div>
-      <CopyButton value={location.origin + path} showLabel labels={{ copy:'Copy link', copied:'Copied' }} className="min-h-11"/>
+      <CopyButton value={location.origin + path} showLabel labels={{ copy:'Copy link', copied:'Copied' }}/>
     </div>
     <div className="mt-6 grid gap-3">
       <MediaPick media={media} kind="cover" label="Profile picture" empty="Linked account picture"

@@ -148,12 +148,12 @@ function Library({ bot }: { bot: Bot }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <Input aria-label="Find a command" placeholder="Find a command or a reply" value={find} onChange={setFind} leftIcon={<Search />} className="flex-1" classNames={{ input: 'min-h-11' }} />
+        <Input aria-label="Find a command" placeholder="Find a command or a reply" value={find} onChange={setFind} leftIcon={<Search />} className="flex-1" />
         <Choice<Show> label="Which commands" value={show} onChange={setShow} className="w-full sm:w-48"
           options={[{ value: 'all', label: 'All commands' }, { value: 'mine', label: 'Custom' }, { value: 'builtin', label: 'Built-in' },
             { value: 'enabled', label: 'Enabled' }, { value: 'disabled', label: 'Disabled' }]} />
         {can.edit && (
-          <Button variant="primary" className="min-h-11" disabled={full} onClick={() => setOpen('new')}>
+          <Button variant="primary" disabled={full} onClick={() => setOpen('new')}>
             <Plus className="size-4" aria-hidden />New command
           </Button>
         )}
@@ -192,11 +192,11 @@ function Library({ bot }: { bot: Bot }) {
             </div>
           )}
           {waiting('commands') && (
-            <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-[56ch] text-sm leading-6">
                 {can.own ? 'Allow access to create clips, edit stream details and look up followers on Twitch.' : 'Ask the owner to allow clips, stream edits and follower lookups on Twitch.'}
               </p>
-              {can.own && <ButtonLink href={ALLOW_COMMANDS} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
+              {can.own && <ButtonLink href={ALLOW_COMMANDS} variant="secondary" className="shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
             </Card>
           )}
           {waiting('moderation') && (

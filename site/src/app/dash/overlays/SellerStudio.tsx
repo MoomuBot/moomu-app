@@ -1,6 +1,6 @@
 import { Checkbox } from '@/components/motion/checkbox';
 import { Input } from '@/components/motion/input';
-import { Button } from '@/components/motion/button/base';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { PageLoader } from '@/app/ui/PageLoader';
 import { Table, type TableColumn } from '@/components/motion/table';
 import { Tooltip } from '@/components/motion/tooltip';
@@ -49,7 +49,7 @@ function Split({value,change}:{value:string;change:(price:string)=>void}) {
   const fee = Math.floor((price+5)/10);
   return <div className="seller-split">
     <div><label htmlFor="seller-price">Price in USD</label>
-      <div><span>$</span><Input classNames={{root:"contents",field:"contents"}} id="seller-price" inputMode="decimal" value={value} maxLength={6} onChange={nextText =>change(nextText)}/></div>
+      <Input className="w-28" classNames={{input:"text-right tabular-nums"}} leftIcon={<span aria-hidden>$</span>} id="seller-price" inputMode="decimal" value={value} maxLength={6} onChange={nextText =>change(nextText)}/>
     </div>
     {!price ? <p role="alert">Enter $5 to $150, with up to two decimal places.</p> :
       <dl aria-live="polite">
@@ -73,8 +73,8 @@ function Pricing() {
 function Invitation({start}:{start?:()=>void}) {
   return <section className="seller-invitation">
     <p>Publish your own alerts and overlays. Bring your widget code, choose a cover and show the set in action with screenshots and video.</p>
-    {start ? <Button variant="plain" className="seller-primary" onClick={start}><Plus/> New set</Button>
-      : <A className="seller-primary" href={studioPath}>Open seller studio <ArrowRight/></A>}
+    {start ? <Button variant="primary" onClick={start}><Plus/> New set</Button>
+      : <ButtonLink href={studioPath}>Open seller studio <ArrowRight/></ButtonLink>}
   </section>;
 }
 export function SellerIntro({signedIn}:{signedIn:boolean}) {
@@ -165,7 +165,7 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
     } catch(e) { fail((e as Error).message); wait(false); }
   }
   return <>
-    <Button variant="plain" className="seller-back" disabled={busy} onClick={close}><ArrowLeft/> {review?'Review queue':'My designs'}</Button>
+    <Button variant="ghost" className="seller-back" disabled={busy} onClick={close}><ArrowLeft/> {review?'Review queue':'My designs'}</Button>
     <div className="seller-editor">
       <div>
         <h2>{review ? pending?'Review submission':'Published version' : editable ? row?'Edit set':'New set' : 'In review'}</h2>
@@ -176,12 +176,12 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
           {!included.length && <p>Choose what to add to your set.</p>}
           <div className="seller-actions">
             {parts.filter(p=>!included.includes(p)).map(p=>
-              <Button variant="plain" key={p.id} disabled={busy} onClick={()=>addPiece(p)}><Plus/> Add {p.name}</Button>)}
+              <Button variant="secondary" key={p.id} disabled={busy} onClick={()=>addPiece(p)}><Plus/> Add {p.name}</Button>)}
           </div>
         </section>}
         {source && executed===source && <div className="seller-preview">
           <Demo set={set} part={part} key={part.id+restart} onProblem={report}/>
-          <Button variant="plain" aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</Button>
+          <Button variant="secondary" aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</Button>
         </div>}
         {runtime && <p role="alert">{runtime}</p>}
         <SellerGallery items={gallery} listing={saved} busy={busy} preparing={preparing} prepare={prepare}
@@ -193,9 +193,9 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
         {source && <SellerCode key={part.id} part={part} src={source} readOnly={!editable} change={updateCode}
           run={()=>{report('');run(source);bump(restart+1);}} running={source===executed}/>}
         {editable ? <>
-          {part && <Button variant="plain" className="seller-reset" onClick={()=>removePiece(part)}>Remove {part.name}</Button>}
-          <label>Set name<Input maxLength={40} value={product.title} onChange={nextText =>change({...product,title:nextText})}/></label>
-          <label>Public designer name<Input maxLength={40} value={product.seller} onChange={nextText =>change({...product,seller:nextText})}/></label>
+          {part && <Button variant="ghost" className="seller-reset" onClick={()=>removePiece(part)}>Remove {part.name}</Button>}
+          <Input label="Set name" maxLength={40} value={product.title} onChange={nextText =>change({...product,title:nextText})}/>
+          <Input label="Public designer name" maxLength={40} value={product.seller} onChange={nextText =>change({...product,seller:nextText})}/>
           <label>Description<textarea rows={3} maxLength={320} value={product.description}
             onChange={e=>change({...product,description:e.target.value.replace(/[\r\n]+/g,' ')})}/></label>
           <div className="seller-price" role="group" aria-label="Pricing">
@@ -208,8 +208,8 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
           <Checkbox className="seller-rights" checked={rights} onCheckedChange={acknowledge}
               label={<span>I have the rights to distribute this set under these terms{gallery.length>0?' and to show its gallery files publicly on Moomu':''}.</span>}/>
           <div className="seller-actions">
-            <Button variant="plain" disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</Button>
-            <Button variant="plain" className="seller-primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</Button>
+            <Button variant="secondary" disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</Button>
+            <Button variant="primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</Button>
           </div>
         </> : <>
           <h3>{product.title} · {product.seller}</h3>
@@ -221,13 +221,13 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
               label={<span>I inspected the source for every custom piece, checked for hidden behavior and tested the previews.{gallery.length>0?' I checked that the gallery accurately shows the set.':''}</span>}/>}
             <label>Feedback for the designer<textarea rows={4} value={note} maxLength={300} onChange={e=>setNote(e.target.value)}/></label>
             <div className="seller-actions">
-              {pending ? <><Button variant="plain" disabled={note.trim().length<3} onClick={()=>action('return','Changes requested.')}>Request changes</Button>
-                <Button variant="plain" className="seller-primary" disabled={!!note.trim() || !codeReviewed} onClick={()=>action('approve','Set approved.')}>Approve set</Button></>
-              : <Button variant="plain" disabled={note.trim().length<3} onClick={()=>action('remove','Removed from the marketplace.')}>Remove listing</Button>}
+              {pending ? <><Button variant="secondary" disabled={note.trim().length<3} onClick={()=>action('return','Changes requested.')}>Request changes</Button>
+                <Button variant="primary" disabled={!!note.trim() || !codeReviewed} onClick={()=>action('approve','Set approved.')}>Approve set</Button></>
+              : <Button variant="secondary" disabled={note.trim().length<3} onClick={()=>action('remove','Removed from the marketplace.')}>Remove listing</Button>}
             </div>
           </> : <>
             <p>A reviewer will check your set before publication. Withdraw it to make more changes.</p>
-            <Button variant="plain" onClick={()=>action('withdraw','Returned to drafts.')}>Withdraw submission</Button>
+            <Button variant="secondary" onClick={()=>action('withdraw','Returned to drafts.')}>Withdraw submission</Button>
           </>}
         </>}
         {saving && <p role="status">{progress || 'Saving…'}</p>}
@@ -314,15 +314,15 @@ export function SellerStudio() {
   const rows = (review ? studio?.review : studio?.listings) ?? [];
   const visible = (r:Listing)=>r.published && (!r.publishedPriceCents || studio?.checkout==='test');
   return <Shell leave={leave}>
-    {error && <p role="alert">{error} <Button variant="plain" onClick={()=>finish('')}>Refresh studio</Button></p>}
-    {!studio ? !error && <p role="status">Opening seller studio…</p> :
+    {error && <p role="alert">{error} <Button variant="secondary" onClick={()=>finish('')}>Refresh studio</Button></p>}
+    {!studio ? !error && <PageLoader label="Opening seller studio" /> :
       editing ? <Editor studio={studio} row={editing==='new'?undefined:editing} review={review}
         close={()=>{if (leave()) switchView();}} finish={finish} modified={dirty} dirty={mark}/> :
       <>
         <div className="seller-head">
           <h1>Seller studio</h1>
           {studio.listings.some(visible) && <A href={shopPath(studio.sellerId)}>View shop <ArrowUpRight/></A>}
-          {!review && studio.listings.length>0 && <Button variant="plain" className="seller-primary" onClick={()=>switchView('new')}><Plus/> New set</Button>}
+          {!review && studio.listings.length>0 && <Button variant="primary" onClick={()=>switchView('new')}><Plus/> New set</Button>}
         </div>
         <nav className="seller-tabs" aria-label="Seller studio">
           {(['Designs','Sales','Review'] as const).filter(t=>t!=='Review'||studio.operator).map(t=>
@@ -347,8 +347,8 @@ export function SellerStudio() {
                 </Button>
                 <div className="seller-actions">
                   {!review && visible(row) && <A href={'/marketplace?'+(row.publishedPriceCents?'item=':'set=')+row.id}>View listing <ArrowUpRight/></A>}
-                  {!review && (row.published || row.status!=='pending') && <Button variant="plain" disabled={busy} onClick={()=>remove(row)}>{row.published?'Unpublish':'Delete'}</Button>}
-                  <Button variant="plain" onClick={()=>switchView(row)}>{review?'Review set':row.status==='pending'?'View submission':'Edit set'}</Button>
+                  {!review && (row.published || row.status!=='pending') && <Button variant="ghost" disabled={busy} onClick={()=>remove(row)}>{row.published?'Unpublish':'Delete'}</Button>}
+                  <Button variant="secondary" onClick={()=>switchView(row)}>{review?'Review set':row.status==='pending'?'View submission':'Edit set'}</Button>
                 </div>
               </article>;
             })}

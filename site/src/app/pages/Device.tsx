@@ -22,7 +22,7 @@ export function Device({ me }: { me: Session }) {
       {me === undefined ? <PageLoader label="Checking your sign-in" /> : me === null ?
         <>
           <Intro title="Connect an app" description="Sign in with the account you want to use on your desktop. You’ll review the request before anything connects."/>
-          <ButtonLink href={'/signin?next=' + encodeURIComponent(back)} size="lg" className="h-12">Sign in <ArrowRight size={16}/></ButtonLink>
+          <ButtonLink href={'/signin?next=' + encodeURIComponent(back)} size="lg">Sign in <ArrowRight size={16}/></ButtonLink>
         </> : <Approval key={me.accountId + ':' + code} me={me} initial={code}/>}
     </section>
   </SiteFrame>;
@@ -100,8 +100,8 @@ function Approval({me,initial}:{me:Me;initial:string}) {
     </div>}
     <form className="grid gap-5" onSubmit={e=>{ e.preventDefault(); if (input.trim() && !busy) void check(input); }}>
       <Input label="Device code" value={input} onChange={v=>{setInput(v.toUpperCase());setError('');}} placeholder="BCDF-GHJK" autoComplete="off"
-        autoCapitalize="characters" maxLength={12} spellCheck={false} autoFocus error={error || undefined} classNames={{input:'min-h-12 font-mono text-xl tracking-[.18em]'}}/>
-      <Button type="submit" disabled={!input.trim() || busy} size="lg" className="h-12">Continue <ArrowRight size={16}/></Button>
+        autoCapitalize="characters" maxLength={12} spellCheck={false} autoFocus error={error || undefined} classNames={{field:'min-h-11',input:'font-mono text-lg tracking-[.18em]'}}/>
+      <Button type="submit" disabled={!input.trim() || busy} size="lg">Continue <ArrowRight size={16}/></Button>
     </form>
   </>;
   const review = '/device?code=' + encodeURIComponent(pending.userCode);

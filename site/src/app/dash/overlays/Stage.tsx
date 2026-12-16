@@ -235,10 +235,10 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, defer
     <div
       ref={box}
       className={cn(
-        'relative aspect-video w-full overflow-hidden rounded-2xl',
+        'relative aspect-video w-full overflow-hidden rounded-xl',
         backdrop === 'studio' && 'stage-studio',
-        backdrop === 'dark' && 'bg-[#0b0c10]',
-        backdrop === 'light' && 'bg-[#eef2ee]',
+        backdrop === 'dark' && 'bg-[#151515]',
+        backdrop === 'light' && 'bg-[#fcfcfc]',
         backdrop === 'checks' && 'stage-checks',
         className,
       )}

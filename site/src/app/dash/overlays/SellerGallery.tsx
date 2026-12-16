@@ -75,14 +75,12 @@ export function SellerGallery({items,listing,change,busy,preparing,prepare}:{
     {item && <ListingGallery items={views} selected={index} select={pick} editing={!!change}/>}
     {change && item && <fieldset disabled={busy} className="gallery-edit">
       <div>
-        {index===0 ? <span>Cover</span> : <Button variant="plain" onClick={()=>move(0)}>Make cover</Button>}
-        <Tooltip content="Move earlier"><Button variant="plain" disabled={!index} aria-label="Move earlier" onClick={()=>move(index-1)}><ArrowLeft/></Button></Tooltip>
-        <Tooltip content="Move later"><Button variant="plain" disabled={index===items.length-1} aria-label="Move later" onClick={()=>move(index+1)}><ArrowRight/></Button></Tooltip>
-        <Tooltip content="Remove gallery item"><Button variant="plain" onClick={remove} aria-label="Remove gallery item"><Trash2/></Button></Tooltip>
+        {index===0 ? <span>Cover</span> : <Button variant="secondary" onClick={()=>move(0)}>Make cover</Button>}
+        <Tooltip content="Move earlier"><Button variant="secondary" size="icon" disabled={!index} aria-label="Move earlier" onClick={()=>move(index-1)}><ArrowLeft/></Button></Tooltip>
+        <Tooltip content="Move later"><Button variant="secondary" size="icon" disabled={index===items.length-1} aria-label="Move later" onClick={()=>move(index+1)}><ArrowRight/></Button></Tooltip>
+        <Tooltip content="Remove gallery item"><Button variant="ghost" size="icon" onClick={remove} aria-label="Remove gallery item"><Trash2/></Button></Tooltip>
       </div>
-      <label>Caption <span>Also used as alt text</span>
-        <Input classNames={{root:"contents",field:"contents"}} maxLength={160} value={item.alt} onChange={nextText =>change(items.map(i=>i===item ? {...i,alt:nextText} : i))}/>
-      </label>
+      <Input label="Caption (also used as alt text)" maxLength={160} value={item.alt} onChange={nextText =>change(items.map(i=>i===item ? {...i,alt:nextText} : i))}/>
     </fieldset>}
     {change && items.length<8 && <div className={item ? 'mt-4' : undefined}>
       <FileDrop label="Gallery files" accept={accept} maxFiles={8-items.length} compact={!!item}

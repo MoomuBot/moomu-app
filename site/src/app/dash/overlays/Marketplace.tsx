@@ -3,7 +3,7 @@ import { Picker } from '@/app/ui/Picker';
 import { Checkbox } from '@/components/motion/checkbox';
 import { Input } from '@/components/motion/input';
 import { StatefulButton } from '@/components/motion/button/stateful';
-import { Button } from '@/components/motion/button/base';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Bookmark, Check, Download, RotateCcw, Search, X } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
@@ -115,10 +115,10 @@ function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boo
     {shop && rows.length>0 && <h2 className="market-shop">{rows[0].product.seller}</h2>}
     {purchases && <h2 className="market-shop">Purchases</h2>}
     {(rows.length>0 || purchases) && <div className="market-tools">
-      {purchases ? <Button variant="plain" onClick={()=>reload(refresh+1)}>Refresh purchases</Button> :
-        <div role="group" aria-label="Filter designs">{filters.map(([id,label])=>
+      {purchases ? <Button variant="secondary" onClick={()=>reload(refresh+1)}>Refresh purchases</Button> :
+        <div className="market-filters" role="group" aria-label="Filter designs">{filters.map(([id,label])=>
           <Button variant="plain" key={id} aria-pressed={filter===id} onClick={()=>go(url(id),{replace:true})}>{label}</Button>)}</div>}
-      {rows.length>0 && <label><Search/><Input classNames={{root:"contents",field:"contents"}} type="search" aria-label="Search designs" placeholder="Search designs" value={search} onChange={nextText =>setSearch(nextText)}/></label>}
+      {rows.length>0 && <Input className="market-search" leftIcon={<Search/>} type="search" aria-label="Search designs" placeholder="Search designs" value={search} onChange={nextText =>setSearch(nextText)}/>}
     </div>}
     {filter==='saved' && rows.length>0 && <p className="market-note">Bookmarks are saved in this browser.</p>}
     {purchases && q.get('checkout')==='return' && <p className="market-note">Test orders appear after payment confirmation. Refresh if yours is missing.</p>}
@@ -138,7 +138,7 @@ function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boo
           <span>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</span>
           <span>{test?'Test checkout · '+money(product.priceCents):installed?'In library':purchases?'Purchased':'Free'}</span>
         </Button>
-        <Button variant="plain" className="market-save" aria-label={'Save '+product.title} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}>
+        <Button variant="ghost" size="icon" className="market-save" aria-label={'Save '+product.title} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}>
           <Bookmark fill={saved.includes(id)?'currentColor':'none'}/>
         </Button>
       </article>;
@@ -174,15 +174,15 @@ function Checkout({listing,member,close}:{listing:Listing;member:boolean;close:(
   }
   return <dialog className="market-details market-payment" data-gallery={!!product.gallery?.length} ref={dialog} onCancel={close} aria-label="Test order">
     <div>
-      <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><Button variant="plain" aria-label="Close" onClick={close}><X/></Button></header>
+      <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><Button variant="ghost" size="icon" aria-label="Close" onClick={close}><X/></Button></header>
       <ListingGallery items={slides(listing,product.gallery)}/>
       <p>{product.description}</p>
       <p>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</p>
       <p>{usage}</p>
       <p>Stripe test mode only. Use test card details. No real money changes hands.</p>
       {error && <p role="alert">{error}</p>}
-      {member ? <StatefulButton variant="plain" state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} className="market-action" disabled={busy} onClick={checkout}>{'Test purchase · '+money(product.priceCents)+' USD'}</StatefulButton>
-        : <A className="market-action" href={'/signin?next='+encodeURIComponent('/marketplace?item='+id)}>Sign in for test checkout</A>}
+      {member ? <StatefulButton variant="primary" state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} className="market-action" disabled={busy} onClick={checkout}>{'Test purchase · '+money(product.priceCents)+' USD'}</StatefulButton>
+        : <ButtonLink className="market-action" href={'/signin?next='+encodeURIComponent('/marketplace?item='+id)}>Sign in for test checkout</ButtonLink>}
     </div>
   </dialog>;
 }
@@ -286,7 +286,7 @@ function Details({set,item,library,signedIn,close,standalone}:{
     onClick={e=>{if(e.target===e.currentTarget) close();}}>
     <div>
       <header><div><h2 id="collection-title">{set.name}</h2><p>By <A href={'/marketplace?shop='+set.creator.sellerId}>{set.creator.seller}</A> · {set.creator.priceCents?'Test purchase':'Free collection'}</p></div>
-        <Button variant="plain" onClick={close} aria-label="Close preview"><X/></Button></header>
+        <Button variant="ghost" size="icon" onClick={close} aria-label="Close preview"><X/></Button></header>
       <div className="market-body">
         <div>
           {gallery.length>0 && <div className="gallery-modes" role="group" aria-label="View design">
@@ -298,11 +298,11 @@ function Details({set,item,library,signedIn,close,standalone}:{
             {sceneVisible && <img src={scene} alt="" />}
             <Demo key={part.id+seq+event+source} set={set} part={part} event={event} source={source} background={bg}/>
           </div>
-          {part.id!=='screen' && part.id!=='chat' && <div className="mt-3 flex items-center gap-3 text-sm text-muted-foreground">
+          {part.id!=='screen' && part.id!=='chat' && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             Preview platform <PreviewPlatforms kind={event} preferred={source} choose={setSource} />
           </div>}
           {part.id!=='screen' && <div className="demo-tools">
-            <Button variant="plain" onClick={()=>replay(seq+1)}><RotateCcw/> Replay</Button>
+            <Button variant="secondary" onClick={()=>replay(seq+1)}><RotateCcw/> Replay</Button>
             {part.id!=='chat' && <Picker label="Preview event" value={event} onChange={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}/>}
             <Picker label="Preview background" value={bg} onChange={background}
               options={[{value:'light',label:'Light'},{value:'dark',label:'Dark'},...(scene?[{value:'scene',label:'My scene'}]:[])]}/>
@@ -337,21 +337,21 @@ function Details({set,item,library,signedIn,close,standalone}:{
           <p>{usage}</p>
           {!library ? <>
             <p>{formats ? 'Includes '+formats+'. Setup guide inside.' : 'Choose at least one piece to download.'}</p>
-            <Button variant="plain" className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces)}><Download/> {set.creator.priceCents?'Download ZIP':'Download free ZIP'}</Button>
+            <Button variant="primary" className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces)}><Download/> {set.creator.priceCents?'Download ZIP':'Download free ZIP'}</Button>
             {selected.size>0 && !standalone && <A className="market-alt" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
               {signedIn ? 'Continue in dashboard' : 'Sign in to add to Moomu'} <ArrowRight/></A>}
           </>
           : !library.editable ? <p>Only owners and editors can add designs.</p>
           : store?.status==='error' && !submitted ? <div role="alert">
             <p>A previous edit hasn’t saved. {store.saveError}</p>
-            <Button variant="plain" className="market-action" onClick={store.retry}>Try again</Button></div>
+            <Button variant="primary" className="market-action" onClick={store.retry}>Try again</Button></div>
           : store?.error || store?.status==='error' ? <div role="alert">
             <p>Couldn’t confirm your library. Reload to check your designs.</p>
-            <Button variant="plain" className="market-action" onClick={store.error ? store.reload : store.retry}>Check library</Button></div>
+            <Button variant="primary" className="market-action" onClick={store.error ? store.reload : store.retry}>Check library</Button></div>
           : done ? <p role="status">Added to {library.channel}. Choose Edit to customize or set up a browser source.</p>
           : <><p>Works with OBS and Meld Studio. Your active alert and browser sources stay unchanged.</p>
             {full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}
-            <StatefulButton variant="plain" className="market-action" state={!store?.list || store.status==='saving' ? 'loading' : 'idle'} loadingText={!store?.list?'Loading library':'Saving'} disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
+            <StatefulButton variant="primary" className="market-action" state={!store?.list || store.status==='saving' ? 'loading' : 'idle'} loadingText={!store?.list?'Loading library':'Saving'} disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
               {!adding.length ?
                 (available.every(owned) ? 'In your library' : 'Select designs to add') :
                 'Add '+adding.length+(adding.length===1?' design':' designs')+' to library'}

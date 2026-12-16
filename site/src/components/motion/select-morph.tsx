@@ -41,11 +41,9 @@ const MORPH_CLOSE = { type: "spring", duration: 0.35, bounce: 0 } as const;
 // Opened or closed from the keyboard: no motion at all.
 const INSTANT = { duration: 0 } as const;
 // Trigger and panel header share this row so the morph stays seamless.
-const ROW = "flex h-10 w-full items-center justify-between gap-2 px-4 text-sm";
-// The closed trigger is a pill (half its h-10 height). The open panel is
-// rounded-2xl, the radius every floating list in the library uses.
-const TRIGGER_RADIUS = 20;
-const PANEL_RADIUS = 16;
+const ROW = "flex h-(--control-height) w-full items-center justify-between gap-2 px-3.5 text-sm";
+const TRIGGER_RADIUS = 8;
+const PANEL_RADIUS = 12;
 
 const LIST: Variants = {
   hidden: {},
@@ -301,7 +299,7 @@ export function MorphSelectValue({
   const label = ctx.labelFor(ctx.value);
   return (
     <span
-      className={cn(label ? "text-foreground" : "text-muted-foreground", className)}
+      className={cn("block min-w-0 truncate text-left", label ? "text-foreground" : "text-muted-foreground", className)}
     >
       {label ?? placeholder ?? "Select"}
     </span>
@@ -330,7 +328,7 @@ export function MorphSelectTrigger({
       <div
         aria-hidden
         inert
-        className={cn(ROW, "invisible rounded-full border border-border", className)}
+        className={cn(ROW, "invisible rounded-lg border border-border-strong", className)}
       >
         {children}
         <ChevronDown className="h-4 w-4" />
@@ -363,8 +361,8 @@ export function MorphSelectTrigger({
             style={{ borderRadius: TRIGGER_RADIUS }}
             className={cn(
               ROW,
-              "absolute inset-x-0 top-0 z-10 border border-border bg-background text-foreground outline-none transition-colors",
-              "hover:border-(--color-border-strong) focus-visible:ring-2 focus-visible:ring-foreground/20",
+              "absolute inset-x-0 top-0 z-10 border border-border-strong bg-background text-foreground outline-none transition-colors",
+              "hover:border-foreground/25 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40",
               "disabled:pointer-events-none disabled:opacity-50",
               className,
             )}
@@ -372,7 +370,7 @@ export function MorphSelectTrigger({
             <motion.span layout="position" className="min-w-0 truncate">
               {children}
             </motion.span>
-            <motion.span layout="position" className="text-muted-foreground">
+            <motion.span layout="position" className="shrink-0 text-muted-foreground">
               <ChevronDown className="h-4 w-4" />
             </motion.span>
           </motion.button>

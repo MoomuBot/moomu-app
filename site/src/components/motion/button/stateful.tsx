@@ -95,7 +95,7 @@ function IconSlot({ keyId, children }: { keyId: string; children: ReactNode }) {
       animate={reduce ? { opacity: 1 } : "animate"}
       exit={reduce ? { opacity: 0 } : "exit"}
       transition={reduce ? { duration: 0.15 } : undefined}
-      className="inline-grid shrink-0 place-items-center overflow-hidden"
+      className="inline-grid w-6 shrink-0 place-items-center overflow-hidden"
     >
       {children}
     </motion.span>
@@ -119,22 +119,29 @@ function TextSlot({
   // the whole string preserves kerning, which can make it narrower than the
   // inline-block letters and clip the final glyph during the width animation.
   useLayoutEffect(() => {
-    const nextWidth = measureRef.current?.offsetWidth;
-    if (!nextWidth) return;
-    setWidth((current) => (current === nextWidth ? current : nextWidth));
-  });
+    const label = measureRef.current;
+    if (!label) return;
+    const measure = () => {
+      const nextWidth = label.offsetWidth;
+      if (nextWidth) setWidth(current => current === nextWidth ? current : nextWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <motion.span
       initial={false}
       animate={{ width }}
       transition={reduce ? { duration: 0 } : SPRING_SWAP}
-      className="relative inline-block overflow-hidden whitespace-nowrap align-bottom"
+      className="relative inline-flex overflow-hidden whitespace-nowrap align-middle"
     >
       <span
         ref={measureRef}
         aria-hidden
-        className="invisible inline-block whitespace-nowrap"
+        className={cascade ? "invisible inline-block shrink-0 whitespace-nowrap" : "ui-action-label invisible"}
       >
         {cascade
           ? label.split("").map((char, index) => (
@@ -188,7 +195,7 @@ function TextSlot({
             animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: -14, filter: ROLL_BLUR }}
             transition={reduce ? { duration: 0.15 } : SPRING_SWAP}
-            className="absolute left-0 top-0 inline-block will-change-[opacity,filter,transform]"
+            className="ui-action-label absolute left-0 top-0 will-change-[opacity,filter,transform]"
           >
             {children}
           </motion.span>

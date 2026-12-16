@@ -10,7 +10,7 @@ export function Avatar({ src, name, size = 32, className }: { src?: string; name
       <span
         aria-hidden
         style={{ ...style, fontSize: Math.round(size * 0.45) }}
-        className={cn('grid shrink-0 place-items-center rounded-full bg-blue font-bold text-white', className)}
+        className={cn('grid shrink-0 place-items-center rounded-full bg-primary/15 font-semibold text-brand-ink', className)}
       >
         {(name.trim()[0] ?? '?').toUpperCase()}
       </span>

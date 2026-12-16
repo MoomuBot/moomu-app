@@ -51,8 +51,8 @@ const INSTANT = { duration: 0 } as const;
 // faster than the new one rises in, with a 2px blur that hides the overlap.
 const LABEL_IN = { duration: 0.18, ease: EASE_OUT } as const;
 const LABEL_OUT = { duration: 0.12, ease: EASE_OUT } as const;
-const TRIGGER_RADIUS = 7;
-const PANEL_RADIUS = 10;
+const TRIGGER_RADIUS = 8;
+const PANEL_RADIUS = 12;
 // How far the open panel sits from the trigger once it has pulled away.
 const GAP = 8;
 // The surface starts as a thin lip flush against the trigger's edge.
@@ -366,8 +366,8 @@ export function SelectTrigger({ className, children, 'aria-label': label }: Sele
         borderBottomRightRadius: ctx.reduce || isTop ? TRIGGER_RADIUS : nearRadius,
       }}
       className={cn(
-        "relative z-10 flex h-10 w-full items-center justify-between gap-2 border border-border bg-background px-4 text-sm text-foreground outline-none transition-colors",
-        "hover:border-(--color-border-strong) focus-visible:ring-2 focus-visible:ring-foreground/20",
+        "relative z-10 flex h-(--control-height) w-full items-center justify-between gap-2 border border-border-strong bg-background px-3.5 text-sm text-foreground outline-none transition-colors",
+        "hover:border-foreground/25 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40",
         "disabled:pointer-events-none disabled:opacity-50",
         className,
       )}

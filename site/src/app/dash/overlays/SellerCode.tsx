@@ -71,7 +71,7 @@ export function SellerCode({part,src,readOnly,change,run,running}:{
       }}/>
     <div className="seller-code-head">
       <span>{(bytes(src)/1000).toFixed(1)} / 95 KB</span>
-      <Button variant="plain" className="seller-primary" disabled={!!issue || busy} onClick={run}><Play/>{running?'Restart':'Run preview'}</Button>
+      <Button variant="primary" disabled={!!issue || busy} onClick={run}><Play/>{running?'Restart':'Run preview'}</Button>
     </div>
     {(error || (bytes(src)>0 && issue)) && <p role="alert">{error || issue}</p>}
     {!readOnly && <FileDrop label="Source files" title={busy ? 'Reading files…' : 'Drop source files or browse'}

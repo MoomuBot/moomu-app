@@ -136,7 +136,7 @@ function SpeechCheck({settings}: {settings: TipSettings}) {
       <Input label="Tipper name" value={name} onChange={setName} maxLength={25} />
       <Input label="Tip message" value={message} onChange={setMessage} maxLength={255} />
     </div>
-    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} variant="secondary" className="mt-4 min-h-11" disabled={busy || !name.trim()} onClick={check}>{'Check message'}</StatefulButton>
+    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} variant="secondary" className="mt-4" disabled={busy || !name.trim()} onClick={check}>{'Check message'}</StatefulButton>
     <div role="status">
       {current?.error && <p className="tips-foot">{current.error}</p>}
       {data && <div className="tips-script">

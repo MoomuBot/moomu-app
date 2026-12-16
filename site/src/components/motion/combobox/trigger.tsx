@@ -34,7 +34,7 @@ export function ComboboxTrigger({ children, className }: ComboboxTriggerProps) {
         context.setOpen(true);
       }}
       className={cn(
-        "relative z-20 flex h-10 w-full min-w-52 cursor-text items-center justify-between gap-3 rounded-full border border-border bg-transparent px-4 text-sm text-foreground transition-[border-color] hover:border-(--color-border-strong)",
+        "relative z-20 flex h-(--control-height) w-full min-w-0 cursor-text items-center justify-between gap-3 rounded-lg border border-border-strong bg-background px-3.5 text-sm text-foreground transition-[border-color] hover:border-foreground/25 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/40",
         "focus-within:ring-2 focus-within:ring-foreground/20",
         context.disabled && "pointer-events-none opacity-50",
         className,
@@ -194,7 +194,7 @@ export function ComboboxInput({
         }}
         onKeyDown={handleKeyDown}
         className={cn(
-          "h-10 min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
+          "h-full min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
           // Keep one font-size utility so caller classes can override it.
           "text-[length:var(--combobox-input-size,--theme(--text-sm,inherit))]/[--theme(--text-sm--line-height,inherit)]",
           // iOS zooms on focus below 16px, even before hydration. The hook

@@ -155,14 +155,14 @@ export function DeleteAccount({ me }: { me:Me }) {
     <Section title="Delete your moomu account"
       lead={<>{me.channels.some(c=>c.role==='owner') ? 'Your channel, settings, connected apps and overlay links are deleted.' : 'Your sign-ins, linked accounts and Moomu settings are deleted. Creators keep their own chat and points records.'}{' '} This can’t be undone. <A href="/privacy" className="font-semibold underline underline-offset-4">What moomu keeps</A></>}>
       {!open ? (
-        <Button variant="secondary" className="min-h-11 self-start text-danger" onClick={() => setOpen(true)}>Delete account</Button>
+        <Button variant="secondary" className="self-start text-danger" onClick={() => setOpen(true)}>Delete account</Button>
       ) : (
         <form className="flex flex-col gap-4 rounded-3xl bg-danger/10 p-4 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); void remove(); }}>
           <Input label={`Type ${login} to confirm`} value={typed} onChange={setTyped} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus
-            error={error || undefined} className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }} />
+            error={error || undefined} className="min-w-0 flex-1" classNames={{ input: 'font-mono' }} />
           <div className="flex gap-2">
-            <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setOpen(false); setTyped(''); setError(''); }}>Cancel</Button>
-            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Deleting'} type="submit" className="min-h-11 bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{'Delete everything'}</StatefulButton>
+            <Button variant="ghost" disabled={busy} onClick={() => { setOpen(false); setTyped(''); setError(''); }}>Cancel</Button>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Deleting'} type="submit" className="bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{'Delete everything'}</StatefulButton>
           </div>
         </form>
       )}
@@ -189,8 +189,8 @@ function Appearance() {
             return (
               <Button variant="plain" key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
                 className={cn('flex min-h-11 items-center gap-4 rounded-3xl p-4 text-left font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                  on ? 'bg-foreground text-background' : 'bg-mist hover:bg-muted dark:bg-muted dark:hover:bg-border')}>
-                <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-black text-white' : t.id === 'light' ? 'bg-mist text-black' : 'bg-[linear-gradient(135deg,#eef2ee_50%,#000_50%)] text-blue')}>{t.icon}</span>
+                  on ? 'bg-primary/10 text-brand-ink ring-1 ring-inset ring-primary' : 'bg-card hover:bg-muted')}>
+                <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#151515] text-white' : t.id === 'light' ? 'bg-[#fcfcfc] text-black' : 'bg-[linear-gradient(135deg,#fcfcfc_50%,#151515_50%)] text-primary')}>{t.icon}</span>
                 {t.label}
               </Button>
             );

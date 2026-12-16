@@ -1,7 +1,7 @@
 import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Settings2 } from 'lucide-react';
-import { Button } from '@/components/motion/button/base';
+import { ArrowLeft, ArrowUpRight, Check, ChevronDown, Settings2 } from 'lucide-react';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { A, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -17,6 +17,13 @@ import { countryName, type TipsView } from './types';
 export function ready(v: TipsView) {
   return !!(v.platformReady && v.account?.chargesEnabled && v.account.payoutsEnabled
     && v.account.testMode != null && v.account.testMode === v.testMode);
+}
+
+function Capability({ enabled }: { enabled: boolean }) {
+  return <span className="tips-capability" data-ready={enabled}>
+    {enabled && <Check className="size-4 text-success" aria-hidden />}
+    {enabled ? 'Enabled' : 'Pending setup'}
+  </span>;
 }
 
 export function Stripe({ view, reload, locked }: { view: TipsView; reload: () => void; locked: boolean }) {
@@ -86,15 +93,14 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
               <p>Only supported creator countries appear here. Viewers in other countries can still tip with eligible payment methods.</p>
             </>}
             <div className="tips-actions">
-              <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} className="min-h-11" disabled={locked || busy || (!country && !verified)} onClick={connect}>
+              <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} disabled={locked || busy || (!country && !verified)} onClick={connect}>
                 {'Continue to Stripe'} <ArrowUpRight className="size-4" aria-hidden />
               </StatefulButton>
             </div>
             {error && !confirm && <Notice tone="error">{error}</Notice>}
           </Section>}
       {embedded && account && <Section title={profile ? 'Business and bank details' : 'Balance & payouts'}
-        lead={<>{countryName(account.country)} · <code>{account.id}</code> · Stripe may ask you to sign in.</>}
-        actions={<Button className="min-h-11" variant="secondary" onClick={() => {
+        actions={<Button variant="secondary" onClick={() => {
           if (profile) reload();
           showProfile(!profile);
         }}>{profile ? <><ArrowLeft className="size-4" aria-hidden />Back to balance</> :
@@ -102,37 +108,35 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
         <Connect key={String(profile)} account={account} surface={profile ? 'account-management' : 'payouts'}
           fallback={stripeHome + (profile ? 'settings' : 'balances')} />
         {!profile && <details className="tips-funds-help">
-          <summary>How do I withdraw my balance?</summary>
-          <p>Your balance covers the connected Stripe account and may include payments outside Moomu. Pending funds must settle before a standard payout.</p>
-          <p>Automatic payouts follow your schedule. To request a standard payout yourself, choose a manual schedule where available. Stripe shows instant payouts and any fees when you qualify.</p>
-          <p>Changing the schedule affects this entire Stripe account. Opening this page never changes it.</p>
+          <summary>How do I withdraw my balance?<ChevronDown className="size-4" aria-hidden /></summary>
+          <p>Automatic payouts follow your Stripe schedule. For a standard payout on demand, select a manual schedule where available. Pending funds must settle first.</p>
+          <p>Stripe shows instant payouts and fees if you qualify. Schedule changes apply to all payments on this account, including those outside Moomu.</p>
         </details>}
       </Section>}
       {account && !wrongMode && <Section title="Stripe connection">
         <Settings>
-          <Setting title={embedded ? 'Connected account' : countryName(account.country)}>
+          <Setting title="Connected account" desc={countryName(account.country)}>
             <code>{account.id}</code><CopyButton value={account.id} labels={{ copy: 'Copy account ID', copied: 'Copied' }} />
           </Setting>
           {verified && platformReady && <>
-            <Setting title="Payments" desc="Individual payment methods depend on your Stripe settings."><span className="tips-capability" data-ready={account.chargesEnabled}>{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
-            <Setting title="Bank payouts"><span className="tips-capability" data-ready={!!account.payoutsEnabled}>{account.payoutsEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
+            <Setting title="Payments" className="tips-capability-row"><Capability enabled={account.chargesEnabled} /></Setting>
+            <Setting title="Bank payouts" className="tips-capability-row"><Capability enabled={!!account.payoutsEnabled} /></Setting>
           </>}
-          {embedded && <Setting title="Viewer payment methods" desc="Stripe offers eligible methods based on your account, the viewer’s location, currency and amount.">
+          {embedded && <Setting title="Viewer payment methods" desc="Available methods depend on your account, the viewer’s location, currency and tip amount.">
             <a className="tips-external" target="_blank" rel="noreferrer" href={stripeHome + 'settings/payment_methods'}>
-              Payment methods <ArrowUpRight aria-hidden />
+              Manage methods <ArrowUpRight aria-hidden />
             </a>
           </Setting>}
-          <Setting title="Full dashboard" desc="Use Stripe for tax documents and additional account settings.">
+          <Setting title="Full dashboard" desc="Find tax documents and additional account settings.">
             <a className="tips-external" target="_blank" rel="noreferrer" href={stripeHome}>
               Open Stripe <ArrowUpRight aria-hidden />
             </a>
           </Setting>
-          <Setting title="Disconnect account" desc="To temporarily stop new payments, pause tips instead.">
-            <Button variant="ghost" className="min-h-11" disabled={busy || locked} onClick={() => { setError(''); setConfirm(true); }}>Disconnect</Button>
+          <Setting title="Disconnect account" desc="You can pause tips to stop new payments temporarily.">
+            <Button variant="secondary" className="text-danger" disabled={busy || locked} onClick={() => { setError(''); setConfirm(true); }}>Disconnect</Button>
           </Setting>
         </Settings>
       </Section>}
-      {locked && <Notice>Save or discard your settings before changing the Stripe connection.</Notice>}
       {confirm && account && <Confirm title="Disconnect Stripe?" action="Disconnect" close={() => { setError(''); setConfirm(false); }}
         busy={busy} submit={disconnect} error={error} danger>
         <p>Your tip page will stop accepting payments. Your funds and payment history stay with Stripe.</p>
@@ -167,11 +171,11 @@ export function TipPageStatus({ view, locked, onToggle, accountTab }: {
         </div>}
       </div>
       <div className="tips-actions">
-        {view.settings.enabled && !enabled && <Button variant="secondary" className="min-h-11" disabled={locked} onClick={onToggle}>Pause tips</Button>}
-        {connected && pageUrl ? <Button variant={enabled ? 'secondary' : 'primary'} disabled={locked} className="min-h-11" onClick={onToggle}>
+        {view.settings.enabled && !enabled && <Button variant="secondary" disabled={locked} onClick={onToggle}>Pause tips</Button>}
+        {connected && pageUrl ? <Button variant={enabled ? 'secondary' : 'primary'} disabled={locked} onClick={onToggle}>
           {enabled ? 'Pause tips' : testMode ? 'Enable test tips' : 'Enable tips'}
         </Button> : connected ? <A className="tips-external" href="/app/settings?section=profile">Edit profile</A>
-          : !accountTab && view.platformReady && <A className="tips-connect" href="?tab=payouts">{account ? 'Check Stripe' : 'Connect Stripe'}</A>}
+          : !accountTab && view.platformReady && <ButtonLink href="?tab=payouts">{account ? 'Check Stripe' : 'Connect Stripe'}</ButtonLink>}
       </div>
     </section>
   );

@@ -125,8 +125,8 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
           </p>
           {can.moderate && (
             view.paused
-              ? <Button variant="primary" className="min-h-11" onClick={() => act('resume', 'Resumed')}><Play className="size-4" aria-hidden />Resume</Button>
-              : <Button variant="secondary" className="min-h-11" onClick={() => act('pause', 'Paused. Requests wait for you')}><Pause className="size-4" aria-hidden />Pause</Button>
+              ? <Button variant="primary" onClick={() => act('resume', 'Resumed')}><Play className="size-4" aria-hidden />Resume</Button>
+              : <Button variant="secondary" onClick={() => act('pause', 'Paused. Requests wait for you')}><Pause className="size-4" aria-hidden />Pause</Button>
           )}
         </div>
         <Now label="Video" playing={video?.item} pointsName={view.pointsName} empty="No video playing."
@@ -143,14 +143,14 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
           ? `Viewers add them with !vr and a YouTube link. Each plays up to ${seconds(s.videos.maxSeconds)}.`
           : 'Video requests are off. Turn them on under Rules.'}
         actions={can.moderate && videos.length > 0
-          ? <DeleteButton onDelete={() => v.run(v.api.post<MediaView>('viewer-media/clear'), 'Queue cleared. Points went back')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every video?', deleted: 'Cleared' }} className="min-h-11" />
+          ? <DeleteButton onDelete={() => v.run(v.api.post<MediaView>('viewer-media/clear'), 'Queue cleared. Points went back')} showLabel labels={{ delete: 'Clear all', confirm: 'Clear every video?', deleted: 'Cleared' }} />
           : undefined}
       >
         {can.moderate && (
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void add(); }}>
             <Input aria-label="YouTube link" placeholder="Paste a YouTube link" leftIcon={<Mark brand="youtube" />} value={link} maxLength={200} onChange={setLink}
-              className="min-w-0 flex-1 basis-64" classNames={{ input: 'min-h-11' }} />
-            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" className="min-h-11" disabled={busy || !link.trim()}>
+              className="min-w-0 flex-1 basis-64" />
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" disabled={busy || !link.trim()}>
               <Plus className="size-4" aria-hidden />{'Add video'}
             </StatefulButton>
           </form>
@@ -171,8 +171,8 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
                   </div>
                   {can.moderate && (
                     <div className="flex items-center gap-2">
-                      {i.held && <Button variant="secondary" size="sm" className="min-h-11" onClick={() => item(i.id, 'approve', 'Approved')}>Approve</Button>}
-                      <Button variant="ghost" size="icon" className="size-11" aria-label={`Remove ${i.title}`}
+                      {i.held && <Button variant="secondary" size="sm" onClick={() => item(i.id, 'approve', 'Approved')}>Approve</Button>}
+                      <Button variant="ghost" size="icon" aria-label={`Remove ${i.title}`}
                         onClick={() => item(i.id, 'remove', i.paid.type === 'points' ? 'Removed. Their points went back' : 'Removed')}>
                         <X className="size-4" aria-hidden />
                       </Button>
@@ -194,7 +194,7 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
                   <p className="text-sm text-muted-foreground">{[`from ${i.by}`, paid(i, view.pointsName)].filter(Boolean).join(' · ')}</p>
                 </div>
                 {can.moderate && (
-                  <Button variant="ghost" size="icon" className="size-11" aria-label={`Remove !sound ${i.title}`} onClick={() => item(i.id, 'remove', 'Removed')}>
+                  <Button variant="ghost" size="icon" aria-label={`Remove !sound ${i.title}`} onClick={() => item(i.id, 'remove', 'Removed')}>
                     <X className="size-4" aria-hidden />
                   </Button>
                 )}
@@ -222,7 +222,7 @@ function Now({ label, playing, pointsName, empty, onSkip }: { label: string; pla
         ) : <p className="text-base text-muted-foreground">{empty}</p>}
       </div>
       {onSkip && (
-        <Button variant="secondary" size="sm" className="min-h-11" onClick={onSkip}>
+        <Button variant="secondary" size="sm" onClick={onSkip}>
           <SkipForward className="size-4" aria-hidden />Skip
         </Button>
       )}
@@ -266,7 +266,7 @@ function Clips({ view, v, c, update, adding, setAdding }: {
       </Settings>
 
       <Section title="Your clips" lead={`Set a cost in ${view.pointsName}, a tip price in ${view.currency}, or both. 0 points makes a clip free; a 0 tip means tips can’t play it.`}
-        actions={!ro && !adding ? <Button variant="secondary" className="min-h-11" disabled={c.list.length >= 40} onClick={() => setAdding({ name: '' })}><Plus className="size-4" aria-hidden />Add a clip</Button> : undefined}>
+        actions={!ro && !adding ? <Button variant="secondary" disabled={c.list.length >= 40} onClick={() => setAdding({ name: '' })}><Plus className="size-4" aria-hidden />Add a clip</Button> : undefined}>
         {adding && <NewClip media={media} draft={adding} change={setAdding} taken={c.list.map((x) => x.name)}
           onAdd={(clip) => {
             update(({ clips }) => ({ clips: { ...clips, list: [...clips.list, clip] } }));
@@ -308,12 +308,12 @@ const ClipRow = memo(function ClipRow({ clip, media, change, play, playable, poi
     </div>
     <div className="flex items-center gap-2">
       {can.moderate && (
-        <Button variant="ghost" size="sm" className="min-h-11" disabled={!playable}
+        <Button variant="ghost" size="sm" disabled={!playable}
           onClick={() => play(clip.name)}>
           <Play className="size-4" aria-hidden />{playable ? 'Try it' : 'Save to try'}
         </Button>
       )}
-      {!ro && <DeleteButton onDelete={() => change(clip.name, null)} labels={{ delete: 'Remove', confirm: `Remove !sound ${clip.name}?` }} className="min-h-11" />}
+      {!ro && <DeleteButton onDelete={() => change(clip.name, null)} labels={{ delete: 'Remove', confirm: `Remove !sound ${clip.name}?` }} />}
     </div>
   </li>;
 });
@@ -338,12 +338,12 @@ function NewClip({ media, taken, draft, change, onAdd }: {
   return (
     <form className="flex flex-col gap-4 rounded-3xl bg-muted p-6" onSubmit={(e) => { e.preventDefault(); if (ready) void onAdd({ name: clean, file: file!, points: 0, tip: 0, enabled: true }); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Name viewers type after !sound" placeholder="airhorn" value={name} maxLength={21} onChange={(name) => change({ name, file })} error={bad} autoFocus classNames={{ input: 'min-h-11' }} />
+        <Input label="Name viewers type after !sound" placeholder="airhorn" value={name} maxLength={21} onChange={(name) => change({ name, file })} error={bad} autoFocus />
         <MediaPick media={media} kind="any" label="Sound or video" value={file} onChange={(file) => change({ name, file })} />
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" className="min-h-11" onClick={() => change(null)}>Cancel</Button>
-        <Button type="submit" variant="primary" className="min-h-11" disabled={!ready}>Add to list</Button>
+        <Button type="button" variant="ghost" onClick={() => change(null)}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={!ready}>Add to list</Button>
       </div>
     </form>
   );

@@ -31,8 +31,8 @@ export function Store({ login }: { login: string }) {
             {data.items.length ? (
               <ul className="flex flex-col divide-y divide-border">
                 {data.items.map((i) => (
-                  <li key={i.number} className={`grid grid-cols-[3rem_minmax(0,1fr)_auto] items-start gap-4 py-4 ${i.stock === 0 ? 'opacity-60' : ''}`}>
-                    <span className="text-right text-3xl font-extrabold tabular-nums leading-none text-blue dark:text-brand-ink">{i.number}</span>
+                  <li key={i.number} className={`grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-3 py-4 ${i.stock === 0 ? 'opacity-60' : ''}`}>
+                    <span className="text-right text-lg font-semibold tabular-nums leading-6 text-brand-ink">{i.number}</span>
                     <div className="min-w-0">
                       <p className="font-semibold">{i.name}</p>
                       {i.description && <p className="mt-1 text-sm leading-6 text-muted-foreground">{i.description}</p>}
@@ -46,7 +46,7 @@ export function Store({ login }: { login: string }) {
                         </p>
                       )}
                     </div>
-                    <span className="font-mono text-base font-bold tabular-nums">{num(i.cost)}<span className="sr-only"> {pts}</span></span>
+                    <span className="font-mono text-sm font-semibold tabular-nums">{num(i.cost)}<span className="sr-only"> {pts}</span></span>
                   </li>
                 ))}
               </ul>

@@ -117,7 +117,7 @@ function Chat({ checks }: { checks: Checks }) {
         </Button>)}
       </div>
       <div>
-        <Input classNames={{root:"contents",field:"contents"}} aria-label="Chat command" spellCheck={false} autoComplete="off" maxLength={500} placeholder="!commands"
+        <Input className="flex-1" aria-label="Chat command" spellCheck={false} autoComplete="off" maxLength={500} placeholder="!commands"
           disabled={busy} value={message} onChange={nextText => { setMessage(nextText); reset(); }}/>
         <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Trying…'} type="submit" variant="secondary" disabled={busy || !message.trim()}>{'Try reply'}</StatefulButton>
       </div>

@@ -25,8 +25,8 @@ export function Confirm({ title, children, action, busy, error, close, submit, d
         {children}
         {error && <p role="alert">{error}</p>}
         <div className="tips-actions">
-          <Button ref={cancel} className="min-h-11" variant="ghost" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</Button>
-          {!error && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Working…'} className="min-h-11" data-danger={danger || undefined} disabled={busy} onClick={submit}>
+          <Button ref={cancel} variant="ghost" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</Button>
+          {!error && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Working…'} data-danger={danger || undefined} disabled={busy} onClick={submit}>
             {action}
           </StatefulButton>}
         </div>

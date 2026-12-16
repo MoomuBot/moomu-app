@@ -39,6 +39,8 @@ export interface DeleteButtonProps {
   className?: string;
   /** Show the delete label beside the bin, for actions a bin alone doesn't name (moomu). */
   showLabel?: boolean;
+  /** Use a square icon action when grouped with the other editor controls. */
+  compact?: boolean;
 }
 
 // Without a promise, the spinner still shows long enough to read.
@@ -67,6 +69,7 @@ export function DeleteButton({
   sound = false,
   className,
   showLabel = false,
+  compact = false,
 }: DeleteButtonProps) {
   const t = useMessages("DeleteButton", deleteButtonMessages, labels);
   const playArm = useSound(tapSound, { enabled: sound });
@@ -79,9 +82,17 @@ export function DeleteButton({
   const faceRef = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState<number>();
   useLayoutEffect(() => {
-    const next = faceRef.current?.offsetWidth;
-    if (next) setWidth((current) => (current === next ? current : next));
-  });
+    const face = faceRef.current;
+    if (!face) return;
+    const measure = () => {
+      const next = face.offsetWidth;
+      if (next) setWidth(current => current === next ? current : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(face);
+    return () => observer.disconnect();
+  }, [phase, showLabel]);
 
   // Focus follows the step a press swapped in, so keyboard users never lose
   // their place: the cross (the safe choice) when asked, the bin after.
@@ -142,7 +153,7 @@ export function DeleteButton({
     transition: { ...SPRING_SWAP, opacity: FADE_IN },
   });
   const round = cn(
-    "inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-colors",
+    "inline-flex size-(--control-height) shrink-0 items-center justify-center rounded-lg transition-colors",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
   );
   const setFace = (node: HTMLElement | null) => {
@@ -170,7 +181,7 @@ export function DeleteButton({
         }
       }}
       className={cn(
-        "relative inline-flex h-11 items-center justify-center overflow-hidden rounded-full border border-border bg-background text-sm font-medium outline-none",
+        "relative inline-flex h-(--control-height) shrink-0 items-center justify-center overflow-hidden rounded-lg bg-card text-sm font-medium ring-1 ring-inset ring-border-strong outline-none",
         disabled && "pointer-events-none opacity-50",
         className,
       )}
@@ -192,8 +203,9 @@ export function DeleteButton({
             }}
             whileTap={reduce ? undefined : { scale: 0.9 }}
             className={cn(
-              "inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full text-muted-foreground transition-colors",
-              showLabel ? "px-4 text-foreground" : "w-11",
+              "inline-flex h-(--control-height) shrink-0 items-center justify-center gap-2 rounded-lg transition-colors hover:bg-danger/10",
+              showLabel ? "px-3.5 text-foreground" : "w-(--control-height)",
+              !showLabel && !compact && "text-muted-foreground",
               "hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
             )}
             {...face}
@@ -239,7 +251,7 @@ export function DeleteButton({
             ref={setFace}
             role="status"
             aria-label={t("deleting")}
-            className="inline-flex size-11 shrink-0 items-center justify-center text-destructive"
+            className="inline-flex size-(--control-height) shrink-0 items-center justify-center text-destructive"
             {...face}
           >
             <motion.svg
@@ -262,7 +274,7 @@ export function DeleteButton({
             key="deleted"
             ref={setFace}
             role="status"
-            className="inline-flex h-11 shrink-0 items-center gap-2 pr-4 pl-4 whitespace-nowrap text-muted-foreground"
+            className="inline-flex h-(--control-height) shrink-0 items-center gap-2 px-3.5 whitespace-nowrap text-muted-foreground"
             {...face}
           >
             <svg

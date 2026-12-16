@@ -141,10 +141,10 @@ export function TipPreview({name,avatar,banner,note,amounts,currency}:Identity &
   return <TipCard name={name} avatar={avatar} banner={banner} note={note} preview>
     <div className="send-form">
       <TipAmount currency={currency} amounts={[...new Set(amounts)]} value={String(amounts[1]??amounts[0]??'')}/>
-      <label>Display name<Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="Your name" readOnly/></label>
+      <label>Display name<Input className="send-field" placeholder="Your name" readOnly/></label>
       <label>Message <small>Optional</small><textarea className="send-input" rows={2} readOnly placeholder="Leave a note"/></label>
       <p className="send-help">Your name, amount and message may appear on stream.</p>
-      <label>Receipt email <small>Optional</small><Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="you@example.com" readOnly/></label>
+      <label>Receipt email <small>Optional</small><Input className="send-field" placeholder="you@example.com" readOnly/></label>
       <Checkbox className="send-agree" checked={false} onCheckedChange={()=>{}}
       label="Show my tip on the leaderboard" description="Publish my display name and amount if this tip ranks."/>
       <TipPolicy/>

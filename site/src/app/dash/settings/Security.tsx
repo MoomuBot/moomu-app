@@ -115,7 +115,7 @@ export function Security() {
           <Row icon={<Tile><KeyRound className="size-5" /></Tile>} title={'Password'} desc={passwordDesc(st)}>
             {form !== 'password' && (
               <>
-                <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => open('password')}>{st.password ? 'Change' : 'Set up'}</Button>
+                <Button variant="secondary" disabled={busy} onClick={() => open('password')}>{st.password ? 'Change' : 'Set up'}</Button>
                 {st.password && <Remove last={lastOne} busy={busy} what="password" onRemove={guarded(async () => { await post('password/remove'); toast('Password removed'); })} />}
               </>
             )}
@@ -135,7 +135,7 @@ export function Security() {
               desc={st.email ? <><span className="font-mono">{st.email}</span>. A link or code signs you in.</> : 'Get a sign-in link or code by email.'}>
               {form !== 'email' && (
                 <>
-                  <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => open('email')}>{st.email ? 'Change' : 'Add email'}</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => open('email')}>{st.email ? 'Change' : 'Add email'}</Button>
                   {st.email && <Remove last={lastOne} busy={busy} what="email" onRemove={guarded(async () => { await post('email/remove'); toast('Email removed'); })} />}
                 </>
               )}
@@ -149,7 +149,7 @@ export function Security() {
           <Row icon={<Tile><Fingerprint className="size-5" /></Tile>} title={'Passkeys'}
             desc={canUsePasskeys() ? 'Your fingerprint, face or screen lock, with nothing to type. Add one on each device you use.' : 'This browser can’t make passkeys. A recent Chrome, Safari, Edge or Firefox can.'}>
             {canUsePasskeys() && (
-              <Button variant="secondary" className="min-h-11" disabled={busy || st.passkeys.length >= 10}
+              <Button variant="secondary" disabled={busy || st.passkeys.length >= 10}
                 onClick={guarded(async () => {
                   const options = await send<Json>('passkeys/options');
                   await post('passkeys', await makePasskey(options));
@@ -164,7 +164,7 @@ export function Security() {
             <Row key={k.id} icon={<span className="hidden size-11 shrink-0 sm:block" />}
               title={<span className="flex items-center gap-2">{k.name}{k.synced && <span className="rounded-full bg-muted px-2 text-xs font-semibold leading-5">Synced</span>}</span>}
               desc={`Added ${date(k.createdAt)}. ${k.lastUsedAt ? `Last used ${date(k.lastUsedAt)}.` : 'Not used yet.'}`}>
-              <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => open({ rename: k.id })}>Rename</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => open({ rename: k.id })}>Rename</Button>
               <Remove last={lastOne} busy={busy} what="passkey" onRemove={guarded(async () => { await post('passkeys/remove', { id: k.id }); toast('Passkey removed'); })} />
             </Row>
           ))}
@@ -181,13 +181,13 @@ export function Security() {
             <Row icon={<Tile on={st.totp}><ShieldCheck className="size-5" /></Tile>} title={'Authenticator app'}
               desc={st.totp ? `On since ${date(st.totpSince)}.` : 'Off. Works with 1Password, Google Authenticator, Authy and others.'}>
               {st.totp
-                ? <DeleteButton showLabel disabled={busy} labels={{ delete: 'Turn off', confirm: 'Turn off two-factor?' }} className="min-h-11" onDelete={guarded(async () => { await post('totp/remove'); toast('Two-factor is off'); })} />
-                : <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => open('totp')}>Turn on</Button>}
+                ? <DeleteButton showLabel disabled={busy} labels={{ delete: 'Turn off', confirm: 'Turn off two-factor?' }} onDelete={guarded(async () => { await post('totp/remove'); toast('Two-factor is off'); })} />
+                : <Button variant="secondary" disabled={busy} onClick={() => open('totp')}>Turn on</Button>}
             </Row>
             {st.totp && (
               <Row icon={<Tile><Ticket className="size-5" /></Tile>} title={'Recovery codes'}
                 desc={st.recoveryLeft ? `${st.recoveryLeft} of 10 left. Each one signs you in once if you lose your phone.` : 'None left. Make new ones so you can still get in without your phone.'}>
-                <Button variant="secondary" className="min-h-11" disabled={busy}
+                <Button variant="secondary" disabled={busy}
                   onClick={guarded(async () => {
                     const r = await send<{ recoveryCodes: string[] }>('recovery');
                     setCodes(r.recoveryCodes);
@@ -203,7 +203,7 @@ export function Security() {
         <Rows>
           <Row icon={<Tile><Laptop className="size-5" /></Tile>} title={'Browsers'}
             desc={st.sessions > 1 ? `${st.sessions} browsers, this one included.` : 'Only this browser.'}>
-            <Button variant="secondary" className="min-h-11" disabled={busy || st.sessions <= 1}
+            <Button variant="secondary" disabled={busy || st.sessions <= 1}
               onClick={guarded(async () => { await post('sessions/others/remove'); toast('Signed out of every other browser'); })}>Sign out the others</Button>
           </Row>
         </Rows>
@@ -215,7 +215,7 @@ export function Security() {
 }
 
 function Tile({ children, on }: { children: ReactNode; on?: boolean }) {
-  return <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', on ? 'bg-blue text-white' : 'bg-mist text-foreground dark:bg-muted')} aria-hidden>{children}</span>;
+  return <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', on ? 'bg-primary/10 text-brand-ink' : 'bg-muted text-muted-foreground')} aria-hidden>{children}</span>;
 }
 
 /** A setting with its icon on the left and the words beside it, controls on the right. */
@@ -236,7 +236,7 @@ function Row({ icon, title, desc, children }: { icon: ReactNode; title: ReactNod
 
 function Remove({ last, busy, what, onRemove }: { last: boolean; busy: boolean; what: string; onRemove: () => void }) {
   if (last) return <span className="text-sm text-muted-foreground">Add another way in to remove this</span>;
-  return <DeleteButton showLabel disabled={busy} labels={{ delete: 'Remove', confirm: `Remove ${what}?` }} className="min-h-11" onDelete={onRemove} />;
+  return <DeleteButton showLabel disabled={busy} labels={{ delete: 'Remove', confirm: `Remove ${what}?` }} onDelete={onRemove} />;
 }
 
 function passwordDesc(st: Overview): ReactNode {
@@ -249,7 +249,7 @@ function Actions({ children }: { children: ReactNode }) {
 }
 
 function Panel({ children, onSubmit, label }: { children: ReactNode; onSubmit?: (e: FormEvent) => void; label: string }) {
-  return <form aria-label={label} onSubmit={(e) => { e.preventDefault(); onSubmit?.(e); }} className="my-4 flex flex-col gap-4 rounded-3xl bg-mist p-4 sm:p-6 dark:bg-muted">{children}</form>;
+  return <form aria-label={label} onSubmit={(e) => { e.preventDefault(); onSubmit?.(e); }} className="my-4 flex flex-col gap-4 rounded-xl border border-border bg-card p-(--panel-inset)">{children}</form>;
 }
 
 /* ---------------------------------------------------------------- confirm */
@@ -286,15 +286,15 @@ function Confirm({ st, onDone, onCancel }: { st: Overview; onDone: () => Promise
     <Section title="First, check it’s you" lead="Changing how you sign in needs a recent sign-in. One check covers the next 10 minutes.">
       <Panel label="Check it’s you" onSubmit={() => { if (method && secret.trim()) void go({ method, [method]: method === 'password' ? secret : secret.trim() }); }}>
         {st.passkeys.length > 0 && canUsePasskeys() && (
-          <Button variant={method ? 'secondary' : 'primary'} className="min-h-11 self-start" disabled={busy} onClick={() => void withPasskey()}><Fingerprint className="size-5" aria-hidden />Use a passkey</Button>
+          <Button variant={method ? 'secondary' : 'primary'} className="self-start" disabled={busy} onClick={() => void withPasskey()}><Fingerprint className="size-5" aria-hidden />Use a passkey</Button>
         )}
         {method === 'password' && <PasswordReveal aria-label="Your password" value={secret} onValueChange={setSecret} autoComplete="current-password" inputClassName="min-h-11" />}
         {method === 'code' && <OTPInput label="Code from your authenticator app" value={secret} onChange={setSecret} autoFocus />}
         {error && <Notice tone="error">{error}</Notice>}
         <Actions>
           <a href={`/signin?again=1&next=${encodeURIComponent(here)}`} className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline underline-offset-4">Sign in again instead</a>
-          <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-          {method && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || !secret.trim()}>{'Continue'}</StatefulButton>}
+          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          {method && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" disabled={busy || !secret.trim()}>{'Continue'}</StatefulButton>}
         </Actions>
       </Panel>
     </Section>
@@ -317,9 +317,9 @@ function EmailForm({ current, guarded, post, busy, error, onDone, onCancel }: {
           hint={`It works for 15 minutes.${current ? ` It replaces ${current}, and a password set with the old address moves to this one.` : ''}`} />
         {error}
         <Actions>
-          <Button variant="ghost" className="min-h-11" onClick={() => setSent(null)}>Use another address</Button>
-          <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{'Add email'}</StatefulButton>
+          <Button variant="ghost" onClick={() => setSent(null)}>Use another address</Button>
+          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" disabled={busy || code.length !== 6}>{'Add email'}</StatefulButton>
         </Actions>
       </Panel>
     );
@@ -327,13 +327,13 @@ function EmailForm({ current, guarded, post, busy, error, onDone, onCancel }: {
   return (
     <Panel label="Email address" onSubmit={() => { if (email.trim()) void guarded(async () => { setSent(await send<{ requestId: string; email: string }>('email', { email })); setCode(''); })(); }}>
       <div>
-        <Input label={current ? 'New email address' : 'Email address'} type="email" value={email} onChange={setEmail} autoComplete="email" autoCapitalize="none" spellCheck={false} required autoFocus classNames={{ input: 'min-h-11' }} />
+        <Input label={current ? 'New email address' : 'Email address'} type="email" value={email} onChange={setEmail} autoComplete="email" autoCapitalize="none" spellCheck={false} required autoFocus />
         <p className="mt-2 text-sm leading-6 text-muted-foreground">moomu sends a code to check it’s yours, and uses the address only for signing in and notices about sign-ins.</p>
       </div>
       {error}
       <Actions>
-        <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" className="min-h-11" disabled={busy || !email.trim()}>{'Send code'}</StatefulButton>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" disabled={busy || !email.trim()}>{'Send code'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -361,7 +361,7 @@ function PasswordForm({ st, busy, error, onSave, onCancel }: {
     <Panel label={changing ? 'Change password' : 'Set a password'} onSubmit={() => { if (ready) onSave(username.trim(), password, others && signOutOthers && !!password); }}>
       <div>
         <Input label="Username" value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} required autoFocus={!st.username}
-          error={username && !nameOk ? '3 to 30 letters, numbers, dots, dashes or underscores. Start and end with a letter or number.' : undefined} classNames={{ input: 'min-h-11 font-mono' }} />
+          error={username && !nameOk ? '3 to 30 letters, numbers, dots, dashes or underscores. Start and end with a letter or number.' : undefined} classNames={{ input: 'font-mono' }} />
         {(!username || nameOk) && <p className="mt-2 text-sm leading-6 text-muted-foreground">You type this with your password. Nobody else sees it.</p>}
       </div>
       <div>
@@ -376,8 +376,8 @@ function PasswordForm({ st, busy, error, onSave, onCancel }: {
       {others && !!password && <Checkbox checked={signOutOthers} onCheckedChange={setSignOutOthers} label="Sign out my other browsers" />}
       {error}
       <Actions>
-        <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" className="min-h-11" disabled={busy || !ready}>{renameOnly ? 'Change username' : changing ? 'Change password' : 'Set password'}</StatefulButton>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" disabled={busy || !ready}>{renameOnly ? 'Change username' : changing ? 'Change password' : 'Set password'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -387,10 +387,10 @@ function Rename({ passkey, busy, onSave, onCancel }: { passkey: Passkey; busy: b
   const [name, setName] = useState(passkey.name);
   return (
     <Panel label="Rename passkey" onSubmit={() => { if (name.trim()) onSave(name.trim()); }}>
-      <Input label="Passkey name" value={name} maxLength={60} onChange={setName} autoFocus classNames={{ input: 'min-h-11' }} />
+      <Input label="Passkey name" value={name} maxLength={60} onChange={setName} autoFocus />
       <Actions>
-        <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" className="min-h-11" disabled={busy || !name.trim()}>Save</Button>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={busy || !name.trim()}>Save</Button>
       </Actions>
     </Panel>
   );
@@ -412,7 +412,7 @@ function TotpSetup({ guarded, post, busy, error, onDone, onCancel }: {
     return (
       <Panel label="Two-factor setup">
         {error ?? <p className="text-sm text-muted-foreground">Getting a key</p>}
-        <Actions><Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button></Actions>
+        <Actions><Button variant="ghost" onClick={onCancel}>Cancel</Button></Actions>
       </Panel>
     );
   }
@@ -432,8 +432,8 @@ function TotpSetup({ guarded, post, busy, error, onDone, onCancel }: {
       </div>
       {error}
       <Actions>
-        <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{'Turn on two-factor'}</StatefulButton>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" disabled={busy || code.length !== 6}>{'Turn on two-factor'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -458,9 +458,9 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         {codes.map((c) => <li key={c} className="rounded-2xl bg-card px-2 py-2 text-center font-mono text-sm font-semibold">{c}</li>)}
       </ul>
       <Actions>
-        <CopyButton value={text} showLabel labels={{ copy: 'Copy', copied: 'Copied' }} className="min-h-11" />
-        <Button variant="secondary" className="min-h-11" onClick={download}>Download</Button>
-        <Button className="min-h-11" onClick={onDone}>I saved them</Button>
+        <CopyButton value={text} showLabel labels={{ copy: 'Copy', copied: 'Copied' }} />
+        <Button variant="secondary" onClick={download}>Download</Button>
+        <Button onClick={onDone}>I saved them</Button>
       </Actions>
     </Panel>
   );
@@ -488,7 +488,7 @@ function EmailCheck({ ready, onReady }: { ready: boolean; onReady: () => void })
     <Section title="Email sending" lead="Only you see this, as the person who runs moomu.">
       <Rows>
         <Setting title="Email from noreply@moomu.live" desc={result || (ready ? 'Working. Email sign-in shows for everyone.' : 'Not tested yet. Email sign-in stays hidden until a test email goes through.')}>
-          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} variant="secondary" className="min-h-11" disabled={busy} onClick={() => void run()}>{'Send a test email'}</StatefulButton>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} variant="secondary" disabled={busy} onClick={() => void run()}>{'Send a test email'}</StatefulButton>
         </Setting>
       </Rows>
     </Section>

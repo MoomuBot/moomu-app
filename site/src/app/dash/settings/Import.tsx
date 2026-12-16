@@ -193,7 +193,7 @@ function FromSe({ busy, setBusy }: Busy) {
     <Section title="Your StreamElements token" lead="In StreamElements, open Account, then Channels and Show secrets. Copy the JWT token. Moomu uses it for review and confirmation without saving it.">
       <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={e => { e.preventDefault(); void review(); }}>
         <Input disabled={busy} label="JWT token" type="password" autoComplete="off" spellCheck={false} placeholder="Paste it here" value={token} onChange={setToken}
-          className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }}/>
+          className="min-w-0 flex-1" classNames={{ input: 'font-mono' }}/>
         <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" disabled={busy || !canReview}>{'Review import'}</StatefulButton>
       </form>
       {error && <Notice tone="error">{error}</Notice>}

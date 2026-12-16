@@ -48,12 +48,12 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
     <SiteFrame signedIn={signedIn} wide>
       <div className="flex flex-col gap-6">
         <div className="flex max-w-2xl flex-col gap-2 py-8">
-          <h1 className="text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">Chat stats</h1>
+          <h1 className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Chat stats</h1>
           <p className="text-lg leading-8 text-muted-foreground">Messages, top chatters, emotes and commands for every channel on moomu.</p>
         </div>
         <form onSubmit={find} className="flex max-w-xl flex-col gap-2 sm:flex-row sm:items-end">
           <Input label="Find a channel" value={q} onChange={setQ} placeholder="@username" autoComplete="off" className="sm:flex-1" />
-          <Button type="submit" size="lg" className="min-h-11" disabled={!q.trim()}>Show stats</Button>
+          <Button type="submit" disabled={!q.trim()}>Show stats</Button>
         </form>
         <Card title="Busiest chats">
           {data === null ? <Waiting label="Loading the busiest chats" />
@@ -63,8 +63,8 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
               <ol className="flex flex-col">
                 {data.map((r, i) => (
                   <li key={r.login}>
-                    <A href={`/c/${encodeURIComponent(r.login).replace('%40', '@')}`} className="grid min-h-11 grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-2 hover:bg-mist dark:hover:bg-muted">
-                      <span className={`text-right font-extrabold tabular-nums text-blue dark:text-brand-ink ${i < 3 ? 'text-3xl' : 'text-xl opacity-70'}`}>{i + 1}</span>
+                    <A href={`/c/${encodeURIComponent(r.login).replace('%40', '@')}`} className="grid min-h-11 grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-2 hover:bg-muted">
+                      <span className={`text-right font-semibold tabular-nums ${i < 3 ? 'text-lg text-brand-ink' : 'text-sm text-muted-foreground'}`}>{i + 1}</span>
                       <span className="flex min-w-0 items-center gap-2"><Avatar src={r.avatar} name={r.name} size={32} /><span className="truncate font-semibold">{r.name}</span></span>
                       <span className="font-mono text-sm tabular-nums">{num(r.total)}<span className="sr-only"> messages</span></span>
                     </A>
@@ -94,7 +94,7 @@ export function ChatStatsPage({ login }: { login: string }) {
         <section className="flex flex-wrap gap-6 justify-between items-end">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Messages</p>
-            <p className="text-5xl font-extrabold tabular-nums tracking-[-0.04em] sm:text-7xl">{num(data.total)}</p>
+            <p className="text-5xl font-semibold tabular-nums tracking-[-0.04em] sm:text-7xl">{num(data.total)}</p>
             {!!data.sources?.length && <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Messages counted by Moomu">
               {data.sources.map(({ platform, messages }) => <div key={platform} className="flex items-center gap-2">
                 <dt className="text-muted-foreground"><Named brand={platform}/></dt>
@@ -109,7 +109,7 @@ export function ChatStatsPage({ login }: { login: string }) {
           </div>
           {data.live && data.perSecond != null && <div className="sm:text-right">
             <p className="text-sm text-muted-foreground">Messages per second</p>
-            <p className="text-3xl font-extrabold tabular-nums">{rate(data.perSecond)}</p>
+            <p className="text-3xl font-semibold tabular-nums">{rate(data.perSecond)}</p>
           </div>}
         </section>
         <div className="grid items-start gap-6 lg:grid-cols-2">

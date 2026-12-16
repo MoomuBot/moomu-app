@@ -78,7 +78,7 @@ export function ImportDialog({ open, alerts, onClose, onPick }: {
                       <p className="truncate font-semibold">{f.name}</p>
                       {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
                     </div>
-                    <Button variant="secondary" className="min-h-11 shrink-0" disabled={!!problem} onClick={() => { onPick(asCode(f, alerts)); close(); }}>
+                    <Button variant="secondary" className="shrink-0" disabled={!!problem} onClick={() => { onPick(asCode(f, alerts)); close(); }}>
                       Open
                     </Button>
                   </li>

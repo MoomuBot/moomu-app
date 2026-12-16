@@ -2,11 +2,11 @@ import { Card } from '@/components/motion/card';
 // The Alerts and Overlays pages: the list on one side, the picked one playing
 // big on the other, and what to do with it under the preview.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Pause, Play, Plus, Upload } from 'lucide-react';
-import { Button } from '@/components/motion/button/base';
+import { Copy, Pause, Play, Plus, RotateCcw, Upload } from 'lucide-react';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
-import { A, go, useQuery } from '@/app/router';
+import { go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
@@ -51,22 +51,22 @@ export function Library({ alerts }: { alerts: boolean }) {
     <Page
       title={alerts ? 'alerts' : 'overlays'}
       actions={can.edit && (
-        <>
-          <A className="inline-flex items-center px-2 text-sm font-semibold hover:text-brand-ink" href={alerts ? '/app/tts?tab=sources' : '/app/tts'}>{alerts ? 'Text to speech' : 'TTS source'}</A>
-          <A className="inline-flex items-center px-2 text-sm font-semibold hover:text-brand-ink" href={'/app/marketplace?type=' + (alerts ? 'alert' : 'overlay')}>Marketplace</A>
-          <Button variant="secondary" className="min-h-11" onClick={() => setImporting(true)}>
+        <div className="design-links">
+          <ButtonLink variant="ghost" href={alerts ? '/app/tts?tab=sources' : '/app/tts'}>{alerts ? 'Text to speech' : 'TTS source'}</ButtonLink>
+          <ButtonLink variant="ghost" href={'/app/marketplace?type=' + (alerts ? 'alert' : 'overlay')}>Marketplace</ButtonLink>
+          <Button variant="secondary" onClick={() => setImporting(true)}>
             <Upload className="size-4" aria-hidden /> Import widget
           </Button>
-          <Button variant="primary" className="min-h-11" disabled={!store.list} onClick={() => setChoosing(true)}>
+          <Button variant="primary" disabled={!store.list} onClick={() => setChoosing(true)}>
             <Plus className="size-4" aria-hidden /> {alerts ? 'New alert' : 'New overlay'}
           </Button>
-        </>
+        </div>
       )}
     >
       {store.status === 'error' && (
         <div className="flex flex-wrap items-center gap-3">
           <Notice tone="error">Changes haven’t saved. {store.saveError}</Notice>
-          <Button variant="secondary" className="min-h-11" onClick={store.retry}>Try again</Button>
+          <Button variant="secondary" onClick={store.retry}>Try again</Button>
         </div>
       )}
       <Loading data={store.list && store.kinds ? store.list : undefined} error={store.error} retry={store.reload}>
@@ -139,28 +139,30 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
       {items.length > 1 && <Choice className="w-full lg:hidden" label="Select design" value={current.id} onChange={pick}
         options={items.map(o => ({value: o.id, label: o.name + (o.id === live?.id ? ' (Active)' : '')}))} />}
       <section className="design-stage">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="design-head">
           <div className="min-w-0">
             <h2 className="truncate text-2xl font-extrabold tracking-[-0.02em]">{current.name}</h2>
             {alerts && !isLive && <p className="mt-1 text-sm text-muted-foreground">{live?.name} is active. Switching keeps the same browser source.</p>}
           </div>
           {can.edit && (
-            <div className="flex flex-wrap gap-2">
+            <div className="design-actions">
               {alerts && !isLive && (
-                <Button variant="secondary" className="min-h-11" onClick={() => {
+                <Button variant="secondary" onClick={() => {
                   store.showOnStream(current.id);
                   showToast({ title: `Switching to ${current.name}`, description: 'Keep the same browser source.' });
                 }}>
                   Use for alerts
                 </Button>
               )}
-              <Button variant="secondary" className="min-h-11" onClick={copy}>
-                <Copy className="size-4" aria-hidden /> Duplicate
-              </Button>
-              {!isPinned && (
-                <DeleteButton onDelete={remove} labels={{ delete: 'Delete', confirm: `Delete ${current.name}?` }} className="min-h-11" />
-              )}
-              <Button variant="primary" className="min-h-11" onClick={() => go(`${base}/${current.id}`)}>Edit</Button>
+              <div className="design-edit">
+                <Button variant="secondary" onClick={copy}>
+                  <Copy className="size-4" aria-hidden /> Duplicate
+                </Button>
+                {!isPinned && (
+                  <DeleteButton key={current.id} compact onDelete={remove} labels={{ delete: `Delete ${current.name}`, confirm: `Delete ${current.name}?` }} />
+                )}
+                <Button variant="primary" onClick={() => go(`${base}/${current.id}`)}>Edit</Button>
+              </div>
             </div>
           )}
         </div>
@@ -286,8 +288,8 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
           timer.current = window.setTimeout(playNext, 900);
         }}
       />
-      <div className="preview-controls">
-        <span className="flex flex-wrap items-center gap-2">
+      <div className="preview-controls" role="group" aria-label="Local preview">
+        <span className="preview-source">
           Local preview
           {alerts && <PreviewPlatforms kind={sample} preferred={preferred} choose={source => {
             window.clearTimeout(timer.current);
@@ -296,22 +298,22 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
             playKind(sample, false, source);
           }} />}
         </span>
-        {alerts && <Choice label="Preview event" value={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}
+        {alerts && <Choice className="preview-event" label="Preview event" value={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}
           onChange={kind => { setPlaying(false); window.clearTimeout(timer.current); playKind(kind); }}/>}
-        {alerts && <Button variant="ghost" size="sm" onClick={() => {
+        {alerts && <Button variant="secondary" className="preview-replay" onClick={() => {
           window.clearTimeout(timer.current);
           setPlaying(false);
           playKind(sample);
-        }}>Replay</Button>}
-        <Button variant="plain" className="auto-preview" type="button" aria-pressed={playing} onClick={() => {
+        }}><RotateCcw className="size-4" aria-hidden /> Replay</Button>}
+        <Button variant="secondary" className="preview-cycle" type="button" aria-pressed={playing} onClick={() => {
           window.clearTimeout(timer.current);
           if (playing && alerts) playKind(sample);
           else if (playing) stage.current?.stop();
           else if (alerts) playNext();
           else playEvent();
           setPlaying(!playing);
-        }}>{playing ? <Pause/> : <Play/>}{playing ? 'Stop cycle' : 'Cycle samples'}</Button>
-        <Choice<Backdrop> label="Preview background" value={backdrop} onChange={setBackdrop}
+        }}>{playing ? <Pause className="size-4" aria-hidden /> : <Play className="size-4" aria-hidden />}{playing ? 'Stop cycle' : 'Start cycle'}</Button>
+        <Choice<Backdrop> className="preview-backdrop" label="Preview background" value={backdrop} onChange={setBackdrop}
           options={[{value:'studio',label:'Studio'},{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
       </div>
     </div>

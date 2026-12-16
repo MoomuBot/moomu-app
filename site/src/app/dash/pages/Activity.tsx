@@ -136,10 +136,9 @@ function Timeline() {
           placeholder="Search names and messages"
           aria-label="Search activity"
           leftIcon={<Search className="size-4" />}
-          classNames={{ input: 'h-11' }}
         />
         <Select value={show} onValueChange={pick}>
-          <SelectTrigger className="min-h-11 w-full" aria-label="Kind of activity">
+          <SelectTrigger className="w-full" aria-label="Kind of activity">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -150,7 +149,7 @@ function Timeline() {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="secondary" className="h-11" disabled={loading || searchFailed || !events.length} onClick={() => saveCsv(events)}>
+        <Button variant="secondary" disabled={loading || searchFailed || !events.length} onClick={() => saveCsv(events)}>
           <Download aria-hidden className="size-4" />
           Export visible events
         </Button>
@@ -174,11 +173,11 @@ function Timeline() {
               : 'New events will appear here as they arrive.'}
           </p>
           {filtered ? (
-            <Button variant="secondary" className="h-11" onClick={() => { setTyped(''); pick('all'); }}>
+            <Button variant="secondary" onClick={() => { setTyped(''); pick('all'); }}>
               Show everything
             </Button>
           ) : (
-            <Button variant="secondary" className="h-11" onClick={() => go('/app/platforms')}>
+            <Button variant="secondary" onClick={() => go('/app/platforms')}>
               See linked platforms
             </Button>
           )}
@@ -202,7 +201,7 @@ function Timeline() {
       )}
 
       {more && !loading && !searchFailed && (
-        <StatefulButton state={loadingMore ? 'loading' : 'idle'} loadingText={'Loading'} variant="secondary" className="h-11 self-center" disabled={loadingMore} onClick={found ? searchMore : live.loadMore}>
+        <StatefulButton state={loadingMore ? 'loading' : 'idle'} loadingText={'Loading'} variant="secondary" className="self-center" disabled={loadingMore} onClick={found ? searchMore : live.loadMore}>
           {'Show older'}
         </StatefulButton>
       )}
@@ -292,8 +291,8 @@ function Rewards({ list, setList, error, waiting, retry }: ReturnType<typeof use
                 </div>
                 {can.moderate && (
                   <div className="flex gap-2">
-                    <Button variant="primary" className="h-11" disabled={busy !== null} onClick={() => act(r, 'done')}>Mark done</Button>
-                    <Button variant="ghost" className="h-11" disabled={busy !== null} onClick={() => act(r, 'refund')}>Give points back</Button>
+                    <Button variant="primary" disabled={busy !== null} onClick={() => act(r, 'done')}>Mark done</Button>
+                    <Button variant="ghost" disabled={busy !== null} onClick={() => act(r, 'refund')}>Give points back</Button>
                   </div>
                 )}
               </li>
@@ -312,7 +311,7 @@ function Rewards({ list, setList, error, waiting, retry }: ReturnType<typeof use
                   <span className="text-muted-foreground"> · {r.status === 'refunded' ? 'points given back' : 'done'} {time(r.at)}</span>
                 </p>
                 {can.moderate && (
-                  <Button variant="ghost" size="sm" className="min-h-11" disabled={busy !== null} onClick={() => act(r, 'reopen')}>
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => act(r, 'reopen')}>
                     Undo
                   </Button>
                 )}

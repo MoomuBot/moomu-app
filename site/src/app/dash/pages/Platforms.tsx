@@ -168,7 +168,7 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
 
   return (
     <li id={`pf-${p.platform}`}
-      className={cn('flex flex-col gap-4 rounded-3xl p-4 sm:flex-row sm:items-center', relink ? 'bg-danger/10' : focus ? 'bg-mist dark:bg-muted' : 'bg-card', off && 'opacity-80')}>
+      className={cn('flex flex-col gap-4 rounded-3xl p-4 sm:flex-row sm:items-center', relink ? 'bg-danger/10' : focus ? 'bg-primary/10' : 'bg-card', off && 'opacity-80')}>
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Mark brand={p.platform} chip className="size-11 shrink-0" />
         <div className="min-w-0 flex-1">
@@ -188,13 +188,13 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
       </div>
       {can.own && (
         <div className="flex max-w-full flex-wrap items-center gap-2 sm:max-w-[56%] sm:justify-end">
-          {canAllowEdits && <StatefulButton state={busy === 'edits' ? 'loading' : 'idle'} loadingText={'Opening Kick'} variant={wantsEdits ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link(true)}>{'Allow title edits'}</StatefulButton>}
-          {a && !relink && !off && p.platform !== 'twitch' && <StatefulButton state={busy === 'refresh' ? 'loading' : 'idle'} loadingText={'Checking'} variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} className="min-h-11" disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{'Check again'}</StatefulButton>}
+          {canAllowEdits && <StatefulButton state={busy === 'edits' ? 'loading' : 'idle'} loadingText={'Opening Kick'} variant={wantsEdits ? 'primary' : 'secondary'} disabled={!!busy} onClick={() => void link(true)}>{'Allow title edits'}</StatefulButton>}
+          {a && !relink && !off && p.platform !== 'twitch' && <StatefulButton state={busy === 'refresh' ? 'loading' : 'idle'} loadingText={'Checking'} variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{'Check again'}</StatefulButton>}
           {relink && p.ready && (p.platform === 'twitch' && issue?.state === 'attention'
             ? <ButtonLink href={'/app/reconnect?channel=' + encodeURIComponent(channel.key)}>Renew permission</ButtonLink>
-            : <StatefulButton state={busy === 'link' ? 'loading' : 'idle'} loadingText={'Opening'} variant="primary" className="min-h-11" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{'Link again'}</StatefulButton>)}
-          {a && !p.home && <Button variant="ghost" className="min-h-11" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
-          {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}
+            : <StatefulButton state={busy === 'link' ? 'loading' : 'idle'} loadingText={'Opening'} variant="primary" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{'Link again'}</StatefulButton>)}
+          {a && !p.home && <Button variant="ghost" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
+          {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}
           {a && <Switch checked={p.enabled} disabled={!!busy} label={`Use ${p.label}`} onCheckedChange={(on) => void run(on ? 'on' : 'off', `${p.label} switched ${on ? 'on' : 'off'}`)} />}
         </div>
       )}

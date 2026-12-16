@@ -60,17 +60,17 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   // geometry while retaining the same interaction and reduced-motion rules.
   plain: "",
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  secondary: "border border-border bg-card text-foreground hover:bg-muted",
-  ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+  secondary: "border border-border-strong bg-card text-foreground hover:bg-muted",
+  ghost: "text-foreground/80 hover:text-foreground hover:bg-muted",
   outline:
-    "border border-border bg-transparent text-foreground hover:bg-muted/60",
+    "border border-border-strong bg-transparent text-foreground hover:bg-muted",
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "min-h-8 py-1.5 px-3 text-[13px] gap-1.5 rounded-md",
-  md: "min-h-9 py-1.5 px-3.5 text-sm gap-2 rounded-md",
-  lg: "min-h-11 py-2 px-5 text-sm gap-2 rounded-md",
-  icon: "h-8 w-8 rounded-md",
+  sm: "min-h-(--control-compact) py-1.5 px-3 text-[13px] gap-2 rounded-lg",
+  md: "min-h-(--control-height) py-1.5 px-3.5 text-sm gap-2 rounded-lg",
+  lg: "min-h-11 py-2 px-5 text-sm gap-2 rounded-lg",
+  icon: "size-(--control-height) rounded-lg",
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
@@ -139,7 +139,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         className={cn(
           variant !== "plain" && "inline-flex items-center justify-center font-medium select-none",
           "transition-colors",
-          "disabled:pointer-events-none disabled:opacity-50",
+          "disabled:pointer-events-none disabled:opacity-60",
           ripple && "relative overflow-hidden",
           VARIANT_CLASS[variant],
           variant !== "plain" && SIZE_CLASS[size],
@@ -197,14 +197,14 @@ export const ButtonLink = forwardRef<HTMLAnchorElement, ButtonLinkProps>(
     return (
       <motion.a
         ref={ref}
-        data-ui-size={size}
+        data-ui-size={variant === "plain" ? undefined : size}
         whileTap={reduce ? undefined : { scale: pressScale }}
         transition={SPRING_PRESS}
         className={cn(
-          "inline-flex items-center justify-center font-medium select-none",
+          variant !== "plain" && "inline-flex items-center justify-center font-medium select-none",
           "transition-colors",
           VARIANT_CLASS[variant],
-          SIZE_CLASS[size],
+          variant !== "plain" && SIZE_CLASS[size],
           className,
         )}
         {...rest}

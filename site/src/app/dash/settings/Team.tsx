@@ -95,8 +95,8 @@ function TeamSettings() {
             setCandidate(null);
             setProblem('');
           }} maxLength={55} autoComplete="off" autoCapitalize="none" spellCheck={false}
-            className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />
-          <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" variant="secondary" className="min-h-11" disabled={busy !== null || !teamId.trim() || full || !view || !!candidate}>
+            className="min-w-0 flex-1" />
+          <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" variant="secondary" disabled={busy !== null || !teamId.trim() || full || !view || !!candidate}>
             {'Find account'}
           </StatefulButton>
         </form>
@@ -110,7 +110,7 @@ function TeamSettings() {
             </p>
           </div>
           <Choice<Role> label="Role" value={role} disabled={busy !== null} onChange={setRole} options={ROLES.map(({ value, label }) => ({ value, label }))} className="w-full sm:w-40" />
-          <StatefulButton state={busy === 'add' ? 'loading' : 'idle'} loadingText={'Adding…'} type="button" className="min-h-11" disabled={busy !== null || full} onClick={() => void add()}>
+          <StatefulButton state={busy === 'add' ? 'loading' : 'idle'} loadingText={'Adding…'} type="button" disabled={busy !== null || full} onClick={() => void add()}>
             {'Add to team'}
           </StatefulButton>
         </div>}
@@ -144,7 +144,7 @@ function TeamSettings() {
                   <Choice<Role> label={`Role for ${m.name}`} value={m.role} disabled={busy !== null} className="w-36 sm:w-40"
                     options={ROLES.map(({ value, label }) => ({ value, label }))}
                     onChange={(r) => void run(m.id, () => api.post<TeamView>(`team/${encodeURIComponent(m.id)}/role`, { role: r }), () => `${m.name} is ${aRole(r)} now`)} />
-                  <DeleteButton showLabel disabled={busy !== null} labels={{ delete: 'Remove', confirm: `Remove ${m.name}?` }} className="min-h-11"
+                  <DeleteButton showLabel disabled={busy !== null} labels={{ delete: 'Remove', confirm: `Remove ${m.name}?` }}
                     onDelete={() => void run(m.id, () => api.post<TeamView>(`team/${encodeURIComponent(m.id)}/remove`), () => `${m.name} is off the team. You can add them again any time.`)} />
                 </div>
               </li>
@@ -155,7 +155,7 @@ function TeamSettings() {
       {view?.teamId && <Section title="Your team ID" lead="Share this ID with someone who wants to add you to their channel. It gives them no access to yours.">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted px-4 py-2">
           <code className="min-w-0 select-all break-all text-sm">{view.teamId}</code>
-          <CopyButton value={view.teamId} showLabel labels={{ copy: 'Copy ID', copied: 'Copied' }} className="min-h-11" />
+          <CopyButton value={view.teamId} showLabel labels={{ copy: 'Copy ID', copied: 'Copied' }} />
         </div>
       </Section>}
     </>

@@ -4,7 +4,7 @@ Moomu helps creators run a show while paying attention to their audience. A view
 
 ## Public site
 
-The home page has one statement, the existing wordmark, a cobalt-glass interpretation of the antenna mascot and a lime primary action. Use black, large type, generous space and a clear reading order. The next section shows Chat and Control at actual desktop proportions. Use real release captures. Keep the app switch and enlargement functional. Put prerequisites, destinations and migration limits near their actions.
+The home page has one statement, the existing wordmark, a cobalt-glass interpretation of the antenna mascot and a sky primary action. Use large type, generous space and a clear reading order. The next section shows Chat and Control at actual desktop proportions. Use real release captures. Keep the app switch and enlargement functional. Put prerequisites, destinations and migration limits near their actions.
 
 The references informed four decisions.
 
@@ -18,6 +18,15 @@ The references informed four decisions.
 The name, bio, destination and support action belong together. Keep the creator visible across rewards, songs, games, leaderboards, commands and chat stats. The channel uses a dark canvas with warm highlights. The illustrated mountain cover is shared fallback art. The existing API's banner can contain offline messaging. Show it only while offline and fall back when the image fails. Owners can override it in Settings → Channel cover. A custom upload stays in place while live and offline.
 
 Show a direct watch link for one destination. If there are several, list live destinations first and alphabetize within each group. Only show a song during playback. A reward shortcut copies the actual command and explains any message it requires. The store handles detailed limits and balance lookup. Hide unavailable features and never fill an empty channel with sample data.
+
+## Shared controls
+
+Use the Sky on Neutral tokens in `site/src/styles.css`. The page uses `--background`, grouped settings use `--card`, and editable fields sit on `--background` with a `--border-strong` edge. Use `--brand-ink` for links and `--primary` with `--primary-foreground` for filled actions. Keep platform colors on platform identifiers.
+
+- Use the default button, input and picker sizes together. `--control-height` is 40px, and `--control-compact` is 36px. Both become 44px on touch or narrow screens. Keep 8px between adjacent actions and between an icon and its label.
+- Pair 8px control corners with 12px panels. The panel owns its outer inset through `--panel-inset`, 20px on desktop and 16px on phones. Keep both insets on single-row groups.
+- Use `StatefulButton` for actions with a progress state. Keep the visible and measured copies of rich labels aligned. Verify the toolbar with its longest label, an icon-only action, disabled controls and an open menu.
+- Use `Settings` and `Setting` for grouped preferences. Let a control wrap below its description when space runs out. Keep all controls and text reachable at 320px.
 
 ## Dashboard
 

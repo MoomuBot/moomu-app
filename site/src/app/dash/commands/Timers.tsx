@@ -91,7 +91,7 @@ export function Timers({ bot }: { bot: Bot }) {
 
   return (
     <Section title="Timers" lead="Each chat has its own countdown. Only viewer messages in that chat count toward its next post."
-      actions={can.edit ? <Button variant="primary" className="min-h-11" disabled={s.timers.length >= MAX} onClick={() => setOpen('new')}><Plus className="size-4" aria-hidden />New timer</Button> : undefined}>
+      actions={can.edit ? <Button variant="primary" disabled={s.timers.length >= MAX} onClick={() => setOpen('new')}><Plus className="size-4" aria-hidden />New timer</Button> : undefined}>
       {s.timers.length === 0 && <p className="text-sm text-muted-foreground">No timers yet. One that shares your Discord every half hour is a good start.</p>}
       {s.timers.length > 0 && (
         <ul className="flex flex-col divide-y divide-border">
@@ -173,7 +173,7 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
   };
   return (
     <Panel open={open} onClose={() => { if (!saving && !deleting) onClose(); }} title={isNew ? 'New timer' : timer.name}
-      footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
+      footer={ro ? <Button variant="secondary" className="ml-auto" onClick={onClose}>Close</Button> : <>
         {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={async () => {
           if (busy) return;
           setDeleting(true);
@@ -183,7 +183,7 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
           <Tooltip content={blocked}>
             <span className="inline-flex" tabIndex={blocked ? 0 : undefined}>
               <DropdownMenuTrigger disabled={busy || !!blocked}>
-                <StatefulButton state={sending ? 'loading' : 'idle'} loadingText={'Posting…'} variant="ghost" className="min-h-11 gap-1.5 px-2" disabled={busy || !!blocked}>
+                <StatefulButton state={sending ? 'loading' : 'idle'} loadingText={'Posting…'} variant="ghost" className="gap-1.5 px-2" disabled={busy || !!blocked}>
                   <Send className="hidden size-4 sm:inline" aria-hidden />Post now<ChevronDown className="size-3.5" aria-hidden />
                 </StatefulButton>
               </DropdownMenuTrigger>
@@ -199,10 +199,10 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
             ))}
           </DropdownMenuContent>
         </DropdownMenu>}
-        <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="ml-auto min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add timer' : 'Save'}</StatefulButton>
+        <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="ml-auto" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add timer' : 'Save'}</StatefulButton>
       </>}>
       <form inert={saving || deleting} aria-busy={saving || deleting} className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Input label="Name, only you see it" placeholder="Discord reminder" maxLength={40} value={draft.name} onChange={(name) => set({ name })} disabled={ro} autoFocus={isNew} classNames={{ input: 'min-h-11' }} />
+        <Input label="Name, only you see it" placeholder="Discord reminder" maxLength={40} value={draft.name} onChange={(name) => set({ name })} disabled={ro} autoFocus={isNew} />
         <MessageBox label="Message" value={draft.message} onChange={(message) => set({ message })} vars={TIMER_VARIABLES} disabled={ro} placeholder="Our Discord is where clips and schedules land first." />
         <Settings>
           <Setting title="Time between posts">

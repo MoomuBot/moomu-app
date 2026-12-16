@@ -47,10 +47,10 @@
 .setup-chat { display:grid; gap:14px; min-width:0 }
 .setup-chat>div { display:flex; gap:8px; align-items:center }
 .setup-chat [role=group] { flex-wrap:wrap; gap:4px }
-.setup-chat [role=group] button { color:var(--muted-foreground); min-height:40px; font-size:13px; padding:0 12px; border-radius:7px }
+.setup-chat [role=group] button { color:var(--muted-foreground); min-height:var(--control-height); font-size:14px; padding:0 12px; border-radius:8px }
 .setup-chat [role=group] button:is(:hover, [aria-pressed=true]) { color:var(--foreground); background:var(--muted) }
 .setup-chat [role=group] button[aria-pressed=true] { font-weight:600 }
-.setup-chat input { min-width:0; flex:1; padding:9px 12px; background:var(--muted); border-radius:7px; font-family:ui-monospace,monospace }
+.setup-chat input { font-family:var(--font-mono) }
 .setup-chat [aria-live]:empty { display:none }
 .setup-chat [aria-live] p { border-left:2px solid var(--brand-ink); padding:5px 0 5px 14px; white-space:pre-wrap }
 .setup-chat strong { font-weight:600; color:var(--brand-ink); margin-right:6px }

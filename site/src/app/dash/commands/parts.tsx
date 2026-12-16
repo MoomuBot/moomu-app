@@ -55,12 +55,12 @@ export function Panel({ open, title, onClose, footer, children }: { open: boolea
   return (
     <Drawer open={open} onOpenChange={(o) => { if (!o) onClose(); }} ariaLabel={typeof title === 'string' ? title : undefined}
       className="w-[min(560px,100vw)] max-w-full">
-      <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+      <div className="flex items-center justify-between gap-4 border-b border-border px-(--panel-inset) py-4">
         <h2 id={id} className="min-w-0 truncate text-xl font-bold tracking-[-0.02em]">{title}</h2>
-        <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Close" onClick={onClose}><X className="size-5" aria-hidden /></Button>
+        <Button variant="ghost" size="icon" className="shrink-0" aria-label="Close" onClick={onClose}><X className="size-5" aria-hidden /></Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-6 py-6">{children}</div>
-      {footer && <div className="flex flex-wrap items-center gap-2 border-t border-border px-6 py-4">{footer}</div>}
+      <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-(--panel-inset)">{children}</div>
+      {footer && <div className="flex flex-wrap items-center gap-2 border-t border-border px-(--panel-inset) py-4">{footer}</div>}
     </Drawer>
   );
 }
@@ -100,7 +100,7 @@ export function MessageBox({ label, value, onChange, vars = [], max = MAX_REPLY,
       </div>
       <textarea id={id} ref={ref} rows={rows} maxLength={max} value={value} placeholder={placeholder} disabled={disabled} spellCheck={!mono}
         onChange={(e) => onChange(e.target.value)}
-        className={cn('w-full resize-y rounded-2xl border border-border bg-transparent px-4 py-3 text-base leading-6 outline-none transition-colors',
+        className={cn('w-full resize-y rounded-lg border border-border-strong bg-background px-3.5 py-3 text-base leading-6 outline-none transition-colors',
           'placeholder:text-muted-foreground/60 focus:border-foreground/40 focus:ring-2 focus:ring-ring/40 disabled:opacity-60',
           mono && 'font-mono text-sm')} />
       {vars.length > 0 && !disabled && (
@@ -131,7 +131,7 @@ export function Aliases({ label, hint, values, onChange, max = 5, disabled, take
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor={id} className="px-1 text-sm font-medium">{label}</label>
-      <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-3xl border border-border px-2 py-1 focus-within:border-foreground/40 focus-within:ring-2 focus-within:ring-ring/40">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border border-border-strong bg-background px-2 py-1 focus-within:border-foreground/40 focus-within:ring-2 focus-within:ring-ring/40">
         {values.map((a) => (
           <span key={a} className="inline-flex items-center gap-1 rounded-full bg-muted py-1 pl-4 pr-1 font-mono text-sm">
             !{a}
@@ -170,7 +170,7 @@ export function ChatPreview({ lines }: { lines: ChatLine[] }) {
         : (
           <p key={i} className="break-words">
 
-            <span className={cn('font-semibold', l.bot ? 'text-mist-deep' : 'text-white/80')}>{l.name}</span>: {l.text}
+            <span className={cn('font-semibold', l.bot ? 'text-sky-300' : 'text-white/80')}>{l.name}</span>: {l.text}
           </p>
         ))}
     </div>

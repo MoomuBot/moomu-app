@@ -174,7 +174,7 @@ export function InlineSlider({
   // toggling the stem on/off in a single pointer frame. The thumb uses the
   // same two-dot treatment across both the label and numeric readout.
   const split = useTransform(handleX, (x) => {
-    const overlap = (start: number, end: number) => Math.max(0, Math.min(
+    const overlap = (start: number, end: number) => end <= start ? 0 : Math.max(0, Math.min(
       1,
       (x + 4 - start) / 6,
       (end - x) / 6,
@@ -278,7 +278,7 @@ export function InlineSlider({
       onPointerCancel={endGesture}
       onLostPointerCapture={endGesture}
       className={cn(
-        "relative h-10 w-full touch-none select-none overflow-hidden rounded-lg bg-muted",
+        "relative h-(--control-height) w-full touch-none select-none overflow-hidden rounded-lg bg-muted",
         TOUCH_GESTURE_CLASS,
         options.disabled
           ? "pointer-events-none opacity-50"
@@ -298,7 +298,8 @@ export function InlineSlider({
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 text-foreground">
         <span
           ref={labelRef}
-          className="absolute left-5 top-1/2 max-w-[40%] -translate-y-1/2 truncate text-sm font-medium leading-5"
+          data-slot="slider-label"
+          className="absolute left-5 top-1/2 max-w-[55%] -translate-y-1/2 truncate text-sm font-medium leading-5"
         >
           {label}
         </span>
@@ -320,7 +321,7 @@ export function InlineSlider({
         aria-hidden="true"
         animate={reduce ? undefined : { scaleY: dragging ? 1.35 : 1 }}
         transition={SPRING_BOUNCY}
-        className="pointer-events-none absolute left-0 top-2 h-6 w-1 text-foreground"
+        className="pointer-events-none absolute left-0 top-[calc(50%-12px)] h-6 w-1 text-foreground"
         style={{ x: handleX }}
       >
         <motion.span className="absolute top-0 size-1 rounded-full bg-current" style={{ y: reduce ? 0 : capTop }} />

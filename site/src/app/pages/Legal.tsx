@@ -17,7 +17,7 @@ function Legal({ signedIn, title, updated, lead, parts }: { signedIn: boolean; t
           <ol className="sticky top-8 flex flex-col gap-1 text-sm">
             {parts.map((p) => (
               <li key={p.id}>
-                <a href={`#${p.id}`} className="flex min-h-11 items-center rounded-full px-4 text-muted-foreground hover:bg-muted hover:text-foreground">{p.title}</a>
+                <a href={`#${p.id}`} className="flex min-h-(--control-height) items-center rounded-lg px-3 text-muted-foreground hover:bg-muted hover:text-foreground">{p.title}</a>
               </li>
             ))}
           </ol>

@@ -160,10 +160,10 @@ function Playback({ view, disabled, change, reload, previewLocked }: Controls & 
   return <>
     {can.edit && <Preview view={view} disabled={disabled || previewLocked} />}
     <Section title="Stream audio" actions={
-      <StatefulButton state={refreshing ? 'loading' : 'idle'} loadingText={'Checking…'} size="sm" variant="ghost" disabled={refreshing} onClick={async () => {
+      <StatefulButton state={refreshing ? 'loading' : 'idle'} loadingText="Checking…" className="min-w-40" size="sm" variant="secondary" disabled={refreshing} onClick={async () => {
         setRefreshing(true);
         try { await reload(); } finally { setRefreshing(false); }
-      }}><RefreshCw className="size-3.5" aria-hidden />{'Check connection'}</StatefulButton>
+      }}><RefreshCw className="size-4" aria-hidden />{'Check connection'}</StatefulButton>
     }>
       <Settings>
         <ToggleSetting title="Use a separate TTS source" on={t.separate} disabled={disabled} onChange={separate => change({ separate })}
@@ -349,10 +349,10 @@ function Preview({ view, disabled }: Pick<Controls, 'view' | 'disabled'>) {
           setResult(undefined);
         }} />
       <div className="tts-buttons">
-        <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText={'Preparing…'} className="min-h-11" disabled={blocked} onClick={() => void play('preview')}>
+        <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText="Preparing…" className="min-w-36" disabled={blocked} onClick={() => void play('preview')}>
           <Headphones className="size-4" aria-hidden />{'Preview here'}
         </StatefulButton>
-        <StatefulButton state={busy === 'stream' ? 'loading' : 'idle'} loadingText={'Sending…'} className="min-h-11" variant="ghost" disabled={blocked || !!reason} aria-expanded={confirm && !reason}
+        <StatefulButton state={busy === 'stream' ? 'loading' : 'idle'} loadingText="Sending…" className="min-w-40" variant="secondary" disabled={blocked || !!reason} aria-expanded={confirm && !reason}
           onClick={() => { player.current?.pause(); setConfirm(!confirm); }}>
           <Radio className="size-4" aria-hidden />{'Play on stream'}
         </StatefulButton>
@@ -361,8 +361,8 @@ function Preview({ view, disabled }: Pick<Controls, 'view' | 'disabled'>) {
     {reason && <p>{reason}</p>}
     {confirm && !reason && <div className="tts-send">
       <p>Anyone watching can hear this message.{view.rewardsEnabled && ' It can also appear on the rewards overlay.'}</p>
-      <Button className="min-h-11" variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
-      <Button className="min-h-11" disabled={blocked} onClick={() => void play('stream')}>Send to stream</Button>
+      <Button variant="ghost" onClick={() => setConfirm(false)}>Cancel</Button>
+      <Button disabled={blocked} onClick={() => void play('stream')}>Send to stream</Button>
     </div>}
     <div role="status">
       {result && <p className={result.error ? 'text-danger' : undefined}>{result.note}{result.text && <> <strong>“{result.text}”</strong></>}</p>}

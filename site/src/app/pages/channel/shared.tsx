@@ -43,7 +43,7 @@ export function Missing({ title, lead }: { title: string; lead: string }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-3xl bg-card p-6 text-base leading-7 text-muted-foreground">{children}</p>;
+  return <p className="rounded-xl bg-card p-(--panel-inset) text-sm leading-6 text-muted-foreground">{children}</p>;
 }
 
 export interface RankRow { key: string; label: ReactNode; value: number; img?: string; mine?: boolean; rank?: number }
@@ -55,8 +55,8 @@ export function Ranked({ rows, unit, className }: { rows: RankRow[]; unit: strin
       {rows.map((r, i) => {
         const place = r.rank ?? i + 1;
         return (
-          <li key={r.key} className={cn('grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl px-2 py-2', r.mine && 'bg-mist dark:bg-muted')}>
-            <span className={cn('text-right font-extrabold tabular-nums tracking-tight text-blue dark:text-brand-ink', place <= 3 ? 'text-3xl' : 'text-xl opacity-70')} aria-label={`Place ${place}`}>{place}</span>
+          <li key={r.key} className={cn('grid min-h-11 grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-2', r.mine && 'bg-muted')}>
+            <span className={cn('text-right font-semibold tabular-nums', place <= 3 ? 'text-lg text-brand-ink' : 'text-sm text-muted-foreground')} aria-label={`Place ${place}`}>{place}</span>
             <span className="flex min-w-0 items-center gap-2">
               {r.img && <img src={r.img} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-7 shrink-0 object-contain" />}
               <span className="truncate font-semibold">{r.label}</span>
@@ -71,10 +71,10 @@ export function Ranked({ rows, unit, className }: { rows: RankRow[]; unit: strin
 
 export function Card({ title, lead, actions, children, className }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Surface className={cn('gap-4 bg-card p-4 sm:p-6', className)}>
+    <Surface className={cn('min-w-0 gap-4 rounded-xl bg-card p-(--panel-inset)', className)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
           {lead && <p className="mt-1 max-w-[56ch] text-sm leading-6 text-muted-foreground">{lead}</p>}
         </div>
         {actions}

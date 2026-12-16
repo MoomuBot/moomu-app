@@ -71,6 +71,9 @@
   --destructive: var(--danger);
   --input: var(--border-strong);
   --ring: oklch(62% 0.15 235 / 0.5);
+  --control-height: 40px;
+  --control-compact: 36px;
+  --panel-inset: 20px;
   color-scheme: light;
 }
 .dark {
@@ -196,8 +199,8 @@
   .press:active { transform: scale(0.97); }
   /* Behind a preview: the see-through squares OBS users know as "nothing here". */
   .stage-checks {
-    background-color: #d9ddd9;
-    background-image: conic-gradient(#c3c8c3 25%, transparent 0 50%, #c3c8c3 0 75%, transparent 0);
+    background-color: #ddd;
+    background-image: conic-gradient(#c5c5c5 25%, transparent 0 50%, #c5c5c5 0 75%, transparent 0);
     background-size: 32px 32px;
   }
 }
@@ -237,10 +240,18 @@
   .identity aside a { width:110px }
 }
 
-/* Keep the visual track compact while making the whole row easy to tap. */
-[data-ui-size] { line-height:1.35; overflow-wrap:anywhere }
-[data-ui-size]>svg { flex-shrink:0 }
+/* An animated action uses the same layout to measure and paint its label.
+   Both copies must also agree when the label includes an SVG or a mark. */
+.ui-action-label { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:8px; width:max-content; white-space:nowrap }
+[data-ui-size] { line-height:20px; overflow-wrap:anywhere; text-align:center }
+[data-ui-size]>svg,.ui-action-label>svg { flex-shrink:0 }
+[data-slot=input-field]:not(.contents)>input { min-height:0; height:100% }
+[data-slot=input-field]:not(.contents)>input:focus-visible { outline:none }
+@media(max-width:680px) {
+  :root { --panel-inset:16px }
+}
 @media(pointer:coarse),(max-width:680px) {
+  :root { --control-height:44px; --control-compact:44px }
   [data-ui-size],button[role=option] { min-height:44px }
   [data-ui-size=icon] { min-width:44px }
   span:has(>.ui-switch) { min-height:44px }

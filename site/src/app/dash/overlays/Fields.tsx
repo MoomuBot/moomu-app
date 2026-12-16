@@ -89,7 +89,7 @@ function One({ id, f, value, set, press, media }: {
       );
     case 'button':
       return (
-        <Button variant="secondary" className="min-h-11 self-start" onClick={press}>{title}</Button>
+        <Button variant="secondary" className="self-start" onClick={press}>{title}</Button>
       );
     case 'dropdown': {
       const options = Object.entries(f.options ?? {});
@@ -97,7 +97,7 @@ function One({ id, f, value, set, press, media }: {
         <div className="flex flex-col gap-2">
           <span className="text-sm font-semibold">{title}</span>
           <Select value={String(value ?? '')} onValueChange={set}>
-            <SelectTrigger className="min-h-11" aria-label={title}><SelectValue placeholder="Pick one" /></SelectTrigger>
+            <SelectTrigger aria-label={title}><SelectValue placeholder="Pick one" /></SelectTrigger>
             <SelectContent>
               {options.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
             </SelectContent>
@@ -129,7 +129,6 @@ function One({ id, f, value, set, press, media }: {
           max={f.max}
           step={f.step ?? 'any'}
           onChange={(v) => set(v === '' ? '' : Number(v))}
-          classNames={{ input: 'min-h-11' }}
         />
       );
     case 'colorpicker':
@@ -166,7 +165,7 @@ function One({ id, f, value, set, press, media }: {
     default:
       return (
         <div className="flex flex-col gap-1">
-          <Input label={title} value={String(value ?? '')} onChange={set} classNames={{ input: 'min-h-11' }} placeholder={f.type === 'googleFont' ? 'A Google Fonts name' : undefined} />
+          <Input label={title} value={String(value ?? '')} onChange={set} placeholder={f.type === 'googleFont' ? 'A Google Fonts name' : undefined} />
           {hint}
         </div>
       );

@@ -57,16 +57,16 @@ export function Counters({ bot }: { bot: Bot }) {
   return (
     <Section title="Counters"
       lead={<>Numbers chat can see, like deaths or wins. Anyone types <code className={code}>!deaths</code>, and moderators change it with <code className={code}>!deaths +</code>, <code className={code}>!deaths -</code> or <code className={code}>!deaths = 10</code>.</>}
-      actions={can.edit && !adding ? <Button variant="primary" className="min-h-11" disabled={s.counters.length >= 30} onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />New counter</Button> : undefined}>
+      actions={can.edit && !adding ? <Button variant="primary" disabled={s.counters.length >= 30} onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />New counter</Button> : undefined}>
       {adding && (
         <form inert={busy} aria-busy={busy} className="flex flex-col gap-4 rounded-3xl bg-muted p-6" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Command" leftIcon={<span className="font-mono text-base">!</span>} placeholder="deaths" maxLength={26} value={name} onChange={(v) => setName(v.replace(/\s/g, ''))} error={bad} autoFocus classNames={{ input: 'min-h-11 font-mono' }} />
-            <Input label="What chat sees" placeholder="Deaths" maxLength={40} value={label} onChange={setLabel} classNames={{ input: 'min-h-11' }} />
+            <Input label="Command" leftIcon={<span className="font-mono text-base">!</span>} placeholder="deaths" maxLength={26} value={name} onChange={(v) => setName(v.replace(/\s/g, ''))} error={bad} autoFocus classNames={{ input: 'font-mono' }} />
+            <Input label="What chat sees" placeholder="Deaths" maxLength={40} value={label} onChange={setLabel} />
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" className="min-h-11" onClick={() => setAdding(false)}>Cancel</Button>
-            <StatefulButton type="submit" state={busy ? 'loading' : 'idle'} loadingText="Adding" variant="primary" className="min-h-11" disabled={busy || !clean || !!bad}>Add counter</StatefulButton>
+            <Button type="button" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
+            <StatefulButton type="submit" state={busy ? 'loading' : 'idle'} loadingText="Adding" variant="primary" disabled={busy || !clean || !!bad}>Add counter</StatefulButton>
           </div>
         </form>
       )}
@@ -86,12 +86,12 @@ export function Counters({ bot }: { bot: Bot }) {
               <div className="flex items-center justify-between gap-4">
                 {can.moderate ? (
                   <div className="flex items-center gap-2" role="group" aria-label={`${c.label} count`}>
-                    <Button variant="secondary" size="icon" className="size-11" aria-label={`One less ${c.label}`} onClick={() => setValue(c, (n) => n - 1)}><Minus className="size-4" aria-hidden /></Button>
+                    <Button variant="secondary" size="icon" aria-label={`One less ${c.label}`} onClick={() => setValue(c, (n) => n - 1)}><Minus className="size-4" aria-hidden /></Button>
                     <NumberBox label={`${c.label} now`} value={c.value} min={-1_000_000_000} max={1_000_000_000} onCommit={(n) => setValue(c, () => n)} className="[&_input]:text-center [&_input]:text-2xl [&_input]:font-bold" />
-                    <Button variant="secondary" size="icon" className="size-11" aria-label={`One more ${c.label}`} onClick={() => setValue(c, (n) => n + 1)}><Plus className="size-4" aria-hidden /></Button>
+                    <Button variant="secondary" size="icon" aria-label={`One more ${c.label}`} onClick={() => setValue(c, (n) => n + 1)}><Plus className="size-4" aria-hidden /></Button>
                   </div>
                 ) : <span className="text-4xl font-extrabold tabular-nums">{c.value.toLocaleString()}</span>}
-                {can.edit && <DeleteButton className="min-h-11" labels={{ delete: 'Delete', confirm: `Delete !${c.name}?` }}
+                {can.edit && <DeleteButton labels={{ delete: 'Delete', confirm: `Delete !${c.name}?` }}
                   onDelete={() => bot.remove(
                     (s) => ({ ...s, counters: s.counters.filter((x) => x.name !== c.name) }),
                     `Deleted !${c.name}`,
@@ -151,8 +151,8 @@ export function Quotes({ bot }: { bot: Bot }) {
           onChange={(on) => bot.change((s) => ({ ...s, quotes: { ...s.quotes, enabled: on } }))} />
       </Settings>
       <Section title={quotes ? `Quotes · ${quotes.length}` : 'Quotes'}
-        actions={can.moderate && editing !== 'new' ? <Button variant="primary" className="min-h-11" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />New quote</Button> : undefined}>
-        <Input aria-label="Find a quote" placeholder="Words, a name, a game or #12" value={find} leftIcon={<Search />} onChange={(v) => { setFind(v); setShown(PAGE); }} classNames={{ input: 'min-h-11' }} />
+        actions={can.moderate && editing !== 'new' ? <Button variant="primary" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden />New quote</Button> : undefined}>
+        <Input aria-label="Find a quote" placeholder="Words, a name, a game or #12" value={find} leftIcon={<Search />} onChange={(v) => { setFind(v); setShown(PAGE); }} />
         {editing === 'new' && (
           <QuoteForm isNew onCancel={() => setEditing(null)} onSave={async (q) => {
             try { const added = await api.post<Quote>('bot/quotes', q); put(added); setEditing(null); showToast({ title: `Added quote #${added.id}`, status: 'success' }); } catch (x) { fail(x); }
@@ -174,8 +174,8 @@ export function Quotes({ bot }: { bot: Bot }) {
                       </div>
                       {can.moderate && editing !== q.id && (
                         <div className="flex shrink-0 items-center gap-2">
-                          <Button variant="ghost" size="icon" className="size-11" aria-label={`Edit quote #${q.id}`} onClick={() => setEditing(q.id)}><Pencil className="size-4" aria-hidden /></Button>
-                          <DeleteButton className="min-h-11" labels={{ delete: 'Remove', confirm: `Remove #${q.id}?` }} onDelete={() => remove(q)} />
+                          <Button variant="ghost" size="icon" aria-label={`Edit quote #${q.id}`} onClick={() => setEditing(q.id)}><Pencil className="size-4" aria-hidden /></Button>
+                          <DeleteButton labels={{ delete: 'Remove', confirm: `Remove #${q.id}?` }} onDelete={() => remove(q)} />
                         </div>
                       )}
                     </div>
@@ -188,7 +188,7 @@ export function Quotes({ bot }: { bot: Bot }) {
                 ))}
               </ul>
               {list.length > shown && (
-                <Button variant="secondary" className="min-h-11 self-start" onClick={() => setShown(shown + PAGE)}>Show more ({(list.length - shown).toLocaleString()} left)</Button>
+                <Button variant="secondary" className="self-start" onClick={() => setShown(shown + PAGE)}>Show more ({(list.length - shown).toLocaleString()} left)</Button>
               )}
             </>
           )}
@@ -214,12 +214,12 @@ function QuoteForm({ quote, isNew, onSave, onCancel }: { quote?: Quote; isNew?: 
     }}>
       <MessageBox label="Quote" value={text} onChange={setText} max={300} rows={2} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Who said it" placeholder="You, if left empty" maxLength={40} value={by} onChange={setBy} classNames={{ input: 'min-h-11' }} />
-        <Input label="Game" placeholder="Optional" maxLength={40} value={game} onChange={setGame} classNames={{ input: 'min-h-11' }} />
+        <Input label="Who said it" placeholder="You, if left empty" maxLength={40} value={by} onChange={setBy} />
+        <Input label="Game" placeholder="Optional" maxLength={40} value={game} onChange={setGame} />
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" className="min-h-11" disabled={busy || !changed || !text.trim()}>{isNew ? 'Add quote' : 'Save'}</StatefulButton>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" disabled={busy || !changed || !text.trim()}>{isNew ? 'Add quote' : 'Save'}</StatefulButton>
       </div>
     </form>
   );

@@ -79,9 +79,9 @@ export function Giveaways() {
         {(view) => tab === 'past' ? <Past list={view.past} /> : (
           <div className="flex flex-col gap-8">
             {!view.botOn && (
-              <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+              <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
                 <p className="max-w-[60ch] text-sm leading-6">The chat bot is off, so nobody can enter. Turn it on to collect entries.</p>
-                <ButtonLink href="/app/commands" variant="secondary" className="min-h-11 shrink-0">Open commands</ButtonLink>
+                <ButtonLink href="/app/commands" variant="secondary" className="shrink-0">Open commands</ButtonLink>
               </Card>
             )}
             {view.current ? <Current view={view} g={view.current} onView={v.set} /> : <Start view={view} onView={v.set} />}
@@ -146,10 +146,10 @@ function Start({ view, onView }: { view: GiveawaysView; onView: (v: GiveawaysVie
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
       <form className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-        <Input label="Prize" value={d.prize} maxLength={100} placeholder="A Steam key for Hollow Knight" disabled={ro} onChange={(prize) => set({ prize })} classNames={{ input: 'min-h-11' }} />
+        <Input label="Prize" value={d.prize} maxLength={100} placeholder="A Steam key for Hollow Knight" disabled={ro} onChange={(prize) => set({ prize })} />
         <Settings>
           <Setting title="Chat word" desc={`Viewers type !${word}. One entry per account.`}>
-            <Input aria-label="Chat word" value={d.keyword} maxLength={26} disabled={ro} onChange={(keyword) => set({ keyword })} className="w-40" classNames={{ input: 'min-h-11' }} />
+            <Input aria-label="Chat word" value={d.keyword} maxLength={26} disabled={ro} onChange={(keyword) => set({ keyword })} className="w-40" />
           </Setting>
           <Setting title="Who can enter">
             <Choice<Level> label="Who can enter" value={d.level} disabled={ro} className="w-56" onChange={(level) => set({ level })} options={LEVELS} />
@@ -164,7 +164,7 @@ function Start({ view, onView }: { view: GiveawaysView; onView: (v: GiveawaysVie
         </Settings>
         <Destinations view={view} />
         {!can.moderate && <Notice>Only moderators, editors and the channel owner can start a giveaway.</Notice>}
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Starting'} type="submit" variant="primary" className="min-h-11 self-start" disabled={!ready}>{'Start the giveaway'}</StatefulButton>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Starting'} type="submit" variant="primary" className="self-start" disabled={!ready}>{'Start the giveaway'}</StatefulButton>
       </form>
       <Ticket prize={d.prize.trim()} word={word} lines={[
         ['Entry', d.cost && view.pointsOn ? `${num(d.cost)} ${view.pointsName}` : 'Free'],
@@ -226,12 +226,12 @@ function Current({ view, g, onView }: { view: GiveawaysView; g: Giveaway; onView
         <Destinations view={view} />
         {can.moderate && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" className="min-h-11" disabled={busy || g.entries === 0 || g.winners.length >= g.entries} onClick={() => void act('draw')}>
+            <Button variant="primary" disabled={busy || g.entries === 0 || g.winners.length >= g.entries} onClick={() => void act('draw')}>
               <Trophy className="size-4" aria-hidden />{g.winners.length ? 'Draw another' : 'Draw a winner'}
             </Button>
-            {open && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void act('close')}>Close entries</Button>}
-            {g.winners.length > 0 && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void act('end')}>Finish</Button>}
-            {g.winners.length === 0 && <Button variant="ghost" className="min-h-11 text-danger" disabled={busy} onClick={() => void act('cancel')}>Cancel it</Button>}
+            {open && <Button variant="secondary" disabled={busy} onClick={() => void act('close')}>Close entries</Button>}
+            {g.winners.length > 0 && <Button variant="secondary" disabled={busy} onClick={() => void act('end')}>Finish</Button>}
+            {g.winners.length === 0 && <Button variant="ghost" className="text-danger" disabled={busy} onClick={() => void act('cancel')}>Cancel it</Button>}
           </div>
         )}
       </div>

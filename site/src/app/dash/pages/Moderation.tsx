@@ -184,14 +184,14 @@ function TwitchAccess({ view }: { view: View }) {
     text = view.operator && can.own
       ? <>Twitch filters are paused until MoomuBot is set up. Sign in to Twitch as <b>{view.botLogin}</b> in a private window, then open Set up MoomuBot.</>
       : 'Twitch filters are paused until MoomuBot is connected. You can still try messages here.';
-    if (view.operator && can.own) action = <ButtonLink href="/auth/twitch/bot" target="_blank" rel="noopener" variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Set up MoomuBot</ButtonLink>;
+    if (view.operator && can.own) action = <ButtonLink href="/auth/twitch/bot" target="_blank" rel="noopener" variant="secondary" className="shrink-0"><Mark brand="twitch" className="size-5" />Set up MoomuBot</ButtonLink>;
   } else if (view.permission === 'missing' || view.permission === 'expired') {
     text = can.own ? 'MoomuBot needs your permission on Twitch to remove messages and time chatters out.' : `MoomuBot can’t moderate Twitch until ${channel.name} allows it on this page.`;
-    if (can.own) action = <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>;
+    if (can.own) action = <ButtonLink href={ALLOW} variant="secondary" className="shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>;
   }
   if (!text) return null;
   return (
-    <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+    <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
       <p className="max-w-[60ch] text-sm leading-6">{text}</p>
       {action}
     </Card>
@@ -266,10 +266,10 @@ function Row({ name, desc, on, onToggle, children, open, onOpen, ...tp }: TunePr
           <div className="font-semibold">{name}</div>
           {desc && <p className="text-sm leading-6 text-muted-foreground">{desc}</p>}
           {children && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{children}</div>}
-          {summary && !open && <p className="text-sm font-medium text-blue dark:text-mist-deep">{summary}</p>}
+          {summary && !open && <p className="text-sm font-medium text-brand-ink">{summary}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="ghost" className="min-h-11" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
+          <Button variant="ghost" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
           <Switch checked={on} disabled={tp.ro} ariaLabel={name} onCheckedChange={onToggle} />
         </div>
       </div>
@@ -363,10 +363,10 @@ function Try({ s }: { s: ModSettings }) {
         <h2 className="text-xl font-bold tracking-[-0.02em]">Try a message</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">Uses what’s on this page, saved or not.</p>
       </div>
-      <Input aria-label="Message" placeholder="Type a chat message" value={text} maxLength={500} onChange={(x) => { setText(x); setResult(null); }} classNames={{ input: 'min-h-11' }} />
+      <Input aria-label="Message" placeholder="Type a chat message" value={text} maxLength={500} onChange={(x) => { setText(x); setResult(null); }} />
       <div className="flex flex-wrap gap-2">
         <Choice label="Sent by" value={as} onChange={setAs} className="min-w-0 flex-1" options={AS.map((x) => ({ value: x.id, label: x.label }))} />
-        <Button type="submit" variant="secondary" className="min-h-11" disabled={!text.trim()}>Try</Button>
+        <Button type="submit" variant="secondary" disabled={!text.trim()}>Try</Button>
       </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {result && (
@@ -447,7 +447,7 @@ function Lists({ s, ro, set, tune }: { s: ModSettings; ro: boolean; set: (p: Par
               <div className="text-sm font-semibold">Who and what happens</div>
               <p className="text-sm text-muted-foreground">{summary || 'Same as the filters'}</p>
             </div>
-            <Button variant="ghost" className="min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
+            <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
           </div>
           {open && <TuneFields filter="words" s={s} ro={ro} tune={tune} />}
         </Card>
@@ -551,7 +551,7 @@ function Log() {
   const now = Date.now();
   return (
     <Section title="Log" lead="Review filtered messages and lift restrictions where the platform allows it."
-      actions={<Button variant="ghost" className="min-h-11" onClick={() => void load()}><RefreshCw className="size-4" aria-hidden />Refresh</Button>}>
+      actions={<Button variant="ghost" onClick={() => void load()}><RefreshCw className="size-4" aria-hidden />Refresh</Button>}>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {!error && entries === null && <PageLoader size="inline" label="Loading" />}
       {!error && entries?.length === 0 && (
@@ -580,14 +580,14 @@ function Log() {
                 </div>
                 {active && e.platform === 'youtube' && e.action === 'timeout' && <span className="text-xs text-muted-foreground">YouTube timeouts expire automatically.</span>}
                 {active && e.canUndo && can.moderate && (
-                  <Button variant="secondary" className="min-h-11 shrink-0 self-start sm:self-center" disabled={lifting !== null} onClick={() => void lift(e)}>{lifting === e.id ? 'Lifting…' : e.action === 'ban' ? 'Unban' : 'Lift timeout'}</Button>
+                  <Button variant="secondary" className="shrink-0 self-start sm:self-center" disabled={lifting !== null} onClick={() => void lift(e)}>{lifting === e.id ? 'Lifting…' : e.action === 'ban' ? 'Unban' : 'Lift timeout'}</Button>
                 )}
               </li>
             );
           })}
         </ul>
       )}
-      {more && <Button variant="secondary" className="min-h-11 self-start" onClick={() => void older()}>Show older</Button>}
+      {more && <Button variant="secondary" className="self-start" onClick={() => void older()}>Show older</Button>}
     </Section>
   );
 }

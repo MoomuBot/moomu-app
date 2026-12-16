@@ -4,7 +4,7 @@ import { PageLoader } from '@/app/ui/PageLoader';
 // everything about it on the right. Changes save as they're made.
 import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CloudCheck, CloudUpload, Maximize, RotateCcw, Undo2, Upload } from 'lucide-react';
-import { Button } from '@/components/motion/button/base';
+import { Button, ButtonLink } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
@@ -51,7 +51,7 @@ export function Editor({ id, alerts }: { id: string; alerts: boolean }) {
   if (store.error && !store.list) return (
     <Shell back={back} alerts={alerts}>
       <Notice tone="error">{store.error}</Notice>
-      <Button variant="secondary" className="mt-3 min-h-11" onClick={store.reload}>Try again</Button>
+      <Button variant="secondary" className="mt-3" onClick={store.reload}>Try again</Button>
     </Shell>
   );
   if (!store.list || !store.kinds) return <Shell back={back} alerts={alerts}><PageLoader label="Loading editor"/></Shell>;
@@ -157,13 +157,16 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
   return (
     <div className="studio flex min-h-dvh flex-col bg-background lg:h-dvh">
       <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 bg-background/90 px-4 py-2 backdrop-blur sm:px-6">
-        <A href={`${back}?id=${encodeURIComponent(o.id)}`} aria-label={`All ${alerts ? 'alerts' : 'overlays'}`} className="grid size-11 place-items-center rounded-xl hover:bg-muted">
-          <ArrowLeft className="size-5" aria-hidden />
-        </A>
-        <Input classNames={{root:"contents",field:"contents",input:"min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-base font-semibold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"}}
+        <ButtonLink variant="ghost" size="icon" href={`${back}?id=${encodeURIComponent(o.id)}`} aria-label={`All ${alerts ? 'alerts' : 'overlays'}`}>
+          <ArrowLeft className="size-4" aria-hidden />
+        </ButtonLink>
+        {!editable || pinned ? <h1 className="min-w-0 flex-1 truncate px-2 font-semibold sm:max-w-sm">{o.name}</h1> :
+        <Input className="flex-1 sm:max-w-sm" classNames={{
+          field: "bg-transparent data-[state=idle]:border-transparent",
+          input: "px-2 font-semibold tracking-[-0.02em] enabled:hover:bg-muted",
+        }}
           value={nameDraft?.id === o.id ? nameDraft.value : o.name}
           maxLength={40}
-          disabled={!editable || pinned}
           aria-label="Name"
           onChange={value => {
             // The server trims names. Keep trailing spaces until the next
@@ -176,18 +179,18 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             setNameDraft(undefined);
             if (!e.target.value.trim()) update(x => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true);
           }}
-        />
+        />}
         {editable && <SaveState />}
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="studio-actions">
           {editable && (
-            <Button variant="ghost" size="sm" className="min-h-11" disabled={!store.canUndo(o.id) || (alerts && tab === 'events' && !hasAudio)} onClick={() => store.undo(o.id)}>
+            <Button variant="ghost" disabled={!store.canUndo(o.id) || (alerts && tab === 'events' && !hasAudio)} onClick={() => store.undo(o.id)}>
               <Undo2 className="size-4" aria-hidden /> Undo
             </Button>
           )}
           {alerts && editable && (live ? (
             <span className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-ink">Active design</span>
           ) : (
-            <Button variant="primary" size="sm" className="min-h-11" onClick={() => {
+            <Button variant="primary" onClick={() => {
               store.showOnStream(o.id);
               showToast({ title: `Switching to ${o.name}` });
             }}>
@@ -208,36 +211,29 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             }} />
           </div>
           <div className="studio-toolbar">
-            <div className="preview-controls">
-              <span>Local preview</span>
-              <Choice label="Preview event" options={(alerts ? EVENTS : OVERLAY_EVENTS).map(e => ({ value: e.kind, label: e.name }))}
+            <div className="preview-controls" role="group" aria-label="Local preview">
+              <span className="preview-source">Local preview</span>
+              <Choice className="preview-event" label="Preview event" options={(alerts ? EVENTS : OVERLAY_EVENTS).map(e => ({ value: e.kind, label: e.name }))}
                 value={sample} onChange={choose} />
-              <Button variant="ghost" size="sm" onClick={() => play(sample)}><RotateCcw className="size-4" /> Replay</Button>
-              <Select value={backdrop} onValueChange={(v) => setBackdrop(v as Backdrop)} className="w-44">
-                <SelectTrigger className="min-h-11" aria-label="Behind the preview"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="studio">Studio</SelectItem>
-                  <SelectItem value="dark">Dark</SelectItem>
-                  <SelectItem value="light">Light</SelectItem>
-                  <SelectItem value="checks">Transparent</SelectItem>
-                </SelectContent>
-              </Select>
+              <Button variant="secondary" className="preview-replay" onClick={() => play(sample)}><RotateCcw className="size-4" aria-hidden /> Replay</Button>
+              <Choice<Backdrop> className="preview-backdrop" label="Preview background" value={backdrop} onChange={setBackdrop}
+                options={[{value:'studio',label:'Studio'},{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
               {document.fullscreenEnabled && (
-                <Button variant="ghost" size="icon" aria-label="Full screen preview" onClick={() => {
+                <Button variant="secondary" size="icon" className="preview-fullscreen" aria-label="Full screen preview" onClick={() => {
                   void document.querySelector('.studio-screen')?.requestFullscreen().catch(() =>
                     showToast({ title: 'Couldn’t open full screen', status: 'error' }));
                 }}><Maximize className="size-4" /></Button>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-              <PreviewPlatforms kind={sample} preferred={preferred} choose={source => {
+            <div className="preview-options">
+              <span className="preview-platforms"><PreviewPlatforms kind={sample} preferred={preferred} choose={source => {
                 setPreferred(source);
                 play(sample, hold, source);
-              }} />
+              }} /></span>
               {alerts && <Switch checked={hold} onCheckedChange={(v) => { setHold(v); play(sample, v); }} label="Hold preview" />}
               {hasSound && <Switch checked={sound} onCheckedChange={setSound} label="Listen on replay" />}
               {o.builtin === 'chat' && (
-                <Button variant="ghost" size="sm" className="min-h-11" onClick={() => stage.current?.press('testChat')}>Preview conversation</Button>
+                <Button variant="ghost" size="sm" onClick={() => stage.current?.press('testChat')}>Preview conversation</Button>
               )}
             </div>
           </div>
@@ -267,14 +263,14 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
             <div className="flex flex-col gap-4">
               <Card size="compact" variant="muted" className="flex flex-col items-start gap-2 p-4">
                 <p className="text-sm leading-6">This is moomu’s design, and it gets better on its own. To change the code, start a copy of your own.</p>
-                {editable && <Button variant="secondary" className="min-h-11" onClick={startFrom}>Start a copy from this code</Button>}
+                {editable && <Button variant="secondary" onClick={startFrom}>Start a copy from this code</Button>}
               </Card>
               <CodeEditor code={code} onChange={() => {}} readOnly />
             </div>
           ) : (
             <div className="flex flex-col gap-4">
               {editable && (
-                <Button variant="ghost" size="sm" className="min-h-11 self-start" onClick={() => setImporting(true)}>
+                <Button variant="ghost" size="sm" className="self-start" onClick={() => setImporting(true)}>
                   <Upload className="size-4" aria-hidden /> Replace with a StreamElements widget
                 </Button>
               )}
@@ -303,7 +299,7 @@ function SaveState() {
   return <div className="grid h-11 w-16 shrink-0 place-items-center whitespace-nowrap">
     {status === 'error' ? (
       <Tooltip content={saveError || 'Changes didn’t save'}>
-        <Button variant="ghost" size="sm" className="h-11 w-full text-danger" onClick={retry}
+        <Button variant="ghost" size="sm" className="w-full text-danger" onClick={retry}
           aria-label={`Retry saving. ${saveError ?? ''}`}>Retry</Button>
       </Tooltip>
     ) : (
@@ -414,7 +410,6 @@ function Kind({ k, unit, message, media, disabled, set, fallback }: {
                 setMinimum(undefined);
                 if (!e.target.value && !e.target.validity.badInput) set({ minAmount: 0 });
               }}
-              classNames={{ input: 'min-h-11' }}
             />
           )}
           <div className="flex flex-col gap-2">
@@ -501,7 +496,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
           {active && active.id !== o.id && <p className="text-sm text-muted-foreground">
             This link shows {active.name}. The size below applies when you switch to {o.name}.
           </p>}
-          <CopyButton value={link} showLabel labels={{ copy: 'Copy browser source', copied: 'Copied' }} className="min-h-11" />
+          <CopyButton value={link} showLabel labels={{ copy: 'Copy browser source', copied: 'Copied' }} />
           <details className="text-sm leading-6 text-muted-foreground">
             <summary className="cursor-pointer">Set up in OBS or Meld Studio</summary>
             <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5"><BrowserSteps height={active?.resolution ?? (active ? 1080 : Number(size))}/></ol>
@@ -511,7 +506,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
       <div className="flex flex-col gap-2">
         <span className="text-sm font-semibold">Browser source size</span>
         <Select disabled={!can.edit} value={size} onValueChange={(v) => store.change((l) => l.map((x) => (x.id === o.id ? { ...x, resolution: v === '1080' ? null : Number(v) } : x)), { now: true })}>
-          <SelectTrigger className="min-h-11" aria-label="Browser source size"><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Browser source size"><SelectValue /></SelectTrigger>
           <SelectContent>{SIZES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
         </Select>
         <p className="text-sm leading-6 text-muted-foreground">Match these dimensions in OBS or Meld Studio. The design scales to fit.</p>
@@ -520,7 +515,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
         <div className="flex flex-col items-start gap-2">
           <span className="text-sm font-semibold">Start over</span>
           <p className="text-sm leading-6 text-muted-foreground">Puts every Design setting back to how moomu made it.</p>
-          <Button variant="secondary" className="min-h-11" onClick={() => { onReset(); showToast({ title: 'Back to moomu’s settings', description: 'Undo brings yours back.' }); }}>
+          <Button variant="secondary" onClick={() => { onReset(); showToast({ title: 'Back to moomu’s settings', description: 'Undo brings yours back.' }); }}>
             Reset the design
           </Button>
         </div>
@@ -529,8 +524,7 @@ function Source({ o, alerts, pinned, onReset }: { o: Overlay; alerts: boolean; p
         <div className="flex flex-col items-start gap-2">
           <span className="text-sm font-semibold">Delete</span>
           <p className="text-sm leading-6 text-muted-foreground">{alerts ? 'If it’s on stream, moomu’s own alert takes over.' : 'Its browser source goes blank.'}</p>
-          <DeleteButton
-            className="min-h-11"
+          <DeleteButton compact
             labels={{ delete: `Delete ${o.name}`, confirm: 'Delete it for good?' }}
             onDelete={() => {
               store.change((l) => l.filter((x) => x.id !== o.id), { now: true });

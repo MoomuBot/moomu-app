@@ -144,10 +144,12 @@ function OwnerTips() {
                 {tab === 'page' ? <Look c={c} /> : tab === 'protection' ? <Protection c={c} /> : <Voice c={c} />}
               </fieldset>}
             {dirty && <div className="tips-save">
-              {error ? <p role="alert">{error}</p> : <p>Unsaved tip settings</p>}
+              {error ? <p role="alert">{error}</p> : account
+                ? <p>Save or discard changes before connecting or disconnecting Stripe.</p>
+                : <p className="hidden sm:block">Unsaved tip settings</p>}
               <div className="tips-actions">
-                <Button variant="ghost" className="min-h-11" disabled={saving} onClick={() => { setError(''); edit({}); resetKey(n => n + 1); }}>Discard</Button>
-                <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving…'} className="min-h-11" disabled={saving || !!v.error} onClick={() => void save(s)}>
+                <Button variant="ghost" disabled={saving} onClick={() => { setError(''); edit({}); resetKey(n => n + 1); }}>Discard</Button>
+                <StatefulButton state={saving ? 'loading' : 'idle'} loadingText="Saving" className="w-36" disabled={saving || !!v.error} onClick={() => void save(s)}>
                   {'Save changes'}
                 </StatefulButton>
               </div>

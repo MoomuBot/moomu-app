@@ -141,7 +141,7 @@ export function Redeems() {
 
   return (
     <Page title="Platform rewards" lead="Choose how viewers spend points in chat and in their channel’s reward menu."
-      actions={<ButtonLink href="/app/tts" variant="secondary" className="min-h-11">Text to speech</ButtonLink>}>
+      actions={<ButtonLink href="/app/tts" variant="secondary">Text to speech</ButtonLink>}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of point redeems">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -194,7 +194,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   return (
     <div className="flex flex-col gap-8">
       <Section title="Chat rewards"
-        actions={<ButtonLink href="/app/points" variant={menus.length ? 'secondary' : 'primary'} className="min-h-11">Open loyalty store</ButtonLink>}>
+        actions={<ButtonLink href="/app/points" variant={menus.length ? 'secondary' : 'primary'}>Open loyalty store</ButtonLink>}>
         {chats.length > 0 ? <>
           <p className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
             {chats.map(p => <Named key={p} brand={p} />)}
@@ -209,8 +209,8 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
       </Section>
       {(menus.length > 0 || list.length > 1 || tts?.enabled) && <Section title="Channel point rewards"
         actions={<>
-          {list.length > 6 && <Input aria-label="Find a reward" placeholder="Find a reward" value={filter} onChange={setFilter} className="w-48" classNames={{ input: 'min-h-11' }} />}
-          {menus.length > 0 && !ro && <Button variant="primary" className="min-h-11" disabled={s.redeems.length >= MAX_REDEEMS} onClick={() => setEditing(blank(view))}><Plus className="size-4" aria-hidden />New reward</Button>}
+          {list.length > 6 && <Input aria-label="Find a reward" placeholder="Find a reward" value={filter} onChange={setFilter} className="w-48" />}
+          {menus.length > 0 && !ro && <Button variant="primary" disabled={s.redeems.length >= MAX_REDEEMS} onClick={() => setEditing(blank(view))}><Plus className="size-4" aria-hidden />New reward</Button>}
         </>}>
         {menus.length > 0 ? <p className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
           {menus.map(p => <Named key={p} brand={p} />)}
@@ -225,7 +225,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
             const kind = r.kind === 'tts' ? 'Reads the message aloud' : r.iconOnly ? 'Icon only on stream' : r.input ? 'Viewer adds a message' : '';
             return (
               <li key={r.id} className="flex items-center gap-4 rounded-3xl bg-card p-2 pr-4">
-                <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', r.enabled ? 'bg-blue text-white' : 'bg-muted text-muted-foreground')}>
+                <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', r.enabled ? 'bg-primary/10 text-brand-ink' : 'bg-muted text-muted-foreground')}>
                   <Glyph svg={svg(r)} />
                 </span>
                 <Button variant="plain" type="button" onClick={() => setEditing(r)}
@@ -244,7 +244,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
         </ul>
         {list.length > 0 && filter && shown.length === 0 && <p className="text-sm text-muted-foreground">No reward is called that.</p>}
         {!ro && menus.length > 0 && list.length <= 1 && (
-          <Card size="compact" className="flex flex-col gap-4 p-6">
+          <Card size="compact" className="flex flex-col gap-4 p-(--panel-inset)">
             <div>
               <h3 className="font-semibold">Add a first reward</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Start from one of these, then check the name and cost.</p>
@@ -304,16 +304,16 @@ function RedeemPanel({ redeem, isNew, view, ro, canTry, onSave, onClose, onDelet
       footer={<>
         {onDelete && !ro && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete ${redeem.title}?` }} onDelete={onDelete} />}
         {!isNew && !tts && !ro && (
-          <Button variant="ghost" className="min-h-11" disabled={!canTry || changed || trying} onClick={() => void tryIt()}>
+          <Button variant="ghost" disabled={!canTry || changed || trying} onClick={() => void tryIt()}>
             {trying ? 'Sending' : 'Try on stream'}
           </Button>
         )}
-        <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
+        <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
       </>}>
       {tts && <p className="text-sm leading-6 text-muted-foreground">Viewers enter a message to be read aloud. Manage playback and filters under <a href="/app/tts" className="font-medium underline underline-offset-4">Text to speech</a>.</p>}
-      <Input label="Name" value={d.title} maxLength={45} placeholder="Hydrate" disabled={ro} onChange={(title) => set({ title })} classNames={{ input: 'min-h-11' }} />
-      <Input label="Description" value={d.prompt} maxLength={200} placeholder={tts ? 'Type a message and I read it aloud' : 'I take a drink of water on stream'} disabled={ro} onChange={(prompt) => set({ prompt })} classNames={{ input: 'min-h-11' }} />
+      <Input label="Name" value={d.title} maxLength={45} placeholder="Hydrate" disabled={ro} onChange={(title) => set({ title })} />
+      <Input label="Description" value={d.prompt} maxLength={200} placeholder={tts ? 'Type a message and I read it aloud' : 'I take a drink of water on stream'} disabled={ro} onChange={(prompt) => set({ prompt })} />
       <Settings>
         <Setting title="Cost" desc="In channel points.">
           <NumberBox label="Cost" value={d.cost} min={1} max={1_000_000} disabled={ro} onCommit={(cost) => set({ cost })} />
@@ -397,8 +397,8 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
       <section aria-label="Preview" className="flex flex-col gap-4">
         <Stage ref={stage} code={REDEEMS} values={{}} title="Redeems overlay preview" onLoaded={() => play(true)} />
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" className="min-h-11" onClick={() => play(true)}><Play className="size-4" aria-hidden />TTS animation</Button>
-          <Button variant="secondary" className="min-h-11" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
+          <Button variant="secondary" onClick={() => play(true)}><Play className="size-4" aria-hidden />TTS animation</Button>
+          <Button variant="secondary" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
         </div>
       </section>
       <BrowserLink widget="redeems" title="Add the redeems overlay to OBS or Meld Studio" open={open === 0}
@@ -450,12 +450,12 @@ function Held({ queue, setQueue }: { queue: AlertQueue; setQueue: (q: AlertQueue
     }
   };
   return (
-    <Card size="compact" className="flex flex-col items-start gap-4 p-6 text-brand-ink dark:dark:text-foreground sm:flex-row sm:items-center sm:justify-between">
+    <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
       <p className="max-w-[60ch] text-sm leading-6">
         {queue.muted ? 'Alerts are muted, so redemptions show with no sound and text to speech stays silent.' : 'Alerts are paused, so redemptions wait in line until you resume.'}
       </p>
       {can.moderate && (
-        <Button variant="secondary" className="min-h-11 shrink-0" onClick={() => void go()}>
+        <Button variant="secondary" className="shrink-0" onClick={() => void go()}>
           {queue.muted ? <Volume2 className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}{queue.muted ? 'Unmute' : 'Resume'}
         </Button>
       )}
@@ -484,18 +484,18 @@ function Platforms({ view }: { view: RedeemsView }) {
     {
       brand: 'kick', linked: k.linked,
       state: k.allowed ? 'Moomu can manage your channel point rewards.' : 'Moomu needs permission to manage your channel point rewards.',
-      act: !k.allowed && can.own && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Kick…'} variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}>{'Allow on Kick'}</StatefulButton>,
+      act: !k.allowed && can.own && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Kick…'} variant="secondary" disabled={busy} onClick={() => void allowKick()}>{'Allow on Kick'}</StatefulButton>,
     },
     {
       brand: 'twitch', linked: t.linked,
       state: t.permission === 'ok' ? 'Moomu can manage rewards on eligible channels.'
         : t.permission === 'expired' ? 'Channel point permission expired. Allow access again.' : 'Moomu needs permission to manage your channel point rewards.',
-      act: t.permission !== 'ok' && can.own && <ButtonLink href={ALLOW_TWITCH} variant="secondary" className="min-h-11">Allow on Twitch</ButtonLink>,
+      act: t.permission !== 'ok' && can.own && <ButtonLink href={ALLOW_TWITCH} variant="secondary">Allow on Twitch</ButtonLink>,
     },
     {
       brand: 'youtube', linked: view.youtubeLinked,
       state: 'Set up chat rewards with Moomu loyalty points and the !redeem command.',
-      act: <ButtonLink href="/app/points" variant="secondary" className="min-h-11">Open loyalty store</ButtonLink>,
+      act: <ButtonLink href="/app/points" variant="secondary">Open loyalty store</ButtonLink>,
     },
   ];
   return (
@@ -508,7 +508,7 @@ function Platforms({ view }: { view: RedeemsView }) {
               <p className="font-semibold">{BRANDS[r.brand].name} <span className="ml-2 text-sm font-normal text-muted-foreground">{r.linked ? 'Connected' : 'Not connected'}</span></p>
               {r.linked && <p className="text-sm leading-6 text-muted-foreground">{r.state}</p>}
             </div>
-            {r.linked ? r.act : can.own && <ButtonLink href="/app/platforms" variant="secondary" className="min-h-11">Connect {BRANDS[r.brand].name}</ButtonLink>}
+            {r.linked ? r.act : can.own && <ButtonLink href="/app/platforms" variant="secondary">Connect {BRANDS[r.brand].name}</ButtonLink>}
           </li>
         ))}
       </ul>

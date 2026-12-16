@@ -141,23 +141,23 @@ function Rewards({ view, s, set, assigned }: { assigned: ReadonlyMap<string, str
     <div className="flex flex-col gap-8">
       <Settings>
         <Setting title="Store open" desc={link ? `Viewers see your rewards at ${link.replace(/^https?:\/\//, '')} and with !store in chat.` : 'Viewers see your rewards with !store in chat.'}>
-          {link && <CopyButton value={link} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} className="min-h-11" />}
+          {link && <CopyButton value={link} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} />}
           <Switch checked={s.enabled} disabled={ro} ariaLabel="Store open" onCheckedChange={(enabled) => set({ ...s, enabled })} />
         </Setting>
       </Settings>
       {!view.pointsOn && (
-        <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm leading-6">Points are off, so nobody can earn what these cost.</p>
-          <ButtonLink href="/app/points?tab=earning" variant="secondary" className="min-h-11 shrink-0">Set up earning</ButtonLink>
+          <ButtonLink href="/app/points?tab=earning" variant="secondary" className="shrink-0">Set up earning</ButtonLink>
         </Card>
       )}
       {view.pointsOn && s.enabled && !view.botOn && (
         <Notice>Viewers buy with !redeem in chat, which only answers while the chat bot is on. The switch is on Commands.</Notice>
       )}
       <Section title={`Rewards · ${s.items.length}`} lead={s.items.length ? 'Drag to change the order, which sets each reward’s number.' : undefined}
-        actions={<Button variant="primary" className="min-h-11" disabled={ro} onClick={() => setEditing(blank())}><Plus className="size-4" aria-hidden />New reward</Button>}>
+        actions={<Button variant="primary" disabled={ro} onClick={() => setEditing(blank())}><Plus className="size-4" aria-hidden />New reward</Button>}>
         {s.items.length === 0 ? (
-          <Card size="compact" className="flex flex-col gap-4 p-6">
+          <Card size="compact" className="flex flex-col gap-4 p-(--panel-inset)">
             <div>
               <h3 className="font-semibold">Start from one of these</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Check the name and price before you add it.</p>
@@ -223,11 +223,11 @@ function RewardPanel({ voiceTaken, item, isNew, name, ro, onSave, onClose, onDel
     <Panel open title={isNew ? 'New reward' : item.name} onClose={onClose}
       footer={<>
         {onDelete && !ro && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete ${item.name}?` }} onDelete={onDelete} />}
-        <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
+        <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={ro || !ready || !changed} onClick={submit}>{isNew ? 'Add reward' : 'Save'}</Button>
       </>}>
-      <Input label="Name" value={d.name} maxLength={40} placeholder="Hydrate" disabled={ro} onChange={(name) => set({ name })} classNames={{ input: 'min-h-11' }} />
-      <Input label="What viewers get" value={d.description} maxLength={200} placeholder="I take a drink of water on stream" disabled={ro} onChange={(description) => set({ description })} classNames={{ input: 'min-h-11' }} />
+      <Input label="Name" value={d.name} maxLength={40} placeholder="Hydrate" disabled={ro} onChange={(name) => set({ name })} />
+      <Input label="What viewers get" value={d.description} maxLength={200} placeholder="I take a drink of water on stream" disabled={ro} onChange={(description) => set({ description })} />
       <Settings>
         <Setting title="Cost" desc={`In ${name}.`}>
           <NumberBox label="Cost" value={d.cost} min={1} max={10_000_000} disabled={ro} onCommit={(cost) => set({ cost })} />
@@ -288,11 +288,11 @@ function Earning({ l }: { l: Loyalty }) {
   return (
     <div className="flex flex-col gap-8">
       {usesTwitch && s.enabled && view.permission !== 'ok' && (
-        <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-[60ch] text-sm leading-6">
             {can.own ? 'On Twitch, only viewers who chat earn for watching right now. Let moomu see who’s in your Twitch chat so people who only watch earn too.' : `On Twitch, only viewers who chat earn for watching until ${channel.name} allows the chat list.`}
           </p>
-          {can.own && <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
+          {can.own && <ButtonLink href={ALLOW} variant="secondary" className="shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
         </Card>
       )}
       <Section title="How viewers earn">
@@ -304,7 +304,7 @@ function Earning({ l }: { l: Loyalty }) {
           <Setting title="What they’re called" desc={`Viewers check theirs with !${cmd}.`}>
             <Input aria-label="What points are called" value={nameText} maxLength={20} placeholder="points" disabled={ro}
               onChange={setNameText} onBlur={commitName} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-              className="w-44" classNames={{ input: 'min-h-11' }} />
+              className="w-44" />
           </Setting>
           {rules.map((r) => (
             <Setting key={r.key} title={r.title} desc={r.desc}>

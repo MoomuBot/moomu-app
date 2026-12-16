@@ -79,11 +79,11 @@ export function Announcements() {
           return (
             <div className="flex flex-col gap-8">
               {wantsGrant && (
-                <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+                <Card size="compact" className="flex flex-col items-start gap-4 p-(--panel-inset) sm:flex-row sm:items-center sm:justify-between">
                   <p className="max-w-[56ch] text-sm leading-6">
                     {can.own ? 'Charity, ad break, hype train, prediction and poll announcements need you to allow them on Twitch first.' : `Some of these need ${channel.name} to allow them on Twitch first.`}
                   </p>
-                  {can.own && <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
+                  {can.own && <ButtonLink href={ALLOW} variant="secondary" className="shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
                 </Card>
               )}
               <div className="grid gap-8 lg:grid-cols-[16rem_1fr]">
@@ -150,7 +150,7 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
         <label htmlFor={id} className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold"><Named brand={info.platform} /><span className="font-normal text-muted-foreground">{many ? info.label : 'Message'}</span></label>
         <div className="flex items-center gap-2">
           {!ro && alert.message !== info.default && (
-            <Button variant="ghost" className="min-h-11" onClick={() => onChange({ message: info.default })}><RotateCcw className="size-4" aria-hidden />Default</Button>
+            <Button variant="ghost" onClick={() => onChange({ message: info.default })}><RotateCcw className="size-4" aria-hidden />Default</Button>
           )}
           {many && <Switch checked={alert.enabled} disabled={ro} ariaLabel={`${info.label} in chat`} onCheckedChange={(enabled) => onChange({ enabled })} />}
         </div>
@@ -158,8 +158,8 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
       <textarea id={id} ref={ref} rows={2} maxLength={MAX} value={alert.message} disabled={ro}
         aria-invalid={bad ? true : undefined} aria-describedby={bad ? `${id}-error` : undefined}
         onChange={(e) => onChange({ message: e.target.value.replace(/[\r\n]+/g, ' ') })}
-        className={cn('w-full resize-y rounded-2xl border bg-transparent px-4 py-3 text-base leading-6 outline-none transition-colors focus:ring-2 disabled:opacity-60',
-          bad ? 'border-danger focus:ring-danger/25' : 'border-border focus:border-foreground/40 focus:ring-ring/40')} />
+        className={cn('w-full resize-y rounded-lg border bg-background px-3.5 py-3 text-base leading-6 outline-none transition-colors focus:ring-2 disabled:opacity-60',
+          bad ? 'border-danger focus:ring-danger/25' : 'border-border-strong focus:border-primary focus:ring-ring/40')} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!ro && info.variables.length > 0 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Put in a variable">

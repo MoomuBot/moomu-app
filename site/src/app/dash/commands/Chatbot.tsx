@@ -131,7 +131,7 @@ function AskForm({ bot }: { bot: Bot }) {
             <Choice label="Provider" value={draft.provider} className="w-full" options={PROVIDERS.map((x) => ({ value: x.value, label: x.label }))}
               onChange={(provider) => setDraft({ ...draft, provider, model: '' })} />
           </div>
-          <Input label="Model" placeholder={p.model} maxLength={80} spellCheck={false} value={draft.model} onChange={(model) => setDraft({ ...draft, model: model.trim() })} classNames={{ input: 'min-h-11 font-mono text-sm' }} />
+          <Input label="Model" placeholder={p.model} maxLength={80} spellCheck={false} value={draft.model} onChange={(model) => setDraft({ ...draft, model: model.trim() })} classNames={{ input: 'font-mono text-sm' }} />
         </div>
         <div className="flex flex-col gap-2">
           <label htmlFor="ask-key" className="px-1 text-sm font-medium">API key</label>
@@ -139,7 +139,7 @@ function AskForm({ bot }: { bot: Bot }) {
             placeholder={ask.keyHint ? `Saved, ends in ${ask.keyHint}. Paste a new one to replace it` : 'Paste your key'} />
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <a href={p.keys} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Get a {p.label} key</a>
-            {(ask.keyHint || ask.keyLost) && <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={() => void send(true)}>Remove the key</Button>}
+            {(ask.keyHint || ask.keyLost) && <Button type="button" variant="ghost" disabled={busy} onClick={() => void send(true)}>Remove the key</Button>}
           </div>
           <p className="px-1 text-sm text-muted-foreground">moomu keeps it encrypted and never shows it again.</p>
           {ask.keyLost && <Notice tone="error">The key saved before can't be read any more. Paste it again and save.</Notice>}
@@ -152,7 +152,7 @@ function AskForm({ bot }: { bot: Bot }) {
         <MessageBox label="Extra instructions" value={draft.instructions} onChange={(instructions) => setDraft({ ...draft, instructions })} max={500}
           placeholder="Talk like a calm park ranger. Never spoil story games." />
         <div className="flex justify-end">
-          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" className="min-h-11" disabled={busy || !changed}>{'Save the AI'}</StatefulButton>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" disabled={busy || !changed}>{'Save the AI'}</StatefulButton>
         </div>
       </form>
     </Section>

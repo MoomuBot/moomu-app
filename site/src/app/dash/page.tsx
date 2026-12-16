@@ -18,7 +18,7 @@ export function Page({ title, lead, actions, children }: { title: string; lead?:
           <h1>{title}</h1>
           {lead && <p>{marked(lead)}</p>}
         </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
       </header>
       {children}
     </div>
@@ -31,7 +31,7 @@ export function Loading<T>({ data, error, retry, children }: { data: T | undefin
     return (
       <div className="flex flex-col items-start gap-4">
         <Notice tone="error">{error}</Notice>
-        <Button variant="secondary" className="h-11" onClick={retry}>Try again</Button>
+        <Button variant="secondary" onClick={retry}>Try again</Button>
       </div>
     );
   }

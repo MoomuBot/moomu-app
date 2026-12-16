@@ -162,7 +162,7 @@ export function SignIn({ me }: { me: Session }) {
           This link from your email signs you in on this device. It works once.
         </p>
         {trouble && <Notice tone="error">{trouble}</Notice>}
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} size="lg" className="h-12 w-full font-semibold" disabled={busy} onClick={() => void attempt(async () => finish(await login('email/verify', { token })))}>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} size="lg" className="w-full font-semibold" disabled={busy} onClick={() => void attempt(async () => finish(await login('email/verify', { token })))}>
           {'Sign in to moomu'}
         </StatefulButton>
         {trouble && <Back />}
@@ -182,7 +182,7 @@ export function SignIn({ me }: { me: Session }) {
         {recovery ? (
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); checkSecondStep(code); }}>
             <Input label="Recovery code" value={code} onChange={setCode} autoComplete="one-time-code" autoFocus maxLength={16} />
-            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy || !code.trim()}>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" size="lg" className="w-full font-semibold" disabled={busy || !code.trim()}>
               {'Continue'}
             </StatefulButton>
           </form>
@@ -197,7 +197,7 @@ export function SignIn({ me }: { me: Session }) {
             status={trouble ? 'error' : 'idle'}
           />
         )}
-        <Button variant="ghost" className="h-11 w-full" onClick={() => { setRecovery(!recovery); setCode(''); setTrouble(null); }}>
+        <Button variant="ghost" className="w-full" onClick={() => { setRecovery(!recovery); setCode(''); setTrouble(null); }}>
           {recovery ? 'Use my authenticator app' : 'Use a recovery code'}
         </Button>
         <p className="text-sm leading-6 text-muted-foreground">
@@ -220,13 +220,12 @@ export function SignIn({ me }: { me: Session }) {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
-            className="h-11"
             disabled={busy}
             onClick={() => void attempt(async () => { await login('email', { email: email.trim(), next }); setNote(`Sent again to ${email.trim()}.`); })}
           >
             Send it again
           </Button>
-          <Button variant="ghost" className="h-11" onClick={() => { setStep('email'); setTrouble(null); }}>
+          <Button variant="ghost" onClick={() => { setStep('email'); setTrouble(null); }}>
             Use another address
           </Button>
         </div>
@@ -241,11 +240,11 @@ export function SignIn({ me }: { me: Session }) {
         {trouble && <Notice tone="error">{trouble}</Notice>}
         <form className="flex flex-col gap-4" onSubmit={sendLink}>
           <Input label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus required />
-          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" size="lg" className="w-full font-semibold" disabled={busy}>
             {'Email me a link'}
           </StatefulButton>
         </form>
-        <Button variant="ghost" className="h-11 w-full" onClick={() => { setStep('ways'); setTrouble(null); }}>
+        <Button variant="ghost" className="w-full" onClick={() => { setStep('ways'); setTrouble(null); }}>
           Back to all ways in
         </Button>
       </Frame>
@@ -281,9 +280,9 @@ export function SignIn({ me }: { me: Session }) {
             href={`/auth/viewer/${p}/start?next=${encodeURIComponent(next)}`}
             variant="secondary"
             size="lg"
-            className="h-12 w-full justify-center font-semibold"
+            className="w-full justify-center font-semibold"
           >
-            <Mark brand={p} chip className="size-6" />
+            <Mark brand={p} chip className="size-5" />
             Continue with {PLATFORM[p]}
           </ButtonLink>
         ))}
@@ -291,7 +290,7 @@ export function SignIn({ me }: { me: Session }) {
           <Button
             variant="secondary"
             size="lg"
-            className="h-12 w-full font-semibold"
+            className="w-full font-semibold"
             disabled={busy}
             onClick={() => { suggesting.current?.abort(); void attempt(() => passkey()); }}
           >
@@ -311,17 +310,17 @@ export function SignIn({ me }: { me: Session }) {
           autoCapitalize="none"
           spellCheck={false}
         />
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           <label htmlFor={passwordId} className="px-1 text-sm font-medium">Password</label>
-          <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" inputClassName="h-11" />
+          <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" />
         </div>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} type="submit" size="lg" className="w-full font-semibold" disabled={busy}>
           {'Sign in'}
         </StatefulButton>
       </form>
 
       {ways.email && (
-        <Button variant="ghost" className="h-11 w-full" onClick={() => { setEmail(name.includes('@') ? name : ''); setStep('email'); setTrouble(null); }}>
+        <Button variant="ghost" className="w-full" onClick={() => { setEmail(name.includes('@') ? name : ''); setStep('email'); setTrouble(null); }}>
           Email me a link instead
         </Button>
       )}
@@ -335,7 +334,7 @@ export function SignIn({ me }: { me: Session }) {
 
 function Back() {
   return (
-    <ButtonLink href={'/signin?next='+encodeURIComponent(landing(new URLSearchParams(location.search)))} variant="ghost" className="h-11 w-full justify-center">
+    <ButtonLink href={'/signin?next='+encodeURIComponent(landing(new URLSearchParams(location.search)))} variant="ghost" className="w-full justify-center">
       Start over
     </ButtonLink>
   );
