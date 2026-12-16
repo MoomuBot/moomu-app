@@ -121,7 +121,7 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
               Payment methods <ArrowUpRight aria-hidden />
             </a>
           </Setting>}
-          <Setting title="Full dashboard" desc="Use Stripe for partial refunds, tax documents and additional account settings.">
+          <Setting title="Full dashboard" desc="Use Stripe for tax documents and additional account settings.">
             <a className="tips-external" target="_blank" rel="noreferrer" href={stripeHome}>
               Open Stripe <ArrowUpRight aria-hidden />
             </a>

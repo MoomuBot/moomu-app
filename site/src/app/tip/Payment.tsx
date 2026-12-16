@@ -39,6 +39,7 @@ function loadStripe() {
 
 export type Checkout = {
   amount:number; currency:string; name:string; message:string; email:string; account:string; testMode:boolean;
+  leaderboard:boolean;
   media?:{video:string;clip:string};
 };
 
@@ -118,7 +119,7 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
       // If the tab is refreshed during a bank challenge, open status instead of an empty form.
       history.replaceState(history.state,'',location.pathname+'?tip='+submitted);
       const result=await call<{id:string;status:string;clientSecret?:string}>('POST',endpoint,
-        {...order,agreed,confirmationToken:confirmationToken.id});
+        {...order,agreed,policy:'final-v1',confirmationToken:confirmationToken.id});
       if(result.status==='requires_action' && result.clientSecret) {
         // The signed webhook is authoritative even when a challenge closes early.
         await stripe.handleNextAction({clientSecret:result.clientSecret});
@@ -133,7 +134,8 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
   }
   return <form className="send-form" onSubmit={e=>{e.preventDefault(); void pay();}}>
     <div className="send-recap">
-      <div><strong>{total}</strong><div className="send-help">From <bdi>{order.name}</bdi></div></div>
+      <div><strong>{total}</strong><div className="send-help">From <bdi>{order.name}</bdi></div>
+        {order.leaderboard && <div className="send-help">Eligible for the public leaderboard</div>}</div>
       <button type="button" autoFocus disabled={busy} className="send-back" onClick={edit}><ArrowLeft size={15}/> Edit tip</button>
     </div>
     <div className="send-methods">
@@ -145,10 +147,11 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
       <button type="button" className="send-back" onClick={()=>setRetry(n=>n+1)}>Reload payment form</button></div> :
       !ready && <p role="status" className="send-help">Loading secure payment form…</p>}
     <label className="send-agree"><input type="checkbox" checked={agreed} disabled={busy} required onChange={e=>setAgreed(e.target.checked)}/>
-      <span>I’m sending a voluntary tip. A stream alert or playback isn’t guaranteed.</span></label>
+      <span>I understand this voluntary tip is <strong>final and non-refundable</strong>, even if my message or media never plays.</span></label>
+    <p className="send-help send-terms">Only verified payment errors or refunds required by law are exceptions. <a href="/terms#tips" target="_blank" rel="noreferrer">Tip terms</a></p>
     {error && <p className="send-error" role="alert">{error}</p>}
     <button type="submit" disabled={!ready || busy} className="send-next"><LockKeyhole size={16}/>
       {busy?'Checking payment…':order.testMode?'Send test tip':`Send ${total}`}</button>
-    <p className="send-help">Stripe processes this payment for <bdi>{recipient}</bdi>. Contact the creator for refunds. <a href="/terms#tips" target="_blank" rel="noreferrer">Terms</a></p>
+    <p className="send-help">Stripe processes this payment for <bdi>{recipient}</bdi>.</p>
   </form>;
 }

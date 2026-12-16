@@ -31,10 +31,7 @@ let base;
 let returnAddress;
 let accountCreations = 0;
 let linkAttempts = 0;
-let refundCalls = 0;
-let refundResult = 'succeeded';
 let mockError;
-let refundBarrier;
 let intentLookups = 0;
 
 async function stripe(req) {
@@ -151,20 +148,6 @@ async function stripe(req) {
     intentLookups++;
     return Reply.json({amount_received:intent.amount,latest_charge:charge,...intent});
   }
-  if (path === 'POST /v1/refunds') {
-    refundCalls++;
-    const chargeId = form.get('charge');
-    const payment = payments.get(chargeId.slice(3));
-    assert.equal(chargeId, payment.charge.id);
-    assert.equal(form.get('amount'), String(payment.charge.amount));
-    assert.equal(form.has('reason'), false);
-    assert.ok(req.headers.get('Idempotency-Key'));
-    if (refundBarrier) await refundBarrier();
-    if (refundResult === 'error') {
-      return Reply.json({ error: { message: 'Refund unavailable' } }, { status: 400 });
-    }
-    return Reply.json(recordRefund(payment.charge, refundResult));
-  }
   if (path === 'GET /v1/refunds') {
     const charge = url.searchParams.get('charge');
     assert.ok(charge);
@@ -269,6 +252,7 @@ try {
   const events = async () => (await own(channel + '/events?after=0')).filter(e => e.kind === 'tip');
   const checkout = {
     amount: 5.25, currency: 'USD', name: 'Pepper', message: 'Thanks!', agreed: true,
+    policy: 'final-v1', leaderboard: true,
     confirmationToken: 'ctoken_initial', email: 'viewer@example.com', account, testMode: true,
   };
   const pay = async label => {
@@ -311,6 +295,8 @@ try {
   await own(tips + '/settings', settings);
   const config = await request(page);
   assert.equal(config.open, true);
+  assert.equal(config.policy, checkout.policy);
+  assert.equal(config.leaderboard, null);
   assert.equal(config.testMode, true);
   assert.equal(config.account, account);
   assert.equal(config.publishableKey, 'pk_test_localfixture');
@@ -331,6 +317,8 @@ try {
   }
   await request(page, { ...checkout, testMode: false }, 409);
   await request(page, { ...checkout, account: 'acct_stale' }, 409);
+  await request(page, { ...checkout, policy: undefined }, 409);
+  await request(page, { ...checkout, policy: 'old' }, 409);
   for (const invalid of [
     { agreed: false }, { amount: 0 }, { amount: 501 }, { email: 'bad' },
     { currency: 'IDR', amount: 50_000.55 }, { currency: 'IDR', amount: idr.min - 1 },
@@ -361,6 +349,9 @@ try {
   await hook('charge.succeeded', first.charge);
   await hook('charge.succeeded', first.charge);
   assert.equal(await status(), 'paid');
+  assert.equal((await request(page + '/' + id)).policy, checkout.policy);
+  assert.equal((await row(id)).policy, checkout.policy);
+  assert.equal((await row(id)).listed, false);
   assert.equal((await row(id)).status, 'held');
   assert.equal((await own(tips + '/held')).length, 1);
   assert.equal((await events()).length, 0);
@@ -405,7 +396,7 @@ try {
   await request(held.path + '/reject', {}, 403, owner, 'https://wrong.invalid');
   for (const member of [editor, moderator]) {
     await request(tips, undefined, 403, member);
-    for (const action of ['refund', 'reject', 'review-warning']) {
+    for (const action of ['refund', 'reject', 'review-warning', 'remove-ranking']) {
       await request(held.path + '/' + action, {}, 403, member);
     }
     for (const action of ['settings', 'disconnect', 'connect']) {
@@ -417,63 +408,41 @@ try {
   for (const tip of [queueItem, hidden]) {
     assert.equal(tip.id, held.id);
     assert.ok(!tip.canRefund && !tip.paymentIntent && !tip.email && !tip.country && !tip.agreedAt && !tip.disputeId);
+    assert.ok(!tip.policy && !tip.listed);
   }
   assert.equal((await row(held.id)).status, 'hidden');
   assert.equal((await own(tips + '/held')).length, 0);
   await own(held.path + '/approve', {}, 409);
-  assert.equal(refundCalls, 0);
   assert.equal((await events()).length, 1);
 
-  // Successful, pending, failed and partial refunds have distinct states.
-  const refundPath = tips + '/' + id + '/refund';
-  const full = await own(refundPath, {});
+  // Stale clients cannot initiate refunds. Stripe events still reconcile
+  // exceptions and requests that were already in progress.
+  await own(tips + '/' + id + '/refund', {}, 409);
+  assert.equal((await row(id)).canRefund, false);
+  await hook('refund.created', recordRefund(first.charge, 'succeeded'));
+  const full = await row(id);
   assert.equal(full.status, 'refunded');
   assert.equal(full.refundedAmount, 5.25);
-  await own(refundPath, {}, 409);
   assert.equal(await status(), 'refunded');
-  assert.equal(refundCalls, 1);
 
-  refundResult = 'pending';
-  const pending = await own(held.path + '/refund', {});
-  assert.equal(pending.status, 'refund_pending');
+  await hook('refund.created', recordRefund(held.charge, 'pending'));
+  assert.equal((await row(held.id)).status, 'refund_pending');
   await own(held.path + '/refund', {}, 409);
   const succeeded = recordRefund(held.charge, 'succeeded');
   await hook('refund.updated', succeeded);
   await hook('refund.updated', succeeded);
   await hook('refund.created', { ...succeeded, status: 'pending' });
   assert.equal((await row(held.id)).status, 'refunded');
-  assert.equal(refundCalls, 2);
 
   const failed = await pay('failed');
-  // Hold Stripe's reply until a competing approval and refund are rejected.
-  const started = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  refundBarrier = () => {
-    refundBarrier = undefined;
-    started.resolve();
-    return release.promise;
-  };
-  const failSafe = setTimeout(release.resolve, 5000);
-  const inFlight = own(failed.path + '/refund', {});
-  try {
-    await Promise.race([started.promise, inFlight]);
-    await own(failed.path + '/approve', {}, 409);
-    await own(failed.path + '/refund', {}, 409);
-  } finally {
-    clearTimeout(failSafe);
-    release.resolve();
-    await inFlight;
-  }
+  await own(failed.path + '/reject', {}, 409);
+  await own(failed.path + '/refund', {}, 409);
+  assert.equal((await row(failed.id)).status, 'held');
+  await hook('refund.created', recordRefund(failed.charge, 'pending'));
+  await own(failed.path + '/approve', {}, 409);
   await hook('refund.failed', recordRefund(failed.charge, 'failed'));
   assert.equal((await row(failed.id)).status, 'refund_failed');
   await own(failed.path + '/refund', {}, 409);
-
-  refundResult = 'error';
-  const refused = await pay('refused');
-  await own(refused.path + '/refund', {}, 502);
-  assert.equal((await row(refused.id)).status, 'refund_failed');
-  await own(refused.path + '/refund', {}, 409);
-  assert.equal(refundCalls, 4);
 
   const partial = await pay('partial');
   recordRefund(partial.charge, 'succeeded', 100);
@@ -497,7 +466,6 @@ try {
   assert.equal(disputed.status, 'disputed');
   assert.equal(disputed.evidenceSent, false);
   await own(dispute.path + '/refund', {}, 409);
-  assert.equal(refundCalls, 4);
   assert.equal((await events()).length, 1);
 
   // Stale dashboard settings cannot turn automation back on. Reordered
@@ -517,7 +485,6 @@ try {
   await hook('charge.dispute.created', claim);
   assert.equal((await row(draft.id)).disputeStatus, 'won');
 
-  refundResult = 'pending';
   const warned = await pay('warning');
   const warning = {
     id: 'issfr_warning', charge: warned.charge.id, payment_intent: warned.charge.payment_intent,
@@ -527,14 +494,12 @@ try {
   await hook('radar.early_fraud_warning.created', warning);
   assert.equal((await row(warned.id)).status, 'held');
   assert.equal((await row(warned.id)).risk, 'warning');
-  assert.equal(refundCalls, 4);
   assert.equal((await events()).length, 1);
 
   // An intent response or bank redirect can never release an alert on its own.
   // Settle each local method by signed webhook, then replay it before and after
   // moderation to exercise deduplication and original-currency refunds.
   await own(tips + '/settings', settings);
-  refundResult = 'succeeded';
   for (const { type, amount, currency, status } of localPayments) {
     const body = {
       ...checkout, amount, currency, confirmationToken: 'ctoken_' + type,
@@ -566,7 +531,8 @@ try {
     assert.equal(item.currency, currency);
     assert.equal(item.amount, amount);
     if (type === 'sepa_debit' || currency === 'IDR') {
-      const refund = await own(path + '/refund', {});
+      await hook('refund.created', recordRefund(charge, 'succeeded'));
+      const refund = await row(tip.id);
       assert.equal(refund.status, 'refunded');
       assert.equal(refund.refundedAmount, amount);
       assert.equal(refund.currency, currency);
@@ -579,7 +545,6 @@ try {
       assert.equal((await row(tip.id)).status, 'hidden');
     }
   }
-  assert.equal(refundCalls, 6);
   assert.equal((await events()).length, 1);
 
   // A signed intent event or an old receipt can independently recover a
@@ -632,7 +597,6 @@ try {
   assert.equal((await refundedBefore.receipt()).status,'refunded');
   assert.equal(payments.size,priorCount);
   assert.equal((await events()).length,1);
-  assert.equal(refundCalls,6);
 
   // No public origin means no redirects. A canceled debit must stop showing
   // the receipt's delayed-payment notice without triggering a tip.
@@ -670,7 +634,7 @@ try {
     assert.equal((await request(page)).open, false);
     await request(page, checkout, 503);
   }
-  console.log('Tip checkout, local methods, delayed payments, signed webhooks, role checks, test isolation, moderation, refunds and disputes passed.');
+  console.log('Tip checkout, local methods, delayed payments, signed webhooks, role checks, test isolation, moderation, Stripe refund reconciliation and disputes passed.');
 } finally {
   await mf.dispose();
 }

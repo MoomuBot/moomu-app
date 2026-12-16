@@ -11,7 +11,7 @@ import { Confirm } from './Confirm';
 import { countryName, methodName, tipMoney, type Tip, type TipStatus, type TipsView } from './types';
 import './review.css';
 
-type Action = 'approve' | 'hide' | 'refund' | 'block' | 'unblock' | 'review-warning';
+type Action = 'approve' | 'hide' | 'block' | 'unblock' | 'review-warning' | 'remove-ranking';
 
 const disputeAction = (t: Tip) => t.status === 'disputed' && (!t.disputeStatus
   || ['needs_response', 'warning_needs_response', 'appeal_needs_response'].includes(t.disputeStatus));
@@ -90,7 +90,9 @@ function Timeline({ t }: { t: Tip }) {
   const disputed = t.disputeAmount != null && t.disputeCurrency
     ? tipMoney(t.disputeAmount, t.disputeCurrency, true) : '';
   const entries: [number, string][] = [];
-  if (t.agreedAt) entries.push([t.agreedAt, 'Consent to a voluntary tip recorded at checkout. A stream alert or playback is optional.']);
+  if (t.agreedAt) entries.push([t.agreedAt, t.policy === 'final-v1'
+    ? 'The viewer accepted the final, non-refundable tip terms at checkout. A stream alert or playback is optional.'
+    : 'Consent to a voluntary tip recorded at checkout. A stream alert or playback is optional.']);
   if (t.paidAt) entries.push([t.paidAt, 'Payment confirmation received.']);
   if (t.shownAt) entries.push([t.shownAt, 'The stream overlay reported that the alert finished.']);
   if (t.warningReceivedAt) entries.push([t.warningReceivedAt, 'A bank fraud warning arrived.']);
@@ -143,7 +145,7 @@ function PaymentDetails({ t, busy, act, open }: PaymentProps) {
       {(review || dispute) && <div className="tip-review">
         {review ? <>
           <h3>Early fraud warning</h3>
-          <p>The bank flagged this payment for possible fraud. Check the payment before deciding whether to refund.</p>
+          <p>The bank flagged this payment for possible fraud. Review the payment details and timeline.</p>
           <p>Marking this reviewed clears the reminder and leaves the payment and alert unchanged.</p>
         </> : <>
           <h3>{status(t)}{t.disputeAmount != null && t.disputeCurrency && ' · ' + tipMoney(t.disputeAmount, t.disputeCurrency, true)}</h3>
@@ -179,21 +181,20 @@ function PaymentDetails({ t, busy, act, open }: PaymentProps) {
       {t.warningReviewedAt && <p>Fraud warning reviewed on {new Date(t.warningReviewedAt).toLocaleString()}.</p>}
       {t.note && <p>{t.note}</p>}
       {(dispute || t.risk === 'warning') && <Timeline t={t} />}
-      {t.status === 'partially_refunded' && <p>
-        {t.refundedAmount ? tipMoney(t.refundedAmount, t.currency, true) + ' refunded. ' : ''}Manage the remaining balance in Stripe.
-      </p>}
-      {t.status === 'refund_pending' && <p>Check Stripe for any required steps. Wait for the result before issuing another refund.</p>}
-      {t.status === 'refund_failed' && <p>Check the refund in Stripe before taking further action.</p>}
+      {t.status === 'partially_refunded' && !!t.refundedAmount && <p>Stripe refunded {tipMoney(t.refundedAmount, t.currency, true)}.</p>}
+      {t.status === 'refund_pending' && <p>Waiting for Stripe to confirm the refund.</p>}
       <div className="tips-actions">
         {!review && !dispute && <>
           {open && <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => open(t)}>View payment</Button>}
           {external}
         </>}
         {t.clip && <a className="tips-external" href={t.clip} target="_blank" rel="noreferrer">View clip <ArrowUpRight aria-hidden /></a>}
+        {t.listed && (t.status === 'shown' || t.status === 'held') && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act('remove-ranking')}>
+          Remove from leaderboard
+        </Button>}
         {t.status !== 'failed' && t.status !== 'pending' && <Button className="min-h-11" variant="ghost" disabled={busy} onClick={() => act(t.blocked ? 'unblock' : 'block')}>
           {t.blocked ? 'Remove block' : 'Block tipper'}
         </Button>}
-        {t.canRefund && <Button className="min-h-11" variant="secondary" disabled={busy} onClick={() => act('refund')}>Refund tip</Button>}
       </div>
     </div>
   );
@@ -263,7 +264,7 @@ export function Activity({ view, update, reload, stale, openPayment, openHistory
   const showToast = useToast();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [selection, choose] = useState<{ tip: Tip; action: 'refund' | 'block'; account?: string }>();
+  const [selection, choose] = useState<{ tip: Tip; account?: string }>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const payments = view.tips.filter(t => !!t.test === !!view.testMode);
@@ -291,9 +292,10 @@ export function Activity({ view, update, reload, stale, openPayment, openHistory
       if (action === 'review-warning' || (!t.disputeId && t.status !== 'disputed' && t.risk !== 'warning')) update(next);
       else await reload();
       choose(undefined);
-      const title = { approve: 'Alert released', hide: 'Alert hidden. Payment kept.', refund: status(next),
-        block: 'Tipper blocked', unblock: 'Block removed', 'review-warning': 'Warning reviewed' }[action];
-      showToast({ title, status: next.status === 'refund_failed' ? 'error' : 'success' });
+      const title = { approve: 'Alert released', hide: 'Alert hidden. Payment kept.',
+        block: 'Tipper blocked', unblock: 'Block removed', 'review-warning': 'Warning reviewed',
+        'remove-ranking': 'Removed from leaderboard' }[action];
+      showToast({ title, status: 'success' });
     } catch (e) {
       const message = (e as Error).message;
       if (selection) setError(message);
@@ -306,17 +308,15 @@ export function Activity({ view, update, reload, stale, openPayment, openHistory
 
   const row = (t: Tip) => <Payment key={t.id} t={t} busy={!!busy || !!stale}
     open={connected && t.paymentIntent && t.connectedPayment === true ? openPayment : undefined} act={(action) => {
-    if (action === 'refund' || action === 'block') { setError(''); choose({ tip: t, action, account: view.account?.id }); }
+    if (action === 'block') { setError(''); choose({ tip: t, account: view.account?.id }); }
     else void send(t, action);
   }} />;
   const selected = selection?.tip;
   const current = selected && payments.find(t => t.id === selected.id);
-  const refund = selection?.action === 'refund';
   const changed = stale || !current || !selected || selection?.account !== view.account?.id
     || current.status !== selected.status || current.blocked !== selected.blocked
     || current.paymentIntent !== selected.paymentIntent || current.amount !== selected.amount || current.currency !== selected.currency
-    || current.risk !== selected.risk || current.disputeId !== selected.disputeId || current.warningReviewedAt !== selected.warningReviewedAt
-    || (refund && (!connected || !current.canRefund));
+    || current.risk !== selected.risk || current.disputeId !== selected.disputeId || current.warningReviewedAt !== selected.warningReviewedAt;
   return (
     <>
       {cases.length > 0 && <Section title={'Open cases · ' + cases.length}
@@ -337,26 +337,20 @@ export function Activity({ view, update, reload, stale, openPayment, openHistory
           {shown.length > 0
             ? <ul className="tips-payments">{shown.map(row)}</ul>
             : <div className="tips-empty">No matching payments. <Button variant="ghost" className="min-h-11" onClick={() => { setSearch(''); setFilter('all'); }}>Clear filters</Button></div>}
-          <p className="tips-foot">Open a payment for details and full refunds. For partial refunds, use <a href={stripeRoot(view.testMode) + 'payments'} target="_blank" rel="noreferrer">Stripe payments</a>.</p>
         </> : <p className="tips-empty">
           {held.length || cases.length ? 'All recent payments are listed above.' : 'New payments will appear here automatically.'}
         </p>}
+        <p className="tips-foot">Tips are final. Handle refunds in Stripe only for verified payment errors or when required by law.</p>
       </Section>
-      {selection && selected && <Confirm title={refund ? selected.test ? 'Refund this test tip?' : 'Refund this tip?' : 'Block this tipper?'}
-        action={refund ? 'Refund ' + tipMoney(selected.amount, selected.currency, true) : 'Block tipper'}
-        busy={!!busy} danger close={() => choose(undefined)} submit={() => { if (!changed) void send(selected, selection.action); }}
+      {selected && <Confirm title="Block this tipper?" action="Block tipper"
+        busy={!!busy} danger close={() => choose(undefined)} submit={() => { if (!changed) void send(selected, 'block'); }}
         error={error || (changed ? 'This payment has changed. Close this window and review its current status.' : '')}>
         <div className="tips-summary">
           <bdi dir="auto">{selected.name}</bdi><span>{tipMoney(selected.amount, selected.currency, true)}</span>
           <small>{when(selected).toLocaleString()} · {methodName(selected.method) || 'Stripe'}</small>
           <code>{selected.paymentIntent || selected.id}</code>
         </div>
-        {refund ? <>
-          {selected.test ? <p>No real money will move.</p> : <p>Stripe will use your balance to refund the original payment method in full. Processing fees may still apply. Check the amount and reference before confirming.</p>}
-          {selected.status === 'held' && <p>To keep the payment without displaying this message, choose Hide alert instead.</p>}
-          {warning(selected) && <p>The bank’s warning alone doesn’t establish fraud. A refund leaves the warning on record.</p>}
-          {error && <p>Check the payment in Stripe before trying again.</p>}
-        </> : <p>Block future tips that match this payment on your channel. This leaves the current payment and alert unchanged.</p>}
+        <p>Block future tips that match this payment on your channel. This leaves the current payment and alert unchanged.</p>
       </Confirm>}
     </>
   );

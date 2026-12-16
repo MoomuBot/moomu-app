@@ -61,7 +61,7 @@ export function Look({ c }: { c: TipsCtx }) {
           <div>
             <Input type="email" label="Public support email (optional)" value={s.supportEmail ?? ''} maxLength={254}
               placeholder="tips@example.com" onChange={supportEmail => set({ supportEmail })} classNames={{ input: 'min-h-11' }} />
-            <p className="tips-foot">Viewers can use this address for payment and refund questions. Leave it empty to show Moomu’s payment help address.</p>
+            <p className="tips-foot">Viewers can use this address to report a payment error or ask to leave the leaderboard. Leave it empty to show Moomu’s payment help address.</p>
           </div>
           <MediaPick media={media} kind="cover" label="Profile picture" empty="Channel picture" value={s.avatar || undefined} onChange={(v) => set({ avatar: v ?? '' })} />
           <Settings>

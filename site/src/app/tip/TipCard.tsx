@@ -128,6 +128,11 @@ export function TipAmount({amounts,currency,value,currencies,local,base,limits,o
   </div>;
 }
 
+export function TipPolicy() {
+  return <p className="send-help send-policy"><strong>Tips are final and non-refundable.</strong>{' '}
+    Check the amount and currency before continuing. <a href="/terms#tips" target="_blank" rel="noreferrer">Tip terms</a></p>;
+}
+
 export function TipPreview({name,avatar,banner,note,amounts,currency}:Identity & Pick<AmountProps,'currency'|'amounts'>) {
   return <TipCard name={name} avatar={avatar} banner={banner} note={note} preview>
     <div className="send-form">
@@ -136,6 +141,8 @@ export function TipPreview({name,avatar,banner,note,amounts,currency}:Identity &
       <label>Message <small>Optional</small><textarea className="send-input" rows={2} readOnly placeholder="Leave a note"/></label>
       <p className="send-help">Your name, amount and message may appear on stream.</p>
       <label>Receipt email <small>Optional</small><input className="send-input" placeholder="you@example.com" readOnly/></label>
+      <label className="send-agree"><input type="checkbox" readOnly/>Show my name and amount on the public leaderboard</label>
+      <TipPolicy/>
       <button type="button" className="send-next">Continue to payment <ArrowRight size={16}/></button>
     </div>
   </TipCard>;

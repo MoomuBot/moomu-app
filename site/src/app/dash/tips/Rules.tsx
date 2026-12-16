@@ -17,7 +17,7 @@ export function Protection({ c }: { c: TipsCtx }) {
   const review = s.hold !== 'off';
   return (
     <div className="tips-settings">
-      <Section title="Alert review" lead="Review happens after payment. Show an alert, hide it and keep the payment, or refund it. Elevated and highest-risk tips always need approval.">
+      <Section title="Alert review" lead="Show or hide a paid alert. Hiding it keeps the payment and excludes it from the leaderboard. Elevated and highest-risk tips always need approval.">
         <Settings>
           <Setting title="When a tip matches a rule">
             <Choice<TipSettings['hold']> label="Review policy" value={s.hold} onChange={hold => set({
@@ -44,7 +44,7 @@ export function Protection({ c }: { c: TipsCtx }) {
           </Setting>
         </Settings>
       </Section>
-      <p className="tips-foot">Bank warnings hold unreleased alerts for review. Open <A href="/app/tips">Payments</A> to review a warning, issue a refund or respond to a dispute. Moomu never refunds a warning or submits evidence automatically.</p>
+      <p className="tips-foot">Bank warnings hold unreleased alerts for review. Open <A href="/app/tips">Payments</A> to review a warning or respond to a dispute. Moomu never issues refunds or submits evidence automatically.</p>
     </div>
   );
 }

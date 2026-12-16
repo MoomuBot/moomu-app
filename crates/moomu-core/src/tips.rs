@@ -16,8 +16,8 @@
 //! 4. Holds after paying ([`hold_reason`]): big tips, first tips, card tips
 //!    without 3D Secure and tips Stripe Radar finds risky wait for approval
 //!    (or a delay) before the alert and text to speech.
-//! 5. Bank warnings hold unreleased alerts. Only the owner can initiate a
-//!    refund. Dispute facts stay in the private activity view for review.
+//! 5. Tips are final. Bank warnings hold unreleased alerts. Moomu tracks
+//!    Stripe reversals and disputes but never initiates a tip refund.
 
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};

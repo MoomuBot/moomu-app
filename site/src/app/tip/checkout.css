@@ -7,7 +7,16 @@
   background-image:radial-gradient(ellipse 60% 480px at 50% -120px, color-mix(in srgb,var(--brand-ink) 12%,transparent),transparent);
 }
 .send-page main,.send-card { width:100%; max-width:460px; }
-.send-page main { margin-block:auto; }
+.send-page main { margin-block:auto; display:grid; grid-template-columns:minmax(0,1fr); align-items:start }
+.send-page main>.send-foot { grid-column:1/-1 }
+.send-page main>.tip-board { margin-top:18px }
+@media(min-width:860px) {
+  .send-page main[data-ranked=true] { max-width:820px; grid-template-columns:minmax(0,460px) minmax(0,336px); column-gap:24px }
+  .send-page main>.tip-board { margin-top:0 }
+}
+@media(min-width:860px) and (min-height:660px) {
+  .send-page main>.tip-board { position:sticky; top:clamp(20px,6vh,80px) }
+}
 .send-card {
   color:var(--card-foreground); background:var(--card); border-radius:21px; overflow:hidden; font-size:14px;
   box-shadow:0 16px 70px #02091914,0 2px 9px #0209190a,0 0 0 1px color-mix(in srgb,currentColor 6%,transparent);
@@ -76,6 +85,28 @@
 .send-recap strong { font-size:20px; font-weight:610; letter-spacing:-.03em; overflow-wrap:anywhere }
 .send-agree { display:flex; gap:10px; align-items:flex-start; font-size:14px; font-weight:420!important; cursor:pointer }
 .send-agree input { margin-top:2px; width:17px; height:17px; flex:none; accent-color:#2946e9 }
+.send-card .send-policy { border-top:1px solid var(--edge); padding-top:16px; line-height:1.55 }
+.send-card .send-policy strong,.send-agree strong { color:var(--ink); font-weight:620 }
+.send-terms { margin:-10px 0 0 27px }
+.send-card.tip-board { padding:24px; min-width:0 }
+.tip-board h2 { font-size:19px; font-weight:620; line-height:1.3; letter-spacing:-.035em }
+.tip-period { display:flex; padding:3px; background:var(--fill); border-radius:11px; margin-top:17px }
+.tip-period button { flex:1; min-height:36px; border-radius:8px; font-size:13px; font-weight:540; color:var(--hint); transition:color .14s,background-color .14s }
+.tip-period button:hover { color:var(--ink) }
+.tip-period button[aria-pressed=true] { color:var(--ink); background:var(--card); box-shadow:0 1px 4px #0001,0 0 0 1px var(--edge) }
+.tip-ranks { margin-top:12px; font-variant-numeric:tabular-nums }
+.tip-ranks li { display:grid; grid-template-columns:21px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:50px }
+.tip-ranks li+li { border-top:1px solid color-mix(in srgb,var(--foreground) 7%,transparent) }
+.tip-ranks li:last-child { margin-bottom:-9px }
+.tip-ranks bdi { font-weight:510; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.tip-place { color:var(--hint); font-size:12px }
+.tip-ranks li:first-child .tip-place { color:var(--brand-ink); font-weight:650 }
+.tip-value { font-weight:590; letter-spacing:-.015em; white-space:nowrap }
+.tip-value small { font-size:11px; letter-spacing:.02em; margin-left:2px; font-weight:510 }
+.tip-board>.send-help { margin-top:15px; font-size:12px }
+.tip-board-empty { text-align:center; padding:29px 0 12px; font-weight:540 }
+.tip-board-empty .send-help { margin:5px auto 0; max-width:24ch }
+.receipt-privacy {line-height:1.5}
 .send-result {--receipt:var(--brand-ink);gap:16px}
 .send-result[data-tone=success] {--receipt:var(--success)}
 .send-result[data-tone=attention] {--receipt:var(--warning)}

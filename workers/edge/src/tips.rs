@@ -8,7 +8,7 @@
 //!   message (`GET /tts/{key}/{id}`) and Apple Pay's domain file.
 //! * In the channel object: the `tips` table, the streamer's settings,
 //!   connecting Stripe, checking and charging a tip, holding or releasing it
-//!   into the alert queue, refunds, blocklists and private dispute timelines.
+//!   into the alert queue, Stripe refund status, blocklists and private dispute timelines.
 //!
 //! Secrets (set by whoever runs Moomu, never in the repository):
 //! `STRIPE_SECRET_KEY` (the platform's secret key), `STRIPE_PUBLISHABLE_KEY`
@@ -26,7 +26,10 @@ use crate::channel::ChannelDo;
 use crate::util::random_hex;
 
 mod finance;
+mod leaderboard;
 mod refunds;
+
+const TIP_POLICY: &str = "final-v1";
 
 // Stripe ranks the creator's eligible methods. Don't offer financing for tips.
 // Customer balances and Canadian PAD need a different checkout integration.
@@ -81,6 +84,8 @@ CREATE TABLE IF NOT EXISTS tips (
     release_at    INTEGER,
     created_at    INTEGER NOT NULL,
     agreed_at     INTEGER NOT NULL,
+    policy        TEXT,
+    leaderboard_usd REAL,
     paid_at       INTEGER,
     released_at   INTEGER,
     shown_at      INTEGER,
@@ -137,6 +142,8 @@ pub(crate) fn migrate(sql: &SqlStorage) {
     // Old payments without a confirmed account can still be managed in Stripe.
     for column in [
         "stripe_account TEXT",
+        "policy TEXT",
+        "leaderboard_usd REAL",
         "stripe_checked_at INTEGER",
         "stripe_state TEXT",
         "refund_status TEXT",
@@ -152,6 +159,10 @@ pub(crate) fn migrate(sql: &SqlStorage) {
     ] {
         let _ = sql.exec(&format!("ALTER TABLE tips ADD COLUMN {column}"), None);
     }
+    let _ = sql.exec(
+        "CREATE INDEX IF NOT EXISTS tips_leaderboard ON tips (stripe_account, leaderboard_usd DESC, paid_at, id) WHERE leaderboard_usd IS NOT NULL AND status = 'shown'",
+        None,
+    );
     let _ = sql.exec(
         "UPDATE tips SET livemode = 0 WHERE livemode IS NULL AND id LIKE 'tip_test_%'",
         None,
@@ -290,6 +301,15 @@ pub(crate) struct PublicChannel {
 
 /// `GET /v1/public/{login}/tip`: what the tip page needs.
 pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -> Result<Response> {
+    if req
+        .url()?
+        .query_pairs()
+        .any(|(k, v)| k == "leaderboard" && v == "1")
+    {
+        return crate::stub(env, &ch.key)?
+            .fetch_with_str("https://channel/public/tips/leaderboard")
+            .await;
+    }
     let country = req.cf().and_then(|cf| cf.country()).unwrap_or_default();
     let mut res = crate::stub(env, &ch.key)?
         .fetch_with_str(&format!(
@@ -304,7 +324,10 @@ pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -
     v["banner"] = json!(ch.banner);
     v["key"] = json!(ch.key);
     let ready = platform_ready(env);
-    v["open"] = json!(ready && v["open"].as_bool().unwrap_or(false));
+    let open = ready && v["open"].as_bool().unwrap_or(false);
+    // An active channel can briefly serve the previous revision during deployment.
+    v["updating"] = json!(open && v["policy"] != TIP_POLICY);
+    v["open"] = json!(open && v["policy"] == TIP_POLICY);
     v["testMode"] = json!(test_mode(env));
     if v["open"] == true {
         v["publishableKey"] = json!(env.secret("STRIPE_PUBLISHABLE_KEY")?.to_string());
@@ -326,6 +349,15 @@ pub(crate) async fn public_create(mut req: Request, env: &Env, key: &str) -> Res
     if body.len() > 8192 {
         return Response::error("Too long", 413);
     }
+    let Ok(tip) = serde_json::from_slice::<NewTip>(&body) else {
+        return error(
+            "Something in the form was not right. Refresh and try again.",
+            400,
+        );
+    };
+    if let Some((message, status)) = tip.terms_error() {
+        return error(message, status);
+    }
     let headers = Headers::new();
     headers.set("X-Moomu-Ip", &ip)?;
     headers.set("X-Moomu-Country", &country)?;
@@ -333,12 +365,21 @@ pub(crate) async fn public_create(mut req: Request, env: &Env, key: &str) -> Res
     init.with_method(Method::Post)
         .with_headers(headers)
         .with_body(Some(js_sys::Uint8Array::from(body.as_slice()).into()));
-    crate::stub(env, key)?
+    // An older channel cannot save this policy or opt-in. Use a versioned
+    // internal route so that it never creates a payment without that record.
+    let result = crate::stub(env, key)?
         .fetch_with_request(Request::new_with_init(
-            "https://channel/public/tips",
+            &format!("https://channel/public/tips/{TIP_POLICY}"),
             &init,
         )?)
-        .await
+        .await?;
+    if result.status_code() == 404 {
+        return error(
+            "Tip checkout is updating. Reload in a moment to review the current terms.",
+            409,
+        );
+    }
+    Ok(result)
 }
 
 /// `POST /stripe/webhook`: events from streamers' Stripe accounts.
@@ -489,6 +530,8 @@ pub(crate) struct TipRow {
     release_at: Option<f64>,
     created_at: f64,
     agreed_at: f64,
+    policy: Option<String>,
+    leaderboard_usd: Option<f64>,
     paid_at: Option<f64>,
     released_at: Option<f64>,
     shown_at: Option<f64>,
@@ -547,6 +590,9 @@ pub(crate) struct TipView {
     created_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     agreed_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy: Option<String>,
+    listed: bool,
     paid_at: Option<i64>,
     shown_at: Option<i64>,
     country: Option<String>,
@@ -621,7 +667,8 @@ impl TipRow {
             } else {
                 rules::from_minor(self.refunded_amount as i64, self.currency())
             },
-            can_refund: private && account.is_some_and(|a| self.can_refund(a)),
+            // Older clients use this field to decide which actions to show.
+            can_refund: false,
             verified: self.verified > 0.0,
             risk: self.risk.clone(),
             hold_reason: self.hold_reason.clone(),
@@ -629,6 +676,8 @@ impl TipRow {
             release_at: self.release_at.map(|t| t as i64),
             created_at: self.created_at as i64,
             agreed_at: private.then_some(self.agreed_at as i64),
+            policy: self.policy.clone().filter(|_| private),
+            listed: private && self.leaderboard_usd.is_some(),
             paid_at: self.paid_at.map(|t| t as i64),
             shown_at: self.shown_at.map(|t| t as i64),
             country: self.ip_country.clone().filter(|_| private),
@@ -731,10 +780,29 @@ struct NewTip {
     message: String,
     #[serde(default)]
     agreed: bool,
+    #[serde(default)]
+    policy: Option<String>,
+    #[serde(default)]
+    leaderboard: bool,
     confirmation_token: String,
     /// A video or clip to play on the media overlay.
     #[serde(default)]
     media: moomu_core::viewer_media::TipMedia,
+}
+
+impl NewTip {
+    fn terms_error(&self) -> Option<(&'static str, u16)> {
+        if self.policy.as_deref() != Some(TIP_POLICY) {
+            Some((
+                "Tip terms have changed. Reload the page to read and accept the current terms.",
+                409,
+            ))
+        } else if !self.agreed {
+            Some(("Confirm the tip before sending it.", 400))
+        } else {
+            None
+        }
+    }
 }
 
 /// Owner-only dry run. No payment, storage, overlay event or speech request.
@@ -816,6 +884,15 @@ fn tip_limits(s: &TipSettings, base: &rules::Currency, c: &rules::Currency) -> O
 
 fn error(message: &str, status: u16) -> Result<Response> {
     Response::error(message, status)
+}
+
+/// Old Control clients used "reject" to request a refund. Never reinterpret
+/// that command as a decision to hide or show an alert.
+pub(crate) fn refunds_closed() -> Result<Response> {
+    error(
+        "Tips are final. Moomu can’t issue refunds. The payment and alert are unchanged.",
+        409,
+    )
 }
 
 /* ---------------- The channel's side ---------------- */
@@ -1005,6 +1082,8 @@ impl ChannelDo {
             .unwrap_or(base.code);
         Ok(json!({
             "open": open,
+            "policy": TIP_POLICY,
+            "leaderboard": self.tip_leaderboard(&s, account.as_ref().filter(|_| open))?,
             "account": account.filter(|_| open).map(|a| a.id),
             "currency": guess,
             "baseCurrency": base.code,
@@ -1055,8 +1134,8 @@ impl ChannelDo {
                 409,
             );
         }
-        if !t.agreed {
-            return error("Confirm the tip before sending it.", 400);
+        if let Some((message, status)) = t.terms_error() {
+            return error(message, status);
         }
         let name = match rules::clean_name(&t.name) {
             Ok(n) => n,
@@ -1227,10 +1306,13 @@ impl ChannelDo {
         if !self.tips_open()? || !self.stripe_account()?.is_some_and(|a| a.id == account.id) {
             return error("This checkout is no longer available.", 409);
         }
+        // Freeze the ranking value at checkout. Older tips remain unlisted.
+        let leaderboard_usd =
+            (t.leaderboard && !testing).then(|| rules::convert(t.amount, cur.code, "USD"));
         self.sql.exec(
             "INSERT INTO tips (id, amount, currency, base, name, message, email_hash, email_hint,
-                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at, livemode, stripe_account)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at, livemode, stripe_account, policy, leaderboard_usd)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
             vec![
                 id.as_str().into(),
                 (minor as f64).into(),
@@ -1250,6 +1332,8 @@ impl ChannelDo {
                 (now as f64).into(),
                 (if testing { 0.0 } else { 1.0 }).into(),
                 account.id.as_str().into(),
+                TIP_POLICY.into(),
+                leaderboard_usd.into(),
             ],
         )?;
 
@@ -1525,6 +1609,7 @@ impl ChannelDo {
         Response::from_json(&json!({
             "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test(),
             "submittedAt": t.created_at as i64,
+            "policy": t.policy,
             "actionRequired": status == "pending" && t.stripe_state.as_deref() == Some("requires_action"),
             "processing": status == "pending" && t.stripe_state.as_deref() == Some("processing"),
             "delayed": status == "pending" && t.method.as_deref().is_some_and(|m| DELAYED_METHODS.contains(&m))
@@ -2328,6 +2413,10 @@ impl ChannelDo {
         }
         // Keep every open case available even if 200 newer tips have arrived.
         // Select IDs first so SQLite does not sort or deduplicate full records.
+        let ranked = leaderboard::RANKED;
+        let ranking_account = eligible
+            .filter(|_| !test_mode(&self.env))
+            .map(|a| a.id.as_str());
         let tips: Vec<TipView> = self
             .sql
             .exec(
@@ -2337,8 +2426,11 @@ impl ChannelDo {
                            AND (status NOT IN ('pending','failed') OR created_at >= ?
                                 OR (status='pending' AND stripe_state='processing'))
                          ORDER BY created_at DESC LIMIT 200
-                     ) SELECT * FROM tips WHERE id IN (
+                     ), leaders AS (SELECT id {ranked}), monthly AS (SELECT id {ranked})
+                     SELECT * FROM tips WHERE id IN (
                          SELECT id FROM recent
+                         UNION ALL SELECT id FROM leaders
+                         UNION ALL SELECT id FROM monthly
                          UNION ALL
                          SELECT id FROM tips WHERE {mode} AND (
                              status = 'held'
@@ -2349,7 +2441,13 @@ impl ChannelDo {
                          )
                      ) ORDER BY (status = 'held') DESC, created_at DESC"
                 ),
-                vec![day_ago.into()],
+                vec![
+                    day_ago.into(),
+                    ranking_account.into(),
+                    0.into(),
+                    ranking_account.into(),
+                    (now() - 30 * 86_400_000).into(),
+                ],
             )?
             .to_array::<TipRow>()?
             .iter()
@@ -2680,7 +2778,7 @@ impl ChannelDo {
         Response::ok("ok")
     }
 
-    /// Moderate a paid alert, refund it as the owner or block future payments.
+    /// Moderate a paid alert, acknowledge a warning or block future payments.
     pub(crate) async fn tips_action(&self, id: &str, action: &str) -> Result<Response> {
         let Some(t) = self
             .tip(id)?
@@ -2702,47 +2800,34 @@ impl ChannelDo {
                 self.set_tip(&t.id, "status = 'hidden', release_at = NULL", vec![])?;
                 self.tips_changed()?;
             }
+            "remove-ranking" => {
+                self.set_tip(&t.id, "leaderboard_usd = NULL", vec![])?;
+                self.tips_changed()?;
+            }
             "review-warning" => {
                 if t.risk.as_deref() != Some("warning")
                     || !matches!(t.status.as_str(), "pending" | "held" | "shown" | "hidden")
                 {
                     return error("This warning is no longer awaiting review.", 409);
                 }
-                // Local acknowledgement only. Alert moderation and issuing a
-                // refund remain independent explicit decisions.
+                // Local acknowledgement only. Neither the payment nor the
+                // alert state changes when the owner reviews a warning.
                 self.set_tip(
                     &t.id,
                     "warning_reviewed_at = COALESCE(warning_reviewed_at, ?)",
                     vec![now().into()],
                 )?;
                 self.tips_changed()?;
-                let account = self
-                    .stripe_account()?
-                    .filter(|a| platform_ready(&self.env) && a.matches_mode(&self.env));
-                return Response::from_json(&self.tip(id)?.map(|t| t.view(true, account.as_ref())));
             }
-            // Older versions of Moomu Control use "reject" for a held refund.
-            "reject" | "refund" => {
-                let account = self
-                    .stripe_account()?
-                    .filter(|a| a.matches_mode(&self.env) && t.can_refund(a));
-                let Some(a) = account.filter(|_| {
-                    platform_ready(&self.env) && (action != "reject" || t.status == "held")
-                }) else {
-                    return error(
-                        "This tip can’t be refunded here. Review the payment in Stripe.",
-                        409,
-                    );
-                };
-                if let Err(e) = self.refund(&t, &a).await {
-                    console_error!("Could not confirm refund for {}: {e}", t.id);
-                    return error("We couldn’t confirm the refund. Check Stripe before taking further action.", 502);
-                }
-            }
+            "reject" | "refund" => return refunds_closed(),
             "block" => self.set_tip(&t.id, "blocked = 1", vec![])?,
             "unblock" => self.set_tip(&t.id, "blocked = 0", vec![])?,
             _ => return error("Not found", 404),
         }
-        Response::from_json(&self.tip(id)?.map(|t| t.view(false, None)))
+        let private = matches!(action, "remove-ranking" | "review-warning");
+        let account = self
+            .stripe_account()?
+            .filter(|a| private && platform_ready(&self.env) && a.matches_mode(&self.env));
+        Response::from_json(&self.tip(id)?.map(|t| t.view(private, account.as_ref())))
     }
 }

@@ -124,7 +124,7 @@ function OwnerTips() {
                   openPayment={tip => view.account && tip.connectedPayment && open({ account: view.account.id, tip })}
                   update={t => {
                   // Action replies contain only moderation-safe fields. Refresh
-                  // the owner's payment references and refund eligibility.
+                  // the owner's private payment references and review details.
                   v.set(cur => cur && { ...cur, tips: cur.tips.map(item => item.id === t.id ? t : item) });
                   void v.reload();
                 }}

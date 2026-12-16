@@ -518,7 +518,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             // embedded Stripe UI. Desktop tokens and admin access are excluded.
             if matches!(
                 rest,
-                ["tips", "stripe-session"] | ["tips", _, "refund" | "review-warning"]
+                ["tips", "stripe-session"] | ["tips", _, "review-warning" | "remove-ranking"]
             ) && !matches!(
                 caller,
                 Caller::Member {
@@ -528,17 +528,19 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             ) {
                 return Response::error("Open Tips in the channel owner’s browser session.", 403);
             }
-            // Previous Control versions explicitly confirm a refund as "reject".
-            if matches!(rest, ["tips", _, "reject"])
-                && !matches!(
+            // Reject stale dashboard and Control commands before forwarding.
+            // During a rollout an active channel might still run older code.
+            if method == Method::Post && matches!(rest, ["tips", _, "reject" | "refund"]) {
+                if !matches!(
                     caller,
                     Caller::Member {
                         role: Role::Owner,
                         ..
                     }
-                )
-            {
-                return Response::error("Only the channel owner can refund a tip.", 403);
+                ) {
+                    return Response::error("Forbidden", 403);
+                }
+                return tips::refunds_closed();
             }
             match (method, rest) {
                 (Method::Get, ["platforms", "youtube", "chat"]) => {

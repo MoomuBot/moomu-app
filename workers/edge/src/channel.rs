@@ -789,11 +789,12 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["public", "media", id]) => self.media_file(id),
             (Method::Get, ["public", "tts", id]) => self.tts_file(id),
+            (Method::Get, ["public", "tips", "leaderboard"]) => self.public_tip_leaderboard(),
             (Method::Get, ["public", "tips"]) => {
                 let country = q.get("country").cloned().unwrap_or_default();
                 Response::from_json(&self.tips_public(&country).await?)
             }
-            (Method::Post, ["public", "tips"]) => self.tips_create(req).await,
+            (Method::Post, ["public", "tips", "final-v1"]) => self.tips_create(req).await,
             (Method::Get, ["public", "tips", id]) => self.tips_status(id).await,
             (Method::Post, ["stripe-event"]) => {
                 let ev: serde_json::Value = req.json().await?;

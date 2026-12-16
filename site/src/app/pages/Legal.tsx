@@ -60,7 +60,7 @@ const mail = <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
 
 export function Privacy({ signedIn }: { signedIn: boolean }) {
   return (
-    <Legal signedIn={signedIn} title="Privacy" updated="15 December 2026"
+    <Legal signedIn={signedIn} title="Privacy" updated="16 December 2026"
       lead="What moomu keeps, why it keeps it, and how to delete it. moomu never sells your data or shares it for advertising."
       parts={[
         { id: 'keeps', title: 'What moomu keeps', body: (
@@ -103,7 +103,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
           <Points items={[
             'It posts in your chat (on Twitch, Kick or YouTube) only when you turn on the chat bot (to answer your commands, counters and quotes, and to post your timers) or moderation notices. It removes messages or times out chatters only under moderation rules you turn on. It changes your title or category, or makes a clip, only when an allowed chatter runs a built-in command for it. It changes nothing else on your channel.',
             'It doesn’t sell your data, show ads, or share data with anyone for advertising.',
-            'It has no analytics or tracking scripts. Its pages load nothing from other sites except profile pictures and emotes from Twitch, Kick, YouTube, TikTok, 7TV, BetterTTV and FrankerFaceZ, and Stripe’s payment form on tip pages.',
+            'It has no analytics or tracking scripts. Its pages load profile pictures and emotes from Twitch, Kick, YouTube, TikTok, 7TV, BetterTTV and FrankerFaceZ. Stripe provides the payment form on tip pages and the financial tools in the creator’s Tips dashboard.',
             'moomu’s use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. YouTube data is used only to run the features above for the channel that linked it, is never sold, never used for advertising, and never read by people except when you ask for help with your own account.',
           ]} />
         ) },
@@ -114,6 +114,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
           <Points items={[
             'Your activity, chat and settings are visible only to you when signed in, to teammates you add, and to apps you connected.',
             'Your channel page shows the Kick, Twitch, YouTube and TikTok accounts you linked, with their names and links.',
+            'If you choose to appear on a tip leaderboard, anyone visiting the tip page can see the display name, amount and currency of that tip while it ranks. The leaderboard never shows your message, email or payment reference. To remove an entry, use Payment help on the tip page and share your reference privately.',
             'Anyone with your overlay link sees what it puts on stream (alerts and the widgets you add), and nothing else. You can replace the link at any time on the Overlays page.',
           ]} />
         ) },
@@ -137,7 +138,7 @@ export function Privacy({ signedIn }: { signedIn: boolean }) {
 
 export function Terms({ signedIn }: { signedIn: boolean }) {
   return (
-    <Legal signedIn={signedIn} title="Terms" updated="15 December 2026"
+    <Legal signedIn={signedIn} title="Terms" updated="16 December 2026"
       lead="The rules for using moomu: the website at moomu.live, its dashboard, overlays, chat bot and tip pages, and the moomu Chat and moomu Control apps. By using moomu you agree to them."
       parts={[
         { id: 'account', title: 'Your account', body: (
@@ -159,8 +160,9 @@ export function Terms({ signedIn }: { signedIn: boolean }) {
           </>
         ) },
         { id: 'tips', title: 'Tips', body: (
-          <><p>Tips are voluntary payments for a creator’s content. Stripe processes them on the creator’s account under Stripe’s terms. Your display name, amount and message may be shown or read aloud. Creators decide what goes on stream and can hide messages without refunding payments. An alert, clip or video is never guaranteed.</p>
-          <p>For a mistake, duplicate charge or refund request, contact the creator with your private tip reference. Never share card details. Creators manage refunds through Stripe. Your rights under applicable law still apply. If you can’t reach the creator, contact {mail} for help.</p></>
+          <><p><strong>Tips are voluntary, final and non-refundable.</strong> Check the recipient, amount and currency before you pay. Stripe processes the payment on the creator’s account under Stripe’s terms. Changing your mind or entering the wrong amount does not qualify for a refund.</p>
+          <p>Your name, amount and message may appear on stream or be read aloud. Creators choose what to show. A tip does not guarantee an alert, a spoken message, media playback or a leaderboard position. Moderation or a playback failure does not entitle you to a refund.</p>
+          <p>Exceptions are limited to verified payment errors, such as a single payment being processed twice, and refunds required by law. Your legal rights, including the right to dispute an unauthorized charge, remain in effect. To report an error, use Payment help on the tip page and share your tip reference privately. Never send card details. If you can’t reach the creator, contact {mail}.</p></>
         ) },
         { id: 'content', title: 'Your content', body: (
           <p>What you put into moomu (commands, quotes, uploads, overlay layouts and settings) stays yours. You let moomu store and show it only to run the features you use.</p>

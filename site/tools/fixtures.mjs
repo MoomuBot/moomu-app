@@ -44,12 +44,12 @@ function tips() {
   const min = 60000;
   const tip = (id, name, amount, status, ago, extra = {}) => ({
     id, name, message: '', amount, currency: 'USD', base: amount, email: '', method: 'card', status, verified: true,
-    needsApproval: false, createdAt: now - ago * min, paidAt: now - ago * min, country: 'US', evidenceSent: false, blocked: false, canRefund:status!=='refunded', ...extra,
+    needsApproval: false, createdAt: now - ago * min, paidAt: now - ago * min, country: 'US', evidenceSent: false, blocked: false, ...extra,
   });
   return {
     platformReady: true, testMode: false, pageUrl: 'https://moomu.live/tip/maplestream', testTips: 2,
     account: { id: 'acct_1Pdemo', country: 'US', testMode:false, payoutsEnabled:true, chargesEnabled: true, detailsSubmitted: true, due: 0, domain: 'moomu.live' },
-    currencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'], countries: ['US', 'CA', 'GB', 'DE', 'AU'], brianReady: true,
+    currencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'], countries: ['US', 'CA', 'GB', 'DE', 'AU'], ttsReady: true,
     settings: {
       enabled: true, currency: 'USD', min: 2, max: 500, suggested: [3, 5, 10, 25], hold: 'delay', holdOver: 100, holdFirst: true,
       holdUnverified: true, delaySeconds: 60, mismatch: 'hold', supportEmail: '', tts: true, ttsMin: 3,
@@ -75,7 +75,7 @@ export function answer(path) {
   if (p === '/v1/viewer/points') return {channels:[],partial:false};
   if (p === '/v1/me') return me;
   if (p === '/v1/public/maplestream/tip') return {
-    open: true, account: 'acct_demo', testMode:true, publishableKey:'pk_test_mock', key:'demo', currency: 'USD', baseCurrency: 'USD', messageMax: 300, nameMax: 40,
+    open: true, policy:'final-v1', account: 'acct_demo', testMode:true, publishableKey:'pk_test_mock', key:'demo', currency: 'USD', baseCurrency: 'USD', messageMax: 300, nameMax: 40,
     currencies: [{ code: 'USD', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50], video: 10, clips: [5] }, { code: 'EUR', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50] }],
     note: 'Every tip goes toward a better mic. Thank you for being here.', login: 'maplestream', name: 'Maple', avatar: '', banner: '', clips: ['airhorn'],
   };

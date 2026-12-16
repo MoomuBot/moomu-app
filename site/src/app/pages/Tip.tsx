@@ -5,7 +5,8 @@ import {CopyButton} from '@/components/motion/copy-button';
 import {Wordmark} from '@/app/brand/logo';
 import {A} from '@/app/router';
 import {Payment, type Checkout} from '@/app/tip/Payment';
-import {backdrop, short, TipAmount, TipCard, type TipLook} from '@/app/tip/TipCard';
+import {backdrop, short, TipAmount, TipCard, TipPolicy, type TipLook} from '@/app/tip/TipCard';
+import {TipLeaderboard, type Rankings} from '@/app/tip/Leaderboard';
 
 interface Currency {
   code:string; decimals:number; minorFactor?:number; countries?:string[]; min:number; max:number; suggested:number[];
@@ -16,7 +17,7 @@ interface Page {
   name:string; login:string; key:string; avatar:string; banner?:string; look?:TipLook; note:string;
   currencies:Currency[]; currency:string; baseCurrency:string; clips:string[]; nameMax:number; messageMax:number;
   excludedPaymentMethodTypes?:string[]; delayedPaymentMethodTypes?:string[];
-  tts:boolean; supportEmail?:string;
+  tts:boolean; supportEmail?:string; leaderboard?:Rankings | null; policy?:string; updating?:boolean;
 }
 
 const receiptStates = {
@@ -37,10 +38,10 @@ const receiptStates = {
 } as const;
 interface Status {
   status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean;
-  delayed?:boolean; actionRequired?:boolean; processing?:boolean; submittedAt?:number;
+  delayed?:boolean; actionRequired?:boolean; processing?:boolean; submittedAt?:number; policy?:string|null;
 }
 
-function Receipt({endpoint,id}:{endpoint:string;id:string}) {
+function Receipt({endpoint,id,onPaid}:{endpoint:string;id:string;onPaid:(paid:boolean)=>void}) {
   const [result,setResult]=useState<Status>();
   const [checked,setChecked]=useState(0);
   const [interrupted,interrupt]=useState(false);
@@ -55,6 +56,7 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
         const state=await call<Status>('GET',endpoint+'/'+encodeURIComponent(id));
         if(!current) return;
         setResult(state);
+        if(state.status==='paid') onPaid(true);
         setChecked(Date.now());
         interrupt(false);
         done=state.status!=='pending' && state.status!=='refund_pending';
@@ -76,7 +78,7 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
       document.removeEventListener('visibilitychange',resume);
       window.removeEventListener('online',resume);
     };
-  },[id,endpoint]);
+  },[id,endpoint,onPaid]);
   const waiting=!result || result.status==='pending' || result.status==='refund_pending';
   const phase=interrupted?'offline':!result?'checking':result.status!=='pending'?result.status:
     result.actionRequired?'attention':result.delayed?'slow':result.processing?'processing':
@@ -94,6 +96,7 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
       {!!checked && <time dateTime={new Date(checked).toISOString()}>Last checked {new Date(checked).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})}</time>}
     </div>}
     <div className="receipt-info">
+      {result?.status==='paid' && result.policy==='final-v1' && <p className="send-policy"><strong>Tips are final and non-refundable.</strong> <a href="/terms#tips" target="_blank" rel="noreferrer">Tip terms</a></p>}
       {result?.submittedAt && <div className="send-row"><span>Submitted</span><time dateTime={new Date(result.submittedAt).toISOString()}>{new Date(result.submittedAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})}</time></div>}
       <div className="send-row">
         <div><span>Private tip reference</span><code>{id}</code></div>
@@ -112,6 +115,7 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
   const [email,setEmail]=useState('');
+  const [leaderboard,share]=useState(false);
   const [video,setVideo]=useState('');
   const [clip,setClip]=useState('');
   const [review,setReview]=useState<Checkout>();
@@ -135,7 +139,7 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
     if(clip && !offers.some(c=>c.name===clip && c.min<=amount)) return setError('Choose an available clip or increase the tip.');
     setError('');
     setReview({amount,currency,name:name.trim(),message:message.trim(),email:email.trim(),account:p.account!,
-      testMode:p.testMode,media:video.trim() || clip ? {video:video.trim(),clip}:undefined});
+      testMode:p.testMode,leaderboard:!!p.leaderboard && leaderboard,media:video.trim() || clip ? {video:video.trim(),clip}:undefined});
   }
   if(review) return <Payment order={review} recipient={p.name} endpoint={endpoint} publishableKey={p.publishableKey!}
     excluded={p.excludedPaymentMethodTypes} delayed={p.delayedPaymentMethodTypes}
@@ -166,6 +170,9 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
     <label>Receipt email <small>Optional</small>
       <input className="send-input" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
         value={email} onChange={e=>setEmail(e.target.value)}/></label>
+    {p.leaderboard && <label className="send-agree"><input type="checkbox" checked={leaderboard} onChange={e=>share(e.target.checked)}/>
+      <span>Show my name and amount on the public leaderboard</span></label>}
+    <TipPolicy/>
     {error && <p className="send-error" role="alert">{error}</p>}
     <button className="send-next" type="submit">Continue to payment <ArrowRight size={16}/></button>
   </form>;
@@ -186,6 +193,7 @@ function TipPage({login}:{login:string}) {
   const [error,setError]=useState('');
   const [retry,reload]=useState(0);
   const [id,setId]=useState(referenceFromUrl);
+  const [paid,setPaid]=useState(false);
   useEffect(()=>{
     let current=true;
     setError('');
@@ -205,11 +213,14 @@ function TipPage({login}:{login:string}) {
   const isTest=id?id.startsWith('tip_test_'):page?.testMode;
   const channel='/'+login;
   return <div className="send-page" data-default={!look?.background && !look?.bgColor} style={look?backdrop(look,file(look.background)):undefined}>
-    <main id="content">
+    <main id="content" data-ranked={!!page?.leaderboard && page.open && !isTest}>
       {page ? <TipCard name={page.name} avatar={file(look?.avatar)||page.avatar}
         banner={look?.banner==='none'?'':file(look?.banner)||page.banner} note={id||!page.open?undefined:page.note}>
         {isTest && (id||page.open) && <p className="send-test"><FlaskConical size={16}/>Test mode. Only use Stripe test payment details.</p>}
-        {id ? <Receipt key={endpoint+id} endpoint={endpoint} id={id}/> :
+        {id ? <Receipt key={endpoint+id} endpoint={endpoint} id={id} onPaid={setPaid}/> :
+          page.updating || (page.open && page.policy!=='final-v1') ?
+            <div className="send-result" role="status"><p>Checkout is updating. Please reload in a few minutes to review the current tip terms.</p>
+              <button type="button" className="send-next" onClick={()=>location.reload()}>Reload checkout</button></div> :
           page.open && page.account && page.publishableKey && page.currencies?.length ?
             <Form p={page} endpoint={endpoint} track={ref=>{
               history.replaceState(history.state,'',location.pathname+'?tip='+ref);
@@ -218,12 +229,14 @@ function TipPage({login}:{login:string}) {
             <div className="send-result"><p>This creator isn’t accepting tips right now.</p></div>}
         <div className="send-row send-help mt-4">
           <A href={channel} className="send-back"><ArrowLeft size={14}/> Channel</A>
-          {page.supportEmail?<a href={'mailto:'+page.supportEmail+'?subject='+encodeURIComponent('Tip question '+id)}>Questions &amp; refunds</a>:
+          {page.supportEmail?<a href={'mailto:'+page.supportEmail+'?subject='+encodeURIComponent('Tip question '+id)}>Payment help</a>:
             <a href={'mailto:contact@moomu.live?subject='+encodeURIComponent('Tip help for '+page.name+' '+id)}>Payment help</a>}
         </div>
       </TipCard> :
         <div className="send-card send-core" role="status">{error || 'Loading tip page…'}
           {error && <button className="send-next mt-4" onClick={()=>reload(n=>n+1)}>Try again</button>}</div>}
+      {page?.open && page.leaderboard && !isTest &&
+        <TipLeaderboard initial={page.leaderboard} endpoint={endpoint} paid={paid}/>}
       <footer className="send-foot">
         <A href="/" aria-label="moomu"><Wordmark className="h-4 w-auto"/></A>
         <A href="/privacy">Privacy</A><A href="/terms">Terms</A><a href="mailto:contact@moomu.live">Help</a>
