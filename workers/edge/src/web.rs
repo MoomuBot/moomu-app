@@ -56,16 +56,25 @@ const PLATFORM_IMAGES: &str =
     "https://files.kick.com https://yt3.ggpht.com https://yt3.googleusercontent.com \
      https://*.tiktokcdn.com https://*.tiktokcdn-us.com";
 
-/// Twitch profile pictures are the only images from elsewhere. Tip pages
-/// also load Stripe.js, which draws the payment form in Stripe's own frames.
-fn content_security_policy(tip_page: bool) -> String {
-    if tip_page {
+/// Stripe Checkout and Connect have distinct document boundaries. Neither
+/// script origin is available to other dashboard pages or marketplace code.
+fn content_security_policy(path: &str) -> String {
+    if path.starts_with("/tip/") {
         return format!(
             "default-src 'self'; script-src 'self' {SCRIPT_HASHES} https://js.stripe.com https://*.js.stripe.com; \
              style-src 'self' 'unsafe-inline'; \
              img-src 'self' data: https://static-cdn.jtvnw.net {PLATFORM_IMAGES} https://*.stripe.com https://*.link.com; font-src 'self'; \
              connect-src 'self' https://api.stripe.com https://merchant-ui-api.stripe.com https://*.stripe.com https://link.com https://*.link.com; \
              frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com https://link.com https://*.link.com; \
+             object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        );
+    }
+    if path.trim_end_matches('/') == "/app/tips" {
+        return format!(
+            "default-src 'self'; script-src 'self' {SCRIPT_HASHES} https://connect-js.stripe.com https://js.stripe.com; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://static-cdn.jtvnw.net {PLATFORM_IMAGES} https://*.stripe.com; \
+             media-src 'self' blob:; font-src 'self'; connect-src 'self'; \
+             frame-src 'self' https://connect-js.stripe.com https://js.stripe.com; \
              object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         );
     }
@@ -241,10 +250,7 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
         h.set("Access-Control-Allow-Origin", "*")?;
     }
     if kind.starts_with("text/html") {
-        h.set(
-            "Content-Security-Policy",
-            &content_security_policy(path.starts_with("/tip/")),
-        )?;
+        h.set("Content-Security-Policy", &content_security_policy(path))?;
         h.set("X-Frame-Options", "DENY")?;
         h.set("Referrer-Policy", "same-origin")?;
         h.set(

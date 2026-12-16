@@ -1,6 +1,6 @@
 # Who should be able to return a tip?
 
-**Recommendation** — Keep an owner-confirmed full refund on an individual payment. Use Show and Hide for stream moderation. Replace the two persistent automation switches with actions on the affected payment. This is a product review. It does not change any creator’s Stripe settings, refunds or dispute responses.
+**Release decision** — Moomu now uses owner-confirmed full refunds, Show and Hide for stream moderation, and per-payment reviews. The two persistent automations have been retired, including old opt-ins. This document records the pre-release findings. See [the current operating guide](tipping-launch.md) for embedded Stripe tools and permissions.
 
 ## Where the money moves
 

@@ -44,7 +44,7 @@ export const NAV: NavPage[] = [
   { path: '/app/points', label: 'Loyalty points', icon: Sparkles, group: 'Community', keywords: ['store', 'rewards', 'balances', 'games'] },
   { path: '/app/redeems', label: 'Platform rewards', icon: Gift, group: 'Community', keywords: ['redeems', 'tts', 'channel points'] },
   { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Community', keywords: ['raffle', 'draw'] },
-  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', keywords: ['stripe', 'donations', 'payouts'] },
+  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', keywords: ['stripe', 'donations', 'payments', 'refund', 'dispute', 'fraud', 'chargeback'] },
   { path: '/app/setup', label: 'Setup guide', icon: Route, group: 'Manage', keywords: ['start', 'import', 'connect', 'onboarding'] },
   { path: '/app/platforms', label: 'Connections', icon: Link2, group: 'Manage', keywords: ['twitch', 'kick', 'youtube', 'link'] },
   { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Manage', keywords: ['go live', 'recap', 'webhook'] },
@@ -70,6 +70,7 @@ export function Frame({ path, title, children }: { path: string; title: string; 
   const channelPage = '/' + channelAddress(channel);
   const commands: CommandItem[] = useMemo(() => [
     ...NAV.filter(p=>can.own || p.path!=='/app/tips').map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
+    ...(can.own ? [{id:'tip-payouts',label:'Balance & payouts',icon:Wallet,group:'Tools',keywords:['stripe','withdraw','bank','schedule'],onSelect:()=>go('/app/tips?tab=payouts')}] : []),
     ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
       .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
     {id:'settings',label:'Settings',icon:Settings,group:'Pages',onSelect:()=>go('/app/settings')},

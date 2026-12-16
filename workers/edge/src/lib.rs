@@ -479,6 +479,32 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                     return Response::error(format!("{who} cannot do that on this channel"), 403);
                 }
             }
+            // Only an authenticated owner's same-origin browser may bootstrap
+            // embedded Stripe UI. Desktop tokens and admin access are excluded.
+            if matches!(
+                rest,
+                ["tips", "stripe-session"] | ["tips", _, "refund" | "review-warning"]
+            ) && !matches!(
+                caller,
+                Caller::Member {
+                    role: Role::Owner,
+                    via_token: false
+                }
+            ) {
+                return Response::error("Open Tips in the channel owner’s browser session.", 403);
+            }
+            // Previous Control versions explicitly confirm a refund as "reject".
+            if matches!(rest, ["tips", _, "reject"])
+                && !matches!(
+                    caller,
+                    Caller::Member {
+                        role: Role::Owner,
+                        ..
+                    }
+                )
+            {
+                return Response::error("Only the channel owner can refund a tip.", 403);
+            }
             // Both tokens and raw chat (including private broadcasts and
             // owner poll totals) are exclusively for the owner's own apps.
             if caller == Caller::Anonymous

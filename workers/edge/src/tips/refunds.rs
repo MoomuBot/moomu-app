@@ -11,9 +11,7 @@ impl TipRow {
             && self.charge.is_some()
             && self.dispute.is_none()
             && self.refund_status.is_none()
-            && self.stripe_account.as_ref() == Some(&account.id)
-            && self.livemode.is_some()
-            && account.test_mode == Some(self.is_test())
+            && self.belongs_to(account)
     }
 
     fn record_refund(
@@ -46,12 +44,7 @@ impl TipRow {
 impl ChannelDo {
     /// Claim the payment synchronously, before Stripe or another channel
     /// operation can run. Only refunds handled in Stripe can be partial.
-    pub(super) async fn refund(
-        &self,
-        t: &TipRow,
-        account: &AccountState,
-        fraud: bool,
-    ) -> Result<()> {
+    pub(super) async fn refund(&self, t: &TipRow, account: &AccountState) -> Result<()> {
         let Some(charge) = &t.charge else {
             return Err(Error::RustError("No paid charge".into()));
         };
@@ -60,12 +53,11 @@ impl ChannelDo {
             return Err(Error::RustError("Refund unavailable".into()));
         }
         let revision = self.begin_refund(t, charge)?;
-        let mut form = Form::new()
+        // The owner is returning a payment. Never file a fraud report or
+        // add a card and email to Stripe's block lists on their behalf.
+        let form = Form::new()
             .add("charge", charge)
             .add("amount", t.amount as i64);
-        if fraud {
-            form.push("reason", "fraudulent");
-        }
         let (status, response) = stripe(
             &self.env,
             Method::Post,

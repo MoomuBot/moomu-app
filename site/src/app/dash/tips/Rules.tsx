@@ -3,7 +3,6 @@ import { A } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { Choice, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../kit';
 import { Section } from '../page';
-import { ready } from './Stripe';
 import { MessageBox } from '../commands/parts';
 import { ChipList } from '../pages/Moderation';
 import type { TipsCtx } from './Tips';
@@ -45,15 +44,7 @@ export function Protection({ c }: { c: TipsCtx }) {
           </Setting>
         </Settings>
       </Section>
-      <Section title="Fraud and disputes">
-        <Settings>
-          {!ready(view) && <p className="tips-foot">Finish Stripe setup to configure automation for this account.</p>}
-          <ToggleSetting disabled={!ready(view) && !s.refundOnWarning} title="Automatically refund fraud warnings" desc="Request a full refund when Stripe reports an actionable early fraud warning. Processing fees may still apply."
-            on={s.refundOnWarning} onChange={refundOnWarning => set({ refundOnWarning })} />
-          <ToggleSetting disabled={!ready(view) && !s.autoEvidence} title="Prepare dispute evidence" desc="Save tip details as a draft in Stripe. You still need to review and submit your response before the deadline."
-            on={s.autoEvidence} onChange={autoEvidence => set({ autoEvidence })} />
-        </Settings>
-      </Section>
+      <p className="tips-foot">Bank warnings hold unreleased alerts for review. Open <A href="/app/tips">Payments</A> to review a warning, issue a refund or respond to a dispute. Moomu never refunds a warning or submits evidence automatically.</p>
     </div>
   );
 }

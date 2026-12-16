@@ -32,7 +32,6 @@ let returnAddress;
 let accountCreations = 0;
 let linkAttempts = 0;
 let refundCalls = 0;
-let disputeDrafts = 0;
 let refundResult = 'succeeded';
 let mockError;
 let refundBarrier;
@@ -158,6 +157,7 @@ async function stripe(req) {
     const payment = payments.get(chargeId.slice(3));
     assert.equal(chargeId, payment.charge.id);
     assert.equal(form.get('amount'), String(payment.charge.amount));
+    assert.equal(form.has('reason'), false);
     assert.ok(req.headers.get('Idempotency-Key'));
     if (refundBarrier) await refundBarrier();
     if (refundResult === 'error') {
@@ -169,14 +169,6 @@ async function stripe(req) {
     const charge = url.searchParams.get('charge');
     assert.ok(charge);
     return Reply.json({ object: 'list', has_more: false, data: refunds.get(charge) || [] });
-  }
-  if (path === 'POST /v1/disputes/dp_draft') {
-    disputeDrafts++;
-    assert.equal(form.get('submit'), 'false');
-    assert.equal(form.has('evidence[customer_name]'), false);
-    assert.match(form.get('evidence[uncategorized_text]'), /voluntary tip/i);
-    assert.ok(req.headers.get('Idempotency-Key'));
-    return Reply.json({ id: 'dp_draft', status: 'needs_response' });
   }
   assert.fail('Unexpected Stripe call ' + path);
 }
@@ -297,7 +289,7 @@ try {
   const connected = await view();
   assert.equal(connected.account.chargesEnabled, true);
   assert.equal(connected.testMode, true);
-  assert.equal(connected.settings.autoEvidence, false);
+  assert.equal(connected.settings.autoEvidence, undefined);
   assert.equal(connected.settings.ttsGuard, true);
   const check = (name, message, guard) => own(tips + '/speech-check', {
     name, message, settings: { ...connected.settings, tts: true, ttsGuard: guard, ttsTemplate: '{name} says {message}' }
@@ -308,7 +300,7 @@ try {
   assert.equal((await check('Sam', discussion, true)).script, 'Sam says ' + discussion);
   assert.equal((await check('Sam','nga',false)).script, 'Sam says nga');
   assert.equal((await view()).settings.ttsGuard, true, 'preview never saves settings');
-  assert.equal(connected.settings.refundOnWarning, false);
+  assert.equal(connected.settings.refundOnWarning, undefined);
   assert.equal(connected.settings.enabled, false);
   await request(page, checkout, 400);
   const settings = {
@@ -413,7 +405,7 @@ try {
   await request(held.path + '/reject', {}, 403, owner, 'https://wrong.invalid');
   for (const member of [editor, moderator]) {
     await request(tips, undefined, 403, member);
-    for (const action of ['refund', 'reject']) {
+    for (const action of ['refund', 'reject', 'review-warning']) {
       await request(held.path + '/' + action, {}, 403, member);
     }
     for (const action of ['settings', 'disconnect', 'connect']) {
@@ -424,7 +416,7 @@ try {
   const hidden = await request(held.path + '/hide', {}, 200, moderator);
   for (const tip of [queueItem, hidden]) {
     assert.equal(tip.id, held.id);
-    assert.ok(!tip.canRefund && !tip.paymentIntent && !tip.email && !tip.country);
+    assert.ok(!tip.canRefund && !tip.paymentIntent && !tip.email && !tip.country && !tip.agreedAt && !tip.disputeId);
   }
   assert.equal((await row(held.id)).status, 'hidden');
   assert.equal((await own(tips + '/held')).length, 0);
@@ -491,7 +483,7 @@ try {
   assert.equal(adjusted.refundedAmount, 1);
   await own(partial.path + '/refund', {}, 409);
 
-  // An early warning or dispute must not submit evidence or issue money by default.
+  // An early warning or dispute must never submit evidence or issue money.
   const dispute = await pay('dispute');
   await hook('radar.early_fraud_warning.created', {
     id: 'issfr_fake', charge: dispute.charge.id, payment_intent: dispute.charge.payment_intent,
@@ -508,8 +500,8 @@ try {
   assert.equal(refundCalls, 4);
   assert.equal((await events()).length, 1);
 
-  // Automated action requires opt-in. Reordered webhooks cannot overwrite a
-  // dispute draft or reopen a closed case. No evidence is sent to a bank.
+  // Stale dashboard settings cannot turn automation back on. Reordered
+  // webhooks cannot reopen a closed case. No evidence is uploaded.
   await own(tips + '/settings', { ...settings, refundOnWarning: true, autoEvidence: true });
   const draft = await pay('draft');
   const claim = {
@@ -518,12 +510,12 @@ try {
   };
   await hook('charge.dispute.created', claim);
   await hook('charge.dispute.created', claim);
-  assert.equal((await row(draft.id)).evidenceSent, true);
+  assert.equal((await row(draft.id)).evidenceSent, false);
+  assert.equal((await row(draft.id)).disputeId, claim.id);
   await hook('charge.dispute.closed', { ...claim, status: 'won' });
   await hook('charge.dispute.updated', { ...claim, status: 'under_review' });
   await hook('charge.dispute.created', claim);
   assert.equal((await row(draft.id)).disputeStatus, 'won');
-  assert.equal(disputeDrafts, 1);
 
   refundResult = 'pending';
   const warned = await pay('warning');
@@ -533,8 +525,9 @@ try {
   };
   await hook('radar.early_fraud_warning.created', warning);
   await hook('radar.early_fraud_warning.created', warning);
-  assert.equal((await row(warned.id)).status, 'refund_pending');
-  assert.equal(refundCalls, 5);
+  assert.equal((await row(warned.id)).status, 'held');
+  assert.equal((await row(warned.id)).risk, 'warning');
+  assert.equal(refundCalls, 4);
   assert.equal((await events()).length, 1);
 
   // An intent response or bank redirect can never release an alert on its own.
@@ -586,7 +579,7 @@ try {
       assert.equal((await row(tip.id)).status, 'hidden');
     }
   }
-  assert.equal(refundCalls, 7);
+  assert.equal(refundCalls, 6);
   assert.equal((await events()).length, 1);
 
   // A signed intent event or an old receipt can independently recover a
@@ -639,7 +632,7 @@ try {
   assert.equal((await refundedBefore.receipt()).status,'refunded');
   assert.equal(payments.size,priorCount);
   assert.equal((await events()).length,1);
-  assert.equal(refundCalls,7);
+  assert.equal(refundCalls,6);
 
   // No public origin means no redirects. A canceled debit must stop showing
   // the receipt's delayed-payment notice without triggering a tip.

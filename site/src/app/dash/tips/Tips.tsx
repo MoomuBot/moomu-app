@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { go, usePath, useQuery } from '@/app/router';
@@ -8,20 +8,21 @@ import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { useView } from '../kit';
 import { Loading, Page, Section } from '../page';
-import { Activity } from './Activity';
+import { Activity, needsReview, stripePaymentHref } from './Activity';
+import { Connect } from './Connect';
 import { Confirm } from './Confirm';
 import { Look } from './Look';
 import { Protection, Voice } from './Rules';
 import { ready, Stripe, TipPageStatus } from './Stripe';
-import { tipMoney, type TipSettings, type TipsView } from './types';
+import { tipMoney, type Tip, type TipSettings, type TipsView } from './types';
 import './tips.css';
 
 const TABS = [
   { id: 'tips', label: 'Payments' },
+  { id: 'payouts', label: 'Balance & payouts' },
   { id: 'page', label: 'Tip page' },
-  { id: 'protection', label: 'Review & safety' },
-  { id: 'voice', label: 'Text to speech' },
-  { id: 'payouts', label: 'Stripe & payouts' },
+  { id: 'protection', label: 'Review rules' },
+  { id: 'voice', label: 'TTS' },
 ] as const;
 
 export interface TipsCtx { view: TipsView; s: TipSettings; set: (p: Partial<TipSettings>) => void }
@@ -38,14 +39,17 @@ function OwnerTips() {
   const tab = TABS.find(t => t.id === query.get('tab'))?.id ?? (query.has('stripe') ? 'payouts' : 'tips');
   const toast = useToast();
   const v = useView<TipsView>('tips', 15000);
-  const held = v.view?.tips.filter(t => t.status === 'held' && !!t.test === !!v.view?.testMode).length || 0;
+  const review = v.view?.tips.filter(t => needsReview(t) && !!t.test === !!v.view?.testMode).length || 0;
+  const [panel, open] = useState<{ account: string; tip?: Tip }>();
+  const close = () => { open(undefined); void v.reload(); };
+  useEffect(() => { open(undefined); }, [tab, v.view?.account?.id, v.view?.testMode]);
   // Keep edits across tabs and payment refreshes. Publishing a change to a
   // live page is explicit, and a failed save leaves the draft available.
   const [changes, edit] = useState<Partial<TipSettings>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [version, resetKey] = useState(0);
-  const [confirm, ask] = useState<'enable' | 'automation'>();
+  const [confirm, ask] = useState<'enable'>();
   const dirty = !!Object.keys(changes).length;
   useEffect(() => {
     if (!dirty) return;
@@ -80,7 +84,7 @@ function OwnerTips() {
       <Tabs value={tab} onValueChange={t => go(t === 'tips' ? path : path + '?tab=' + t, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Tip management">
           {TABS.map(t => <TabsTrigger key={t.id} value={t.id}>
-            {t.label}{t.id === 'tips' && held > 0 && <span className="tips-count" aria-label={held + ' held alerts'}>{held}</span>}
+            {t.label}{t.id === 'tips' && review > 0 && <span className="tips-count" aria-label={review + ' payments to review'}>{review}</span>}
           </TabsTrigger>)}
         </TabsList>
       </Tabs>
@@ -98,15 +102,27 @@ function OwnerTips() {
             });
           } };
           const account = tab === 'payouts';
-          const showStatus = tab === 'tips' || tab === 'page' || (account && ready(view));
+          const embedded = tab === 'tips' && panel && view.platformReady && view.account
+            && view.account.id === panel.account && view.account.testMode === view.testMode
+            && view.account.stripeStatus !== 'disconnected' ? view.account : null;
+          const history = embedded && !panel?.tip;
+          const showStatus = (tab === 'tips' && !history) || tab === 'page' || (account && ready(view) && !view.settings.enabled);
           return <>
             {v.error && <Notice tone="error">Showing the last known payments. <button type="button" className="underline" onClick={v.reload}>Refresh now</button></Notice>}
             {error && !dirty && <Notice tone="error">{error}</Notice>}
             {showStatus && <TipPageStatus view={view} accountTab={account} locked={saving || ((!!v.error || dirty) && !view.settings.enabled)}
               onToggle={() => view.settings.enabled ? void save({ ...view.settings, enabled: false }, true) : ask('enable')} />}
             {tab === 'tips' ? <div className="tips-activity">
-              {(view.account || view.tips.some(t=>!!t.test===!!view.testMode)) ?
-                <Activity view={view} update={t => {
+              {embedded && panel?.tip && <Connect account={embedded} surface="payment-details" payment={panel.tip.paymentIntent ?? undefined}
+                fallback={stripePaymentHref(panel.tip)} close={close} />}
+              {history ? <Section title="Stripe payment history" lead="All payments visible to this connected account, including payments outside Moomu."
+                actions={<Button variant="secondary" onClick={close}><ArrowLeft className="size-4" />Back to tips</Button>}>
+                <Connect account={embedded} surface="payments" fallback={'https://dashboard.stripe.com/' + (view.testMode ? 'test/' : '') + 'payments'} />
+              </Section> : (view.account || view.tips.some(t=>!!t.test===!!view.testMode)) ?
+                <Activity view={view} stale={!!v.error}
+                  openHistory={() => view.account && open({ account: view.account.id })}
+                  openPayment={tip => view.account && tip.connectedPayment && open({ account: view.account.id, tip })}
+                  update={t => {
                   // Action replies contain only moderation-safe fields. Refresh
                   // the owner's payment references and refund eligibility.
                   v.set(cur => cur && { ...cur, tips: cur.tips.map(item => item.id === t.id ? t : item) });
@@ -126,7 +142,7 @@ function OwnerTips() {
                     </button>
                   </div>
                 </Section>}
-            </div> : account ? <Stripe view={view} reload={v.reload} locked={dirty || saving} /> :
+            </div> : account ? <Stripe key={view.account?.id} view={view} reload={v.reload} locked={dirty || saving || !!v.error} /> :
               <fieldset className="tips-fields" disabled={saving} key={tab + version}>
                 {tab === 'page' ? <Look c={c} /> : tab === 'protection' ? <Protection c={c} /> : <Voice c={c} />}
               </fieldset>}
@@ -134,8 +150,7 @@ function OwnerTips() {
               {error ? <p role="alert">{error}</p> : <p>Unsaved tip settings</p>}
               <div className="tips-actions">
                 <Button variant="ghost" className="min-h-11" disabled={saving} onClick={() => { setError(''); edit({}); resetKey(n => n + 1); }}>Discard</Button>
-                <Button className="min-h-11" disabled={saving || !!v.error}
-                  onClick={() => s.refundOnWarning && !view.settings.refundOnWarning ? ask('automation') : void save(s)}>
+                <Button className="min-h-11" disabled={saving || !!v.error} onClick={() => void save(s)}>
                   {saving ? 'Saving…' : 'Save changes'}
                 </Button>
               </div>
@@ -146,12 +161,7 @@ function OwnerTips() {
               submit={() => void save({ ...view.settings, enabled: true }, true)}>
               <p>{view.testMode ? 'Only test payments can be made.' : 'Viewers will be able to send real payments to your Stripe account.'}</p>
               <p>{tipMoney(s.min, s.currency)} – {tipMoney(s.max, s.currency, true)} · <code>{view.account?.id}</code></p>
-              {s.refundOnWarning && <p>Automatic refunds for early fraud warnings are on.</p>}
               {s.supportEmail && <p>Viewers will see {s.supportEmail} for payment help.</p>}
-            </Confirm>}
-            {confirm === 'automation' && <Confirm title="Enable automatic refunds?" action="Enable and save" busy={saving}
-              close={() => ask(undefined)} submit={() => void save(s)}>
-              <p>On an actionable early fraud warning, Moomu will request a full refund from Stripe without asking you first. Processing fees may still apply.</p>
             </Confirm>}
           </>;
         }}

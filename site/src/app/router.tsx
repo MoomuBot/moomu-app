@@ -14,10 +14,18 @@ function subscribe(fn: () => void) {
   };
 }
 
+function documentPolicy(path: string) {
+  if (path.startsWith('/tip/')) return 'checkout';
+  if (path.replace(/\/+$/, '') === '/app/tips') return 'connect';
+  return 'site';
+}
+
 export function go(to: string, opts: { replace?: boolean } = {}) {
   if (to === location.pathname + location.search) return;
-  // Tip pages have a dedicated Stripe CSP. Crossing the boundary requires a new document.
-  if (to.startsWith('/tip/') !== location.pathname.startsWith('/tip/')) {
+  // Only the creator's Tips page can load Connect.js. Preserve in-page tab changes.
+  const destination = new URL(to, location.href);
+  if (destination.origin !== location.origin) return;
+  if (documentPolicy(destination.pathname) !== documentPolicy(location.pathname)) {
     if (opts.replace) location.replace(to);
     else location.assign(to);
     return;

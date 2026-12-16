@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Settings2 } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { A, useQuery } from '@/app/router';
@@ -9,6 +9,7 @@ import { useChannel } from '../channel';
 import { Setting, Settings } from '../kit';
 import { Section } from '../page';
 import { Confirm } from './Confirm';
+import { Connect } from './Connect';
 import { RegionPicker } from './RegionPicker';
 import { countryName, type TipsView } from './types';
 
@@ -24,9 +25,12 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [profile, showProfile] = useState(false);
   const { account, platformReady, testMode } = view;
   const wrongMode = account?.testMode != null && account.testMode !== testMode;
   const verified = account && account.testMode != null && !wrongMode;
+  const embedded = verified && platformReady && account.stripeStatus !== 'disconnected';
+  const stripeHome = 'https://dashboard.stripe.com/' + (testMode ? 'test/' : '');
   const expired = useQuery().get('stripe') === 'again';
   const unknown = account && account.testMode == null;
   const needs = verified ? account.needs?.length ? account.needs : account.reasons : null;
@@ -62,7 +66,7 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
   }
 
   return (
-    <div className="tips-settings">
+    <div className="tips-settings tips-finance">
       {!platformReady ? <Notice>Stripe setup is unavailable on Moomu. You can still customize the tip page.</Notice>
         : unknown ? <Notice>Waiting for Stripe to verify this account. This page updates automatically.</Notice>
         : (expired || !ready(view) || !!account?.due) &&
@@ -87,26 +91,38 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
             </div>
             {error && !confirm && <Notice tone="error">{error}</Notice>}
           </Section>}
-      {verified && platformReady && <Section title="Viewer payment methods"
-        lead="Available cards, wallets and bank payments depend on your account, the viewer’s location, the tip amount and its currency."
-        actions={<a className="tips-external" target="_blank" rel="noreferrer"
-          href={'https://dashboard.stripe.com/' + (testMode ? 'test/' : '') + 'settings/payment_methods'}>
-          Payment methods in Stripe <ArrowUpRight aria-hidden />
-        </a>}>
-        <p>Select your connected account in Stripe to review available methods and turn them on where allowed. Some require approval.</p>
-        <p>Some banks take longer to confirm a payment. Alerts wait for confirmation before review or playback.</p>
+      {embedded && account && <Section title={profile ? 'Business and bank details' : 'Balance & payouts'}
+        lead={<>{countryName(account.country)} · <code>{account.id}</code> · Stripe may ask you to sign in.</>}
+        actions={<Button className="min-h-11" variant="secondary" onClick={() => {
+          if (profile) reload();
+          showProfile(!profile);
+        }}>{profile ? <><ArrowLeft className="size-4" aria-hidden />Back to balance</> :
+          <><Settings2 className="size-4" aria-hidden />Manage account</>}</Button>}>
+        <Connect key={String(profile)} account={account} surface={profile ? 'account-management' : 'payouts'}
+          fallback={stripeHome + (profile ? 'settings' : 'balances')} />
+        {!profile && <details className="tips-funds-help">
+          <summary>How do I withdraw my balance?</summary>
+          <p>Your balance covers the connected Stripe account and may include payments outside Moomu. Pending funds must settle before a standard payout.</p>
+          <p>Automatic payouts follow your schedule. To request a standard payout yourself, choose a manual schedule where available. Stripe shows instant payouts and any fees when you qualify.</p>
+          <p>Changing the schedule affects this entire Stripe account. Opening this page never changes it.</p>
+        </details>}
       </Section>}
-      {account && !wrongMode && <Section title="Stripe account" lead="Account status updates automatically.">
+      {account && !wrongMode && <Section title="Stripe connection">
         <Settings>
-          <Setting title={countryName(account.country) + (account.testMode ? ' · Sandbox' : '')}>
+          <Setting title={embedded ? 'Connected account' : countryName(account.country)}>
             <code>{account.id}</code><CopyButton value={account.id} labels={{ copy: 'Copy account ID', copied: 'Copied' }} />
           </Setting>
           {verified && platformReady && <>
             <Setting title="Payments" desc="Individual payment methods depend on your Stripe settings."><span className="tips-capability" data-ready={account.chargesEnabled}>{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
             <Setting title="Bank payouts"><span className="tips-capability" data-ready={!!account.payoutsEnabled}>{account.payoutsEnabled ? 'Enabled' : 'Pending setup'}</span></Setting>
           </>}
-          <Setting title="Account dashboard" desc="Select the matching account to manage payouts, partial refunds and disputes.">
-            <a className="tips-external" target="_blank" rel="noreferrer" href={'https://dashboard.stripe.com/' + (account.testMode ? 'test/' : '')}>
+          {embedded && <Setting title="Viewer payment methods" desc="Stripe offers eligible methods based on your account, the viewer’s location, currency and amount.">
+            <a className="tips-external" target="_blank" rel="noreferrer" href={stripeHome + 'settings/payment_methods'}>
+              Payment methods <ArrowUpRight aria-hidden />
+            </a>
+          </Setting>}
+          <Setting title="Full dashboard" desc="Use Stripe for partial refunds, tax documents and additional account settings.">
+            <a className="tips-external" target="_blank" rel="noreferrer" href={stripeHome}>
               Open Stripe <ArrowUpRight aria-hidden />
             </a>
           </Setting>

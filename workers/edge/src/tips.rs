@@ -8,7 +8,7 @@
 //!   message (`GET /tts/{key}/{id}`) and Apple Pay's domain file.
 //! * In the channel object: the `tips` table, the streamer's settings,
 //!   connecting Stripe, checking and charging a tip, holding or releasing it
-//!   into the alert queue, refunds, blocklists and dispute evidence.
+//!   into the alert queue, refunds, blocklists and private dispute timelines.
 //!
 //! Secrets (set by whoever runs Moomu, never in the repository):
 //! `STRIPE_SECRET_KEY` (the platform's secret key), `STRIPE_PUBLISHABLE_KEY`
@@ -25,6 +25,7 @@ use worker::*;
 use crate::channel::ChannelDo;
 use crate::util::random_hex;
 
+mod finance;
 mod refunds;
 
 // Stripe ranks the creator's eligible methods. Don't offer financing for tips.
@@ -88,6 +89,13 @@ CREATE TABLE IF NOT EXISTS tips (
     clip          TEXT,
     dispute       TEXT,
     dispute_status TEXT,
+    dispute_reason TEXT,
+    dispute_currency TEXT,
+    dispute_amount INTEGER,
+    dispute_due_at INTEGER,
+    dispute_event_at INTEGER,
+    warning_received_at INTEGER,
+    warning_reviewed_at INTEGER,
     evidence_at   INTEGER,
     blocked       INTEGER NOT NULL DEFAULT 0,
     note          TEXT,
@@ -134,6 +142,13 @@ pub(crate) fn migrate(sql: &SqlStorage) {
         "refund_status TEXT",
         "refunded_amount INTEGER NOT NULL DEFAULT 0",
         "refund_revision INTEGER NOT NULL DEFAULT 0",
+        "dispute_reason TEXT",
+        "dispute_currency TEXT",
+        "dispute_amount INTEGER",
+        "dispute_due_at INTEGER",
+        "dispute_event_at INTEGER",
+        "warning_received_at INTEGER",
+        "warning_reviewed_at INTEGER",
     ] {
         let _ = sql.exec(&format!("ALTER TABLE tips ADD COLUMN {column}"), None);
     }
@@ -481,6 +496,13 @@ pub(crate) struct TipRow {
     clip: Option<String>,
     dispute: Option<String>,
     dispute_status: Option<String>,
+    dispute_reason: Option<String>,
+    dispute_currency: Option<String>,
+    dispute_amount: Option<f64>,
+    dispute_due_at: Option<f64>,
+    dispute_event_at: Option<f64>,
+    warning_received_at: Option<f64>,
+    warning_reviewed_at: Option<f64>,
     evidence_at: Option<f64>,
     blocked: f64,
     note: Option<String>,
@@ -513,6 +535,7 @@ pub(crate) struct TipView {
     payment_state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     payment_intent: Option<String>,
+    connected_payment: bool,
     refund_status: Option<String>,
     refunded_amount: f64,
     can_refund: bool,
@@ -522,12 +545,29 @@ pub(crate) struct TipView {
     needs_approval: bool,
     release_at: Option<i64>,
     created_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agreed_at: Option<i64>,
     paid_at: Option<i64>,
     shown_at: Option<i64>,
     country: Option<String>,
     card_country: Option<String>,
     clip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning_received_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning_reviewed_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispute_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispute_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispute_currency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispute_amount: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dispute_due_at: Option<i64>,
     dispute_status: Option<String>,
+    // Kept for older dashboards. This records a historical draft only.
     evidence_sent: bool,
     blocked: bool,
     note: Option<String>,
@@ -541,6 +581,14 @@ impl TipRow {
     }
     fn paid_amount(&self) -> f64 {
         rules::from_minor(self.amount as i64, self.currency())
+    }
+    /// Historical payments can belong to an account the creator replaced.
+    /// Never present them as accessible through the current Stripe session.
+    fn belongs_to(&self, account: &AccountState) -> bool {
+        account.stripe_status != "disconnected"
+            && self.stripe_account.as_ref() == Some(&account.id)
+            && self.livemode.is_some()
+            && account.test_mode == Some(self.is_test())
     }
     // The moderation feed only shows what reviewers need. Keep payment
     // references and personal details out of moderator responses.
@@ -564,6 +612,7 @@ impl TipRow {
                 .clone()
                 .filter(|_| private && self.status == "pending"),
             payment_intent: self.intent.clone().filter(|_| private),
+            connected_payment: private && account.is_some_and(|a| self.belongs_to(a)),
             refund_status: self.refund_status.clone(),
             refunded_amount: if self.refund_status.is_none()
                 && matches!(self.status.as_str(), "rejected" | "refunded")
@@ -579,13 +628,33 @@ impl TipRow {
             needs_approval: self.needs_ok > 0.0 || self.release_at.is_none(),
             release_at: self.release_at.map(|t| t as i64),
             created_at: self.created_at as i64,
+            agreed_at: private.then_some(self.agreed_at as i64),
             paid_at: self.paid_at.map(|t| t as i64),
             shown_at: self.shown_at.map(|t| t as i64),
             country: self.ip_country.clone().filter(|_| private),
             card_country: self.card_country.clone().filter(|_| private),
             clip: self.clip.clone().filter(|_| private),
-            dispute_status: self.dispute_status.clone(),
-            evidence_sent: self.evidence_at.is_some(),
+            warning_received_at: self
+                .warning_received_at
+                .filter(|_| private)
+                .map(|t| t as i64),
+            warning_reviewed_at: self
+                .warning_reviewed_at
+                .filter(|_| private)
+                .map(|t| t as i64),
+            dispute_id: self.dispute.clone().filter(|_| private),
+            dispute_reason: self.dispute_reason.clone().filter(|_| private),
+            dispute_currency: self.dispute_currency.clone().filter(|_| private),
+            dispute_amount: self
+                .dispute_currency
+                .as_deref()
+                .filter(|_| private)
+                .and_then(rules::currency)
+                .zip(self.dispute_amount)
+                .map(|(c, minor)| rules::from_minor(minor as i64, c)),
+            dispute_due_at: self.dispute_due_at.filter(|_| private).map(|t| t as i64),
+            dispute_status: self.dispute_status.clone().filter(|_| private),
+            evidence_sent: private && self.evidence_at.is_some(),
             blocked: self.blocked > 0.0,
             note: self.note.clone().filter(|_| private),
             test: self.is_test(),
@@ -604,6 +673,31 @@ impl TipRow {
             && obj["currency"]
                 .as_str()
                 .is_some_and(|s| s.eq_ignore_ascii_case(&self.currency))
+    }
+
+    /// A webhook is a snapshot. A late delivery must not roll back a
+    /// response or decision. Stripe timestamps have one-second resolution.
+    fn stale_dispute(&self, id: &str, status: &str, kind: &str, at: i64) -> bool {
+        if self.dispute_event_at.is_some_and(|last| (at as f64) < last) {
+            return true;
+        }
+        if self.dispute.as_deref() != Some(id) {
+            return false;
+        }
+        if kind == "charge.dispute.created" {
+            return true;
+        }
+        let prior = self.dispute_status.as_deref().unwrap_or_default();
+        if matches!(prior, "won" | "lost" | "warning_closed" | "prevented") {
+            return prior != status && !(prior == "lost" && status.starts_with("appeal_"));
+        }
+        self.dispute_event_at == Some(at as f64)
+            && matches!(
+                (prior, status),
+                ("under_review", "needs_response")
+                    | ("warning_under_review", "warning_needs_response")
+                    | ("appeal_under_review", "appeal_needs_response")
+            )
     }
 }
 
@@ -664,7 +758,7 @@ impl SpeechCheck {
     }
 }
 
-/// Bind publishing and payment automation to the account the owner reviewed.
+/// Bind publishing to the account the owner reviewed.
 #[derive(Deserialize)]
 pub(crate) struct TipChanges {
     #[serde(flatten)]
@@ -739,14 +833,9 @@ impl ChannelDo {
         if let Some(value) = self.config("speech_guard")? {
             s.tts_guard = value != "off";
         }
-        // Legacy defaults and test account choices must not enable automation
-        // or publish the tip page on a different Stripe account.
+        // Never publish the tip page on a different Stripe account.
         let account = self.stripe_account()?.filter(|a| a.matches_mode(&self.env));
         let active_id = account.as_ref().map(|a| &a.id);
-        if active_id.is_none() || self.config("tip_automation_v2")?.as_ref() != active_id {
-            s.auto_evidence = false;
-            s.refund_on_warning = false;
-        }
         s.enabled = s.enabled
             && active_id.is_some()
             && self.config("tip_enabled_account")?.as_ref() == active_id;
@@ -1515,24 +1604,11 @@ impl ChannelDo {
                 else {
                     return Ok(());
                 };
-                // A delayed "created" must never reopen a closed dispute or
-                // overwrite evidence already drafted or edited by the owner.
-                let same = t.dispute.as_deref() == Some(dispute);
-                let closed = matches!(
-                    t.dispute_status.as_deref(),
-                    Some("won" | "lost" | "warning_closed" | "prevented")
-                );
-                if same
-                    && (closed && t.dispute_status.as_deref() != Some(status)
-                        || kind == "charge.dispute.created")
-                {
+                let event_at = ev["created"].as_i64().unwrap_or(0);
+                if t.stale_dispute(dispute, status, kind, event_at) {
                     return Ok(());
                 }
-                self.set_tip(
-                    &t.id,
-                    "status = 'disputed', dispute = ?, dispute_status = ?, release_at = NULL, charge = COALESCE(charge, ?)",
-                    vec![dispute.into(), status.into(), charge.into()],
-                )?;
+                self.record_dispute(&t, obj, event_at)?;
                 self.tips_changed()?;
                 // A warning or an open claim isn't proof of fraud. Never add
                 // unverified emails or shared IP addresses to a global block.
@@ -1541,34 +1617,138 @@ impl ChannelDo {
                         directory_block(&self.env, vec![card], "fraudulent dispute lost").await?;
                     }
                 }
-                if !same
-                    && kind == "charge.dispute.created"
-                    && matches!(status, "needs_response" | "warning_needs_response")
-                    && obj["evidence_details"]["has_evidence"] != true
-                    && self.tip_settings()?.auto_evidence
-                {
-                    if let Err(e) = self.draft_evidence(&t.id, dispute).await {
-                        console_error!("Dispute evidence for {} failed: {e}", t.id);
-                    }
-                }
             }
             "radar.early_fraud_warning.created" => {
-                let actionable = obj["actionable"].as_bool().unwrap_or(false);
-                if actionable && self.tip_settings()?.refund_on_warning && t.can_refund(&a) {
-                    self.refund(&t, &a, true).await?;
-                } else if matches!(t.status.as_str(), "held" | "pending" | "shown" | "hidden") {
-                    self.set_tip(
-                        &t.id,
-                        "note = ?, risk = 'warning', release_at = NULL, needs_ok = 1,
-                         hold_reason = CASE WHEN status = 'held' THEN 'Bank fraud warning' ELSE hold_reason END",
-                        vec!["The card's bank warned of possible fraud. Review this payment in Stripe.".into()],
-                    )?;
-                    self.tips_changed()?;
-                }
+                self.flag_warning(&t, charge)?;
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Store only the case facts needed by the owner. The amount may differ
+    /// from the original tip, including when a cardholder contests part of it.
+    fn record_dispute(&self, t: &TipRow, obj: &Value, event_at: i64) -> Result<()> {
+        let (Some(id), Some(status)) = (obj["id"].as_str(), obj["status"].as_str()) else {
+            return Ok(());
+        };
+        let currency = obj["currency"].as_str().map(str::to_ascii_uppercase);
+        let due = obj["evidence_details"]["due_by"]
+            .as_i64()
+            .filter(|&ts| ts > 0)
+            .and_then(|ts| ts.checked_mul(1000));
+        self.set_tip(
+            &t.id,
+            "status = 'disputed', dispute = ?, dispute_status = ?, release_at = NULL,
+             charge = COALESCE(charge, ?), dispute_reason = ?, dispute_currency = ?,
+             dispute_amount = ?, dispute_due_at = ?, dispute_event_at = ?,
+             evidence_at = CASE WHEN dispute = ? THEN evidence_at END",
+            vec![
+                id.into(),
+                status.into(),
+                obj["charge"].as_str().into(),
+                obj["reason"].as_str().into(),
+                currency.into(),
+                obj["amount"].as_i64().into(),
+                due.into(),
+                event_at.into(),
+                id.into(),
+            ],
+        )
+    }
+
+    /// Older rows and a missed dispute webhook can leave a case without its
+    /// deadline. Recover one on demand from the original account. A webhook
+    /// received while Stripe is answering always takes precedence.
+    async fn recover_dispute(&self, account: &AccountState) -> Result<()> {
+        let cutoff = now() - 120_000;
+        let Some(t) = self
+            .sql
+            .exec(
+                "SELECT * FROM tips WHERE stripe_account = ? AND livemode = ?
+             AND status = 'disputed' AND dispute_event_at IS NULL AND charge IS NOT NULL
+             AND COALESCE(dispute_status,'') NOT IN ('won','lost','warning_closed','prevented')
+             AND COALESCE(stripe_checked_at,0) <= ?
+             ORDER BY COALESCE(stripe_checked_at,0) LIMIT 1",
+                vec![
+                    account.id.as_str().into(),
+                    i32::from(!test_mode(&self.env)).into(),
+                    cutoff.into(),
+                ],
+            )?
+            .to_array::<TipRow>()?
+            .into_iter()
+            .next()
+        else {
+            return Ok(());
+        };
+        let Some(charge) = t.charge.as_deref() else {
+            return Ok(());
+        };
+        self.set_tip(&t.id, "stripe_checked_at = ?", vec![now().into()])?;
+        let query = Form::new().add("charge", charge);
+        let (code, page) = stripe(
+            &self.env,
+            Method::Get,
+            "/disputes",
+            Some(&account.id),
+            Some(&query),
+            None,
+        )
+        .await?;
+        if code != 200 {
+            return Err(Error::RustError(format!("Dispute lookup returned {code}")));
+        }
+        let Some(obj) = page["data"].as_array().and_then(|rows| {
+            rows.iter().find(|v| {
+                v["object"] == "dispute"
+                    && v["charge"] == charge
+                    && v["livemode"].as_bool() == Some(!t.is_test())
+                    && t.dispute.as_deref().is_none_or(|id| v["id"] == id)
+            })
+        }) else {
+            return Ok(());
+        };
+        if self
+            .stripe_account()?
+            .is_some_and(|a| a.id == account.id && a.matches_mode(&self.env))
+            && self
+                .tip(&t.id)?
+                .is_some_and(|row| row.status == "disputed" && row.dispute_event_at.is_none())
+        {
+            self.record_dispute(&t, obj, 0)?;
+        }
+        Ok(())
+    }
+
+    /// A warning only pauses unreleased alerts for review. The payment stays
+    /// intact, and retries must not undo a moderator's or owner's decision.
+    fn flag_warning(&self, t: &TipRow, charge: Option<&str>) -> Result<()> {
+        if t.risk.as_deref() == Some("warning")
+            || !matches!(
+                t.status.as_str(),
+                "held" | "pending" | "failed" | "shown" | "hidden"
+            )
+        {
+            return Ok(());
+        }
+        // release() claims an item before awaiting synthesis. If a warning
+        // arrives in that window, return it to the held queue. Never requeue
+        // an event already sent to the channel.
+        let preparing = t.status == "shown" && t.event_seq.is_none() && t.released_at.is_some()
+            && self.tip_count(
+                "SELECT COUNT(*) AS n FROM events WHERE event_id IN ('stripe:' || ?1, 'moomu:test:stripe:' || ?1)",
+                vec![t.id.as_str().into()],
+            )? == 0;
+        let status = if preparing { "held" } else { &t.status };
+        self.set_tip(
+            &t.id,
+            "risk = 'warning', warning_received_at = ?, charge = COALESCE(charge, ?),
+             release_at = NULL, needs_ok = 1, status = ?,
+             hold_reason = CASE WHEN ? = 'held' THEN 'Bank fraud warning' ELSE hold_reason END",
+            vec![now().into(), charge.into(), status.into(), status.into()],
+        )?;
+        self.tips_changed()
     }
 
     /// A webhook can arrive before the payment creation response. Recover
@@ -1992,65 +2172,6 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// Prepare facts for the creator to review in Stripe. A display name
-    /// isn't a cardholder identity and alert delivery is never guaranteed.
-    async fn draft_evidence(&self, id: &str, dispute: &str) -> Result<()> {
-        let (Some(t), Some(a)) = (self.tip(id)?, self.stripe_account()?) else {
-            return Ok(());
-        };
-        if !a.matches_mode(&self.env)
-            || t.stripe_account.as_ref() != Some(&a.id)
-            || t.evidence_at.is_some()
-        {
-            return Ok(());
-        }
-        let when = |ms: f64| {
-            js_sys::Date::new(&ms.into())
-                .to_iso_string()
-                .as_string()
-                .unwrap_or_default()
-        };
-        let mut lines = vec![
-            format!("Voluntary tip of {} {} to {} on Moomu.", t.paid_amount(), t.currency, self.channel_name()?),
-            format!("Tip reference {}.", t.id),
-            format!("Checkout consent recorded at {}. “I’m sending a voluntary tip. A stream alert or playback isn’t guaranteed.”", when(t.agreed_at)),
-        ];
-        if let Some(ms) = t.paid_at {
-            lines.push(format!("Payment confirmation received at {}.", when(ms)));
-        }
-        if let Some(ms) = t.shown_at {
-            lines.push(format!(
-                "The overlay reported that the alert finished at {}.",
-                when(ms)
-            ));
-        }
-        let mut form = Form::new()
-            .add(
-                "evidence[product_description]",
-                "A voluntary tip to a creator on Moomu. An alert or media playback is optional.",
-            )
-            .add("evidence[uncategorized_text]", lines.join("\n"))
-            .add("submit", "false");
-        if !t.ip.is_empty() {
-            form.push("evidence[customer_purchase_ip]", &t.ip);
-        }
-        let (status, _) = stripe(
-            &self.env,
-            Method::Post,
-            &format!("/disputes/{dispute}"),
-            Some(&a.id),
-            Some(&form),
-            Some(&format!("draft-{dispute}")),
-        )
-        .await?;
-        if (200..300).contains(&status) {
-            self.set_tip(id, "evidence_at = ?", vec![(now() as f64).into()])?;
-        } else {
-            console_error!("Stripe refused the dispute draft ({status})");
-        }
-        Ok(())
-    }
-
     /// Refresh the creator's ability to accept payments and receive payouts.
     async fn refresh_account(&self, a: &mut AccountState) -> Result<()> {
         // Stripe supports retrieving v2 accounts through v1. This response
@@ -2199,12 +2320,34 @@ impl ChannelDo {
                     console_warn!("Could not check a pending payment: {e}");
                 }
             }
+            if a.stripe_status != "disconnected" {
+                if let Err(e) = self.recover_dispute(a).await {
+                    console_warn!("Could not refresh an older dispute: {e}");
+                }
+            }
         }
+        // Keep every open case available even if 200 newer tips have arrived.
+        // Select IDs first so SQLite does not sort or deduplicate full records.
         let tips: Vec<TipView> = self
             .sql
             .exec(
                 &format!(
-                    "SELECT * FROM tips WHERE {mode} AND (status NOT IN ('pending','failed') OR created_at >= ? OR (status='pending' AND stripe_state='processing')) ORDER BY (status = 'held') DESC, created_at DESC LIMIT 200"
+                    "WITH recent AS (
+                         SELECT id FROM tips WHERE {mode}
+                           AND (status NOT IN ('pending','failed') OR created_at >= ?
+                                OR (status='pending' AND stripe_state='processing'))
+                         ORDER BY created_at DESC LIMIT 200
+                     ) SELECT * FROM tips WHERE id IN (
+                         SELECT id FROM recent
+                         UNION ALL
+                         SELECT id FROM tips WHERE {mode} AND (
+                             status = 'held'
+                             OR (status = 'disputed' AND COALESCE(dispute_status, '') NOT IN
+                                 ('won','lost','warning_closed','prevented'))
+                             OR (status IN ('pending','shown','hidden') AND risk = 'warning'
+                                 AND warning_reviewed_at IS NULL)
+                         )
+                     ) ORDER BY (status = 'held') DESC, created_at DESC"
                 ),
                 vec![day_ago.into()],
             )?
@@ -2366,7 +2509,7 @@ impl ChannelDo {
             .stripe_account()
             .map_err(|e| e.to_string())?
             .filter(|a| a.matches_mode(&self.env));
-        if (s.enabled || s.auto_evidence || s.refund_on_warning)
+        if s.enabled
             && (account.is_none()
                 || account.as_ref().map(|a| &a.id) != changes.reviewed_account.as_ref())
         {
@@ -2391,8 +2534,6 @@ impl ChannelDo {
             &serde_json::to_string(&s).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        self.set_config("tip_automation_v2", account.as_ref().map_or("", |a| &a.id))
-            .map_err(|e| e.to_string())?;
         Ok(s)
     }
 
@@ -2541,7 +2682,10 @@ impl ChannelDo {
 
     /// Moderate a paid alert, refund it as the owner or block future payments.
     pub(crate) async fn tips_action(&self, id: &str, action: &str) -> Result<Response> {
-        let Some(t) = self.tip(id)? else {
+        let Some(t) = self
+            .tip(id)?
+            .filter(|t| t.is_test() == test_mode(&self.env))
+        else {
             return error("No such tip", 404);
         };
         match action {
@@ -2558,6 +2702,25 @@ impl ChannelDo {
                 self.set_tip(&t.id, "status = 'hidden', release_at = NULL", vec![])?;
                 self.tips_changed()?;
             }
+            "review-warning" => {
+                if t.risk.as_deref() != Some("warning")
+                    || !matches!(t.status.as_str(), "pending" | "held" | "shown" | "hidden")
+                {
+                    return error("This warning is no longer awaiting review.", 409);
+                }
+                // Local acknowledgement only. Alert moderation and issuing a
+                // refund remain independent explicit decisions.
+                self.set_tip(
+                    &t.id,
+                    "warning_reviewed_at = COALESCE(warning_reviewed_at, ?)",
+                    vec![now().into()],
+                )?;
+                self.tips_changed()?;
+                let account = self
+                    .stripe_account()?
+                    .filter(|a| platform_ready(&self.env) && a.matches_mode(&self.env));
+                return Response::from_json(&self.tip(id)?.map(|t| t.view(true, account.as_ref())));
+            }
             // Older versions of Moomu Control use "reject" for a held refund.
             "reject" | "refund" => {
                 let account = self
@@ -2571,7 +2734,7 @@ impl ChannelDo {
                         409,
                     );
                 };
-                if let Err(e) = self.refund(&t, &a, false).await {
+                if let Err(e) = self.refund(&t, &a).await {
                     console_error!("Could not confirm refund for {}: {e}", t.id);
                     return error("We couldn’t confirm the refund. Check Stripe before taking further action.", 502);
                 }

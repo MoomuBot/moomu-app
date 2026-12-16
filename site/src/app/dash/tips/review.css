@@ -1,0 +1,50 @@
+.tips-payments [data-review=action] .tips-state,
+.tips-payments [data-review=action] .tips-state small {
+  color: var(--warning);
+}
+.tips-payments [data-review=action] .tip-deadline[data-past=true] { color: var(--danger) }
+.tips-payments [data-review=pending] .tips-state,
+.tips-payments [data-state=disputed] .tips-message small,
+.tips-payments [data-state=disputed]:not([data-review]) .tips-state {
+  color: var(--muted-foreground);
+}
+.tip-review {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 16px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.tip-review h3, .tip-timeline h3 {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tip-review-alert, .tip-timeline > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.tip-review-alert { margin-bottom: 15px; color: var(--muted-foreground); font-size: 13px }
+.tip-timeline {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+.tip-timeline ol { display: grid; gap: 8px }
+.tip-timeline li {
+  display: grid;
+  grid-template-columns: minmax(182px, 26%) minmax(0, 1fr);
+  gap: 2px 12px;
+}
+.tip-timeline time { font-variant-numeric: tabular-nums }
+.tip-timeline li span { color: var(--foreground) }
+.tip-timeline p { font-size: 12px }
+@media (max-width: 680px) {
+  .tip-timeline li { grid-template-columns: 1fr }
+  .tip-cases .tips-state small { margin-top: 3px }
+}

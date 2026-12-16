@@ -52,7 +52,7 @@ function tips() {
     currencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'], countries: ['US', 'CA', 'GB', 'DE', 'AU'], brianReady: true,
     settings: {
       enabled: true, currency: 'USD', min: 2, max: 500, suggested: [3, 5, 10, 25], hold: 'delay', holdOver: 100, holdFirst: true,
-      holdUnverified: true, delaySeconds: 60, mismatch: 'hold', supportEmail: '', refundOnWarning: false, autoEvidence: false, tts: true, ttsMin: 3,
+      holdUnverified: true, delaySeconds: 60, mismatch: 'hold', supportEmail: '', tts: true, ttsMin: 3,
       ttsTemplate: '{name} tipped {amount}. {message}', ttsDelayMs: 1500, ttsVolume: 80, ttsMaxChars: 200, ttsWords: ['darn', 'heck'],
       ttsWordMode: 'remove', note: 'Every tip goes toward a new mic. Thank you for hanging out!', avatar: '', banner: '', background: '',
       bgColor: '#eef2ee', bgTile: false, tileSize: 96,

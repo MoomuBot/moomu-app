@@ -3,7 +3,7 @@ export type HoldMode = 'off' | 'delay' | 'approve';
 export interface TipSettings {
   enabled: boolean; currency: string; min: number; max: number; suggested: number[];
   hold: HoldMode; holdOver: number; holdFirst: boolean; holdUnverified: boolean; delaySeconds: number;
-  mismatch: 'allow' | 'hold' | 'block'; refundOnWarning: boolean; autoEvidence: boolean;
+  mismatch: 'allow' | 'hold' | 'block';
   tts: boolean; ttsGuard: boolean; ttsMin: number;
   ttsTemplate: string; ttsDelayMs: number; ttsVolume: number; ttsMaxChars: number; ttsWords: string[]; ttsWordMode: 'remove' | 'skip';
   note: string; supportEmail?: string;
@@ -13,11 +13,14 @@ export type TipStatus = 'pending' | 'held' | 'shown' | 'rejected' | 'refunded' |
   | 'hidden' | 'refund_pending' | 'refund_failed' | 'partially_refunded';
 export interface Tip {
   id: string; name: string; message: string; amount: number; currency: string; base: number; email: string;
-  paymentIntent?: string | null; canRefund: boolean; refundedAmount?: number; refundStatus?: string | null;
+  paymentIntent?: string | null; connectedPayment: boolean; canRefund: boolean; refundedAmount?: number; refundStatus?: string | null;
   method?: string; status: TipStatus; paymentState?: string;
   verified: boolean; risk?: string; holdReason?: string; needsApproval: boolean; releaseAt?: number;
-  createdAt: number; paidAt?: number; shownAt?: number; country?: string; cardCountry?: string;
-  clip?: string; disputeStatus?: string; evidenceSent: boolean; blocked: boolean; note?: string; test?: boolean;
+  createdAt: number; agreedAt?: number; paidAt?: number; shownAt?: number; country?: string; cardCountry?: string;
+  warningReceivedAt?: number; warningReviewedAt?: number;
+  disputeId?: string; disputeStatus?: string; disputeReason?: string; disputeDueAt?: number;
+  disputeAmount?: number; disputeCurrency?: string;
+  clip?: string; evidenceSent: boolean; blocked: boolean; note?: string; test?: boolean;
 }
 export interface StripeAccount { id: string; country: string; testMode?: boolean | null; payoutsEnabled?: boolean; chargesEnabled: boolean; detailsSubmitted: boolean; due: number; domain: string; stripeStatus?: string; reasons?: string[]; needs?: string[] }
 export interface TipsView {

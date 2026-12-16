@@ -99,6 +99,7 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
         <div><span>Private tip reference</span><code>{id}</code></div>
         <CopyButton value={id} labels={{copy:'Copy tip reference',copied:'Copied'}}/>
       </div>
+      <p className="receipt-privacy">For payment help, share this reference privately. Never post it or your card details in chat.</p>
     </div>
     {result?.status==='failed' && <a href={location.pathname}>Start a new tip</a>}
   </div>;

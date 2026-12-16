@@ -16,8 +16,8 @@
 //! 4. Holds after paying ([`hold_reason`]): big tips, first tips, card tips
 //!    without 3D Secure and tips Stripe Radar finds risky wait for approval
 //!    (or a delay) before the alert and text to speech.
-//! 5. Creators can opt into refunds on actionable fraud warnings and
-//!    preparing draft evidence in Stripe for review before submission.
+//! 5. Bank warnings hold unreleased alerts. Only the owner can initiate a
+//!    refund. Dispute facts stay in the private activity view for review.
 
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -398,10 +398,6 @@ pub struct TipSettings {
     pub hold_unverified: bool,
     pub delay_seconds: u32,
     pub mismatch: Mismatch,
-    /// Refund a tip as soon as Stripe gets an early fraud warning for it.
-    pub refund_on_warning: bool,
-    /// Stage a draft in Stripe for the creator to review on a new dispute.
-    pub auto_evidence: bool,
     /// Read tip messages aloud on the overlay.
     pub tts: bool,
     /// Tips below this are not read aloud.
@@ -492,8 +488,6 @@ impl Default for TipSettings {
             hold_unverified: true,
             delay_seconds: 60,
             mismatch: Mismatch::Block,
-            refund_on_warning: false,
-            auto_evidence: false,
             tts: true,
             tts_min: 3.0,
             tts_guard: true,
@@ -1442,9 +1436,8 @@ mod tests {
     }
 
     #[test]
-    fn tips_and_automations_require_opt_in() {
-        let s = TipSettings::default();
-        assert!(!s.enabled && !s.refund_on_warning && !s.auto_evidence);
+    fn tips_require_opt_in() {
+        assert!(!TipSettings::default().enabled);
     }
 
     #[test]

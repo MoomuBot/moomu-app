@@ -2,11 +2,18 @@
 
 ## Release decision
 
-Ship checkout and the dashboard with real charges disabled. Ask Stripe to confirm Moomu’s eligibility before enabling live keys. The current domain is [moomu.live](https://moomu.live). [Tips](https://moomu.live/app/tips) is available to each channel owner.
+Each channel owner manages payments in [Tips](https://moomu.live/app/tips). For a new deployment, confirm eligibility with Stripe before enabling live keys.
 
 Moomu uses Stripe Connect direct charges on each creator’s full-dashboard account. No Moomu application fee is added. Stripe processing charges and any applicable dispute fees still matter. Stripe [ranks eligible payment methods](https://docs.stripe.com/payments/payment-methods/dynamic-payment-methods) for each checkout, including cards, wallets, bank methods and local payment options. Currency conversions for suggestions and limits are estimates. The amount and currency shown on the payment button are the charge requested from Stripe. A viewer’s issuer may apply its own exchange rate or fees.
 
-Keep full refunds in Moomu for the channel owner. This handles a mistake or duplicate payment without giving anyone else access to money. Hide alert keeps the tip and suppresses a held alert. Show alert releases the alert. A refund cannot undo an alert that already played. Partial refunds, failures, disputes, and payout support belong in the creator’s Stripe Dashboard. Never promise an alert or a particular bank posting date.
+Channel owners can confirm full refunds in Payments. Hide alert keeps the payment. Show alert releases a held alert. A refund cannot undo an alert that already played. Open cases include bank warnings, disputes, response deadlines where available, and a timeline the owner can copy. Evidence is never uploaded or submitted automatically by Moomu. Existing Stripe automation settings and earlier drafts remain in Stripe.
+
+## Embedded account tools
+
+- [Balance & payouts](https://moomu.live/app/tips?tab=payouts) loads Stripe’s payout history, upcoming and available funds and eligible payout controls. Open Manage account for business or bank details. These tools apply to the entire connected account, including payments outside Moomu. Stripe might ask the owner to authenticate in a popup.
+- Manual payouts require a manual schedule. Instant payouts depend on Stripe eligibility and may incur a fee. Moomu never changes a schedule, bank account or payout on its own. See [Stripe payout controls](https://docs.stripe.com/connect/supported-embedded-components/balances).
+- Payments opens the matching [payment details](https://docs.stripe.com/connect/supported-embedded-components/payment-details) for a current-account tip. The owner can manage disputes there. Complete history uses the Stripe payments component. Refund and capture controls are disabled in the embeds. Partial refunds, payment-method settings and unsupported account actions remain in Stripe.
+- The signed-in owner’s browser requests a fresh, single-use [Account Session](https://docs.stripe.com/api/account_sessions/create) for each embedded section. A restricted platform key needs write access for Account Sessions. Account sessions and client secrets must never be sent in support requests, cached or logged. If access fails, check permissions and the account in Stripe. Keep the full Dashboard enabled.
 
 ## What the platform owner needs
 
@@ -50,7 +57,7 @@ Use [Stripe’s sandbox test payment methods](https://docs.stripe.com/testing) a
 - [ ] Confirm a successful payment, a decline, a canceled bank challenge and successful 3D Secure. Check the request amount, currency, creator account and receipt reference. Verify the signed event in Workbench and exactly one corresponding payment. Try an eligible wallet on a registered domain and compatible device. Sandbox receipt delivery can differ from live delivery.
 - [ ] Hide a held alert and confirm the charge remains paid. Approve a second one and verify one alert with the intended audio. Confirm no automatic public clip is created. Test records should stay out of live totals.
 - [ ] Confirm a full test refund as owner. Verify pending to successful and failed paths, then issue a partial refund on a different payment in Stripe. Confirm dashboard and private status agree with Stripe. Replay a signed event and verify no duplicate payment, alert or refund. Check editor and moderator access.
-- [ ] Rehearse a dispute and a fraud warning. Leave automatic fraud refunds and dispute drafting off unless deliberately enabled. Review any draft and submit the response in Stripe before the deadline.
+- [ ] Confirm a bank warning leaves the payment untouched and an unreleased alert held. Review the timeline and response deadline on a dispute. Confirm Stripe’s own submission settings before choosing how to respond.
 - [ ] Check the support inbox, creator support link, Stripe delivery failure notifications and escalation process. Record who owns each alert.
 
 ## Go live and rollback

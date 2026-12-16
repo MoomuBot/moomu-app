@@ -89,4 +89,16 @@ export const channel = (key: string) => {
   };
 };
 
-export const signOut = () => call<unknown>('POST', '/auth/sign-out');
+// Connect.js owns its own authentication window. End its session at actual
+// sign-out, without tying Moomu logout to the availability of a third party.
+let endConnectSession: (() => Promise<void>) | undefined;
+export function registerConnectLogout(logout: () => Promise<void>) {
+  endConnectSession = logout;
+}
+export async function signOut() {
+  const close = endConnectSession;
+  endConnectSession = undefined;
+  const stripe = close && Promise.resolve().then(close).catch(() => {});
+  await call<unknown>('POST', '/auth/sign-out');
+  if (stripe) await Promise.race([stripe, new Promise(resolve => setTimeout(resolve, 1200))]);
+}

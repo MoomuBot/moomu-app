@@ -830,6 +830,7 @@ impl DurableObject for ChannelDo {
                 self.tips_connect(req, &origin).await
             }
             (Method::Post, ["tips", "disconnect"]) => self.tips_disconnect().await,
+            (Method::Post, ["tips", "stripe-session"]) => self.tips_stripe_session(req).await,
             (Method::Post, ["tips", id, action]) => self.tips_action(id, action).await,
             (Method::Get, ["media"]) => Response::from_json(&self.media_list()?),
             (Method::Get, ["streams"]) => Response::from_json(&self.streams_view()?),
