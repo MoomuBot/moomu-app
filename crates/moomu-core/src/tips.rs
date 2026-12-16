@@ -8,7 +8,7 @@
 //! payment, the decision to hold a paid tip, Stripe webhook signatures and
 //! form encoding for Stripe's API.
 //!
-//! 1. Only cards and supported card wallets are accepted at checkout.
+//! 1. Stripe offers eligible cards, wallets and local bank payment methods.
 //! 2. Card payments request 3D Secure, subject to the issuer's response.
 //! 3. Checks before charging ([`precheck`]): Moomu-wide blocklist, attempts
 //!    and declines per address, card country against the
@@ -36,246 +36,208 @@ pub const MESSAGE_MAX: usize = 255;
 /// Longest tipper name, in characters.
 pub const NAME_MAX: usize = 25;
 
-/// One currency tips can be paid in.
+/// Stripe presentment currency for one-off viewer payments.
 pub struct Currency {
     pub code: &'static str,
-    /// Digits after the decimal point in Stripe's amounts (0 for JPY).
+    /// Decimal places the viewer can enter. Use `minor_factor` for Stripe amounts.
     pub decimals: u32,
-    /// Roughly how many US dollars one unit is worth. Only used for limits,
-    /// holds and totals in the streamer's own currency, never to charge.
+    /// Approximate value in dollars for limits, holds and aggregate reporting.
+    /// The amount charged always comes from the viewer's chosen amount and currency.
     pub usd: f64,
+    /// Country hints only. Stripe determines which payment methods are eligible.
+    pub countries: &'static [&'static str],
 }
 
-/// Currencies the tip page offers. Every one is a Stripe presentment
-/// currency; the zero-decimal ones (JPY, KRW, VND, CLP) match Stripe's list.
-/// The rates are approximate (late 2025)
-/// and only move limits and totals, so they do not need to be exact.
+const fn entry(
+    code: &'static str,
+    decimals: u32,
+    usd: f64,
+    countries: &'static [&'static str],
+) -> Currency {
+    Currency {
+        code,
+        decimals,
+        usd,
+        countries,
+    }
+}
+
+/// Current currencies common to our Stripe account countries, excluding retired
+/// ANG and STD. Country defaults follow Unicode CLDR territory data and do not
+/// confer creator eligibility. See https://docs.stripe.com/currencies.
 pub const CURRENCIES: &[Currency] = &[
-    Currency {
-        code: "USD",
-        decimals: 2,
-        usd: 1.0,
-    },
-    Currency {
-        code: "EUR",
-        decimals: 2,
-        usd: 1.16,
-    },
-    Currency {
-        code: "GBP",
-        decimals: 2,
-        usd: 1.33,
-    },
-    Currency {
-        code: "CAD",
-        decimals: 2,
-        usd: 0.72,
-    },
-    Currency {
-        code: "AUD",
-        decimals: 2,
-        usd: 0.65,
-    },
-    Currency {
-        code: "NZD",
-        decimals: 2,
-        usd: 0.57,
-    },
-    Currency {
-        code: "CHF",
-        decimals: 2,
-        usd: 1.24,
-    },
-    Currency {
-        code: "SEK",
-        decimals: 2,
-        usd: 0.105,
-    },
-    Currency {
-        code: "NOK",
-        decimals: 2,
-        usd: 0.099,
-    },
-    Currency {
-        code: "DKK",
-        decimals: 2,
-        usd: 0.155,
-    },
-    Currency {
-        code: "PLN",
-        decimals: 2,
-        usd: 0.27,
-    },
-    Currency {
-        code: "CZK",
-        decimals: 2,
-        usd: 0.047,
-    },
-    Currency {
-        code: "JPY",
-        decimals: 0,
-        usd: 0.0066,
-    },
-    Currency {
-        code: "SGD",
-        decimals: 2,
-        usd: 0.77,
-    },
-    Currency {
-        code: "HKD",
-        decimals: 2,
-        usd: 0.128,
-    },
-    Currency {
-        code: "MYR",
-        decimals: 2,
-        usd: 0.24,
-    },
-    Currency {
-        code: "THB",
-        decimals: 2,
-        usd: 0.031,
-    },
-    Currency {
-        code: "PHP",
-        decimals: 2,
-        usd: 0.017,
-    },
-    Currency {
-        code: "INR",
-        decimals: 2,
-        usd: 0.0113,
-    },
-    Currency {
-        code: "BRL",
-        decimals: 2,
-        usd: 0.19,
-    },
-    Currency {
-        code: "MXN",
-        decimals: 2,
-        usd: 0.054,
-    },
-    Currency {
-        code: "ZAR",
-        decimals: 2,
-        usd: 0.057,
-    },
-    Currency {
-        code: "IDR",
-        decimals: 2,
-        usd: 6e-05,
-    },
-    Currency {
-        code: "KRW",
-        decimals: 0,
-        usd: 0.00069,
-    },
-    Currency {
-        code: "TWD",
-        decimals: 2,
-        usd: 0.032,
-    },
-    Currency {
-        code: "CNY",
-        decimals: 2,
-        usd: 0.14,
-    },
-    Currency {
-        code: "VND",
-        decimals: 0,
-        usd: 3.8e-05,
-    },
-    Currency {
-        code: "AED",
-        decimals: 2,
-        usd: 0.272,
-    },
-    Currency {
-        code: "SAR",
-        decimals: 2,
-        usd: 0.266,
-    },
-    Currency {
-        code: "QAR",
-        decimals: 2,
-        usd: 0.274,
-    },
-    Currency {
-        code: "ILS",
-        decimals: 2,
-        usd: 0.3,
-    },
-    Currency {
-        code: "TRY",
-        decimals: 2,
-        usd: 0.024,
-    },
-    Currency {
-        code: "HUF",
-        decimals: 2,
-        usd: 0.003,
-    },
-    Currency {
-        code: "RON",
-        decimals: 2,
-        usd: 0.227,
-    },
-    Currency {
-        code: "COP",
-        decimals: 2,
-        usd: 0.00026,
-    },
-    Currency {
-        code: "CLP",
-        decimals: 0,
-        usd: 0.00106,
-    },
-    Currency {
-        code: "PEN",
-        decimals: 2,
-        usd: 0.296,
-    },
-    Currency {
-        code: "NGN",
-        decimals: 2,
-        usd: 0.00069,
-    },
-    Currency {
-        code: "KES",
-        decimals: 2,
-        usd: 0.0077,
-    },
-    Currency {
-        code: "EGP",
-        decimals: 2,
-        usd: 0.021,
-    },
-    Currency {
-        code: "PKR",
-        decimals: 2,
-        usd: 0.0036,
-    },
-    Currency {
-        code: "BDT",
-        decimals: 2,
-        usd: 0.0082,
-    },
-    Currency {
-        code: "UAH",
-        decimals: 2,
-        usd: 0.024,
-    },
-    Currency {
-        code: "KZT",
-        decimals: 2,
-        usd: 0.0019,
-    },
-    Currency {
-        code: "MAD",
-        decimals: 2,
-        usd: 0.108,
-    },
+    // Keep the original reference values so existing creator limits remain valid.
+    entry(
+        "USD",
+        2,
+        1.0,
+        &[
+            "AS", "BQ", "EC", "FM", "GU", "IO", "MH", "MP", "PR", "PW", "SV", "TC", "TL", "UM",
+            "US", "VG", "VI", "ZW",
+        ],
+    ),
+    entry(
+        "EUR",
+        2,
+        1.16,
+        &[
+            "AD", "AT", "AX", "BE", "BG", "BL", "CY", "DE", "EE", "ES", "FI", "FR", "GF", "GP",
+            "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MC", "ME", "MF", "MQ", "MT", "NL", "PM",
+            "PT", "RE", "SI", "SK", "SM", "TF", "VA", "XK", "YT",
+        ],
+    ),
+    entry("GBP", 2, 1.33, &["GB", "GG", "GS", "IM", "JE"]),
+    entry("CAD", 2, 0.72, &["CA"]),
+    entry(
+        "AUD",
+        2,
+        0.65,
+        &["AU", "CC", "CX", "HM", "KI", "NF", "NR", "TV"],
+    ),
+    entry("NZD", 2, 0.57, &["CK", "NU", "NZ", "PN", "TK"]),
+    entry("CHF", 2, 1.24, &["CH", "LI"]),
+    entry("SEK", 2, 0.105, &["SE"]),
+    entry("NOK", 2, 0.099, &["BV", "NO", "SJ"]),
+    entry("DKK", 2, 0.155, &["DK", "FO", "GL"]),
+    entry("PLN", 2, 0.27, &["PL"]),
+    entry("CZK", 2, 0.047, &["CZ"]),
+    entry("JPY", 0, 0.0066, &["JP"]),
+    entry("SGD", 2, 0.77, &["SG"]),
+    entry("HKD", 2, 0.128, &["HK"]),
+    entry("MYR", 2, 0.24, &["MY"]),
+    entry("THB", 2, 0.031, &["TH"]),
+    entry("PHP", 2, 0.017, &["PH"]),
+    entry("INR", 2, 0.0113, &["BT", "IN"]),
+    entry("BRL", 2, 0.19, &["BR"]),
+    entry("MXN", 2, 0.054, &["MX"]),
+    entry("ZAR", 2, 0.057, &["ZA"]),
+    entry("IDR", 0, 6e-05, &["ID"]),
+    entry("KRW", 0, 0.00069, &["KR"]),
+    entry("TWD", 2, 0.032, &["TW"]),
+    entry("CNY", 2, 0.14, &["CN"]),
+    entry("VND", 0, 3.8e-05, &["VN"]),
+    entry("AED", 2, 0.272, &["AE"]),
+    entry("SAR", 2, 0.266, &["SA"]),
+    entry("QAR", 2, 0.274, &["QA"]),
+    entry("ILS", 2, 0.3, &["IL", "PS"]),
+    entry("TRY", 2, 0.024, &["TR"]),
+    entry("HUF", 2, 0.003, &["HU"]),
+    entry("RON", 2, 0.227, &["RO"]),
+    entry("COP", 2, 0.00026, &["CO"]),
+    entry("CLP", 0, 0.00106, &["CL"]),
+    entry("PEN", 2, 0.296, &["PE"]),
+    entry("NGN", 2, 0.00069, &["NG"]),
+    entry("KES", 2, 0.0077, &["KE"]),
+    entry("EGP", 2, 0.021, &["EG"]),
+    entry("PKR", 2, 0.0036, &["PK"]),
+    entry("BDT", 2, 0.0082, &["BD"]),
+    entry("UAH", 2, 0.024, &["UA"]),
+    entry("KZT", 2, 0.0019, &["KZ"]),
+    entry("MAD", 2, 0.108, &["EH", "MA"]),
+    // Additional currencies use local units per dollar from the dated snapshot
+    // https://api.frankfurter.dev/v2/rates?date=2026-12-14&base=USD
+    entry("AFN", 2, 1.0 / 66.99, &["AF"]),
+    entry("ALL", 2, 1.0 / 83.02, &["AL"]),
+    entry("AMD", 2, 1.0 / 359.57, &["AM"]),
+    entry("AOA", 2, 1.0 / 919.09, &["AO"]),
+    entry("ARS", 2, 1.0 / 1629.45, &["AR"]),
+    entry("AWG", 2, 1.0 / 1.7927, &["AW"]),
+    entry("AZN", 2, 1.0 / 1.7007, &["AZ"]),
+    entry("BAM", 2, 1.0 / 1.8139, &["BA"]),
+    entry("BBD", 2, 1.0 / 2.0, &["BB"]),
+    entry("BIF", 0, 1.0 / 3017.46, &["BI"]),
+    entry("BMD", 2, 1.0, &["BM"]),
+    entry("BND", 2, 1.0 / 1.2969, &["BN"]),
+    entry("BOB", 2, 1.0 / 11.9952, &["BO"]),
+    entry("BSD", 2, 1.0 / 1.0106, &["BS"]),
+    entry("BWP", 2, 1.0 / 14.0661, &["BW"]),
+    entry("BYN", 2, 1.0 / 3.0285, &["BY"]),
+    entry("BZD", 2, 1.0 / 2.0, &["BZ"]),
+    entry("CDF", 2, 1.0 / 2287.57, &["CD"]),
+    entry("CRC", 2, 1.0 / 443.25, &["CR"]),
+    entry("CVE", 2, 1.0 / 102.26, &["CV"]),
+    entry("DJF", 0, 1.0 / 177.71, &["DJ"]),
+    entry("DOP", 2, 1.0 / 62.44, &["DO"]),
+    entry("DZD", 2, 1.0 / 138.96, &["DZ"]),
+    entry("ETB", 2, 1.0 / 161.68, &["ET"]),
+    entry("FJD", 2, 1.0 / 2.3199, &["FJ"]),
+    entry("FKP", 2, 1.0 / 0.77384, &["FK"]),
+    entry("GEL", 2, 1.0 / 2.589, &["GE"]),
+    entry("GIP", 2, 1.0 / 0.78546, &["GI"]),
+    entry("GMD", 2, 1.0 / 73.723, &["GM"]),
+    entry("GNF", 0, 1.0 / 8895.0, &["GN"]),
+    entry("GTQ", 2, 1.0 / 7.6694, &["GT"]),
+    entry("GYD", 2, 1.0 / 211.15, &["GY"]),
+    entry("HNL", 2, 1.0 / 26.924, &["HN"]),
+    entry("HTG", 2, 1.0 / 131.26, &["HT"]),
+    entry("ISK", 0, 1.0 / 126.91, &["IS"]),
+    entry("JMD", 2, 1.0 / 158.52, &["JM"]),
+    entry("KGS", 2, 1.0 / 87.51, &["KG"]),
+    entry("KHR", 2, 1.0 / 4079.25, &["KH"]),
+    entry("KMF", 0, 1.0 / 457.26, &["KM"]),
+    entry("KYD", 2, 1.0 / 0.83718, &["KY"]),
+    entry("LAK", 2, 1.0 / 22470.0, &["LA"]),
+    entry("LBP", 2, 1.0 / 89694.0, &["LB"]),
+    entry("LKR", 2, 1.0 / 332.82, &["LK"]),
+    entry("LRD", 2, 1.0 / 162.03, &["LR"]),
+    entry("LSL", 2, 1.0 / 17.5499, &["LS"]),
+    entry("MDL", 2, 1.0 / 18.5734, &["MD"]),
+    entry("MGA", 0, 1.0 / 4625.27, &["MG"]),
+    entry("MKD", 2, 1.0 / 57.155, &["MK"]),
+    entry("MMK", 2, 1.0 / 2099.16, &["MM"]),
+    entry("MNT", 2, 1.0 / 3616.69, &["MN"]),
+    entry("MOP", 2, 1.0 / 8.0721, &["MO"]),
+    entry("MUR", 2, 1.0 / 46.91, &["MU"]),
+    entry("MVR", 2, 1.0 / 15.4146, &["MV"]),
+    entry("MWK", 2, 1.0 / 1734.73, &["MW"]),
+    entry("MZN", 2, 1.0 / 63.79, &["MZ"]),
+    entry("NAD", 2, 1.0 / 17.5379, &["NA"]),
+    entry("NIO", 2, 1.0 / 36.624, &["NI"]),
+    entry("NPR", 2, 1.0 / 147.82, &["NP"]),
+    entry("PAB", 2, 1.0 / 1.0019, &["PA"]),
+    entry("PGK", 2, 1.0 / 4.5418, &["PG"]),
+    entry("PYG", 0, 1.0 / 6335.0, &["PY"]),
+    entry("RSD", 2, 1.0 / 109.09, &["RS"]),
+    entry("RUB", 2, 1.0 / 82.85, &["RU"]),
+    entry("RWF", 0, 1.0 / 1476.56, &["RW"]),
+    entry("SBD", 2, 1.0 / 8.1642, &["SB"]),
+    entry("SCR", 2, 1.0 / 14.5392, &["SC"]),
+    entry("SHP", 2, 1.0 / 0.77384, &["SH"]),
+    entry("SLE", 2, 1.0 / 23.358, &["SL"]),
+    entry("SOS", 2, 1.0 / 571.68, &["SO"]),
+    entry("SRD", 2, 1.0 / 37.531, &["SR"]),
+    entry("SZL", 2, 1.0 / 17.5467, &["SZ"]),
+    entry("TJS", 2, 1.0 / 9.2839, &["TJ"]),
+    entry("TOP", 2, 1.0 / 2.4543, &["TO"]),
+    entry("TTD", 2, 1.0 / 6.7486, &["TT"]),
+    entry("TZS", 2, 1.0 / 2681.75, &["TZ"]),
+    entry("UGX", 0, 1.0 / 4328.88, &["UG"]),
+    entry("UYU", 2, 1.0 / 41.536, &["UY"]),
+    entry("UZS", 2, 1.0 / 12141.0, &["UZ"]),
+    entry("VUV", 0, 1.0 / 122.0, &["VU"]),
+    entry("WST", 2, 1.0 / 2.8397, &["WS"]),
+    entry(
+        "XAF",
+        0,
+        1.0 / 608.34,
+        &["CF", "CG", "CM", "GA", "GQ", "TD"],
+    ),
+    entry(
+        "XCD",
+        2,
+        1.0 / 2.7295,
+        &["AG", "AI", "DM", "GD", "KN", "LC", "MS", "VC"],
+    ),
+    entry("XCG", 2, 1.0 / 1.8042, &["CW", "SX"]),
+    entry(
+        "XOF",
+        0,
+        1.0 / 608.34,
+        &["BF", "BJ", "CI", "GW", "ML", "NE", "SN", "TG"],
+    ),
+    entry("XPF", 0, 1.0 / 111.02, &["NC", "PF", "WF"]),
+    entry("YER", 2, 1.0 / 236.63, &["YE"]),
+    entry("ZMW", 2, 1.0 / 21.663, &["ZM"]),
 ];
 
 pub fn currency(code: &str) -> Option<&'static Currency> {
@@ -284,70 +246,46 @@ pub fn currency(code: &str) -> Option<&'static Currency> {
         .find(|c| c.code.eq_ignore_ascii_case(code))
 }
 
-/// The currency a viewer in this country most likely pays in, if offered.
-/// The largest amount Stripe takes in one payment: eight digits in the
-/// smallest unit, twelve for IDR.
+/// Stripe encodes ISK and UGX in hundredths even though both require whole
+/// amounts. Indonesian local methods likewise require prices ending in .00.
+pub fn minor_factor(c: &Currency) -> i64 {
+    match c.code {
+        "ISK" | "UGX" | "IDR" => 100,
+        _ => 10_i64.pow(c.decimals),
+    }
+}
+
+/// Use Stripe's conservative non-card limits for a mixed payment element.
+/// A network or payment method can impose lower limits at checkout.
 pub fn stripe_max(c: &Currency) -> f64 {
-    let digits = if c.code == "IDR" { 12 } else { 8 };
-    (10f64.powi(digits) - 1.0) / 10f64.powi(c.decimals as i32)
+    let cap = match c.code {
+        "IDR" => 999_999_999_999,
+        "COP" => 9_999_999_999,
+        "INR" => 999_999_999,
+        _ => 99_999_999,
+    };
+    if c.decimals == 0 {
+        (cap / minor_factor(c)) as f64
+    } else {
+        from_minor(cap, c)
+    }
 }
 
+/// Suggest the viewer's local currency. The creator's currency is the fallback.
 pub fn currency_for_country(country: &str) -> Option<&'static str> {
-    let c = country.to_ascii_uppercase();
-    Some(match c.as_str() {
-        "US" | "PR" | "EC" | "SV" | "PA" => "USD",
-        "AT" | "BE" | "CY" | "DE" | "EE" | "ES" | "FI" | "FR" | "GR" | "HR" | "IE" | "IT"
-        | "LT" | "LU" | "LV" | "MT" | "NL" | "PT" | "SI" | "SK" | "MC" | "SM" | "VA" | "AD"
-        | "ME" | "XK" | "BG" => "EUR",
-        "GB" | "IM" | "JE" | "GG" => "GBP",
-        "CA" => "CAD",
-        "AU" => "AUD",
-        "NZ" => "NZD",
-        "CH" | "LI" => "CHF",
-        "SE" => "SEK",
-        "NO" => "NOK",
-        "DK" | "GL" | "FO" => "DKK",
-        "PL" => "PLN",
-        "CZ" => "CZK",
-        "JP" => "JPY",
-        "SG" => "SGD",
-        "HK" => "HKD",
-        "MY" => "MYR",
-        "TH" => "THB",
-        "PH" => "PHP",
-        "IN" => "INR",
-        "BR" => "BRL",
-        "MX" => "MXN",
-        "ZA" => "ZAR",
-        "ID" => "IDR",
-        "KR" => "KRW",
-        "TW" => "TWD",
-        "CN" => "CNY",
-        "VN" => "VND",
-        "AE" => "AED",
-        "SA" => "SAR",
-        "QA" => "QAR",
-        "IL" => "ILS",
-        "TR" => "TRY",
-        "HU" => "HUF",
-        "RO" => "RON",
-        "CO" => "COP",
-        "CL" => "CLP",
-        "PE" => "PEN",
-        "NG" => "NGN",
-        "KE" => "KES",
-        "EG" => "EGP",
-        "PK" => "PKR",
-        "BD" => "BDT",
-        "UA" => "UAH",
-        "KZ" => "KZT",
-        "MA" => "MAD",
-        _ => return None,
-    })
+    if country.len() != 2 {
+        return None;
+    }
+    let code = country.to_ascii_uppercase();
+    CURRENCIES
+        .iter()
+        .find(|c| c.countries.contains(&code.as_str()))
+        .map(|c| c.code)
 }
 
-/// Countries a streamer's Stripe account can be in (Stripe's supported
-/// countries for accounts with their own Stripe Dashboard).
+/// Creator countries with generally available Stripe account signup. Preview
+/// markets, partner networks and cross-border payout-only countries do not
+/// guarantee live direct charges. See https://stripe.com/global.
 pub const STRIPE_COUNTRIES: &[&str] = &[
     "AE", "AT", "AU", "BE", "BG", "BR", "CA", "CH", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR",
     "GB", "GI", "GR", "HK", "HR", "HU", "IE", "IT", "JP", "LI", "LT", "LU", "LV", "MT", "MX", "MY",
@@ -365,22 +303,26 @@ pub fn convert(amount: f64, from: &str, to: &str) -> f64 {
     }
 }
 
-/// An amount in Stripe's smallest unit (cents), or `None` when it has more
-/// decimals than the currency allows or is not a positive number.
+/// Convert exactly to Stripe's integer amount. Do not round a viewer's price
+/// to a different amount, even when the currency's API scale differs.
 pub fn to_minor(amount: f64, cur: &Currency) -> Option<i64> {
-    if !amount.is_finite() || amount <= 0.0 {
+    if !amount.is_finite() || amount <= 0.0 || amount > stripe_max(cur) {
         return None;
     }
-    let scale = 10f64.powi(cur.decimals as i32);
-    let minor = (amount * scale).round();
-    if (minor - amount * scale).abs() > 1e-6 * scale.max(1.0) || minor > 1e12 {
+    if cur.decimals == 0 && amount.fract() != 0.0 {
+        return None;
+    }
+    let scaled = amount * minor_factor(cur) as f64;
+    let minor = scaled.round();
+    // Allow only floating-point representation noise (e.g. 0.1 + 0.2).
+    if minor < 1.0 || (minor - scaled).abs() > 4.0 * f64::EPSILON * minor {
         return None;
     }
     Some(minor as i64)
 }
 
 pub fn from_minor(minor: i64, cur: &Currency) -> f64 {
-    minor as f64 / 10f64.powi(cur.decimals as i32)
+    minor as f64 / minor_factor(cur) as f64
 }
 
 /// A friendly round number near `amount`, for suggested amounts and limits
@@ -1166,10 +1108,71 @@ mod tests {
         assert_eq!(to_minor(0.1 + 0.2, usd()), Some(30));
         assert_eq!(to_minor(5.255, usd()), None);
         assert_eq!(to_minor(-1.0, usd()), None);
+        for invalid in [f64::NAN, f64::INFINITY, f64::MAX, 0.0, 1e-12, 5.00000001] {
+            assert_eq!(to_minor(invalid, usd()), None);
+        }
         let jpy = currency("JPY").unwrap();
         assert_eq!(to_minor(500.0, jpy), Some(500));
         assert_eq!(to_minor(500.5, jpy), None);
         assert_eq!(from_minor(525, usd()), 5.25);
+    }
+
+    #[test]
+    fn whole_prices_and_stripe_encoding_are_distinct() {
+        for code in ["IDR", "ISK", "UGX"] {
+            let c = currency(code).unwrap();
+            assert_eq!(c.decimals, 0);
+            assert_eq!(minor_factor(c), 100);
+            assert_eq!(to_minor(20_000.0, c), Some(2_000_000));
+            assert_eq!(to_minor(20_000.01, c), None);
+            assert_eq!(from_minor(2_000_000, c), 20_000.0);
+        }
+        for code in ["JPY", "KRW", "XOF", "XPF", "PYG", "BIF", "VND"] {
+            let c = currency(code).unwrap();
+            assert_eq!(to_minor(500.0, c), Some(500));
+            assert_eq!(to_minor(500.01, c), None);
+        }
+        // Stripe's payout restrictions do not change card charge precision.
+        for code in ["HUF", "TWD"] {
+            assert_eq!(to_minor(200.25, currency(code).unwrap()), Some(20_025));
+        }
+        assert_eq!(stripe_max(currency("COP").unwrap()), 99_999_999.99);
+        assert_eq!(stripe_max(currency("INR").unwrap()), 9_999_999.99);
+        assert_eq!(stripe_max(currency("IDR").unwrap()), 9_999_999_999.0);
+        assert_eq!(stripe_max(currency("ISK").unwrap()), 999_999.0);
+    }
+
+    #[test]
+    fn checkout_currencies_have_unique_defaults_and_representable_limits() {
+        let mut currencies = std::collections::HashSet::new();
+        let mut countries = std::collections::HashSet::new();
+        for c in CURRENCIES {
+            assert!(currencies.insert(c.code), "duplicate currency {}", c.code);
+            assert_eq!(c.code.len(), 3);
+            assert!(c.usd.is_finite() && c.usd > 0.0);
+            for country in c.countries {
+                assert!(countries.insert(*country), "duplicate region {country}");
+                assert_eq!(currency_for_country(country), Some(c.code));
+            }
+            let min = nice(convert(1.0, "USD", c.code), c, true);
+            let max = stripe_max(c);
+            assert!(min > 0.0 && min <= max);
+            for price in [min, max] {
+                let minor = to_minor(price, c).unwrap();
+                assert_eq!(from_minor(minor, c), price, "{}", c.code);
+            }
+            assert_eq!(to_minor(max + 1.0, c), None);
+        }
+        for country in STRIPE_COUNTRIES {
+            assert!(currency_for_country(country).is_some(), "{country}");
+        }
+        assert_eq!(currency_for_country("id"), Some("IDR"));
+        assert_eq!(currency_for_country("AR"), Some("ARS"));
+        assert_eq!(currency_for_country("GI"), Some("GIP"));
+        assert_eq!(currency_for_country("CI"), Some("XOF"));
+        assert_eq!(currency_for_country("CW"), Some("XCG"));
+        assert_eq!(currency_for_country("???"), None);
+        assert_eq!(currency_for_country("ZZ"), None);
     }
 
     #[test]

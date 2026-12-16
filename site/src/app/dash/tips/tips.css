@@ -32,8 +32,11 @@
 .tips-empty { padding-top:16px; border-top:1px solid var(--line); max-width:none }
 .tips-settings .field-row code,.tips-reference code,.tips-summary code { font:12px var(--font-mono); min-width:0 }
 .tips-needs { list-style:disc; padding-left:18px }
-.tips-country { display:grid; width:min(100%,300px); font-size:13px; font-weight:550; gap:6px }
-.tips-country select { background:var(--muted); min-height:44px; border-radius:7px; width:100%; padding:0 12px; font-size:14px; color:var(--foreground); font-weight:450 }
+.tips-country { display:grid; grid-template-columns:minmax(0,1fr); width:min(100%,340px); font-size:13px; font-weight:550; gap:6px }
+.tips-country input,.tips-currency input { font-weight:450; text-overflow:ellipsis }
+.tips-settings .tips-currency { flex-wrap:wrap }
+.tips-settings .tips-currency>div:last-child { flex:1 1 255px; min-width:0; max-width:320px }
+.tips-settings .tips-currency>div:last-child>div { min-width:0 }
 .tips-find { margin:0 0 3px; max-width:670px }
 .tips-payments { border-bottom:1px solid var(--line) }
 .tips-payments>li { border-top:1px solid var(--line) }
@@ -45,6 +48,7 @@
 .tips-payment>button:hover :is(.tips-amount,svg),.tips-payment>button[aria-expanded=true] .tips-amount { color:var(--brand-ink) }
 .tips-amount { font-weight:600; letter-spacing:-.016em; font-size:16px; font-variant-numeric:tabular-nums }
 .tips-amount small { font-weight:480; font-size:11px; color:var(--muted-foreground); margin-left:2px; letter-spacing:.01em }
+.tips-amount>span { display:block; margin-top:2px; color:var(--muted-foreground); font-weight:450; font-size:12px; letter-spacing:0 }
 .tips-message { display:grid; grid-template-columns:minmax(0,1fr); gap:3px }
 .tips-message>span { font-weight:570; display:flex; gap:9px; align-items:baseline; flex-wrap:wrap }
 .tips-message>span strong { color:var(--warning); font-size:12px; font-weight:550 }
@@ -110,7 +114,7 @@ dialog.tips-confirm { padding:0; border:0; margin:auto; width:min(440px,94vw); m
   .tips-page-status>div:first-child:has(.tips-url) { flex:1 1 185px }
   .tips-page-status .tips-url { margin-bottom:0 }
   .tips-page-status .tips-url a { min-height:36px }
-  .tips-fields .tips-settings input,.tips-country select,.tips-find input { font-size:16px }
+  .tips-fields .tips-settings input,.tips-country input,.tips-find input { font-size:16px }
   .tips-settings .field-row>div:last-child:has([role=slider]) { width:100%; justify-content:flex-end }
   .tips-settings .field-row>div:first-child:has(p) { flex-basis:230px }
   .tips-confirm>div { padding:19px }

@@ -27,6 +27,33 @@ use crate::util::random_hex;
 
 mod refunds;
 
+// Stripe ranks the creator's eligible methods. Don't offer financing for tips.
+// Customer balances and Canadian PAD need a different checkout integration.
+const EXCLUDED_METHODS: &[&str] = &[
+    "acss_debit",
+    "customer_balance",
+    "affirm",
+    "afterpay_clearpay",
+    "alma",
+    "billie",
+    "klarna",
+    "scalapay",
+    "sequra",
+    "sunbit",
+    "zip",
+];
+const DELAYED_METHODS: &[&str] = &[
+    "us_bank_account",
+    "sepa_debit",
+    "bacs_debit",
+    "au_becs_debit",
+    "nz_bank_account",
+    "boleto",
+    "oxxo",
+    "konbini",
+    "multibanco",
+];
+
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS tips (
     id            TEXT PRIMARY KEY,
@@ -650,11 +677,11 @@ impl AccountState {
 }
 
 // Use identical bounds on both sides of checkout. Never round outside the owner's limits.
-fn tip_limits(s: &TipSettings, c: &rules::Currency) -> Option<(f64, f64)> {
+fn tip_limits(s: &TipSettings, base: &rules::Currency, c: &rules::Currency) -> Option<(f64, f64)> {
     let scale = 10f64.powi(c.decimals as i32);
-    let low = (rules::convert(s.min, &s.currency, c.code) * scale - 1e-7).ceil() / scale;
-    let high = ((rules::convert(s.max, &s.currency, c.code) * scale + 1e-7).floor() / scale)
-        .min(rules::stripe_max(c));
+    let ratio = base.usd / c.usd;
+    let low = (s.min * ratio * scale - 1e-7).ceil() / scale;
+    let high = ((s.max * ratio * scale + 1e-7).floor() / scale).min(rules::stripe_max(c));
     (low <= high).then_some((low, high))
 }
 
@@ -802,25 +829,31 @@ impl ChannelDo {
         let clips: Vec<&moomu_core::viewer_media::Clip> = media.tip_clips().collect();
         let mut currencies = Vec::new();
         for c in rules::CURRENCIES {
-            let Some((min, max)) = tip_limits(&s, c) else {
+            let Some((min, max)) = tip_limits(&s, base, c) else {
                 continue;
             };
             let pick = |x: f64, up: bool| {
                 if c.code == base.code {
                     x
                 } else {
-                    rules::nice(rules::convert(x, base.code, c.code), c, up)
+                    rules::nice(x * base.usd / c.usd, c, up)
                 }
             };
             let mut suggested = Vec::new();
             for amount in &s.suggested {
-                let n = pick(*amount, false).clamp(min, max);
+                let n = if c.decimals == 0 {
+                    pick(*amount, false).round()
+                } else {
+                    pick(*amount, false)
+                }
+                .clamp(min, max);
                 if !suggested.contains(&n) {
                     suggested.push(n);
                 }
             }
             currencies.push(json!({
                 "code":c.code,"decimals":c.decimals,"min":min,"max":max,"suggested":suggested,
+                "minorFactor":rules::minor_factor(c),"countries":c.countries,
                 "video": media.video_tip().map(|x| pick(x,true)),
                 "clips": clips.iter().map(|c|pick(c.tip,true)).collect::<Vec<_>>(),
             }));
@@ -833,6 +866,8 @@ impl ChannelDo {
             "account": account.filter(|_| open).map(|a| a.id),
             "currency": guess,
             "baseCurrency": base.code,
+            "excludedPaymentMethodTypes": EXCLUDED_METHODS,
+            "delayedPaymentMethodTypes": DELAYED_METHODS,
             "currencies": currencies,
             "supportEmail": s.support_email,
             "tts": s.tts,
@@ -904,7 +939,11 @@ impl ChannelDo {
         let Some(minor) = rules::to_minor(t.amount, cur) else {
             return error("Enter an amount like 5 or 5.50.", 400);
         };
-        if !tip_limits(&s, cur).is_some_and(|(lo, hi)| (lo..=hi).contains(&t.amount)) {
+        let Some(base_currency) = rules::currency(&s.currency) else {
+            return error("The creator needs to update their tip currency.", 409);
+        };
+        if !tip_limits(&s, base_currency, cur).is_some_and(|(lo, hi)| (lo..=hi).contains(&t.amount))
+        {
             return error("Choose an amount inside the displayed range.", 400);
         }
         let token = t.confirmation_token.trim();
@@ -941,8 +980,15 @@ impl ChannelDo {
             return error("The payment details expired. Try again.", 400);
         }
         let preview = &ct["payment_method_preview"];
-        let kind = preview["type"].as_str().unwrap_or("").to_string();
-        if kind != "card" || ct["livemode"].as_bool() != Some(!testing) {
+        // Trust only the token retrieved from Stripe on this connected account.
+        // Eligibility (including country, currency and amount) is checked again
+        // by Stripe at confirmation, even for a client that bypasses Elements.
+        let kind = preview["type"].as_str().unwrap_or("");
+        if ct["id"] != token
+            || ct["livemode"].as_bool() != Some(!testing)
+            || kind.is_empty()
+            || EXCLUDED_METHODS.contains(&kind)
+        {
             return error("That payment method can't be used for tips here.", 400);
         }
         let card = &preview["card"];
@@ -1022,10 +1068,15 @@ impl ChannelDo {
             }
         };
 
-        // Clear out abandoned attempts now and then.
+        // Bank debits and vouchers can settle days after checkout. Keep their
+        // references so a late signed charge can still be reconciled.
         self.sql.exec(
-            "DELETE FROM tips WHERE status IN ('pending', 'failed') AND created_at < ?",
-            vec![((now - 3 * 86_400_000) as f64).into()],
+            "DELETE FROM tips WHERE status IN ('pending', 'failed') AND created_at < ?
+             AND (status = 'failed' OR method = 'card' OR created_at < ?)",
+            vec![
+                ((now - 3 * 86_400_000) as f64).into(),
+                ((now - 45 * 86_400_000) as f64).into(),
+            ],
         )?;
         // Another request may have completed while we checked Stripe or the blocklist.
         if self.tip(&id)?.is_some() {
@@ -1052,7 +1103,7 @@ impl ChannelDo {
                 attempt.ip_country.clone().into(),
                 card_country.into(),
                 card_hash.into(),
-                kind.as_str().into(),
+                kind.into(),
                 (now as f64).into(),
                 (now as f64).into(),
                 (if testing { 0.0 } else { 1.0 }).into(),
@@ -1069,16 +1120,22 @@ impl ChannelDo {
             .add("currency", cur.code.to_ascii_lowercase())
             .add("confirm", "true")
             .add("confirmation_token", token)
-            .add("payment_method_types[]", "card")
-            .add(
-                "payment_method_options[card][request_three_d_secure]",
-                "any",
-            )
+            .add("automatic_payment_methods[enabled]", "true")
+            .add("use_stripe_sdk", "true")
             .add("description", format!("Tip to {channel}"))
             .add("metadata[moomu_tip]", &id)
             .add("metadata[moomu_channel]", self.key().unwrap_or_default());
+        if is_card {
+            form.push(
+                "payment_method_options[card][request_three_d_secure]",
+                "any",
+            );
+        }
+        // The server controls the destination. Never forward a viewer-supplied URL.
         if let (Some(site), Some(login)) = (crate::site::public(&self.env), self.page_address()?) {
             form.push("return_url", format!("{site}/tip/{login}?tip={id}"));
+        } else {
+            form.push("automatic_payment_methods[allow_redirects]", "never");
         }
         if email.is_some() {
             form.push("receipt_email", t.email.trim());
@@ -1163,7 +1220,8 @@ impl ChannelDo {
             _ => "pending",
         };
         Response::from_json(&json!({
-            "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test()
+            "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test(),
+            "delayed": status == "pending" && t.method.as_deref().is_some_and(|m| DELAYED_METHODS.contains(&m))
         }))
     }
 
@@ -1930,9 +1988,9 @@ impl ChannelDo {
             "pageUrl": if login.is_empty() { Value::Null } else { json!(format!("{origin}/tip/{login}")) },
             "currencies": rules::CURRENCIES.iter().map(|c| c.code).collect::<Vec<_>>(),
             "currencyRules": rules::CURRENCIES.iter().map(|c| (c.code, json!({
-                "min":rules::nice(rules::convert(1.0, "USD", c.code),c,true),
-                "perUsd":rules::convert(1.0,"USD",c.code),
-                "max":rules::convert(10_000.0,"USD",c.code).floor().min(rules::stripe_max(c)),
+                "min":rules::nice(1.0 / c.usd,c,true),
+                "perUsd":1.0 / c.usd,
+                "max":(10_000.0 / c.usd).floor().min(rules::stripe_max(c)),
                 "decimals":c.decimals,
             }))).collect::<std::collections::BTreeMap<_,_>>(),
             "countries": rules::STRIPE_COUNTRIES,

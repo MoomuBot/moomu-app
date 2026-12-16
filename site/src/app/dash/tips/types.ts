@@ -29,12 +29,27 @@ export interface TipsView {
 }
 
 const METHOD_NAMES: Record<string, string> = {
-  card: 'Card', apple_pay: 'Apple Pay', google_pay: 'Google Pay', link: 'Link', ideal: 'iDEAL',
-  bancontact: 'Bancontact', blik: 'BLIK', eps: 'EPS', p24: 'Przelewy24', twint: 'TWINT', swish: 'Swish',
-  pix: 'Pix', promptpay: 'PromptPay', paynow: 'PayNow', grabpay: 'GrabPay', fpx: 'FPX', oxxo: 'OXXO',
-  boleto: 'Boleto', konbini: 'Konbini', mobilepay: 'MobilePay',
+  card: 'Card', apple_pay: 'Apple Pay', google_pay: 'Google Pay', samsung_pay: 'Samsung Pay', link: 'Link',
+  alipay: 'Alipay', amazon_pay: 'Amazon Pay', cashapp: 'Cash App Pay', grabpay: 'GrabPay',
+  kakao_pay: 'Kakao Pay', kr_card: 'Korean card', mb_way: 'MB WAY', mobilepay: 'MobilePay',
+  naver_pay: 'Naver Pay', payco: 'PAYCO', paypal: 'PayPal', paypay: 'PayPay', revolut_pay: 'Revolut Pay',
+  wechat_pay: 'WeChat Pay', satispay: 'Satispay', twint: 'TWINT', swish: 'Swish',
+  us_bank_account: 'ACH Direct Debit', sepa_debit: 'SEPA Direct Debit',
+  au_becs_debit: 'BECS Direct Debit', bacs_debit: 'Bacs Direct Debit', nz_bank_account: 'New Zealand bank account',
+  bank_transfer: 'Bank transfer', pay_by_bank: 'Pay by Bank', payto: 'PayTo',
+  ideal: 'iDEAL', bancontact: 'Bancontact', blik: 'BLIK', eps: 'EPS', p24: 'Przelewy24', bizum: 'Bizum',
+  pix: 'Pix', promptpay: 'PromptPay', paynow: 'PayNow', fpx: 'FPX', upi: 'UPI', multibanco: 'Multibanco',
+  oxxo: 'OXXO', boleto: 'Boleto', konbini: 'Konbini',
 };
-export const methodName = (m?: string) => (m ? METHOD_NAMES[m] || m.replace(/_/g, ' ') : '');
+export const methodName = (m?: string) => m
+  ? METHOD_NAMES[m] || m.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase()) : '';
+
+// Preserve fractional units on historical payments or refunds even when the
+// browser's default currency precision is lower than Stripe's.
+export function tipMoney(amount: number, currency: string, includeCode = false) {
+  const formatted = new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 3 }).format(amount);
+  return includeCode && !formatted.includes(currency) ? formatted + ' ' + currency : formatted;
+}
 
 const REGIONS = (() => {
   try { return new Intl.DisplayNames(undefined, { type: 'region' }); } catch { return null; }

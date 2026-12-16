@@ -6,14 +6,14 @@ import { go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
-import { money, useView } from '../kit';
+import { useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 import { Activity } from './Activity';
 import { Confirm } from './Confirm';
 import { Look } from './Look';
 import { Protection, Voice } from './Rules';
 import { ready, Stripe, TipPageStatus } from './Stripe';
-import type { TipSettings, TipsView } from './types';
+import { tipMoney, type TipSettings, type TipsView } from './types';
 import './tips.css';
 
 const TABS = [
@@ -144,7 +144,7 @@ function OwnerTips() {
               error={ready(view) && view.pageUrl && !v.error ? undefined : 'Refresh the Stripe connection before enabling tips.'}
               submit={() => void save({ ...view.settings, enabled: true }, true)}>
               <p>{view.testMode ? 'Only test payments can be made.' : 'Viewers will be able to send real payments to your Stripe account.'}</p>
-              <p>{money(s.min, s.currency)} – {money(s.max, s.currency)} {s.currency} · <code>{view.account?.id}</code></p>
+              <p>{tipMoney(s.min, s.currency)} – {tipMoney(s.max, s.currency, true)} · <code>{view.account?.id}</code></p>
               {s.refundOnWarning && <p>Automatic refunds for early fraud warnings are on.</p>}
               {s.supportEmail && <p>Viewers will see {s.supportEmail} for payment help.</p>}
             </Confirm>}

@@ -9,6 +9,7 @@ interface PaymentElement {
   mount(node:HTMLElement):void;
   destroy():void;
   on(event:'ready'|'loaderror', callback:()=>void):void;
+  on(event:'change', callback:(event:{value:{type:string}})=>void):void;
 }
 interface Elements {
   submit():Promise<StripeError>;
@@ -29,7 +30,7 @@ function loadStripe() {
   return loading ??= new Promise<Factory>((resolve,reject)=>{
     const script = document.createElement('script');
     const fail = () => { loading=undefined; script.remove(); reject(new Error('Stripe unavailable')); };
-    script.src='https://js.stripe.com/v3/';
+    script.src='https://js.stripe.com/endive/stripe.js';
     script.onload=()=>{ const create=factory(); if (create) resolve(create); else fail(); };
     script.onerror=fail;
     document.head.appendChild(script);
@@ -48,25 +49,28 @@ async function reference(token:string, test:boolean) {
   return (test?'tip_test_':'tip_')+hex;
 }
 
-export function Payment({order,recipient,endpoint,publishableKey,minor,edit,track}:{
+export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,delayed,edit,track}:{
   order:Checkout; recipient:string; endpoint:string; publishableKey:string; minor:number;
+  excluded?:string[]; delayed?:string[];
   edit:()=>void; track:(id:string)=>void;
 }) {
   const dark = useTheme().resolvedTheme === 'dark';
   const [retry,setRetry]=useState(0);
   const [ready,setReady]=useState(false);
   const [broken,setBroken]=useState(false);
+  const [slow,setSlow]=useState(false);
   const [agreed,setAgreed]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const form = useRef<HTMLDivElement>(null);
   const session=useRef<{stripe:Stripe;elements:Elements}|null>(null);
   const lock=useRef(false);
-  const total=short(order.amount,order.currency)+' '+order.currency;
+  const total=short(order.amount,order.currency,true);
 
   useEffect(()=>{
     setReady(false);
     setBroken(false);
+    setSlow(false);
     let current=true;
     let element:PaymentElement|undefined;
     const failed=()=>{ if(current){setBroken(true);setReady(false);} };
@@ -74,8 +78,10 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,edit,trac
     loadStripe().then(create=>{
       if(!form.current || !current) return;
       const stripe=create(publishableKey,{stripeAccount:order.account});
+      // Leave eligibility and ordering to Stripe for this creator, viewer and currency.
       const elements=stripe.elements({
-        mode:'payment', amount:minor, currency:order.currency.toLowerCase(), paymentMethodTypes:['card'],
+        mode:'payment', amount:minor, currency:order.currency.toLowerCase(),
+        excludedPaymentMethodTypes:excluded,
         appearance:{ theme:dark?'night':'stripe',variables:{
           colorPrimary:dark?'#aabaff':'#2946e9',colorBackground:dark?'#202126':'#f5f6f8',
           colorText:dark?'#fafafa':'#17181a',borderRadius:'10px',fontSizeBase:'16px',
@@ -83,13 +89,18 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,edit,trac
         },rules:{'.Input':{boxShadow:'none',border:'1px solid transparent'},'.Label':{fontWeight:'500'}}},
       });
       session.current={stripe,elements};
-      element=elements.create('payment',{layout:'tabs',wallets:{applePay:'auto',googlePay:'auto'}});
+      element=elements.create('payment',{
+        layout:{type:'accordion',radios:'if_multiple',visibleAccordionItemsCount:5},
+        wallets:{applePay:'auto',googlePay:'auto'},
+        ...(order.email ? {defaultValues:{billingDetails:{email:order.email}}} : {}),
+      });
       element.on('ready',()=>{if(current){clearTimeout(timer);setBroken(false);setReady(true);}});
       element.on('loaderror',failed);
+      element.on('change',event=>{if(current) setSlow(delayed?.includes(event.value.type)??false);});
       element.mount(form.current);
     }).catch(failed);
     return ()=>{current=false;clearTimeout(timer);element?.destroy();session.current=null;};
-  },[order.account,order.currency,publishableKey,minor,dark,retry]);
+  },[order.account,order.currency,order.email,publishableKey,minor,dark,retry,excluded,delayed]);
 
   async function pay() {
     if (!ready || !agreed || lock.current || !session.current) return;
@@ -125,8 +136,12 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,edit,trac
       <div><strong>{total}</strong><div className="send-help">From <bdi>{order.name}</bdi></div></div>
       <button type="button" autoFocus disabled={busy} className="send-back" onClick={edit}><ArrowLeft size={15}/> Edit tip</button>
     </div>
-    <div ref={form} hidden={broken}/>
-    {broken ? <div role="alert"><p>Stripe couldn’t load. Check your connection or content blocker.</p>
+    <div className="send-methods">
+      <p className="send-help">Payment options depend on your location, currency and the creator’s Stripe account.</p>
+      <div ref={form} hidden={broken}/>
+      {slow && ready && <p role="status" className="send-help">This payment can take several business days. Your tip reaches the creator’s alert queue only after Stripe confirms it.</p>}
+    </div>
+    {broken ? <div role="alert"><p>Couldn’t load payment options for {order.currency}. Check your connection or edit the tip to try a different currency.</p>
       <button type="button" className="send-back" onClick={()=>setRetry(n=>n+1)}>Reload payment form</button></div> :
       !ready && <p role="status" className="send-help">Loading secure payment form…</p>}
     <label className="send-agree"><input type="checkbox" checked={agreed} disabled={busy} required onChange={e=>setAgreed(e.target.checked)}/>

@@ -11,6 +11,7 @@ import { Choice, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../k
 import { Section } from '../page';
 import { MessageBox } from '../commands/parts';
 import { MediaPick, useMedia } from '../overlays/Media';
+import { RegionPicker } from './RegionPicker';
 import type { TipsCtx } from './Tips';
 
 export function Look({ c }: { c: TipsCtx }) {
@@ -101,13 +102,12 @@ export function Look({ c }: { c: TipsCtx }) {
           )}
         </Section>
 
-        <Section title="Amounts" lead="Viewers can choose their currency and type any amount within your limits. Changing the limits removes suggestions outside the new range.">
+        <Section title="Amounts" lead="Set limits and alert thresholds in your base currency. Viewers choose their payment currency at checkout.">
           <Settings>
-            <Setting title="Base currency">
-              <Choice<string> label="Base currency" value={s.currency} className="w-32" onChange={changeCurrency}
-                options={view.currencies.map(x => ({ value: x, label: x }))} />
+            <Setting title="Base currency" className="tips-currency">
+              <RegionPicker kind="currency" codes={view.currencies} value={s.currency} onChange={changeCurrency} />
             </Setting>
-            {s.currency !== view.settings.currency && <p className="tips-foot">Check the suggested amounts, alert review threshold ({short(s.holdOver, s.currency)}) and speech minimum ({short(s.ttsMin, s.currency)}) before saving.</p>}
+            {s.currency !== view.settings.currency && <p className="tips-foot">Converted amounts are estimates. Check your limits, suggestions, alert review threshold ({short(s.holdOver, s.currency)}) and speech minimum ({short(s.ttsMin, s.currency)}) before saving.</p>}
             <Setting title="Minimum tip">
               <NumberBox label="Minimum tip" value={s.min} min={min} max={s.max} decimals={decimals} suffix={s.currency}
                 onCommit={low => set({ min: low, suggested: suggestions(s.suggested, low, s.max) })} />
@@ -118,6 +118,7 @@ export function Look({ c }: { c: TipsCtx }) {
             </Setting>
           </Settings>
           <AmountChips key={s.currency} values={s.suggested} currency={s.currency} min={s.min} max={s.max} decimals={decimals} onChange={suggested => set({ suggested })} />
+          <p className="tips-foot">Changing the limits removes suggestions outside the new range.</p>
         </Section>
       </div>
     </div>

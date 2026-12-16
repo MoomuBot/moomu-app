@@ -9,6 +9,7 @@ import { useChannel } from '../channel';
 import { Setting, Settings } from '../kit';
 import { Section } from '../page';
 import { Confirm } from './Confirm';
+import { RegionPicker } from './RegionPicker';
 import { countryName, type TipsView } from './types';
 
 export function ready(v: TipsView) {
@@ -72,15 +73,12 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
               <p>Stripe needs to approve both payments and payouts. You can check requirements and finish verification in Stripe.</p>
               {!!needs?.length && <ul className="tips-needs">{needs.map((need, i) => <li key={i}>{need.replaceAll('_', ' ')}</li>)}</ul>}
             </> : <>
-              <p>Viewers pay your Stripe account directly. Choose your business country carefully. Stripe uses it to set up the account and verify your details.</p>
-              <label className="tips-country">
+              <p>Choose the country where you run your business. If you stream as an individual, use your country of residence. Stripe uses this to verify your account.</p>
+              <div className="tips-country">
                 Account country
-                <select value={country} disabled={busy} onChange={e => choose(e.target.value)}>
-                  <option value="" disabled>Choose a country</option>
-                  {[...view.countries].sort((a,b) => countryName(a).localeCompare(countryName(b))).map(c =>
-                    <option key={c} value={c}>{countryName(c)}</option>)}
-                </select>
-              </label>
+                <RegionPicker kind="country" codes={view.countries} value={country} disabled={busy || locked} onChange={choose} />
+              </div>
+              <p>Only supported creator countries appear here. Viewers in other countries can still tip with eligible payment methods.</p>
             </>}
             <div className="tips-actions">
               <Button className="min-h-11" disabled={locked || busy || (!country && !verified)} onClick={connect}>
@@ -89,13 +87,22 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
             </div>
             {error && !confirm && <Notice tone="error">{error}</Notice>}
           </Section>}
+      {verified && platformReady && <Section title="Viewer payment methods"
+        lead="Available cards, wallets and bank payments depend on your account, the viewer’s location, the tip amount and its currency."
+        actions={<a className="tips-external" target="_blank" rel="noreferrer"
+          href={'https://dashboard.stripe.com/' + (testMode ? 'test/' : '') + 'settings/payment_methods'}>
+          Payment methods in Stripe <ArrowUpRight aria-hidden />
+        </a>}>
+        <p>Select your connected account in Stripe to review available methods and turn them on where allowed. Some require approval.</p>
+        <p>Some banks take longer to confirm a payment. Alerts wait for confirmation before review or playback.</p>
+      </Section>}
       {account && <Section title="Stripe account" actions={<Button className="min-h-11" variant="ghost" onClick={reload} disabled={busy}>Refresh status</Button>}>
         <Settings>
           <Setting title={countryName(account.country) + (account.testMode == null ? '' : account.testMode ? ' · Test account' : ' · Live account')}>
             <code>{account.id}</code><CopyButton value={account.id} labels={{ copy: 'Copy account ID', copied: 'Copied' }} />
           </Setting>
           {verified && platformReady && <>
-            <Setting title="Card payments">{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</Setting>
+            <Setting title="Card payments" desc="Stripe checks other payment methods separately.">{account.chargesEnabled ? 'Enabled' : 'Pending setup'}</Setting>
             <Setting title="Bank payouts">{account.payoutsEnabled ? 'Enabled' : 'Pending setup'}</Setting>
           </>}
           <Setting title="Account dashboard" desc="Select the matching account to manage payouts, partial refunds and disputes.">

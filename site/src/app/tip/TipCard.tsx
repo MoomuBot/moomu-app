@@ -1,13 +1,16 @@
 // The real checkout and the inert creator preview share their layout.
-import type { CSSProperties, ReactNode } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, Search, X } from 'lucide-react';
 import './checkout.css';
 
 export interface TipLook { avatar: string; banner: string; background: string; bgColor: string; bgTile: boolean; tileSize: number }
 
-export function short(amount: number, currency: string) {
+export function short(amount: number, currency: string, withCode=false) {
   try {
-    return new Intl.NumberFormat(undefined, {style:'currency',currency,minimumFractionDigits:0}).format(amount);
+    const formatted=new Intl.NumberFormat(undefined, {
+      style:'currency',currency,minimumFractionDigits:0,maximumFractionDigits:2,
+    }).format(amount);
+    return withCode && !formatted.includes(currency) ? formatted+' '+currency : formatted;
   } catch {
     return `${amount} ${currency}`;
   }
@@ -40,22 +43,82 @@ export function TipCard({name,avatar,banner,note,children,preview}:Identity & {c
   </section>;
 }
 
+interface CurrencyChoice { code:string; countries?:string[] }
 interface AmountProps {
-  amounts:number[]; currency:string; value:string; codes?:string[]; limits?:string;
+  amounts:number[]; currency:string; value:string; currencies?:CurrencyChoice[]; local?:string; base?:string; limits?:string;
   onChange?:(value:string)=>void; onCurrency?:(code:string)=>void;
 }
-export function TipAmount({amounts,currency,value,codes=[currency],limits,onChange,onCurrency}:AmountProps) {
+const normalize=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
+function names(type:'currency'|'region',locale?:string) {
+  try { return new Intl.DisplayNames(locale,{type}); } catch { return null; }
+}
+function CurrencyMenu({currency,currencies,local,base,onCurrency}:Pick<AmountProps,'currency'|'currencies'|'local'|'base'|'onCurrency'>) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  const list=useRef<HTMLDivElement>(null);
+  const [open,toggle]=useState(false);
+  const [query,search]=useState('');
+  const options=useMemo(()=>{
+    if(!open || !currencies) return [];
+    const cur=names('currency'), english=names('currency','en');
+    const regions=names('region'), countries=names('region','en');
+    return currencies.map(({code,countries:places=[]})=>{
+      const title=cur?.of(code) || code;
+      const aliases=places.flatMap(p=>[p,regions?.of(p),countries?.of(p),p==='GB'?'UK':'']);
+      const index=normalize([code,title,english?.of(code),...aliases].join(' '));
+      return {code,title,index,rank:code===local?0:code===base?1:2};
+    }).sort((a,b)=>a.rank-b.rank || a.code.localeCompare(b.code));
+  },[open,currencies,local,base]);
+  const q=normalize(query.trim());
+  const matches=options.filter(o=>o.index.includes(q));
+  if(q) matches.sort((a,b)=>Number(b.code.toLowerCase()===q)-Number(a.code.toLowerCase()===q));
+  const select=(code:string)=>{dialog.current?.close();onCurrency?.(code);};
+  return <>
+    <button type="button" className="send-currency" aria-label={'Currency, '+currency} aria-haspopup="dialog"
+      disabled={!onCurrency} onClick={()=>{search('');toggle(true);dialog.current?.showModal();}}>
+      {currency} <ChevronDown size={15} aria-hidden/>
+    </button>
+    <dialog ref={dialog} className="send-currencies" aria-label="Choose currency" onClose={()=>toggle(false)}
+      onClick={e=>{if(e.target===e.currentTarget) dialog.current?.close();}}>
+      <div>
+        <div className="send-search">
+          <Search size={17} aria-hidden/>
+          <input type="search" autoComplete="off" aria-label="Find currency" placeholder="Currency or country"
+            value={query} onChange={e=>{search(e.target.value);list.current?.scrollTo(0,0);}}
+            onKeyDown={e=>{
+              if(e.key==='Enter'){
+                e.preventDefault();
+                if(!e.nativeEvent.isComposing && matches.length) select(matches[0].code);
+              }
+              if(e.key==='ArrowDown'){e.preventDefault();list.current?.querySelector('button')?.focus();}
+            }}/>
+          <button type="button" aria-label="Close currency list" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+        </div>
+        <div className="send-currency-list" ref={list} onKeyDown={e=>{
+          if(e.key!=='ArrowUp' && e.key!=='ArrowDown')return;
+          e.preventDefault();
+          const row=e.target as HTMLButtonElement;
+          if(e.key==='ArrowUp' && !row.previousElementSibling) dialog.current?.querySelector('input')?.focus();
+          else ((e.key==='ArrowUp'?row.previousElementSibling:row.nextElementSibling) as HTMLElement|null)?.focus();
+        }}>
+          {matches.map(({code,title})=><button type="button" key={code} aria-pressed={currency===code} onClick={()=>select(code)}>
+            <b>{code}</b><span>{title}{code===base && <small>Creator’s currency</small>}</span>
+            {currency===code && <Check size={17} aria-hidden/>}
+          </button>)}
+          {open && !matches.length && <p role="status">No currencies found. Try a currency code.</p>}
+        </div>
+      </div>
+    </dialog>
+  </>;
+}
+
+export function TipAmount({amounts,currency,value,currencies,local,base,limits,onChange,onCurrency}:AmountProps) {
   return <div className="send-amount">
     <label className="send-amount-label" htmlFor="send-amount-input">Tip amount</label>
     <div className="send-figure">
       <input id="send-amount-input" aria-label="Tip amount" inputMode="decimal" autoComplete="off" required placeholder="0"
-        value={value} maxLength={12} onChange={e=>onChange?.(e.target.value)} readOnly={!onChange}
+        value={value} data-long={value.length>7} maxLength={12} onChange={e=>onChange?.(e.target.value)} readOnly={!onChange}
         aria-describedby={limits?'send-limits':undefined}/>
-      <label>{currency} <ChevronDown size={15} aria-hidden/>
-        <select aria-label="Currency" value={currency} onChange={e=>onCurrency?.(e.target.value)}>
-          {codes.map(c=><option key={c}>{c}</option>)}
-        </select>
-      </label>
+      <CurrencyMenu {...{currency,currencies,local,base,onCurrency}}/>
     </div>
     {amounts.length>0 && <div className="send-options">
       {amounts.map(n=><button type="button" key={n} onClick={()=>onChange?.(String(n))}

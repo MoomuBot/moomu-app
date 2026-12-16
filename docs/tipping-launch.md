@@ -4,7 +4,7 @@
 
 Ship checkout and the dashboard with real charges disabled. Ask Stripe to confirm Moomu’s eligibility before enabling live keys. The current domain is [moomu.live](https://moomu.live). [Tips](https://moomu.live/app/tips) is available to each channel owner.
 
-Moomu uses Stripe Connect direct charges on each creator’s full-dashboard account. No Moomu application fee is added. Stripe processing charges and any applicable dispute fees still matter. Moomu accepts cards and eligible card wallets. Currency conversions for suggestions and limits are estimates. The amount and currency shown on the payment button are the charge requested from Stripe. A viewer’s issuer may apply its own exchange rate or fees.
+Moomu uses Stripe Connect direct charges on each creator’s full-dashboard account. No Moomu application fee is added. Stripe processing charges and any applicable dispute fees still matter. Stripe [ranks eligible payment methods](https://docs.stripe.com/payments/payment-methods/dynamic-payment-methods) for each checkout, including cards, wallets, bank methods and local payment options. Currency conversions for suggestions and limits are estimates. The amount and currency shown on the payment button are the charge requested from Stripe. A viewer’s issuer may apply its own exchange rate or fees.
 
 Keep full refunds in Moomu for the channel owner. This handles a mistake or duplicate payment without giving anyone else access to money. Hide alert keeps the tip and suppresses a held alert. Show alert releases the alert. A refund cannot undo an alert that already played. Partial refunds, failures, disputes, and payout support belong in the creator’s Stripe Dashboard. Never promise an alert or a particular bank posting date.
 
@@ -34,12 +34,19 @@ Keep full refunds in Moomu for the channel owner. This handles a mistake or dupl
 
 The switch checks key prefixes and intent to launch. It cannot verify that credentials belong to the same Stripe platform, that events arrive or that Stripe has approved Moomu. Changing a key never converts a sandbox account into a live account.
 
+## Local payment options
+
+Review [payment methods for connected accounts](https://dashboard.stripe.com/settings/payment_methods/connected_accounts) in each environment. Check which methods the platform enables and which creators can manage in [their Stripe settings](https://dashboard.stripe.com/settings/payment_methods). Some require additional activation or approval. Test eligibility with the creator’s actual account country, currency, amount and device. A viewer’s local currency alone does not guarantee any particular payment method or creator onboarding in that region.
+
+Checkout excludes installment financing, Canadian pre-authorized debits and transfers into a Stripe customer balance. Stripe currently excludes Connect from [GoPay](https://docs.stripe.com/payments/gopay) and [QRIS](https://docs.stripe.com/payments/qris). [Indonesian virtual account transfers](https://support.stripe.com/questions/stripe-indonesia-support-for-marketplaces) require an Indonesian platform and connected account.
+
 ## Sandbox acceptance before launch
 
 Use [Stripe’s sandbox test payment methods](https://docs.stripe.com/testing) and a controlled channel. Avoid sending test alerts to a live broadcast.
 
 - [ ] Sign in as owner. Open **Tips → Stripe & payouts**, connect a test account, complete onboarding and return to the correct channel. Confirm both payments and payouts are ready. Open an expired setup link and resume onboarding.
 - [ ] Configure the page, support address, currency, range, review rules and speech. Enable test tips. Verify the test label on the actual public link. Pause tips and confirm an existing checkout fails closed.
+- [ ] Try a bank redirect, a delayed debit and a failed debit. Check the private receipt after returning from the bank. No tip alert should play until a signed successful charge arrives. Verify IDR 50,000 sends 5,000,000 minor units and rejects fractional rupiah. Check the refund in the original currency.
 - [ ] Confirm a successful payment, a decline, a canceled bank challenge and successful 3D Secure. Check the request amount, currency, creator account and receipt reference. Verify the signed event in Workbench and exactly one corresponding payment. Try an eligible wallet on a registered domain and compatible device. Sandbox receipt delivery can differ from live delivery.
 - [ ] Hide a held alert and confirm the charge remains paid. Approve a second one and verify one alert with the intended audio. Confirm no automatic public clip is created. Test records should stay out of live totals.
 - [ ] Confirm a full test refund as owner. Verify pending to successful and failed paths, then issue a partial refund on a different payment in Stripe. Confirm dashboard and private status agree with Stripe. Replay a signed event and verify no duplicate payment, alert or refund. Check editor and moderator access.

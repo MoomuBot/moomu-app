@@ -8,13 +8,14 @@ import {Payment, type Checkout} from '@/app/tip/Payment';
 import {backdrop, short, TipAmount, TipCard, type TipLook} from '@/app/tip/TipCard';
 
 interface Currency {
-  code:string; decimals:number; min:number; max:number; suggested:number[];
+  code:string; decimals:number; minorFactor?:number; countries?:string[]; min:number; max:number; suggested:number[];
   video?:number|null; clips?:number[];
 }
 interface Page {
   open:boolean; account:string|null; publishableKey?:string; testMode:boolean;
   name:string; login:string; key:string; avatar:string; banner?:string; look?:TipLook; note:string;
-  currencies:Currency[]; currency:string; clips:string[]; nameMax:number; messageMax:number;
+  currencies:Currency[]; currency:string; baseCurrency:string; clips:string[]; nameMax:number; messageMax:number;
+  excludedPaymentMethodTypes?:string[]; delayedPaymentMethodTypes?:string[];
   tts:boolean; supportEmail?:string;
 }
 
@@ -22,13 +23,13 @@ const receiptStates = {
   pending:['Confirming payment','Your bank or Stripe may still be processing this tip. Please don’t send it again.'],
   paid:['Thank you','Your payment was received. The creator decides which tips appear on stream.'],
   failed:['Payment unsuccessful','This payment didn’t go through. You can start another tip.'],
-  refunded:['Tip refunded','The refund was sent to the original payment method. Your bank may take a few days to show it.'],
+  refunded:['Tip refunded','Stripe confirmed the refund. How long it takes to arrive depends on the payment method.'],
   partially_refunded:['Partially refunded','Part of this tip has been returned. Contact the creator for details.'],
   refund_pending:['Refund pending','Stripe is processing the refund. You can check back here.'],
   refund_failed:['Refund needs attention','The refund didn’t complete. Contact the creator with the reference below.'],
   disputed:['Payment disputed','A dispute was recorded for this payment. Check with your bank for its status.'],
 };
-interface Status {status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean}
+interface Status {status:keyof typeof receiptStates; amount:number; currency:string; testMode:boolean; delayed?:boolean}
 
 function Receipt({endpoint,id}:{endpoint:string;id:string}) {
   const [result,setResult]=useState<Status>();
@@ -52,13 +53,15 @@ function Receipt({endpoint,id}:{endpoint:string;id:string}) {
     void poll();
     return ()=>{current=false;clearTimeout(timer);};
   },[id,endpoint,refresh]);
-  const [title,body]=result && receiptStates[result.status] || (paused ?
+  const [title,body]=result?.status==='pending' && result.delayed ?
+    ['Waiting for confirmation','This payment can take several business days. Save this page to check the result. Please don’t pay again.'] :
+    result && receiptStates[result.status] || (paused ?
     ['Payment status unavailable','Please check your bank or contact the creator before sending another tip.'] :
     ['Checking your payment','Please keep this page open.']);
   return <div className="send-result">
     <div role="status">
       <h2>{title}</h2>
-      {result && <strong>{short(result.amount,result.currency)} {result.currency}</strong>}
+      {result && <strong>{short(result.amount,result.currency,true)}</strong>}
     </div>
     <p>{body}</p>
     <div><p className="send-help">Private tip reference</p><div className="send-row"><code>{id}</code><CopyButton value={id} labels={{copy:'Copy tip reference',copied:'Copied'}}/></div></div>
@@ -81,12 +84,13 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
   const currency=cur.code;
   const amount=Number(text.trim().replace(',','.'));
   const factor=10**cur.decimals;
-  const minor=Math.round(amount*factor);
-  const limits=short(cur.min,currency)+' – '+short(cur.max,currency)+' '+currency;
+  const minor=Math.round(amount*(cur.minorFactor??factor));
+  const limits=short(cur.min,currency)+' – '+short(cur.max,currency,true);
   const offers=(p.clips||[]).map((name,i)=>({name,min:cur.clips?.[i]??Infinity})).filter(c=>c.min<=cur.max);
   const showVideo=!!cur.video && cur.video<=cur.max;
   function next(){
-    if(!/^\d+(?:[.,]\d+)?$/.test(text.trim()) || !Number.isSafeInteger(minor) || Math.abs(amount*factor-minor)>1e-6 ||
+    if(!/^\d+(?:[.,]\d+)?$/.test(text.trim()) || !Number.isSafeInteger(minor) ||
+        Number(amount.toFixed(cur.decimals))!==amount ||
         amount<cur.min || amount>cur.max) {
       setError(`Enter an amount in the range ${limits}${cur.decimals===0?' using whole numbers':' with up to '+cur.decimals+' decimal places'}.`);
       return;
@@ -99,13 +103,14 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
       testMode:p.testMode,media:video.trim() || clip ? {video:video.trim(),clip}:undefined});
   }
   if(review) return <Payment order={review} recipient={p.name} endpoint={endpoint} publishableKey={p.publishableKey!}
+    excluded={p.excludedPaymentMethodTypes} delayed={p.delayedPaymentMethodTypes}
     minor={minor} edit={()=>setReview(undefined)} track={track}/>;
   return <form className="send-form" onSubmit={e=>{e.preventDefault();next();}}>
-    <TipAmount amounts={cur.suggested} currency={currency} codes={p.currencies.map(c=>c.code)} value={text}
+    <TipAmount amounts={cur.suggested} currency={currency} currencies={p.currencies} local={p.currency} base={p.baseCurrency} value={text}
       onChange={v=>{change(v);setError('');}} limits={limits}
       onCurrency={code=>{
         const other=p.currencies.find(c=>c.code===code);
-        if(other){choose(other);change(pick(other));setClip('');setVideo('');setError('');}
+        if(other && other!==cur){choose(other);change(pick(other));setClip('');setVideo('');setError('');}
       }}/>
     <label>Display name<input className="send-input" placeholder="Your name" autoComplete="nickname" required
       maxLength={p.nameMax} dir="auto" value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -168,7 +173,7 @@ function TipPage({login}:{login:string}) {
     <main id="content">
       {page ? <TipCard name={page.name} avatar={file(look?.avatar)||page.avatar}
         banner={look?.banner==='none'?'':file(look?.banner)||page.banner} note={id||!page.open?undefined:page.note}>
-        {isTest && (id||page.open) && <p className="send-test"><FlaskConical size={16}/>Test mode. No real money moves. Use test cards only.</p>}
+        {isTest && (id||page.open) && <p className="send-test"><FlaskConical size={16}/>Test mode. Only use Stripe test payment details.</p>}
         {id ? <Receipt endpoint={endpoint} id={id}/> :
           page.open && page.account && page.publishableKey && page.currencies?.length ?
             <Form p={page} endpoint={endpoint} track={ref=>{

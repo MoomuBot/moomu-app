@@ -61,11 +61,11 @@ const PLATFORM_IMAGES: &str =
 fn content_security_policy(tip_page: bool) -> String {
     if tip_page {
         return format!(
-            "default-src 'self'; script-src 'self' {SCRIPT_HASHES} https://js.stripe.com; \
+            "default-src 'self'; script-src 'self' {SCRIPT_HASHES} https://js.stripe.com https://*.js.stripe.com; \
              style-src 'self' 'unsafe-inline'; \
-             img-src 'self' data: https://static-cdn.jtvnw.net {PLATFORM_IMAGES} https://*.stripe.com; font-src 'self'; \
-             connect-src 'self' https://api.stripe.com https://merchant-ui-api.stripe.com https://*.stripe.com; \
-             frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com; \
+             img-src 'self' data: https://static-cdn.jtvnw.net {PLATFORM_IMAGES} https://*.stripe.com https://*.link.com; font-src 'self'; \
+             connect-src 'self' https://api.stripe.com https://merchant-ui-api.stripe.com https://*.stripe.com https://link.com https://*.link.com; \
+             frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.com https://link.com https://*.link.com; \
              object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         );
     }

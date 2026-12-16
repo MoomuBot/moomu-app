@@ -5,10 +5,10 @@ import { CopyButton } from '@/components/motion/copy-button';
 import { Input } from '@/components/motion/input';
 import { useToast } from '@/app/toasts';
 import { useChannel } from '../channel';
-import { Choice, money } from '../kit';
+import { Choice } from '../kit';
 import { Section } from '../page';
 import { Confirm } from './Confirm';
-import { countryName, methodName, type Tip, type TipStatus, type TipsView } from './types';
+import { countryName, methodName, tipMoney, type Tip, type TipStatus, type TipsView } from './types';
 
 type Action = 'approve' | 'hide' | 'refund' | 'block' | 'unblock';
 
@@ -49,7 +49,6 @@ function StripeLink({ t }: { t: Tip }) {
 
 function PaymentDetails({ t, busy, act }: { t: Tip; busy: boolean; act: (a: Action) => void }) {
   const facts = [
-    methodName(t.method),
     t.method === 'card' && t.paidAt ? (t.verified ? '3D Secure verified' : 'No 3D Secure verification') : '',
     t.country ? countryName(t.country) : '',
     t.cardCountry && t.cardCountry !== t.country ? 'Card from ' + countryName(t.cardCountry) : '',
@@ -77,7 +76,7 @@ function PaymentDetails({ t, busy, act }: { t: Tip; busy: boolean; act: (a: Acti
         {t.evidenceSent && 'Evidence was saved in Stripe. '}Review the deadline and submit your response in Stripe.
       </p>}
       {t.status === 'partially_refunded' && <p>
-        {t.refundedAmount ? money(t.refundedAmount, t.currency) + ' refunded. ' : ''}Manage the remaining balance in Stripe.
+        {t.refundedAmount ? tipMoney(t.refundedAmount, t.currency, true) + ' refunded. ' : ''}Manage the remaining balance in Stripe.
       </p>}
       {t.status === 'refund_pending' && <p>Check Stripe for any required steps. Wait for the result before issuing another refund.</p>}
       {t.status === 'refund_failed' && <p>Check the refund in Stripe before taking further action.</p>}
@@ -96,6 +95,7 @@ function PaymentDetails({ t, busy, act }: { t: Tip; busy: boolean; act: (a: Acti
 function Payment({ t, busy, act }: { t: Tip; busy: boolean; act: (action: Action) => void }) {
   const [open, expand] = useState(false);
   const held = t.status === 'held';
+  const amount = tipMoney(t.amount, t.currency);
   const d = when(t);
   const id = 'tips-' + t.id;
   const scheduled = held && t.releaseAt && !t.needsApproval ? new Date(t.releaseAt) : null;
@@ -103,7 +103,10 @@ function Payment({ t, busy, act }: { t: Tip; busy: boolean; act: (action: Action
     <li data-state={t.status}>
       <div className="tips-payment">
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => expand(!open)}>
-          <span className="tips-amount">{money(t.amount, t.currency)} <small>{t.currency}</small></span>
+          <span className="tips-amount">
+            {amount} {!amount.includes(t.currency) && <small>{t.currency}</small>}
+            {t.method && <span>{methodName(t.method)}</span>}
+          </span>
           <span className="tips-message">
             <span>
               <bdi dir="auto">{t.name}</bdi>
@@ -148,7 +151,8 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
   const q = search.trim().toLocaleLowerCase();
   const statuses = filters.find((f) => f.value === filter)?.statuses;
   const shown = recent.filter(t => (!statuses || statuses.includes(t.status))
-    && [t.name, t.message, t.id, t.paymentIntent].some(x => x?.toLocaleLowerCase().includes(q)));
+    && [t.name, t.message, t.id, t.paymentIntent, t.currency, t.method, methodName(t.method)]
+      .some(x => x?.toLocaleLowerCase().includes(q)));
 
   async function send(t: Tip, action: Action) {
     if (busy) return;
@@ -190,7 +194,7 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
           </Button>}>
         {recent.length > 0 ? <>
           <div className="tips-find">
-            <Input aria-label="Find a tip" placeholder="Find a name, message or payment ID" value={search} onChange={setSearch}
+            <Input aria-label="Find a tip" placeholder="Name, message, method, currency or ID" value={search} onChange={setSearch}
               leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />
             <Choice label="Payment status" value={filter} onChange={setFilter} options={filters} className="w-full sm:w-48" />
           </div>
@@ -200,15 +204,15 @@ export function Activity({ view, update, reload, showTest, setShowTest }: {
           <p className="tips-foot">Open a payment for details and full refunds. For older payments and partial refunds, use <a href={'https://dashboard.stripe.com/' + (view.testMode ? 'test/' : '') + 'payments'} target="_blank" rel="noreferrer">Stripe payments</a>.</p>
         </> : <p className="tips-empty">
           {!showTest && view.testTips ? 'Test payments are hidden. Include them to review your tests.'
-            : 'No recent payments. New tips will appear here after any required review.'}
+            : 'No recent payments. Tips appear once Stripe confirms payment and any alert review is complete.'}
         </p>}
       </Section>
       {selection && selected && <Confirm title={refund ? selected.test ? 'Refund this test tip?' : 'Refund this tip?' : 'Block this tipper?'}
-        action={refund ? 'Refund ' + money(selected.amount, selected.currency) + ' ' + selected.currency : 'Block tipper'}
+        action={refund ? 'Refund ' + tipMoney(selected.amount, selected.currency, true) : 'Block tipper'}
         busy={!!busy} danger close={() => choose(undefined)} submit={() => void send(selected, selection.action)}
         error={error || (changed ? 'This payment has changed. Close this window and review its current status.' : '')}>
         <div className="tips-summary">
-          <bdi dir="auto">{selected.name}</bdi><span>{money(selected.amount, selected.currency)} {selected.currency}</span>
+          <bdi dir="auto">{selected.name}</bdi><span>{tipMoney(selected.amount, selected.currency, true)}</span>
           <small>{when(selected).toLocaleString()} · {methodName(selected.method) || 'Stripe'}</small>
           <code>{selected.paymentIntent || selected.id}</code>
         </div>

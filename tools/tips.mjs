@@ -12,7 +12,23 @@ const channel = '/v1/channels/' + encodeURIComponent(key);
 const tips = channel + '/tips';
 const payments = new Map();
 const refunds = new Map();
+const site = 'https://moomu.test';
+const card = { type: 'card', currency: 'USD', amount: 5.25, minor: 525, status: 'succeeded' };
+// These represent methods already selected by Stripe for the checkout.
+const localPayments = [
+  { type: 'ideal', currency: 'EUR', amount: 5.25, minor: 525, status: 'requires_action' },
+  { type: 'sepa_debit', currency: 'EUR', amount: 5.25, minor: 525, status: 'processing' },
+  { type: 'us_bank_account', currency: 'USD', amount: 5.25, minor: 525, status: 'processing' },
+  { type: 'pix', currency: 'BRL', amount: 25, minor: 2_500, status: 'requires_action' },
+  { type: 'promptpay', currency: 'THB', amount: 150, minor: 15_000, status: 'requires_action' },
+  { type: 'blik', currency: 'PLN', amount: 25, minor: 2_500, status: 'requires_action' },
+  { type: 'link', currency: 'USD', amount: 5.25, minor: 525, status: 'succeeded' },
+  { type: 'card', currency: 'IDR', amount: 50_000, minor: 5_000_000, status: 'succeeded' },
+];
+const byToken = new Map(localPayments.map(method => ['ctoken_' + method.type, method]));
+const methodFor = token => byToken.get(token) ?? card;
 let base;
+let returnAddress;
 let accountCreations = 0;
 let linkAttempts = 0;
 let refundCalls = 0;
@@ -72,43 +88,58 @@ async function stripe(req) {
   if (path === 'POST /v1/payment_method_domains') return Reply.json({ id: 'pmd_demo' });
   if (path.startsWith('GET /v1/confirmation_tokens/')) {
     const id = url.pathname.split('/').at(-1);
+    const type = id.startsWith('ctoken_excluded_') ? id.slice('ctoken_excluded_'.length) : methodFor(id).type;
     return Reply.json({
-      id, livemode: false,
-      payment_method_preview: id === 'ctoken_other' ? { type: 'ideal' }
-        : { type: 'card', card: { country: 'US', fingerprint: id } },
+      id: id === 'ctoken_wrongid' ? 'ctoken_different' : id,
+      livemode: id === 'ctoken_live',
+      return_url: 'https://wrong.invalid/return',
+      payment_method_preview: id === 'ctoken_incomplete' ? null
+        : type === 'card' ? { type, card: { country: 'US', fingerprint: id } } : { type, [type]: {} },
     });
   }
   if (path === 'POST /v1/payment_intents') {
     assert.ok(req.headers.get('Idempotency-Key'));
-    assert.equal(form.get('metadata[moomu_channel]'), key);
-    assert.equal(form.get('currency'), 'usd');
-    assert.equal(form.get('amount'), '525');
-    assert.equal(form.get('confirm'), 'true');
-    assert.deepEqual(form.getAll('payment_method_types[]'), ['card']);
-    assert.ok(!form.has('application_fee_amount') && !form.has('transfer_data[destination]'));
     const token = form.get('confirmation_token');
+    const { type, currency: code, minor: amount, status } = methodFor(token);
+    const currency = code.toLowerCase();
+    assert.equal(form.get('metadata[moomu_channel]'), key);
+    assert.equal(form.get('currency'), currency);
+    assert.equal(form.get('amount'), String(amount));
+    assert.equal(form.get('confirm'), 'true');
+    assert.equal(form.get('automatic_payment_methods[enabled]'), 'true');
+    assert.equal(form.get('use_stripe_sdk'), 'true');
+    assert.ok(!form.has('payment_method_types[]'));
+    assert.equal(form.get('payment_method_options[card][request_three_d_secure]'), type === 'card' ? 'any' : null);
+    assert.ok(!form.has('application_fee_amount') && !form.has('transfer_data[destination]'));
     const tip = form.get('metadata[moomu_tip]');
     assert.match(tip, /^tip_test_/);
+    if (returnAddress) {
+      assert.equal(form.get('return_url'), returnAddress + '?tip=' + tip);
+      assert.notEqual(form.get('automatic_payment_methods[allow_redirects]'), 'never');
+    } else {
+      assert.ok(!form.has('return_url'));
+      assert.equal(form.get('automatic_payment_methods[allow_redirects]'), 'never');
+    }
     if (token === 'ctoken_declined') {
       return Reply.json({ error: { type: 'card_error', message: 'Card declined' } }, { status: 402 });
     }
     const intent = {
-      id: 'pi_' + tip, object: 'payment_intent', livemode: false, amount: 525, currency: 'usd',
-      status: 'succeeded', metadata: { moomu_tip: tip, moomu_channel: key },
+      id: 'pi_' + tip, object: 'payment_intent', livemode: false, amount, currency,
+      status, metadata: { moomu_tip: tip, moomu_channel: key },
     };
     const charge = {
       id: 'ch_' + tip, object: 'charge', livemode: false, payment_intent: intent.id, metadata: intent.metadata,
-      status: 'succeeded', paid: true, captured: true, currency: 'usd', amount: 525, amount_captured: 525,
+      status: 'succeeded', paid: true, captured: true, currency, amount, amount_captured: amount,
       refunded: false, amount_refunded: 0, outcome: { risk_level: 'normal' },
-      payment_method_details: {
-        type: 'card', card: { country: 'US', fingerprint: token, three_d_secure: { result: 'authenticated' } },
-      },
+      payment_method_details: type === 'card' ? {
+        type, card: { country: 'US', fingerprint: token, three_d_secure: { result: 'authenticated' } },
+      } : { type, [type]: {} },
     };
     assert.equal(req.headers.get('Idempotency-Key'), tip);
     assert.ok(!payments.has(tip), 'Only one intent per confirmation token');
     payments.set(tip, { charge, intent, form });
     if (token === 'ctoken_lost') return Reply.json({}, { status: 500 });
-    if (token === 'ctoken_auth') {
+    if (token === 'ctoken_auth' || status === 'requires_action') {
       return Reply.json({ ...intent, status: 'requires_action', client_secret: 'fixture_action' });
     }
     return Reply.json(intent);
@@ -168,7 +199,7 @@ const options = (overrides = {}) => convertV4MiniflareOptions({
       DIRECTORY: { className: 'DirectoryDo', useSQLite: true },
     },
     bindings: {
-      MOOMU_SITE: '', MOOMU_TOKEN_KEY: '01'.repeat(32), STRIPE_SECRET_KEY: 'sk_test_localfixture',
+      MOOMU_SITE: site, MOOMU_TOKEN_KEY: '01'.repeat(32), STRIPE_SECRET_KEY: 'sk_test_localfixture',
       STRIPE_PUBLISHABLE_KEY: 'pk_test_localfixture', STRIPE_WEBHOOK_SECRET: secret, ...overrides,
     },
     async outboundService(req) {
@@ -234,6 +265,7 @@ try {
   const owner = await signIn(key, 'teststream');
   const own = (path, data, expected) => request(path, data, expected, owner);
   const profile = (await own('/v1/me')).channels.find(c => c.key === key).profile;
+  returnAddress = site + '/tip/@' + profile.handle;
   const page = '/v1/public/@' + profile.handle + '/tip';
   const view = () => own(tips + '?test=1');
   const row = async id => (await view()).tips.find(t => t.id === id);
@@ -275,11 +307,29 @@ try {
   assert.equal(config.testMode, true);
   assert.equal(config.account, account);
   assert.equal(config.publishableKey, 'pk_test_localfixture');
+  assert.equal(config.currencies.length, 132);
+  const idr = config.currencies.find(c => c.code === 'IDR');
+  assert.equal(idr.decimals, 0);
+  assert.equal(idr.minorFactor, 100);
+  assert.ok(idr.countries.includes('ID'));
+  assert.ok(idr.suggested.every(Number.isInteger));
+  const indonesia = await mf.dispatchFetch(base + page, { cf: { country: 'ID' } });
+  assert.equal((await indonesia.json()).currency, 'IDR');
+  for (const method of ['klarna', 'acss_debit', 'customer_balance']) {
+    assert.ok(config.excludedPaymentMethodTypes.includes(method));
+  }
+  for (const { type, status } of localPayments) {
+    assert.ok(!config.excludedPaymentMethodTypes.includes(type));
+    assert.equal(config.delayedPaymentMethodTypes.includes(type), status === 'processing');
+  }
   await request(page, { ...checkout, testMode: false }, 409);
   await request(page, { ...checkout, account: 'acct_stale' }, 409);
   for (const invalid of [
     { agreed: false }, { amount: 0 }, { amount: 501 }, { email: 'bad' },
-    { confirmationToken: 'invalid' }, { confirmationToken: 'ctoken_other' },
+    { currency: 'IDR', amount: 50_000.55 }, { currency: 'IDR', amount: idr.min - 1 },
+    { confirmationToken: 'invalid' }, { confirmationToken: 'ctoken_wrongid' },
+    { confirmationToken: 'ctoken_live' }, { confirmationToken: 'ctoken_incomplete' },
+    ...config.excludedPaymentMethodTypes.map(type => ({ confirmationToken: 'ctoken_excluded_' + type })),
   ]) {
     await request(page, { ...checkout, ...invalid }, 400);
   }
@@ -472,6 +522,72 @@ try {
   assert.equal(refundCalls, 5);
   assert.equal((await events()).length, 1);
 
+  // An intent response or bank redirect can never release an alert on its own.
+  // Settle each local method by signed webhook, then replay it before and after
+  // moderation to exercise deduplication and original-currency refunds.
+  await own(tips + '/settings', settings);
+  refundResult = 'succeeded';
+  for (const { type, amount, currency, status } of localPayments) {
+    const body = {
+      ...checkout, amount, currency, confirmationToken: 'ctoken_' + type,
+      returnUrl: 'https://wrong.invalid/checkout',
+    };
+    const tip = await request(page, body);
+    assert.equal(tip.status, status);
+    assert.equal(tip.clientSecret, status === 'requires_action' ? 'fixture_action' : undefined);
+    await request(page, body, 409);
+    const receipt = () => request(page + '/' + tip.id);
+    const path = tips + '/' + tip.id;
+    const { charge } = payments.get(tip.id);
+    const unpaid = await receipt();
+    assert.equal(unpaid.status, 'pending');
+    assert.equal(unpaid.delayed, status === 'processing');
+    assert.equal(unpaid.currency, currency);
+    assert.equal(unpaid.amount, amount);
+    assert.ok(!('clientSecret' in unpaid));
+    assert.equal((await own(tips + '/held')).some(item => item.id === tip.id), false);
+    assert.equal((await events()).length, 1);
+    await hook('charge.succeeded', charge);
+    await hook('charge.succeeded', charge);
+    const paid = await receipt();
+    assert.equal(paid.status, 'paid');
+    assert.equal(paid.delayed, false);
+    const item = await row(tip.id);
+    assert.equal(item.status, 'held');
+    assert.equal(item.method, type);
+    assert.equal(item.currency, currency);
+    assert.equal(item.amount, amount);
+    if (type === 'sepa_debit' || currency === 'IDR') {
+      const refund = await own(path + '/refund', {});
+      assert.equal(refund.status, 'refunded');
+      assert.equal(refund.refundedAmount, amount);
+      assert.equal(refund.currency, currency);
+      await hook('charge.succeeded', charge);
+      assert.equal((await receipt()).status, 'refunded');
+      await own(path + '/refund', {}, 409);
+    } else {
+      await own(path + '/hide', {});
+      await hook('charge.succeeded', charge);
+      assert.equal((await row(tip.id)).status, 'hidden');
+    }
+  }
+  assert.equal(refundCalls, 7);
+  assert.equal((await events()).length, 1);
+
+  // No public origin means no redirects. A canceled debit must stop showing
+  // the receipt's delayed-payment notice without triggering a tip.
+  await mf.setOptions(options({ MOOMU_SITE: '' }));
+  base = (await mf.ready).origin;
+  returnAddress = null;
+  byToken.set('ctoken_cancel', byToken.get('ctoken_us_bank_account'));
+  const debit = await request(page, { ...checkout, confirmationToken: 'ctoken_cancel' });
+  assert.equal((await request(page + '/' + debit.id)).delayed, true);
+  await hook('payment_intent.canceled', { ...payments.get(debit.id).intent, status: 'canceled' });
+  const canceled = await request(page + '/' + debit.id);
+  assert.equal(canceled.status, 'failed');
+  assert.equal(canceled.delayed, false);
+  assert.equal((await events()).length, 1);
+
   await hook('account.application.deauthorized', { id:'ca_app', livemode:false });
   assert.equal((await request(page)).open,false);
   assert.equal((await view()).settings.enabled,false);
@@ -490,7 +606,7 @@ try {
     assert.equal((await request(page)).open, false);
     await request(page, checkout, 503);
   }
-  console.log('Tip checkout, signed webhooks, role checks, test isolation, moderation, refunds and disputes passed.');
+  console.log('Tip checkout, local methods, delayed payments, signed webhooks, role checks, test isolation, moderation, refunds and disputes passed.');
 } finally {
   await mf.dispose();
 }

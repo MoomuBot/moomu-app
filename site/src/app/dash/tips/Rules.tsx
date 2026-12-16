@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Notice } from '@/app/ui/notice';
-import { Choice, money, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../kit';
+import { Choice, NumberBox, Setting, Settings, Slide, ToggleSetting } from '../kit';
 import { Section } from '../page';
 import { ready } from './Stripe';
 import { MessageBox } from '../commands/parts';
 import { ChipList } from '../pages/Moderation';
 import type { TipsCtx } from './Tips';
-import type { TipSettings } from './types';
+import { tipMoney, type TipSettings } from './types';
 
 export function Protection({ c }: { c: TipsCtx }) {
   const { s, set, view } = c;
@@ -30,10 +30,10 @@ export function Protection({ c }: { c: TipsCtx }) {
             <Setting title="Review tips of at least" desc="Use 0 to ignore the amount. Set this to your minimum tip to review every alert.">
               <NumberBox label="Review threshold" value={s.holdOver} decimals={rules?.decimals ?? 2} max={rules?.max} suffix={s.currency} onCommit={holdOver => set({ holdOver })} />
             </Setting>
-            <ToggleSetting title="First tip from a viewer" desc="Only a previously approved card counts as a returning tipper." on={s.holdFirst} onChange={holdFirst => set({ holdFirst })} />
-            <ToggleSetting title="Card payment without 3D Secure verification" desc="Apple Pay and Google Pay are exempt." on={s.holdUnverified} onChange={holdUnverified => set({ holdUnverified })} />
+            <ToggleSetting title="First tip from a viewer" desc="Moomu recognizes returning viewers by a previously approved card. Payments without a recognizable card count as first tips." on={s.holdFirst} onChange={holdFirst => set({ holdFirst })} />
+            <ToggleSetting title="Card payment without 3D Secure verification" desc="This rule skips Apple Pay, Google Pay and payments that don’t use a card." on={s.holdUnverified} onChange={holdUnverified => set({ holdUnverified })} />
           </>}
-          <Setting title="Card and viewer countries differ" desc="Travel and VPNs can cause a mismatch. Declining a payment stops it before the charge.">
+          <Setting title="Card and viewer countries differ" desc="Applies only when both the card’s issuing country and the viewer’s location are known. Travel and VPNs can cause a mismatch.">
             <Choice<TipSettings['mismatch']> label="Country mismatch" value={s.mismatch} className="w-48"
               onChange={mismatch => set({ mismatch })}
               options={review ? [{ value: 'block', label: 'Decline payment' }, { value: 'hold', label: 'Review alert' }, { value: 'allow', label: 'Allow' }]
@@ -70,7 +70,7 @@ export function Voice({ c }: { c: TipsCtx }) {
   let words = 'Thanks for the stream'.split(' ');
   if (words.some(matches)) words = s.ttsWordMode === 'skip' ? [] : words.filter(w => !matches(w));
   const line = (s.ttsTemplate.trim() || full).replaceAll('{name}', matches('Sam') ? 'Someone' : 'Sam')
-    .replaceAll('{amount}', money(sample, s.currency)).replaceAll('{message}', words.join(' ')).replace(/\s+/g, ' ').trim();
+    .replaceAll('{amount}', tipMoney(sample, s.currency)).replaceAll('{message}', words.join(' ')).replace(/\s+/g, ' ').trim();
   return (
     <div className="tips-settings">
       <Section title="Spoken alerts" lead="The voice plays after the sound on your alerts overlay. Only released tips can play.">
