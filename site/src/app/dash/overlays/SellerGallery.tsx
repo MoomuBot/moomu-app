@@ -1,5 +1,9 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Input } from '@/components/motion/input';
+import { Button } from '@/components/motion/button/base';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Trash2 } from 'lucide-react';
+import { FileDrop } from '@/app/ui/FileDrop';
 import { accept, prepareItem, type DraftItem } from './galleryUpload';
 import { ListingGallery, slides } from './ListingGallery';
 import type { Listing } from './marketClient';
@@ -17,8 +21,7 @@ export function SellerGallery({items,listing,change,busy,preparing,prepare}:{
 }) {
   const [index,pick]=useState(0);
   const [error,fail]=useState('');
-  const [drag,over]=useState(false);
-  const input=useRef<HTMLInputElement>(null);
+  const container=useRef<HTMLElement>(null);
   const held=useRef(new Set<DraftItem>());
   useEffect(()=>{
     const files=held.current;
@@ -52,48 +55,43 @@ export function SellerGallery({items,listing,change,busy,preparing,prepare}:{
     for (const file of files) {
       try {
         const added=await prepareItem(file,next);
-        if (!input.current) { release(added); return; }
+        if (!container.current) { release(added); return; }
         held.current.add(added);
         next.push(added);
       } catch (e) { issues.push(file.name+' · '+(e as Error).message); }
     }
+    if (!container.current) return;
     if (next.length>items.length) {
       change(next);
       pick(items.length);
     }
     fail(issues.join(' ')); prepare(false);
   }
-  return <section className="seller-gallery" aria-label="Showcase" aria-busy={preparing}
-    onDragOver={e=>{ if(change) {e.preventDefault(); over(!busy);} }}
-    onDragLeave={e=>{ if (!e.currentTarget.contains(e.relatedTarget as Node|null)) over(false); }}
-    onDrop={e=>{ e.preventDefault(); over(false); void add(Array.from(e.dataTransfer.files)); }}
-    data-dragging={drag}>
+  return <section ref={container} className="seller-gallery" aria-label="Showcase" aria-busy={preparing}>
     <div className="seller-gallery-head">
       <h3>Listing gallery</h3>
-      {change && <>
-        <input ref={input} type="file" multiple hidden disabled={busy} aria-label="Gallery files" accept={accept}
-          onChange={e=>{void add(Array.from(e.target.files??[])); e.target.value='';}}/>
-        {items.length>0 && <button disabled={busy || items.length>=8} onClick={()=>input.current?.click()}><ImagePlus/> Add files</button>}
-      </>}
+      {change && <span className="text-sm tabular-nums text-muted-foreground">{items.length} / 8</span>}
     </div>
-    {!items.length && change && <button className="gallery-drop" disabled={busy} onClick={()=>input.current?.click()}>
-      <ImagePlus/> Add images or videos
-      <small>Drop files here or choose from your device</small>
-    </button>}
     {item && <ListingGallery items={views} selected={index} select={pick} editing={!!change}/>}
     {change && item && <fieldset disabled={busy} className="gallery-edit">
       <div>
-        {index===0 ? <span>Cover</span> : <button onClick={()=>move(0)}>Make cover</button>}
-        <button disabled={!index} aria-label="Move earlier" title="Move earlier" onClick={()=>move(index-1)}><ArrowLeft/></button>
-        <button disabled={index===items.length-1} aria-label="Move later" title="Move later" onClick={()=>move(index+1)}><ArrowRight/></button>
-        <button onClick={remove} aria-label="Remove gallery item" title="Remove gallery item"><Trash2/></button>
+        {index===0 ? <span>Cover</span> : <Button variant="plain" onClick={()=>move(0)}>Make cover</Button>}
+        <Tooltip content="Move earlier"><Button variant="plain" disabled={!index} aria-label="Move earlier" onClick={()=>move(index-1)}><ArrowLeft/></Button></Tooltip>
+        <Tooltip content="Move later"><Button variant="plain" disabled={index===items.length-1} aria-label="Move later" onClick={()=>move(index+1)}><ArrowRight/></Button></Tooltip>
+        <Tooltip content="Remove gallery item"><Button variant="plain" onClick={remove} aria-label="Remove gallery item"><Trash2/></Button></Tooltip>
       </div>
       <label>Caption <span>Also used as alt text</span>
-        <input maxLength={160} value={item.alt} onChange={e=>change(items.map(i=>i===item ? {...i,alt:e.target.value} : i))}/>
+        <Input classNames={{root:"contents",field:"contents"}} maxLength={160} value={item.alt} onChange={nextText =>change(items.map(i=>i===item ? {...i,alt:nextText} : i))}/>
       </label>
     </fieldset>}
-    {preparing && <p role="status">Preparing files…</p>}
+    {change && items.length<8 && <div className={item ? 'mt-4' : undefined}>
+      <FileDrop label="Gallery files" accept={accept} maxFiles={8-items.length} compact={!!item}
+        title={preparing ? 'Preparing files…' : 'Drop images or videos, or browse'}
+        description="JPG, PNG or WebP up to 3 MB · MP4 or WebM up to 10 MB"
+        disabled={busy || preparing} onFiles={add}/>
+    </div>}
+    {preparing && <span className="sr-only" role="status">Preparing files…</span>}
     {error && <p role="alert">{error}</p>}
-    {change && <p>First item is the cover. Add up to 8 files, including 2 videos. JPG, PNG or WebP up to 3 MB each. MP4 or WebM up to 10 MB each.</p>}
+    {change && <p>The first item is the cover. Add up to 8 files, including 2 videos.</p>}
   </section>;
 }

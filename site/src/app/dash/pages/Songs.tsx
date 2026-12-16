@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/songs: songs viewers ask for with !sr, played through the streamer's
 // Spotify queue. Server side: workers/edge/src/songs.rs.
 import { useEffect, useState } from 'react';
@@ -118,7 +120,7 @@ function ConnectSpotify({ label, v, primary }: { label: string; v: V; primary?: 
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
   return (
-    <Button variant={primary ? 'primary' : 'secondary'} className="min-h-11" disabled={busy} onClick={async () => {
+    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Spotify'} variant={primary ? 'primary' : 'secondary'} className="min-h-11" disabled={busy} onClick={async () => {
       setBusy(true);
       try {
         location.href = (await v.api.post<{ url: string }>('songs/spotify/connect')).url;
@@ -127,8 +129,8 @@ function ConnectSpotify({ label, v, primary }: { label: string; v: V; primary?: 
         setBusy(false);
       }
     }}>
-      <Mark brand="spotify" className="size-5" />{busy ? 'Opening Spotify' : label}
-    </Button>
+      <Mark brand="spotify" className="size-5" />{label}
+    </StatefulButton>
   );
 }
 
@@ -176,10 +178,10 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
     <div className="flex flex-col gap-8">
       {sp.needsPremium && <Notice tone="error">Spotify turned the last request away because {sp.name} isn’t on Spotify Premium. Spotify only lets apps add to the queue of Premium accounts.</Notice>}
       {sp.needsReconnect && (
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-muted px-4 py-2">
+        <Card size="compact" variant="muted" className="flex flex-row flex-wrap items-center justify-between gap-4 px-4 py-2">
           <p className="text-sm leading-6">Connect Spotify again so !songlike can save songs to your Liked Songs.</p>
           {can.own && <ConnectSpotify label="Connect again" v={v} />}
-        </div>
+        </Card>
       )}
 
       <NowPlayingCard view={view} v={v} />
@@ -198,9 +200,9 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (query.trim()) void add(); }}>
             <Input aria-label="Song name or Spotify link" placeholder="Song name or Spotify link" value={query} maxLength={200} onChange={setQuery}
               leftIcon={<Search className="size-4" aria-hidden />} className="min-w-0 flex-1 basis-64" classNames={{ input: 'min-h-11' }} />
-            <Button type="submit" variant="secondary" className="min-h-11" disabled={busy || !query.trim()}>
-              <Plus className="size-4" aria-hidden />{busy ? 'Adding' : 'Add song'}
-            </Button>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" className="min-h-11" disabled={busy || !query.trim()}>
+              <Plus className="size-4" aria-hidden />{'Add song'}
+            </StatefulButton>
           </form>
         )}
         {q.length > 0 && (

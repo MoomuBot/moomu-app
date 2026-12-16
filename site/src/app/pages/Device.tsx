@@ -1,8 +1,8 @@
+import { PageLoader } from '@/app/ui/PageLoader';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, KeyRound } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { Loader } from '@/components/motion/loader';
 import { call, type Me } from '@/app/api';
 import { A, useQuery } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
@@ -19,7 +19,7 @@ export function Device({ me }: { me: Session }) {
   useEffect(() => { document.title = 'Connect an app · Moomu'; }, []);
   return <SiteFrame signedIn={!!me}>
     <section className="mx-auto flex max-w-[29rem] flex-col gap-6 py-9 sm:py-16" aria-label="Connect an app">
-      {me === undefined ? <Loader label="Checking your sign-in"/> : me === null ?
+      {me === undefined ? <PageLoader label="Checking your sign-in" /> : me === null ?
         <>
           <Intro title="Connect an app" description="Sign in with the account you want to use on your desktop. You’ll review the request before anything connects."/>
           <ButtonLink href={'/signin?next=' + encodeURIComponent(back)} size="lg" className="h-12">Sign in <ArrowRight size={16}/></ButtonLink>
@@ -88,7 +88,7 @@ function Approval({me,initial}:{me:Me;initial:string}) {
       </div>}
     <A className="inline-flex min-h-11 items-center gap-2 font-medium text-brand-ink" href={me.channels.length ? '/app/settings?section=apps' : '/viewer/security#apps'}>Manage connected apps <ArrowRight size={15}/></A>
   </>;
-  if (!pending && busy) return <Loader label="Looking up your device code"/>;
+  if (!pending && busy) return <PageLoader label="Looking up your device code" />;
   if (!pending) return <>
     <KeyRound className="text-brand-ink" size={26}/>
     <Intro title="Enter your device code" description={canConnect

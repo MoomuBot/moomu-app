@@ -1,3 +1,4 @@
+import { Card } from '@/components/motion/card';
 import { useEnabledPlatform } from '../kit';
 // /app/commands: what the chat bot answers. Your own commands and the
 // built-in ones, timers, counters, quotes and the AI chatbot, each in a tab.
@@ -197,20 +198,20 @@ function Library({ bot }: { bot: Bot }) {
           {chats && chats.length > 1 && (
             <div role="group" aria-label="Built-in commands by platform" className="flex flex-wrap gap-1">
               {[null, ...chats].map((p) => (
-                <button key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setFilter(p)}
+                <Button variant="plain" key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setFilter(p)}
                   className={cn('inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium', selected === p ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')}>
                   {p ? <Named brand={p} /> : 'All chats'}
-                </button>
+                </Button>
               ))}
             </div>
           )}
           {waiting('commands') && (
-            <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+            <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-[56ch] text-sm leading-6">
                 {can.own ? 'Allow access to create clips, edit stream details and look up followers on Twitch.' : 'Ask the owner to allow clips, stream edits and follower lookups on Twitch.'}
               </p>
               {can.own && <ButtonLink href={ALLOW_COMMANDS} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
-            </div>
+            </Card>
           )}
           {waiting('moderation') && (
             <Notice>
@@ -258,7 +259,7 @@ function Row({ name, text, platforms, on, dim, who, wait, onOpen, onToggle, disa
 }) {
   return (
     <li className={cn('command-row', (!on || dim) && 'text-muted-foreground')}>
-      <button type="button" onClick={onOpen}>
+      <Button variant="plain" type="button" onClick={onOpen}>
         <span className="font-mono truncate font-semibold">!{name}</span>
         <span className="flex min-w-0 items-center gap-2">
           {platforms?.map((p) => <Named key={p} brand={p} className="shrink-0 text-xs text-muted-foreground" />)}
@@ -266,7 +267,7 @@ function Row({ name, text, platforms, on, dim, who, wait, onOpen, onToggle, disa
         </span>
         <span>{who}</span>
         <span><span className="sr-only">Cooldown </span>{wait}</span>
-      </button>
+      </Button>
       <Switch checked={on} disabled={disabled} onCheckedChange={onToggle} ariaLabel={`!${name} on or off`} />
     </li>
   );

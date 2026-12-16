@@ -1,3 +1,6 @@
+import { Card } from '@/components/motion/card';
+import { PageLoader } from '@/app/ui/PageLoader';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // Team IDs are opaque. Only the server resolves the recipient's profile.
 import { useEffect, useState } from 'react';
 import type { Platform } from '@/app/api';
@@ -93,9 +96,9 @@ function TeamSettings() {
             setProblem('');
           }} maxLength={55} autoComplete="off" autoCapitalize="none" spellCheck={false}
             className="min-w-0 flex-1" classNames={{ input: 'min-h-11' }} />
-          <Button type="submit" variant="secondary" className="min-h-11" disabled={busy !== null || !teamId.trim() || full || !view || !!candidate}>
-            {busy === 'preview' ? 'Checking…' : 'Find account'}
-          </Button>
+          <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" variant="secondary" className="min-h-11" disabled={busy !== null || !teamId.trim() || full || !view || !!candidate}>
+            {'Find account'}
+          </StatefulButton>
         </form>
         {problem && <p role="alert" className="text-sm text-muted-foreground">{problem}</p>}
         {candidate && <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted p-4" aria-live="polite">
@@ -107,24 +110,24 @@ function TeamSettings() {
             </p>
           </div>
           <Choice<Role> label="Role" value={role} disabled={busy !== null} onChange={setRole} options={ROLES.map(({ value, label }) => ({ value, label }))} className="w-full sm:w-40" />
-          <Button type="button" className="min-h-11" disabled={busy !== null || full} onClick={() => void add()}>
-            {busy === 'add' ? 'Adding…' : 'Add to team'}
-          </Button>
+          <StatefulButton state={busy === 'add' ? 'loading' : 'idle'} loadingText={'Adding…'} type="button" className="min-h-11" disabled={busy !== null || full} onClick={() => void add()}>
+            {'Add to team'}
+          </StatefulButton>
         </div>}
         {full && <Notice>A team holds up to {view?.max} people. Remove someone to add another.</Notice>}
         <dl className="grid gap-2 sm:grid-cols-3">
           {ROLES.map((r) => (
-            <div key={r.value} className="rounded-2xl bg-mist p-4 dark:bg-muted">
+            <Card size="compact" variant="muted" key={r.value} className="p-4 dark:bg-muted">
               <dt className="font-semibold">{r.label}</dt>
               <dd className="mt-1 text-sm leading-6 text-muted-foreground">{r.what}</dd>
-            </div>
+            </Card>
           ))}
         </dl>
       </Section>
 
       <Section title="Your team" lead={view ? `${view.team.length} of ${view.max}` : undefined}>
         {failed && !view && <Notice tone="error">moomu couldn’t load your team. Reload the page to try again.</Notice>}
-        {!view && !failed && <p className="text-sm text-muted-foreground">Loading</p>}
+        {!view && !failed && <PageLoader size="inline" label="Loading" />}
         {view && view.team.length === 0 && <p className="text-sm text-muted-foreground">You’re the only one with access.</p>}
         {view && view.team.length > 0 && (
           <ul className="flex flex-col divide-y divide-border">

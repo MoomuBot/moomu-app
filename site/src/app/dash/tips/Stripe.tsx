@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Settings2 } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -85,9 +86,9 @@ export function Stripe({ view, reload, locked }: { view: TipsView; reload: () =>
               <p>Only supported creator countries appear here. Viewers in other countries can still tip with eligible payment methods.</p>
             </>}
             <div className="tips-actions">
-              <Button className="min-h-11" disabled={locked || busy || (!country && !verified)} onClick={connect}>
-                {busy ? 'Opening Stripe…' : 'Continue to Stripe'} <ArrowUpRight className="size-4" aria-hidden />
-              </Button>
+              <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} className="min-h-11" disabled={locked || busy || (!country && !verified)} onClick={connect}>
+                {'Continue to Stripe'} <ArrowUpRight className="size-4" aria-hidden />
+              </StatefulButton>
             </div>
             {error && !confirm && <Notice tone="error">{error}</Notice>}
           </Section>}

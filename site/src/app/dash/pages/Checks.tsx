@@ -1,3 +1,5 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Bell, Link2, MessagesSquare, RefreshCw } from 'lucide-react';
 import { PLATFORM, type Platform } from '@/app/api';
@@ -37,9 +39,9 @@ export function StreamCheck() {
     finally { setRefreshing(false); }
   }
   return <Page title="Stream check" lead="Check your setup and trace recent alerts and chat replies."
-    actions={<Button variant="secondary" disabled={refreshing} onClick={refresh}>
-      <RefreshCw className={refreshing ? 'motion-safe:animate-spin' : ''} size={15}/>{refreshing ? 'Checking…' : 'Refresh'}
-    </Button>}>
+    actions={<StatefulButton state={refreshing ? 'loading' : 'idle'} loadingText={'Checking…'} variant="secondary" disabled={refreshing} onClick={refresh}>
+      <RefreshCw className={refreshing ? 'motion-safe:animate-spin' : ''} size={15}/>{'Refresh'}
+    </StatefulButton>}>
     <div className="stream-check">
       <Loading data={snapshot.view} error={snapshot.error} retry={snapshot.reload}>
         {data => <>
@@ -135,15 +137,15 @@ function History({ entries, stale }: { entries: RecordEntry[]; stale: boolean })
       </div>}
     </div>
     {!visible.length ? <div className="check-empty">
-      {status !== 'all' || platform !== 'all' ? <>No actions match these filters. <button className="underline" onClick={() => { setPlatform('all'); setStatus('all'); }}>Clear filters</button></>
+      {status !== 'all' || platform !== 'all' ? <>No actions match these filters. <Button variant="plain" className="underline" onClick={() => { setPlatform('all'); setStatus('all'); }}>Clear filters</Button></>
         : 'Once Moomu handles an alert, command or timer, its result will appear here.'}
     </div> : <ol>{visible.map(e => {
       const date = new Date(e.at);
       const branded = e.platform !== 'moomu' && e.platform !== 'tiktok';
       return <li key={e.id} className="check-entry">
-        <time dateTime={date.toISOString()} title={date.toLocaleString()}>{clock(e.at)}
+        <Tooltip content={date.toLocaleString()}><time dateTime={date.toISOString()}>{clock(e.at)}
           <span>{date.toLocaleDateString([], { month:'short', day:'numeric' })}</span>
-        </time>
+        </time></Tooltip>
         <div className="check-origin">
           {branded && <Mark brand={e.platform as Platform | 'stripe'}/>}{sources[e.platform]}
         </div>

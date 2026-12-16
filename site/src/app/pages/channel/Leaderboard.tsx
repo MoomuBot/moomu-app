@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // The points leaderboard, with a box to look anyone up by name. The channel
 // page shows it on its own tab; the store page shows it beside the rewards.
 import { type FormEvent, useState } from 'react';
@@ -67,7 +68,7 @@ export function Board({ login, data, className }: { login: string; data: Store; 
       ) : <Empty>Nobody has {name} yet.</Empty>}
       <form onSubmit={look} className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <Input label="Find a viewer" value={who} onChange={(v) => { setWho(v); setFound(null); }} placeholder="Name or @handle" maxLength={100} readOnly={busy} autoComplete="off" className="sm:flex-1" />
-        <Button type="submit" variant="secondary" size="lg" disabled={busy || !query} className="min-h-11">{busy ? 'Finding…' : 'Find'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Finding…'} type="submit" variant="secondary" size="lg" disabled={busy || !query} className="min-h-11">{'Find'}</StatefulButton>
       </form>
       <div aria-live="polite" className="text-sm leading-6 empty:hidden">
         {found === 'error' && <span>Couldn’t look up that viewer. Try again.</span>}

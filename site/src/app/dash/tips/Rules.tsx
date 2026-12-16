@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
 import { A } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
@@ -135,7 +136,7 @@ function SpeechCheck({settings}: {settings: TipSettings}) {
       <Input label="Tipper name" value={name} onChange={setName} maxLength={25} />
       <Input label="Tip message" value={message} onChange={setMessage} maxLength={255} />
     </div>
-    <Button variant="secondary" className="mt-4 min-h-11" disabled={busy || !name.trim()} onClick={check}>{busy ? 'Checking…' : 'Check message'}</Button>
+    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} variant="secondary" className="mt-4 min-h-11" disabled={busy || !name.trim()} onClick={check}>{'Check message'}</StatefulButton>
     <div role="status">
       {current?.error && <p className="tips-foot">{current.error}</p>}
       {data && <div className="tips-script">

@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/motion/button/base';
 
@@ -25,9 +26,9 @@ export function Confirm({ title, children, action, busy, error, close, submit, d
         {error && <p role="alert">{error}</p>}
         <div className="tips-actions">
           <Button ref={cancel} className="min-h-11" variant="ghost" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</Button>
-          {!error && <Button className="min-h-11" data-danger={danger || undefined} disabled={busy} onClick={submit}>
-            {busy ? 'Working…' : action}
-          </Button>}
+          {!error && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Working…'} className="min-h-11" data-danger={danger || undefined} disabled={busy} onClick={submit}>
+            {action}
+          </StatefulButton>}
         </div>
       </div>
     </dialog>

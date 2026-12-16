@@ -1,3 +1,5 @@
+import { Input } from '@/components/motion/input';
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, Clipboard, ChevronLeft } from 'lucide-react';
 import type { Platform } from '@/app/api';
@@ -41,7 +43,7 @@ export function Setup() {
         </nav>
         <section aria-labelledby="setup-heading">
           <h2 id="setup-heading" aria-live="polite">{step.title}</h2>
-          {checks.error && <Notice tone="error">Couldn’t refresh these details. <button className="underline" onClick={() => void checks.reload()}>Try again</button></Notice>}
+          {checks.error && <Notice tone="error">Couldn’t refresh these details. <Button variant="plain" className="underline" onClick={() => void checks.reload()}>Try again</Button></Notice>}
           {step.id === 'channels' ? <Channels checks={data} /> : step.id === 'chat' ? <Chat checks={data} /> : <Alerts checks={data} />}
           <footer>
             {index > 0 && <ButtonLink variant="ghost" href={url(steps[index-1].id)}><ChevronLeft size={15}/> Back</ButtonLink>}
@@ -110,14 +112,14 @@ function Chat({ checks }: { checks: Checks }) {
     <p>Preview a viewer’s reply without going live or posting to chat.</p>
     {can.moderate ? <form className="setup-chat" onSubmit={e => { e.preventDefault(); void preview(); }}>
       <div role="group" aria-label="Preview platform">
-        {platforms.map(p => <button type="button" key={p} disabled={busy} aria-pressed={platform === p} onClick={() => { setPlatform(p); reset(); }}>
+        {platforms.map(p => <Button variant="plain" type="button" key={p} disabled={busy} aria-pressed={platform === p} onClick={() => { setPlatform(p); reset(); }}>
           <Named brand={p} chip />
-        </button>)}
+        </Button>)}
       </div>
       <div>
-        <input aria-label="Chat command" spellCheck={false} autoComplete="off" maxLength={500} placeholder="!commands"
-          disabled={busy} value={message} onChange={e => { setMessage(e.target.value); reset(); }}/>
-        <Button type="submit" variant="secondary" disabled={busy || !message.trim()}>{busy ? 'Trying…' : 'Try reply'}</Button>
+        <Input classNames={{root:"contents",field:"contents"}} aria-label="Chat command" spellCheck={false} autoComplete="off" maxLength={500} placeholder="!commands"
+          disabled={busy} value={message} onChange={nextText => { setMessage(nextText); reset(); }}/>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Trying…'} type="submit" variant="secondary" disabled={busy || !message.trim()}>{'Try reply'}</StatefulButton>
       </div>
       <div aria-live="polite">
         {answer && <p>{answer.reply ? <><strong>Reply</strong> {answer.reply}</> : answer.skip ? skips[answer.skip] : 'This command has no text reply.'}</p>}
@@ -154,7 +156,7 @@ function PrivateLink() {
       setState('copied');
     } catch { setState('failed'); }
   };
-  if (error) return <Notice tone="error">{error} <button className="underline" onClick={() => void reload()}>Try again</button></Notice>;
+  if (error) return <Notice tone="error">{error} <Button variant="plain" className="underline" onClick={() => void reload()}>Try again</Button></Notice>;
   return <div className="setup-source">
     <Button variant="secondary" disabled={!view?.url} onClick={() => void copy()}>
       {state === 'copied' ? <Check size={16}/> : <Clipboard size={16}/>}

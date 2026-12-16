@@ -1,3 +1,5 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { PageLoader } from '@/app/ui/PageLoader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, KeyRound, Monitor, RefreshCw } from 'lucide-react';
 import { call } from '@/app/api';
@@ -57,7 +59,7 @@ function AppSession({ token, remove }: {token:AppToken;remove:()=>void}) {
           <p>Sign this session out? {app?.id==='control' ? 'Chat will also disconnect if it uses this Control sign-in.' : 'You’ll need a new code to reconnect it.'}</p>
           {error && <Notice tone="error">{error}</Notice>}
           <div><Button ref={cancel} variant="ghost" disabled={busy} onClick={()=>setConfirm(false)}>Cancel</Button>
-          <Button variant="secondary" className="text-danger" disabled={busy} onClick={revoke}>{busy?'Signing out…':'Confirm sign out'}</Button></div>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing out…'} variant="secondary" className="text-danger" disabled={busy} onClick={revoke}>{'Confirm sign out'}</StatefulButton></div>
         </div>}
   </li>;
 }
@@ -88,10 +90,10 @@ export function AppSessions({ account = false }: { account?: boolean }) {
   },[load]);
   return <section>
       <div className="app-actions"><h3>{account ? 'Connected apps' : 'App sessions'}</h3>
-        <button type="button" disabled={refreshing} onClick={load}><RefreshCw size={14} className={refreshing?'motion-safe:animate-spin':''}/>Refresh</button>
+        <StatefulButton variant="plain" type="button" state={refreshing?'loading':'idle'} loadingText="Refreshing" onClick={load} icon={<RefreshCw size={14}/>}>Refresh</StatefulButton>
       </div>
       {error && <Notice tone="error">{sessions ? 'Couldn’t refresh your sessions. ' : ''}{error}</Notice>}
-      {!sessions ? !error && <p role="status">Loading your sessions…</p> : !sessions.length ?
+      {!sessions ? !error && <PageLoader size="inline" label="Loading your sessions" /> : !sessions.length ?
         <p>{account ? 'No apps are connected to this account.' : 'Open Chat or Control and choose Sign in with Moomu. Confirm the matching code in your browser.'}</p>
         : <ul>{sessions.map(token=><AppSession key={token.id} token={token} remove={()=>{
           ++generation.current;

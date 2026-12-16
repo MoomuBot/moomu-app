@@ -5,8 +5,8 @@ import { Button } from '@/components/motion/button/base';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { ColorPicker, ColorPickerArea, ColorPickerContent, ColorPickerHexInput, ColorPickerHue, ColorPickerTrigger } from '@/components/motion/color-picker';
 import { Input } from '@/components/motion/input';
-import { RangeSlider } from '@/components/motion/range-slider';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
+import { InlineSlider } from '@/components/motion/range-slider-inline';
+import { MorphSelect as Select, MorphSelectContent as SelectContent, MorphSelectItem as SelectItem, MorphSelectTrigger as SelectTrigger, MorphSelectValue as SelectValue } from '@/components/motion/select-morph';
 import { Switch } from '@/components/motion/switch';
 import { MediaPick, type Media } from './Media';
 import { type Field, readFields } from './model';
@@ -113,11 +113,7 @@ function One({ id, f, value, set, press, media }: {
       const step = f.step ?? 1;
       return (
         <div className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-4">
-            <span className="text-sm font-semibold">{title}</span>
-            <span className="text-sm tabular-nums text-muted-foreground">{n}{note && /^(%|px|ms|s\b)/.test(note) ? note : ''}</span>
-          </div>
-          <RangeSlider value={n} min={min} max={max} step={step} showTicks={(max - min) / step <= 20} onValueChange={set} aria-label={title} />
+          <InlineSlider value={n} min={min} max={max} step={step} showTicks={(max - min) / step <= 20} onValueChange={set} label={title} format={n => String(n) + (note && /^(%|px|ms|s\b)/.test(note) ? note : '')} />
           {note && !/^(%|px|ms|s\b)/.test(note) && hint}
         </div>
       );

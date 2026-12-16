@@ -36,22 +36,20 @@
 .game-controls p { color:var(--quiet); text-wrap:pretty; line-height:1.55 }
 .game-option { display:grid; gap:7px; font-size:13px; font-weight:530 }
 .plinko-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:6px }
-.plinko-settings label { display:grid; gap:7px; min-width:0 }
+.plinko-settings>div { display:grid; gap:7px; min-width:0 }
 .arcade-console[data-game=plinko] .game-controls { gap:13px }
 .arcade-console[data-game=plinko] .game-primary { touch-action:manipulation; user-select:none }
 .game-input,.row-picker { padding:5px; display:flex; align-items:center; min-height:48px; gap:3px; background:var(--field); border-radius:10px }
 .game-input:focus-within { box-shadow:0 0 0 1px var(--hue) }
-.game-input :is(input,select) { width:100%; min-width:0; height:38px; background:none; border:none; outline:none!important; font-size:16px; padding:0 9px; font-weight:550 }
+.game-input input { width:100%; min-width:0; height:38px; background:none; border:none; outline:none!important; font-size:16px; padding:0 9px; font-weight:550 }
 .game-input>span { font-size:16px; color:var(--quiet); margin:0 9px 0 0 }
-.game-input select { appearance:none; font-size:14px; padding-right:32px }
-.game-input:has(select) { position:relative }
-.game-input select option { background-color:var(--panel); color:white }
-.game-input svg { flex:none; margin-left:9px; color:var(--hue) }
-.game-input svg:last-child { position:absolute; right:15px; pointer-events:none; color:var(--quiet) }
-.game-input button,.row-picker button { min-height:36px; min-width:40px; white-space:nowrap; text-align:center; padding-inline:10px; border-radius:7px; color:var(--quiet); font-size:13px; background:#ffffff0b }
-.game-input button:enabled:hover,.row-picker button:enabled:hover { color:white; background:#ffffff20 }
+.game-input .pick-field { flex:1 }
+.game-input .pick-field>[aria-haspopup=listbox] { border:0; padding-inline:9px; background:transparent; color:inherit }
+.game-input>svg { flex:none; margin-left:9px; color:var(--hue) }
+.game-input>button,.row-picker button { min-height:36px; min-width:40px; white-space:nowrap; text-align:center; padding-inline:10px; border-radius:7px; color:var(--quiet); font-size:13px; background:#ffffff0b }
+.game-input>button:enabled:hover,.row-picker button:enabled:hover { color:white; background:#ffffff20 }
 .row-picker button { flex:1; background:none }
-.game-input button[aria-pressed=true],.row-picker button[aria-pressed=true] { background:#393a3e; color:white }
+.game-input>button[aria-pressed=true],.row-picker button[aria-pressed=true] { background:#393a3e; color:white }
 .game-input :disabled,.row-picker button:disabled { opacity:.76 }
 .game-projection,.bet-head span { color:var(--quiet); font-size:12px; font-weight:430; gap:6px }
 .game-projection svg { color:var(--hue) }
@@ -170,7 +168,7 @@
   .slide-track { height:195px }
   .slide-stage p { bottom:8px; font-size:13px }
   .arcade-meta { padding-top:14px; font-size:12px }
-  .game-input button { padding-inline:7px }
+  .game-input>button { padding-inline:7px }
 }
 @media(max-width:390px) {
   .game-list button { flex-direction:column; gap:4px; min-height:59px }

@@ -20,12 +20,18 @@ export function Look({ c }: { c: TipsCtx }) {
   const address = channelAddress(channel);
   const media = useMedia();
   const [offline, setOffline] = useState('');
+  const [picture, setPicture] = useState('');
   useEffect(() => {
     if (!address) return;
-    fetch(`/v1/public/${encodeURIComponent(address)}/tip`).then((r) => (r.ok ? r.json() : null))
-      .then((p: { banner?: string } | null) => setOffline(p?.banner || '')).catch(() => undefined);
+    const request = new AbortController();
+    fetch(`/v1/public/${encodeURIComponent(address)}/tip`, { signal: request.signal }).then((r) => (r.ok ? r.json() : null))
+      .then((p: { banner?: string; avatar?: string } | null) => {
+        setOffline(p?.banner || '');
+        setPicture(p?.avatar || '');
+      }).catch(() => undefined);
+    return () => request.abort();
   }, [address]);
-  const avatar = media.url(s.avatar || undefined) || channel.avatar;
+  const avatar = media.url(s.avatar || undefined) || picture || channel.avatar;
   const banner = s.banner === 'none' ? '' : media.url(s.banner || undefined) || offline;
   const limits = view.currencyRules?.[s.currency];
   const decimals = limits?.decimals ?? 2;
@@ -153,10 +159,10 @@ function AmountChips({ values, currency, onChange, min, max, decimals }: {
         {values.map((v) => (
           <li key={v} className="inline-flex items-center gap-1 rounded-lg bg-muted pl-3 font-medium tabular-nums">
             {short(v, currency)}
-            <button type="button" aria-label={`Remove ${short(v, currency)}`} onClick={() => onChange(values.filter((x) => x !== v))}
+            <Button variant="plain" type="button" aria-label={`Remove ${short(v, currency)}`} onClick={() => onChange(values.filter((x) => x !== v))}
               className="grid size-9 place-items-center rounded-full hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring">
               <X className="size-4" aria-hidden />
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

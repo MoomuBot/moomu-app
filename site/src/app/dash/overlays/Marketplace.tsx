@@ -1,6 +1,13 @@
+import { PageLoader } from '@/app/ui/PageLoader';
+import { Picker } from '@/app/ui/Picker';
+import { Checkbox } from '@/components/motion/checkbox';
+import { Input } from '@/components/motion/input';
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { Button } from '@/components/motion/button/base';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Bookmark, Check, Download, RotateCcw, Search, X } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
+import { FileDrop } from '@/app/ui/FileDrop';
 import { A, go, useQuery } from '@/app/router';
 import { useChannel } from '../channel';
 import { PreviewPlatforms } from './PreviewPlatforms';
@@ -108,39 +115,39 @@ function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boo
     {shop && rows.length>0 && <h2 className="market-shop">{rows[0].product.seller}</h2>}
     {purchases && <h2 className="market-shop">Purchases</h2>}
     {(rows.length>0 || purchases) && <div className="market-tools">
-      {purchases ? <button onClick={()=>reload(refresh+1)}>Refresh purchases</button> :
+      {purchases ? <Button variant="plain" onClick={()=>reload(refresh+1)}>Refresh purchases</Button> :
         <div role="group" aria-label="Filter designs">{filters.map(([id,label])=>
-          <button key={id} aria-pressed={filter===id} onClick={()=>go(url(id),{replace:true})}>{label}</button>)}</div>}
-      {rows.length>0 && <label><Search/><input type="search" aria-label="Search designs" placeholder="Search designs" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
+          <Button variant="plain" key={id} aria-pressed={filter===id} onClick={()=>go(url(id),{replace:true})}>{label}</Button>)}</div>}
+      {rows.length>0 && <label><Search/><Input classNames={{root:"contents",field:"contents"}} type="search" aria-label="Search designs" placeholder="Search designs" value={search} onChange={nextText =>setSearch(nextText)}/></label>}
     </div>}
     {filter==='saved' && rows.length>0 && <p className="market-note">Bookmarks are saved in this browser.</p>}
     {purchases && q.get('checkout')==='return' && <p className="market-note">Test orders appear after payment confirmation. Refresh if yours is missing.</p>}
-    {ready && remote.error && <p className="market-note">Couldn’t load {purchases?'purchases':'designs'}. <button onClick={()=>reload(refresh+1)}>Retry</button></p>}
+    {ready && remote.error && <p className="market-note">Couldn’t load {purchases?'purchases':'designs'}. <Button variant="plain" onClick={()=>reload(refresh+1)}>Retry</Button></p>}
     {rows.length>0 && (q.has('set') || q.has('item')) && !card && !offer && <p className="market-note">This design is unavailable.</p>}
-    {card && !set && <p className="market-note" role="status">{downloaded?.card===card && downloaded.error ?
-      <>Couldn’t load this version. <button onClick={()=>reload(refresh+1)}>Refresh listing</button></> : 'Loading design…'}</p>}
+    {card && !set && <div className="market-note">{downloaded?.card===card && downloaded.error ?
+      <>Couldn’t load this version. <Button variant="plain" onClick={()=>reload(refresh+1)}>Refresh listing</Button></> : <PageLoader size="inline" label="Loading design"/>}</div>}
     {visible.length>0 && <div className="market-list">{visible.map(row=>{
       const {product,id} = row;
       const installed = library?.store.status==='saved' && parts.filter(p=>product.parts.includes(p.id))
         .every(p=>library.store.list?.some(o=>o.code?.marketId===installId(asCollection(row),p)));
       const test = product.priceCents>0 && !purchases;
       return <article key={id}>
-        <button className="market-card" onClick={()=>go(detail+(test?'item=':'set=')+id)} aria-label={(test?'Test order ':'Preview ')+product.title}>
+        <Button variant="plain" className="market-card" onClick={()=>go(detail+(test?'item=':'set=')+id)} aria-label={(test?'Test order ':'Preview ')+product.title}>
           {!purchases && <Cover listing={row}/>}
           <div><strong>{product.title}</strong><span>{product.seller}</span></div>
           <span>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</span>
           <span>{test?'Test checkout · '+money(product.priceCents):installed?'In library':purchases?'Purchased':'Free'}</span>
-        </button>
-        <button className="market-save" aria-label={'Save '+product.title} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}>
+        </Button>
+        <Button variant="plain" className="market-save" aria-label={'Save '+product.title} aria-pressed={saved.includes(id)} onClick={()=>toggle(id)}>
           <Bookmark fill={saved.includes(id)?'currentColor':'none'}/>
-        </button>
+        </Button>
       </article>;
     })}</div>}
-    {!ready && <p role="status">Loading designs…</p>}
+    {!ready && <PageLoader size="inline" label="Loading designs" />}
     {ready && !remote.error && !visible.length && <div className="market-empty">
       <p>{!rows.length ? purchases ? 'No purchases yet.' : 'No designs published yet.' :
         filter==='saved' && !saved.length ? 'Bookmark designs to find them here.' : 'No designs match your search.'}</p>
-      {rows.length>0 && <button onClick={()=>{setSearch(''); go(url('all'),{replace:true});}}>Show all designs</button>}
+      {rows.length>0 && <Button variant="plain" onClick={()=>{setSearch(''); go(url('all'),{replace:true});}}>Show all designs</Button>}
     </div>}
     {offer && <Checkout listing={offer} member={member} close={close}/>}
     {set && <Details key={set.id} set={set} item={item} library={library} signedIn={signedIn} standalone={standalone} close={close}/>}
@@ -167,14 +174,14 @@ function Checkout({listing,member,close}:{listing:Listing;member:boolean;close:(
   }
   return <dialog className="market-details market-payment" data-gallery={!!product.gallery?.length} ref={dialog} onCancel={close} aria-label="Test order">
     <div>
-      <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><button aria-label="Close" onClick={close}><X/></button></header>
+      <header><div><h2>{product.title}</h2><p>By {product.seller}</p></div><Button variant="plain" aria-label="Close" onClick={close}><X/></Button></header>
       <ListingGallery items={slides(listing,product.gallery)}/>
       <p>{product.description}</p>
       <p>{parts.filter(p=>product.parts.includes(p.id)).map(p=>p.name).join(' · ')}</p>
       <p>{usage}</p>
       <p>Stripe test mode only. Use test card details. No real money changes hands.</p>
       {error && <p role="alert">{error}</p>}
-      {member ? <button className="market-action" disabled={busy} onClick={checkout}>{busy?'Opening Stripe…':'Test purchase · '+money(product.priceCents)+' USD'}</button>
+      {member ? <StatefulButton variant="plain" state={busy ? 'loading' : 'idle'} loadingText={'Opening Stripe…'} className="market-action" disabled={busy} onClick={checkout}>{'Test purchase · '+money(product.priceCents)+' USD'}</StatefulButton>
         : <A className="market-action" href={'/signin?next='+encodeURIComponent('/marketplace?item='+id)}>Sign in for test checkout</A>}
     </div>
   </dialog>;
@@ -216,7 +223,7 @@ function Details({set,item,library,signedIn,close,standalone}:{
   const [bg,background] = useState('dark');
   const [scene,setScene] = useState('');
   const [problem,setProblem] = useState('');
-  const local = useRef<HTMLInputElement>(null);
+  const [reading,readScene] = useState(false);
   const sceneVisible = bg==='scene' && part.id!=='screen';
   // The local screenshot stays behind the sandbox. Never pass it into
   // a widget, a URL, browser storage or the installed design.
@@ -227,13 +234,14 @@ function Details({set,item,library,signedIn,close,standalone}:{
       return;
     }
     const reader = new FileReader();
-    const fail = () => setProblem('Couldn’t open this screenshot. Try another image.');
+    readScene(true);
+    const fail = () => { readScene(false); setProblem('Couldn’t open this screenshot. Try another image.'); };
     reader.onerror = fail;
     reader.onload = () => {
       const image = new Image();
       image.onerror = fail;
       image.onload = () => {
-        setScene(image.src); background('scene'); setProblem('');
+        setScene(image.src); background('scene'); setProblem(''); readScene(false);
       };
       image.src = String(reader.result);
     };
@@ -278,12 +286,12 @@ function Details({set,item,library,signedIn,close,standalone}:{
     onClick={e=>{if(e.target===e.currentTarget) close();}}>
     <div>
       <header><div><h2 id="collection-title">{set.name}</h2><p>By <A href={'/marketplace?shop='+set.creator.sellerId}>{set.creator.seller}</A> · {set.creator.priceCents?'Test purchase':'Free collection'}</p></div>
-        <button onClick={close} aria-label="Close preview"><X/></button></header>
+        <Button variant="plain" onClick={close} aria-label="Close preview"><X/></Button></header>
       <div className="market-body">
         <div>
           {gallery.length>0 && <div className="gallery-modes" role="group" aria-label="View design">
-            <button aria-pressed={!interactive} onClick={()=>showPreview(false)}>Gallery</button>
-            <button aria-pressed={interactive} onClick={()=>showPreview(true)}>Interactive preview</button>
+            <Button variant="plain" aria-pressed={!interactive} onClick={()=>showPreview(false)}>Gallery</Button>
+            <Button variant="plain" aria-pressed={interactive} onClick={()=>showPreview(true)}>Interactive preview</Button>
           </div>}
           {!interactive ? <ListingGallery items={gallery} selected={view} select={selectMedia}/> : <>
           <div className="market-stage">
@@ -294,24 +302,20 @@ function Details({set,item,library,signedIn,close,standalone}:{
             Preview platform <PreviewPlatforms kind={event} preferred={source} choose={setSource} />
           </div>}
           {part.id!=='screen' && <div className="demo-tools">
-            <button onClick={()=>replay(seq+1)}><RotateCcw/> Replay</button>
-            {part.id!=='chat' && <select aria-label="Preview event" value={event} onChange={e=>sample(e.target.value)}>
-              {EVENTS.map(e=><option key={e.kind} value={e.kind}>{e.name}</option>)}
-            </select>}
-            <select aria-label="Preview background" value={bg} onChange={e=>background(e.target.value)}>
-              <option value="light">Light</option><option value="dark">Dark</option>
-              {scene && <option value="scene">My scene</option>}
-            </select>
+            <Button variant="plain" onClick={()=>replay(seq+1)}><RotateCcw/> Replay</Button>
+            {part.id!=='chat' && <Picker label="Preview event" value={event} onChange={sample} options={EVENTS.map(e=>({value:e.kind,label:e.name}))}/>}
+            <Picker label="Preview background" value={bg} onChange={background}
+              options={[{value:'light',label:'Light'},{value:'dark',label:'Dark'},...(scene?[{value:'scene',label:'My scene'}]:[])]}/>
           </div>}
           {custom && <p>Custom {custom.format==='moomu'?'Moomu':'StreamElements'} code by {set.creator.seller}. Preview uses sample events in a restricted frame.</p>}
           {part.id!=='screen' && <>
-            <div className="market-fit">
-              <button onClick={()=>local.current?.click()}>{scene ? 'Change screenshot' : 'Try my scene'}</button>
-              {scene && <button onClick={()=>{setScene(''); background('dark'); setProblem('');}}>Remove screenshot</button>}
-              <input ref={local} type="file" hidden aria-label="Scene screenshot" accept="image/png,image/jpeg,image/webp"
-                onChange={e=>{previewScene(e.target.files?.[0]); e.target.value='';}}/>
+            <div className="mt-4">
+              <FileDrop compact label="Scene screenshot" accept="image/png,image/jpeg,image/webp"
+                title={reading ? 'Reading screenshot…' : scene ? 'Drop a new screenshot or browse' : 'Try my scene'}
+                description="PNG, JPEG or WebP up to 12 MB · Stays in your browser"
+                maxBytes={12_000_000} disabled={reading} onFiles={([file])=>previewScene(file)}/>
+              {scene && <div className="market-fit"><Button variant="plain" disabled={reading} onClick={()=>{setScene(''); background('dark'); setProblem('');}}>Remove screenshot</Button></div>}
             </div>
-            <p>Scene screenshots stay in this browser.</p>
             {problem && <p role="alert">{problem}</p>}
           </>}
           </>}
@@ -324,16 +328,16 @@ function Details({set,item,library,signedIn,close,standalone}:{
             const existing = owned(p);
             return <div key={p.id} className="market-part" data-current={interactive && p===part}>
               {existing && store?.status==='saved' ? <Check/> :
-                <input type="checkbox" aria-label={'Include '+p.name} checked={selected.has(p.id)} disabled={store?.status==='saving'}
-                  onChange={()=>{const n = new Set(selected); if(!n.delete(p.id)) n.add(p.id); select(n);submit(false);}}/>}
-              <button onClick={()=>{pick(p);showPreview(true);}} aria-pressed={interactive && p===part}>{p.name}</button>
+                <Checkbox aria-label={'Include '+p.name} checked={selected.has(p.id)} disabled={store?.status==='saving'}
+                  onCheckedChange={()=>{const n = new Set(selected); if(!n.delete(p.id)) n.add(p.id); select(n);submit(false);}}/>}
+              <Button variant="plain" onClick={()=>{pick(p);showPreview(true);}} aria-pressed={interactive && p===part}>{p.name}</Button>
               {existing && store?.status==='saved' && <A href={'/app/'+(p.id==='alert'?'alerts':'overlays')+'/'+existing.id}>Edit <ArrowUpRight/></A>}
             </div>;
           })}
           <p>{usage}</p>
           {!library ? <>
             <p>{formats ? 'Includes '+formats+'. Setup guide inside.' : 'Choose at least one piece to download.'}</p>
-            <button className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces)}><Download/> {set.creator.priceCents?'Download ZIP':'Download free ZIP'}</button>
+            <Button variant="plain" className="market-action" disabled={!pieces.length} onClick={()=>downloadPack(set,pieces)}><Download/> {set.creator.priceCents?'Download ZIP':'Download free ZIP'}</Button>
             {selected.size>0 && !standalone && <A className="market-alt" href={signedIn ? next : '/signin?next='+encodeURIComponent(next)}>
               {signedIn ? 'Continue in dashboard' : 'Sign in to add to Moomu'} <ArrowRight/></A>}
           </>
@@ -341,15 +345,15 @@ function Details({set,item,library,signedIn,close,standalone}:{
           : store?.status==='error' && !submitted ? <p role="alert">A previous edit hasn’t saved. Retry that edit before adding designs.</p>
           : store?.error || store?.status==='error' ? <div role="alert">
             <p>Couldn’t confirm your library. Reload to check your designs.</p>
-            <button className="market-action" onClick={()=>store.reload()}>Reload library</button></div>
+            <Button variant="plain" className="market-action" onClick={()=>store.reload()}>Reload library</Button></div>
           : done ? <p role="status">Added to {library.channel}. Choose Edit to customize or set up a browser source.</p>
           : <><p>Works with OBS and Meld Studio. Your active alert and browser sources stay unchanged.</p>
             {full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}
-            <button className="market-action" disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
-              {!store?.list ? 'Loading library…' : store.status==='saving' ? 'Saving…' : !adding.length ?
+            <StatefulButton variant="plain" className="market-action" state={!store?.list || store.status==='saving' ? 'loading' : 'idle'} loadingText={!store?.list?'Loading library':'Saving'} disabled={full || !adding.length || !store?.list || store.status!=='saved'} onClick={install}>
+              {!adding.length ?
                 (available.every(owned) ? 'In your library' : 'Select designs to add') :
                 'Add '+adding.length+(adding.length===1?' design':' designs')+' to library'}
-            </button></>}
+            </StatefulButton></>}
           {library && <A className="market-alt" href={next.replace('/app/marketplace','/marketplace')}>Get standalone files <ArrowUpRight/></A>}
         </section>
       </div>

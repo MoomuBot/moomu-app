@@ -1,14 +1,17 @@
 // /app/analytics: how the channel is doing over a chosen range.
-import { useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { PLATFORM, type Platform } from '@/app/api';
 import { Mark, Named } from '@/app/brand/platforms';
 import { LineChart } from '@/components/charts/line-chart';
+import { Button } from '@/components/motion/button/base';
+import { PageLoader } from '@/app/ui/PageLoader';
+import { Notice } from '@/app/ui/notice';
+import { ActivityInsights } from './ActivityInsights';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { useLoad } from '../load';
-import { Loading, Page, Section } from '../page';
+import { Page, Section } from '../page';
 import { duration, longDate, shortDate, time } from '../format';
 
 interface Totals {
@@ -44,18 +47,33 @@ const SAVED = 'moomu.overview.range';
 type ChannelAPI = ReturnType<typeof useChannel>['api'];
 type Snapshot = { at: number; path: string; data: Stats };
 const recent = new WeakMap<ChannelAPI, Map<number, Snapshot>>();
+const requests = new WeakMap<ChannelAPI, Map<string, Promise<Stats>>>();
 
 // A short return visit or range toggle reuses at most four snapshots for
 // this workspace. A new channel, date or time zone always requests fresh data.
-async function overview(api: ChannelAPI, days: number, tz: number) {
+function query(api: ChannelAPI, days: number, tz: number) {
   const path = `stats?days=${days}&end=0&tz=${tz}&view=overview`;
-  const cache = recent.get(api) ?? new Map<number, Snapshot>();
-  recent.set(api, cache);
-  const hit = cache.get(days);
-  if (hit?.path === path && Date.now() - hit.at < 15_000 && new Date(hit.at).toDateString() === new Date().toDateString()) return hit.data;
-  const data = await api.get<Stats>(path);
-  cache.set(days, { at: Date.now(), path, data });
-  return data;
+  const hit = recent.get(api)?.get(days);
+  const fresh = hit?.path === path && Date.now() - hit.at < 15_000 && new Date(hit.at).toDateString() === new Date().toDateString();
+  return { api, path, days, tz, cached: fresh ? hit.data : undefined };
+}
+
+type Query = ReturnType<typeof query>;
+
+function overview({ api, path, days }: Query) {
+  const pending = requests.get(api) ?? new Map<string, Promise<Stats>>();
+  const existing = pending.get(path);
+  if (existing) return existing;
+  const at = Date.now();
+  const task = api.get<Stats>(path).then(data => {
+    const cache = recent.get(api) ?? new Map<number, Snapshot>();
+    cache.set(days, { at, path, data });
+    recent.set(api, cache);
+    return data;
+  }).finally(() => pending.delete(path));
+  pending.set(path, task);
+  requests.set(api, pending);
+  return task;
 }
 
 export function Overview() {
@@ -82,20 +100,53 @@ export function Overview() {
       </Tabs>
     }>
 
-      <Report key={`${days}:${tz}`} days={days} tz={tz} />
+      <Report days={days} tz={tz} />
     </Page>
   );
 }
 
 function Report({ days, tz }: { days: number; tz: number }) {
   const { api } = useChannel();
-  const stats = useLoad(() => overview(api, days, tz), [api, days, tz]);
-  return <Loading data={stats.data} error={stats.error} retry={stats.reload}>
-    {(s) => <>
-      {s.streams[0]?.endedAt === null && <OnAir recap={s.streams[0]} />}
-      <Body s={s} compare={days !== 0} />
-    </>}
-  </Loading>;
+  const [attempt, retry] = useState(0);
+  const request = useMemo(() => query(api, days, tz), [api, days, tz, attempt]);
+  const [last, setLast] = useState<{ request: Query; data: Stats }>();
+  const [failure, setFailure] = useState<{ request: Query; message: string }>();
+
+  useEffect(() => {
+    if (request.cached) {
+      setLast({ request, data: request.cached });
+      return;
+    }
+    let gone = false;
+    overview(request).then(
+      data => { if (!gone) setLast({ request, data }); },
+      (e: Error) => { if (!gone) setFailure({ request, message: e.message }); },
+    );
+    return () => { gone = true; };
+  }, [request]);
+
+  if (failure?.request === request) return (
+    <div className="flex flex-col items-start gap-3">
+      <Notice tone="error">{failure.message}</Notice>
+      <Button variant="secondary" onClick={() => retry(n => n + 1)}>Try again</Button>
+    </div>
+  );
+
+  // Cache hits paint on the first render. While the new range loads, keep
+  // the old chart geometry but prevent interacting with outdated figures.
+  const view = request.cached ? { request, data: request.cached } : last;
+  if (!view || view.request.api !== api) return <PageLoader label="Loading analytics" />;
+  const pending = view.request !== request;
+  const s = view.data;
+  return (
+    <div className="relative min-w-0">
+      {pending && <div className="absolute inset-x-0 top-0 z-10"><PageLoader label="Updating analytics" /></div>}
+      <div inert={pending} aria-busy={pending} className="flex min-w-0 flex-col gap-7 motion-safe:transition-opacity aria-busy:opacity-20">
+        {s.streams[0]?.endedAt === null && <OnAir recap={s.streams[0]} />}
+        <Body s={s} compare={view.request.days !== 0} tz={view.request.tz} />
+      </div>
+    </div>
+  );
 }
 
 function OnAir({ recap }: { recap: Recap }) {
@@ -109,10 +160,10 @@ function OnAir({ recap }: { recap: Recap }) {
   );
 }
 
-function Body({ s, compare }: { s: Stats; compare: boolean }) {
+const Body = memo(function Body({ s, compare, tz }: { s: Stats; compare: boolean; tz: number }) {
   const [metric, select] = useState('Chat messages');
-  const categories = useMemo(() => s.series.map((d) => shortDate(d.start)), [s.series]);
-  const numbers = [
+  const categories = useMemo(() => s.series.map((d) => shortDate(d.start + 43_200_000)), [s.series]);
+  const numbers = useMemo(() => [
     { label: 'Chat messages', read: (d: Totals) => d.chat },
     { label: 'Chatters', read: (d: Totals) => d.chatters },
     { label: 'New followers', read: (d: Totals) => d.follows },
@@ -120,8 +171,11 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
     { label: 'Redemptions', read: (d: Totals) => d.redemptions },
     { label: 'Raids', read: (d: Totals) => d.raids },
   ].map(m => ({ ...m, now: m.read(s.totals), was: m.read(s.previous) }))
-    .filter(n => n.now > 0 || (compare && n.was > 0));
+    .filter(n => n.now > 0 || (compare && n.was > 0)), [s, compare]);
   const active = numbers.find(m => m.label === metric) ?? numbers[0];
+  // Unique people repeat across days. Only count additive events in the
+  // calendar totals and projections, including when inspecting chatters.
+  const insight = active?.label === 'Chatters' ? numbers.find(m => m.label === 'Chat messages') : active;
   const ranks = [
     { label: 'Chatters', list: s.topChatters, unit: 'messages' },
     { label: 'Gifts', list: s.topGifters, unit: 'gifts' },
@@ -143,11 +197,11 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
     <>
       {!!numbers.length && <div className="trend-metrics" role="group" aria-label="Daily trend">
         {numbers.map(n => (
-          <button key={n.label} type="button" aria-pressed={active === n} onClick={() => select(n.label)}>
+          <Button variant="ghost" className="min-w-0 justify-stretch whitespace-normal text-foreground" key={n.label} type="button" aria-pressed={active === n} onClick={() => select(n.label)}>
             <span>{n.label}</span>
             <strong>{n.now.toLocaleString()}</strong>
             {compare && <Change now={n.now} was={n.was} />}
-          </button>
+          </Button>
         ))}
       </div>}
 
@@ -162,6 +216,8 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
           {s.series.length > 1 && <LineChart key={active.label} series={series} categories={categories} variant="area" label={active.label + ' per day'} formatValue={(v) => Math.round(v).toLocaleString()} />}
         </Section>
       )}
+
+      {insight && <ActivityInsights key={`${insight.label}:${s.from}:${s.days}`} series={s.series} tz={tz} allTime={!compare} metric={insight} />}
 
       <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-8", ranks.length > 0 && "lg:grid-cols-2")}>
         {ranks.length > 0 && <Section title="Community leaders">
@@ -200,7 +256,7 @@ function Body({ s, compare }: { s: Stats; compare: boolean }) {
       </div>
     </>
   );
-}
+});
 
 function Change({ now, was }: { now: number; was: number }) {
   if (!was || now === was) return null;

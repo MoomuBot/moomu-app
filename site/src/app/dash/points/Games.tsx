@@ -1,3 +1,4 @@
+import { Card } from '@/components/motion/card';
 // The Games tab: !gamble, !roulette and !duel, the
 // public Games page and !raffle. Each opens in a side panel; its changes save
 // with the rest of the points settings. crates/moomu-core/src/games.rs checks
@@ -72,12 +73,12 @@ export function Games({ l }: { l: Loyalty }) {
   const updateArcade = (patch: Partial<GameSettings['arcade']>) => setGames({arcade:{...arcade,...patch}});
   const row = (key: string, title: string, alias: string | undefined, text: string, meta: string, on: boolean, toggle: (v: boolean) => void, which: Open) => (
     <div key={key} className="flex items-center gap-4 py-4">
-      <button type="button" onClick={() => setOpen(which)}
+      <Button variant="plain" type="button" onClick={() => setOpen(which)}
         className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start gap-1 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-ring', !on && 'opacity-60')}>
         <span className="font-mono font-semibold">{title}{alias && <span className="font-normal text-muted-foreground"> {alias}</span>}</span>
         <span className="text-sm leading-6">{text}</span>
         <span className="text-sm text-muted-foreground">{meta}</span>
-      </button>
+      </Button>
       <Switch checked={on} disabled={ro} ariaLabel={title} onCheckedChange={toggle} />
     </div>
   );
@@ -86,10 +87,10 @@ export function Games({ l }: { l: Loyalty }) {
     <div className="flex flex-col gap-8">
       {(!s.enabled || !view.botOn) && (
         !s.enabled ? (
-          <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+          <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm leading-6">Games are played with {name}, which are off.</p>
             <ButtonLink href="/app/points?tab=earning" variant="secondary" className="min-h-11 shrink-0">Set up earning</ButtonLink>
-          </div>
+          </Card>
         ) : <Notice>Chat games need the bot turned on under Commands. The Games page works independently.</Notice>
       )}
       <Section title="Games page" lead={`Viewers play with the ${name} they earn across their linked accounts on your channel. These points have no cash value.`}>

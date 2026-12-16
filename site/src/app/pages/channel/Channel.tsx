@@ -10,6 +10,7 @@ import './channel.css';
 import { Commands } from './Commands';
 import { ChatStatsPage } from './ChatStats';
 import { Leaderboard } from './Leaderboard';
+import { StreamAgenda, type WeeklySchedule } from '@/app/schedule/StreamAgenda';
 import { Failed, Missing, Waiting, ready } from './shared';
 import { Songs } from './Songs';
 import { Store } from './Store';
@@ -19,11 +20,12 @@ const games = () => import('./Games');
 const Games = lazy(() => games().then(m => ({ default: m.Games })));
 const idle = () => () => {};
 
-export type ChannelTab = 'profile' | 'leaderboard' | 'commands' | 'songs' | 'games' | 'store' | 'stats';
+export type ChannelTab = 'profile' | 'leaderboard' | 'commands' | 'songs' | 'games' | 'store' | 'stats' | 'schedule';
 
 export interface Profile {
   login: string; name: string; avatar: string; banner: string; cover?: string; description: string;
   bot: boolean; points: boolean; tips: boolean; live: boolean; games?: boolean;
+  schedule?: WeeklySchedule | null;
   platforms?: { platform: string; label: string; login: string; name: string; url: string; live: boolean }[];
 }
 
@@ -37,7 +39,7 @@ export function Channel(props: ChannelProps) {
 
 function ChannelVisit({ login, tab, signedIn }: ChannelProps) {
   const [pages] = useState(() => channelPages(login, tab));
-  const [p, retry] = usePage(pages.profile);
+  const [p, retry] = usePage(pages.profile, tab === 'schedule' ? 60_000 : undefined);
 
   useEffect(() => {
     if (ready(p) && (tab === 'stats' || tab === 'store')) return;
@@ -67,6 +69,7 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
   const base = '/' + enc(p.login);
   const sections = ([
     { id: 'profile', label: 'Channel', show: true },
+    { id: 'schedule', label: 'Schedule', show: !!p.schedule?.slots.length },
     { id: 'commands', label: 'Chat commands', show: p.bot },
     { id: 'songs', label: 'Song requests', show: p.bot },
     { id: 'games', label: 'Games', show: p.games },
@@ -79,15 +82,16 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
   const home = current === 'profile';
   // Keep the outgoing panel in place for the short gap before the new content
   // or its loading label appears. Games must always stop as soon as we leave.
-  const incoming = home || current === 'games' ? null : pages[current];
+  const incoming = current === 'profile' || current === 'games' || current === 'schedule' ? null : pages[current];
   const waiting = useSyncExternalStore(incoming?.subscribe ?? idle, () => incoming?.read() === null);
   const [last, setLast] = useState(current);
   useEffect(() => { if (!waiting) setLast(current); }, [current, waiting]);
-  const leaving = waiting && last !== current && last !== 'profile' && last !== 'games' && ready(pages[last].read());
+  const leaving = waiting && last !== current && last !== 'profile' && last !== 'games' && (last === 'schedule' || ready(pages[last].read()));
   const panel = leaving ? last : current;
   function warm(id: ChannelTab) {
     if (id === current || id === 'profile') return;
-    if (id === 'games') void games().catch(() => {});
+    if (id === 'schedule') void pages.profile.load();
+    else if (id === 'games') void games().catch(() => {});
     else void pages[id].load();
   }
   return (
@@ -105,6 +109,7 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
             </nav>
             <div className="channel-inner">
               <div className="channel-panel" inert={leaving}>
+                {panel === 'schedule' && p.schedule && <StreamAgenda schedule={p.schedule} channel={{name:p.name, url:base}}/>}
                 {panel === 'store' && <Store login={p.login}/>}
                 {panel === 'stats' && <ChatStatsPage login={p.login}/>}
                 {panel === 'leaderboard' && <Leaderboard login={p.login} />}

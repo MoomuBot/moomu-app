@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // The AI chatbot tab: !ask and its other names, answers to replies and
 // @-mentions, and the AI that writes them with the streamer's own key. Only
 // the owner sees the key form, since the key spends their credit, and the
@@ -158,7 +159,7 @@ function AskForm({ bot }: { bot: Bot }) {
         <MessageBox label="Extra instructions" value={draft.instructions} onChange={(instructions) => setDraft({ ...draft, instructions })} max={500}
           placeholder="Talk like a calm park ranger. Never spoil story games." />
         <div className="flex justify-end">
-          <Button type="submit" variant="primary" className="min-h-11" disabled={busy || !changed}>{busy ? 'Saving' : 'Save the AI'}</Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" className="min-h-11" disabled={busy || !changed}>{'Save the AI'}</StatefulButton>
         </div>
       </form>
     </Section>

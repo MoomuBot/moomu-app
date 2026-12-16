@@ -44,11 +44,11 @@ export function StarterDialog({ alerts, onClose, onPick }: {
           </div>
           <div className="starter-list" role="group" aria-label="Designs">
             {options.map(item => (
-              <button key={item.code.name} type="button" aria-pressed={selected === item} onClick={() => select(item)}>
+              <Button variant="plain" key={item.code.name} type="button" aria-pressed={selected === item} onClick={() => select(item)}>
                 <strong>{item.code.name}</strong>
                 {selected === item && <Check aria-hidden />}
                 <span>{item.description}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </div>

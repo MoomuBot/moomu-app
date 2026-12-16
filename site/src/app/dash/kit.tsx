@@ -1,13 +1,15 @@
+import { Button } from '@/components/motion/button/base';
+import { Card } from '@/components/motion/card';
 // Small pieces the settings pages share: a setting row, number and money
 // fields that save when left, a labelled select, the page's data with
 // save-and-toast, and a browser source link block.
 import { marked } from '@/app/brand/platforms';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BouncyAccordion } from '@/components/motion/bouncy-accordion';
 import { CopyButton } from '@/components/motion/copy-button';
 import { Input } from '@/components/motion/input';
-import { RangeSlider } from '@/components/motion/range-slider';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
+import { InlineSlider } from '@/components/motion/range-slider-inline';
+import { MorphSelect as Select, MorphSelectContent as SelectContent, MorphSelectItem as SelectItem, MorphSelectTrigger as SelectTrigger, MorphSelectValue as SelectValue } from '@/components/motion/select-morph';
 import { Switch } from '@/components/motion/switch';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
@@ -28,7 +30,7 @@ export function Setting({ title, desc, children, className }: { title: ReactNode
 
 /** A list of settings with hairlines between them. */
 export function Settings({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('field-group flex flex-col divide-y divide-border', className)}>{children}</div>;
+  return <Card className={cn('field-group gap-0 divide-y divide-border px-5 py-0 sm:px-6', className)}>{children}</Card>;
 }
 
 /** A switch that reads as its own setting. */
@@ -107,9 +109,11 @@ export function useView<T>(path: string, every?: number) {
       (x: Error) => { if (id === generation.current) setError(x.message); },
     );
   }, [api, path]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setView(undefined);
     setError(null);
+  }, [path, api]);
+  useEffect(() => {
     void load();
     const t = every ? window.setInterval(() => { if (!document.hidden) void load(); }, every) : undefined;
     return () => { ++generation.current; window.clearInterval(t); };
@@ -173,7 +177,7 @@ export function BrowserLink(props: BrowserLinkProps) {
 function PrivateBrowserLink({ widget, title, steps, open }: BrowserLinkProps) {
   const { view, error, reload } = useView<{ url: string }>('overlay');
   if (error) return <p role="alert" className="text-sm text-danger">Couldn’t load the private browser source.{' '}
-    <button type="button" className="underline" onClick={reload}>Try again</button></p>;
+    <Button variant="plain" type="button" className="underline" onClick={reload}>Try again</Button></p>;
   if (!view) return null;
   const url = `${view.url}&widget=${widget}`;
   const body = (
@@ -261,9 +265,8 @@ export function Slide({ label, value, min, max, step = 1, unit = '', disabled, o
   return (
     <div className={cn('flex w-full items-center gap-4 sm:w-64', className)}>
       <div className="min-w-0 flex-1">
-        <RangeSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN} aria-label={label} formatValueText={(x) => `${x}${unit}`} />
+        <InlineSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN} label={label} format={(x) => `${x}${unit}`} />
       </div>
-      <span className="w-16 shrink-0 text-right text-sm tabular-nums">{n.toLocaleString()}{unit}</span>
     </div>
   );
 }

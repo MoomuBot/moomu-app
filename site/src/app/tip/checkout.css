@@ -71,8 +71,8 @@
 .send-input::placeholder {color:var(--hint)}
 .send-input option {color:var(--ink);background:var(--card)}
 .send-next,.send-back { display:inline-flex; align-items:center; justify-content:center; gap:9px; border-radius:11px; font-weight:570!important; transition:background-color .16s; }
-.send-next { width:100%; min-height:48px; background:#2946e9; color:white!important; font-size:15px!important; padding:8px 15px }
-.send-next:hover:enabled { background:#213bce }
+.send-next { width:100%; min-height:48px; background:var(--primary); color:var(--primary-foreground)!important; font-size:15px!important; padding:8px 15px }
+.send-next:hover:enabled { background:color-mix(in srgb,var(--primary) 90%,var(--foreground)) }
 .send-next:disabled,.send-back:disabled { opacity:.62; cursor:wait }
 .send-back { min-height:40px; color:var(--hint); font-size:13px!important }
 .send-back:hover { color:var(--ink) }
@@ -84,7 +84,6 @@
 .send-recap { padding:14px 0; border-block:1px solid var(--edge) }
 .send-recap strong { font-size:20px; font-weight:610; letter-spacing:-.03em; overflow-wrap:anywhere }
 .send-agree { display:flex; gap:10px; align-items:flex-start; font-size:14px; font-weight:420!important; cursor:pointer }
-.send-agree input { margin-top:2px; width:17px; height:17px; flex:none; accent-color:#2946e9 }
 .send-card .send-policy { border-top:1px solid var(--edge); padding-top:16px; line-height:1.55 }
 .send-card .send-policy strong,.send-agree strong { color:var(--ink); font-weight:620 }
 .send-terms { margin:-10px 0 0 27px }

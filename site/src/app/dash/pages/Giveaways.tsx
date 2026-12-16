@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/giveaways: start one, watch entries come in, draw winners, and see
 // past giveaways with the seed that proves each draw. The rules match
 // crates/moomu-core/src/giveaway.rs.
@@ -77,10 +79,10 @@ export function Giveaways() {
         {(view) => tab === 'past' ? <Past list={view.past} /> : (
           <div className="flex flex-col gap-8">
             {!view.botOn && (
-              <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+              <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
                 <p className="max-w-[60ch] text-sm leading-6">The chat bot is off, so nobody can enter. Turn it on to collect entries.</p>
                 <ButtonLink href="/app/commands" variant="secondary" className="min-h-11 shrink-0">Open commands</ButtonLink>
-              </div>
+              </Card>
             )}
             {view.current ? <Current view={view} g={view.current} onView={v.set} /> : <Start view={view} onView={v.set} />}
           </div>
@@ -162,7 +164,7 @@ function Start({ view, onView }: { view: GiveawaysView; onView: (v: GiveawaysVie
         </Settings>
         <Destinations view={view} />
         {!can.moderate && <Notice>Only moderators, editors and the channel owner can start a giveaway.</Notice>}
-        <Button type="submit" variant="primary" className="min-h-11 self-start" disabled={!ready}>{busy ? 'Starting' : 'Start the giveaway'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Starting'} type="submit" variant="primary" className="min-h-11 self-start" disabled={!ready}>{'Start the giveaway'}</StatefulButton>
       </form>
       <Ticket prize={d.prize.trim()} word={word} lines={[
         ['Entry', d.cost && view.pointsOn ? `${num(d.cost)} ${view.pointsName}` : 'Free'],

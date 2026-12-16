@@ -1,5 +1,7 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Button } from '@/components/motion/button/base';
 import { useState, useEffect, useRef } from 'react';
-import { ArrowRight, ArrowUpRight, ChevronDown, Play, ChartNoAxesColumn, Check, Copy, Dices, Heart, Link2, Music2, Terminal, Trophy } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Play, ChartNoAxesColumn, Check, Copy, Dices, Heart, Link2, Music2, Terminal, Trophy } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
 import { Mark, isBrand } from '@/app/brand/platforms';
 import { A } from '@/app/router';
@@ -22,7 +24,7 @@ function Share() {
       toast({ title: 'Copy the link from your address bar', status: 'error' });
     }
   }
-  return <button type="button" onClick={copy} aria-live="polite">{copied ? <Check/> : <Link2/>}{copied ? 'Copied' : 'Share'}</button>;
+  return <Button variant="plain" type="button" onClick={copy} aria-live="polite">{copied ? <Check/> : <Link2/>}{copied ? 'Copied' : 'Share'}</Button>;
 }
 
 export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profile; signedIn: boolean; compact: boolean }) {
@@ -49,7 +51,8 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
         <div className="channel-scene">
           <div className="channel-title">
             <div className="channel-byline">
-              {p.avatar.startsWith('https://') && <img src={p.avatar} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
+              {(p.avatar.startsWith('https://') || p.avatar.startsWith('/media/')) &&
+                <img key={p.avatar} src={p.avatar} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
               <A href={base}>@{p.login.replace(/^@/, '')}</A>
               {live && <span>Live now</span>}
             </div>
@@ -124,6 +127,7 @@ function Soundtrack({ login }: { login: string }) {
 export function Community({ profile: p, warm }: { profile: Profile; warm: (tab: ChannelTab) => void }) {
   const base = '/' + enc(p.login);
   const destinations = ([
+    { id: 'schedule', show: !!p.schedule?.slots.length, icon: CalendarDays, label: 'Stream schedule' },
     { id: 'commands', show: p.bot, icon: Terminal, label: 'Chat commands' },
     { id: 'songs', show: p.bot, icon: Music2, label: 'Song requests' },
     { id: 'games', show: p.games, icon: Dices, label: 'Games' },
@@ -172,7 +176,7 @@ function Rewards({ login }: { login: string }) {
               {item.description && <p>{item.description}</p>}
             </div>
             <span><i aria-hidden="true"/>{item.cost.toLocaleString()} {unit}</span>
-            <button type="button" onClick={() => copy(item.number, item.input)} title={'Copy !redeem ' + item.number} aria-label={'Copy chat command for ' + item.name}><Copy/></button>
+            <Tooltip content={'Copy !redeem ' + item.number}><Button variant="plain" type="button" onClick={() => copy(item.number, item.input)} aria-label={'Copy chat command for ' + item.name}><Copy/></Button></Tooltip>
           </li>
         ))}
       </ul>

@@ -1,3 +1,7 @@
+import { Card } from '@/components/motion/card';
+import { Checkbox } from '@/components/motion/checkbox';
+import { Input } from '@/components/motion/input';
+import { Button } from '@/components/motion/button/base';
 // The real checkout and the inert creator preview share their layout.
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, Search, X } from 'lucide-react';
@@ -30,7 +34,7 @@ export function backdrop(look: Pick<TipLook,'bgColor'|'bgTile'|'tileSize'>, imag
 interface Identity { name:string; avatar?:string; banner?:string; note?:string }
 export function TipCard({name,avatar,banner,note,children,preview}:Identity & {children:ReactNode;preview?:boolean}) {
   const Heading = preview ? 'h3' : 'h1';
-  return <section className="send-card" inert={preview}>
+  return <Card className="block gap-0 border-0 p-0 send-card" inert={preview}>
     {banner && <img className="send-cover" src={banner} referrerPolicy="no-referrer" alt=""/>}
     <div className="send-core">
       <header>
@@ -40,7 +44,7 @@ export function TipCard({name,avatar,banner,note,children,preview}:Identity & {c
       {note && <p className="send-note" dir="auto">{note}</p>}
       {children}
     </div>
-  </section>;
+  </Card>;
 }
 
 interface CurrencyChoice { code:string; countries?:string[] }
@@ -73,17 +77,17 @@ function CurrencyMenu({currency,currencies,local,base,onCurrency}:Pick<AmountPro
   if(q) matches.sort((a,b)=>Number(b.code.toLowerCase()===q)-Number(a.code.toLowerCase()===q));
   const select=(code:string)=>{dialog.current?.close();onCurrency?.(code);};
   return <>
-    <button type="button" className="send-currency" aria-label={'Currency, '+currency} aria-haspopup="dialog"
+    <Button variant="plain" type="button" className="send-currency" aria-label={'Currency, '+currency} aria-haspopup="dialog"
       disabled={!onCurrency} onClick={()=>{search('');toggle(true);dialog.current?.showModal();}}>
       {currency} <ChevronDown size={15} aria-hidden/>
-    </button>
+    </Button>
     <dialog ref={dialog} className="send-currencies" aria-label="Choose currency" onClose={()=>toggle(false)}
       onClick={e=>{if(e.target===e.currentTarget) dialog.current?.close();}}>
       <div>
         <div className="send-search">
           <Search size={17} aria-hidden/>
-          <input type="search" autoComplete="off" aria-label="Find currency" placeholder="Currency or country"
-            value={query} onChange={e=>{search(e.target.value);list.current?.scrollTo(0,0);}}
+          <Input classNames={{root:"contents",field:"contents"}} type="search" autoComplete="off" aria-label="Find currency" placeholder="Currency or country"
+            value={query} onChange={nextText =>{search(nextText);list.current?.scrollTo(0,0);}}
             onKeyDown={e=>{
               if(e.key==='Enter'){
                 e.preventDefault();
@@ -91,7 +95,7 @@ function CurrencyMenu({currency,currencies,local,base,onCurrency}:Pick<AmountPro
               }
               if(e.key==='ArrowDown'){e.preventDefault();list.current?.querySelector('button')?.focus();}
             }}/>
-          <button type="button" aria-label="Close currency list" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+          <Button variant="plain" type="button" aria-label="Close currency list" onClick={()=>dialog.current?.close()}><X size={18}/></Button>
         </div>
         <div className="send-currency-list" ref={list} onKeyDown={e=>{
           if(e.key!=='ArrowUp' && e.key!=='ArrowDown')return;
@@ -100,10 +104,10 @@ function CurrencyMenu({currency,currencies,local,base,onCurrency}:Pick<AmountPro
           if(e.key==='ArrowUp' && !row.previousElementSibling) dialog.current?.querySelector('input')?.focus();
           else ((e.key==='ArrowUp'?row.previousElementSibling:row.nextElementSibling) as HTMLElement|null)?.focus();
         }}>
-          {matches.map(({code,title})=><button type="button" key={code} aria-pressed={currency===code} onClick={()=>select(code)}>
+          {matches.map(({code,title})=><Button variant="plain" type="button" key={code} aria-pressed={currency===code} onClick={()=>select(code)}>
             <b>{code}</b><span>{title}{code===base && <small>Creator’s currency</small>}</span>
             {currency===code && <Check size={17} aria-hidden/>}
-          </button>)}
+          </Button>)}
           {open && !matches.length && <p role="status">No currencies found. Try a currency code.</p>}
         </div>
       </div>
@@ -115,14 +119,14 @@ export function TipAmount({amounts,currency,value,currencies,local,base,limits,o
   return <div className="send-amount">
     <label className="send-amount-label" htmlFor="send-amount-input">Tip amount</label>
     <div className="send-figure">
-      <input id="send-amount-input" aria-label="Tip amount" inputMode="decimal" autoComplete="off" required placeholder="0"
-        value={value} data-long={value.length>7} maxLength={12} onChange={e=>onChange?.(e.target.value)} readOnly={!onChange}
+      <Input classNames={{root:"contents",field:"contents"}} id="send-amount-input" aria-label="Tip amount" inputMode="decimal" autoComplete="off" required placeholder="0"
+        value={value} data-long={value.length>7} maxLength={12} onChange={nextText =>onChange?.(nextText)} readOnly={!onChange}
         aria-describedby={limits?'send-limits':undefined}/>
       <CurrencyMenu {...{currency,currencies,local,base,onCurrency}}/>
     </div>
     {amounts.length>0 && <div className="send-options">
-      {amounts.map(n=><button type="button" key={n} onClick={()=>onChange?.(String(n))}
-        aria-pressed={n===Number(value.replace(',','.'))}>{short(n,currency)}</button>)}
+      {amounts.map(n=><Button variant="plain" type="button" key={n} onClick={()=>onChange?.(String(n))}
+        aria-pressed={n===Number(value.replace(',','.'))}>{short(n,currency)}</Button>)}
     </div>}
     {limits && <small id="send-limits">{limits}</small>}
   </div>;
@@ -137,13 +141,14 @@ export function TipPreview({name,avatar,banner,note,amounts,currency}:Identity &
   return <TipCard name={name} avatar={avatar} banner={banner} note={note} preview>
     <div className="send-form">
       <TipAmount currency={currency} amounts={[...new Set(amounts)]} value={String(amounts[1]??amounts[0]??'')}/>
-      <label>Display name<input className="send-input" placeholder="Your name" readOnly/></label>
+      <label>Display name<Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="Your name" readOnly/></label>
       <label>Message <small>Optional</small><textarea className="send-input" rows={2} readOnly placeholder="Leave a note"/></label>
       <p className="send-help">Your name, amount and message may appear on stream.</p>
-      <label>Receipt email <small>Optional</small><input className="send-input" placeholder="you@example.com" readOnly/></label>
-      <label className="send-agree"><input type="checkbox" readOnly/>Show my name and amount on the public leaderboard</label>
+      <label>Receipt email <small>Optional</small><Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="you@example.com" readOnly/></label>
+      <Checkbox className="send-agree" checked={false} onCheckedChange={()=>{}}
+      label="Show my tip on the leaderboard" description="Publish my display name and amount if this tip ranks."/>
       <TipPolicy/>
-      <button type="button" className="send-next">Continue to payment <ArrowRight size={16}/></button>
+      <Button type="button" className="send-next">Continue to payment <ArrowRight size={16}/></Button>
     </div>
   </TipCard>;
 }

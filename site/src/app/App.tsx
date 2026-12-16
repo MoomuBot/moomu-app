@@ -1,3 +1,5 @@
+import { Button } from '@/components/motion/button/base';
+import { PageLoader } from '@/app/ui/PageLoader';
 import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
 import { me as fetchMe, type Me, type ProfileUpdate } from '@/app/api';
 import { go, usePath } from '@/app/router';
@@ -28,7 +30,7 @@ const NAME = '(@?[A-Za-z0-9_.-]{1,30})';
 const STORE = new RegExp(`^/s/${NAME}/?$`);
 const TIP = new RegExp(`^/tip/${NAME}/?$`);
 const STATS = new RegExp(`^/c/${NAME}/?$`);
-const CHANNEL = new RegExp(`^/${NAME}(?:/(leaderboard|commands|songs|games))?/?$`);
+const CHANNEL = new RegExp(`^/${NAME}(?:/(leaderboard|commands|songs|games|schedule))?/?$`);
 /** First path words the site uses itself, so they are never channel pages. */
 const RESERVED = new Set(['app', 'viewer', 'signin', 'device', 'privacy', 'terms', 's', 'c', 'tip', 'overlay', 'overlay-frame', 'media', 'tts', 'auth', 'v1', 'assets', 'kokoro', 'health', 'fonts', 'brand']);
 
@@ -45,10 +47,13 @@ class PageBoundary extends Component<{ children: ReactNode; path: string }, { fa
     return <main role="alert" className="mx-auto flex min-h-dvh max-w-md flex-col items-start justify-center gap-4 p-6">
       <h1 className="text-xl font-semibold">This page couldn’t load.</h1>
       <p className="text-muted-foreground">Check your connection and refresh to get the latest version of Moomu.</p>
-      <button type="button" className="min-h-11 rounded-full bg-foreground px-5 text-background" onClick={() => location.reload()}>Refresh page</button>
+      <Button variant="plain" type="button" className="min-h-11 rounded-full bg-foreground px-5 text-background" onClick={() => location.reload()}>Refresh page</Button>
     </main>;
   }
 }
+
+// Begin the single session read before React resolves the first route chunk.
+const initialSession = fetchMe().catch(() => null);
 
 export function App() {
   const path = usePath();
@@ -59,7 +64,7 @@ export function App() {
   const toast = useToast();
 
   useEffect(() => {
-    fetchMe().then(setMe, () => setMe(null));
+    void initialSession.then(setMe);
     // Settings sends you here after deleting your account.
     if (new URLSearchParams(location.search).has('deleted')) {
       toast({ title: 'Your account is deleted', description: 'Your moomu account and everything in it are gone.', status: 'success' });
@@ -74,14 +79,14 @@ export function App() {
     if (q.has('signin') && path !== '/signin') go(`/signin${location.search}`, { replace: true });
   }, [path]);
 
-  return <PageBoundary path={path}><Suspense fallback={<div role="status" className="grid min-h-dvh place-items-center text-sm text-muted-foreground">Loading…</div>}>
+  return <PageBoundary path={path}><Suspense fallback={<PageLoader size="screen" label="Loading" />}>
     <CurrentPage path={path} me={me} updateProfile={updateProfile} />
   </Suspense></PageBoundary>;
 }
 
 function Forward({ to }: { to:string }) {
   useEffect(() => { go(to, { replace:true }); }, [to]);
-  return <div className="grid min-h-dvh place-items-center" role="status">Opening your account…</div>;
+  return <PageLoader size="screen" label="Opening your account" />;
 }
 
 function CurrentPage({ path, me, updateProfile }: { path: string; me: Session; updateProfile: ProfileUpdate }) {
@@ -89,7 +94,7 @@ function CurrentPage({ path, me, updateProfile }: { path: string; me: Session; u
   const signedIn = !!me;
   if (path === '/app/platforms' && new URLSearchParams(location.search).get('from') === 'points') return <Forward to="/viewer" />;
   if (path === '/viewer' || path === '/viewer/' || path === '/viewer/start' || path === '/viewer/security') {
-    if (me === undefined) return <div className="grid min-h-dvh place-items-center" role="status">Loading your account…</div>;
+    if (me === undefined) return <PageLoader size="screen" label="Loading your account" />;
     if (!me) return <Forward to={'/signin?next='+encodeURIComponent(path.replace(/\/$/,'')+location.search)} />;
     if (path === '/viewer/start') return me.channels.some(c=>c.role==='owner') ? <Forward to="/app"/> : <CreatorStart me={me}/>;
     return path === '/viewer/security' ? <ViewerSecurity me={me}/> : <Viewer key={me.accountId} me={me}/>;

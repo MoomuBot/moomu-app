@@ -45,6 +45,7 @@ export function ChannelProvider({ me, children, updateProfile }: { me: Me; child
     remember(requested);
     setKey(requested);
   }, [me, requested]);
+  const api = useMemo(() => callsFor(key), [key]);
   const value = useMemo<Value | null>(() => {
     const channel = me.channels.find((c) => c.key === key);
     if (!channel) return null;
@@ -54,7 +55,7 @@ export function ChannelProvider({ me, children, updateProfile }: { me: Me; child
       channel: channel.profile ? { ...channel, name: channel.profile.name } : channel,
       updateProfile,
       can: { own: r === 'owner', edit: r === 'owner' || r === 'editor', moderate: r !== 'viewer' },
-      api: callsFor(channel.key),
+      api,
       switchTo: (k: string) => {
         if (!me.channels.some(c => c.key === k)) return;
         remember(k);
@@ -63,7 +64,7 @@ export function ChannelProvider({ me, children, updateProfile }: { me: Me; child
         if (new URLSearchParams(location.search).has('channel')) go(location.pathname, { replace: true });
       },
     };
-  }, [me, key, updateProfile]);
+  }, [me, key, updateProfile, api]);
   if (!value) return <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center gap-5 px-6">
     <h1 className="text-3xl font-semibold tracking-tight">This channel isn’t available</h1>
     <p className="text-muted-foreground">The link is for a channel this account can’t open. Check which account you’re using in the desktop app and in this browser.</p>

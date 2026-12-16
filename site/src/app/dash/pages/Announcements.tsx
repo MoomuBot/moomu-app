@@ -1,3 +1,4 @@
+import { Card } from '@/components/motion/card';
 import type { PlatformView } from './Platforms';
 // /app/announcements: what the bot says in chat when something happens, like
 // a follow or a raid. Pick a moment on the left, change its words on the
@@ -115,19 +116,19 @@ export function Announcements() {
           return (
             <div className="flex flex-col gap-8">
               {wantsGrant && (
-                <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+                <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
                   <p className="max-w-[56ch] text-sm leading-6">
                     {can.own ? 'Charity, ad break, hype train, prediction and poll announcements need you to allow them on Twitch first.' : `Some of these need ${channel.name} to allow them on Twitch first.`}
                   </p>
                   {can.own && <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
-                </div>
+                </Card>
               )}
               <div className="grid gap-8 lg:grid-cols-[16rem_1fr]">
                 <Choice label="Moment" value={group.id} onChange={pick} className="w-full lg:hidden" options={groups.map((g) => ({ value: g.id, label: name(g) }))} />
                 <nav aria-label="Moments" className="hidden flex-col gap-1 lg:flex">
                   {groups.map((g) => {
                     return (
-                      <button key={g.id} type="button" aria-current={g.id === group.id ? 'true' : undefined} onClick={() => pick(g.id)}
+                      <Button variant="plain" key={g.id} type="button" aria-current={g.id === group.id ? 'true' : undefined} onClick={() => pick(g.id)}
                         className={cn('flex min-h-11 items-center justify-between gap-4 rounded-2xl px-4 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring',
                           g.id === group.id && 'bg-foreground font-semibold text-background hover:bg-foreground')}>
                         <span className="min-w-0 text-balance">{name(g)}</span>
@@ -136,7 +137,7 @@ export function Announcements() {
                             <Mark key={p} brand={p} title={BRANDS[p].name} className={cn('size-3.5', g.id === group.id && 'text-current dark:text-current')} />
                           )}
                         </span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </nav>
@@ -200,10 +201,10 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
         {!ro && info.variables.length > 0 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Put in a variable">
             {info.variables.map((x) => (
-              <button key={x} type="button" onClick={() => insert(x)}
+              <Button variant="plain" key={x} type="button" onClick={() => insert(x)}
                 className="min-h-11 rounded-full bg-muted px-4 font-mono text-sm transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 {`\${${x}}`}
-              </button>
+              </Button>
             ))}
           </div>
         )}

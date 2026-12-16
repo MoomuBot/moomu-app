@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { PageLoader } from '@/app/ui/PageLoader';
 // One alert or overlay, full window: the canvas on the left playing it, and
 // everything about it on the right. Changes save as they're made.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -6,8 +8,8 @@ import { Button } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
-import { RangeSlider } from '@/components/motion/range-slider';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
+import { InlineSlider } from '@/components/motion/range-slider-inline';
+import { MorphSelect as Select, MorphSelectContent as SelectContent, MorphSelectItem as SelectItem, MorphSelectTrigger as SelectTrigger, MorphSelectValue as SelectValue } from '@/components/motion/select-morph';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { A, go } from '@/app/router';
@@ -47,7 +49,7 @@ export function Editor({ id, alerts }: { id: string; alerts: boolean }) {
   const o = store.list?.find((x) => x.id === id);
 
   if (store.error && !store.list) return <Shell back={back} alerts={alerts}><Notice tone="error">{store.error}</Notice></Shell>;
-  if (!store.list || !store.kinds) return <Shell back={back} alerts={alerts}>{null}</Shell>;
+  if (!store.list || !store.kinds) return <Shell back={back} alerts={alerts}><PageLoader label="Loading editor"/></Shell>;
   if (!o) {
     return (
       <Shell back={back} alerts={alerts}>
@@ -154,14 +156,14 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
         <A href={`${back}?id=${encodeURIComponent(o.id)}`} aria-label={`All ${alerts ? 'alerts' : 'overlays'}`} className="grid size-11 place-items-center rounded-xl hover:bg-muted">
           <ArrowLeft className="size-5" aria-hidden />
         </A>
-        <input
+        <Input classNames={{root:"contents",field:"contents",input:"min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-base font-semibold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"}}
           value={o.name}
           maxLength={40}
           disabled={!editable || pinned}
           aria-label="Name"
-          onChange={(e) => update((x) => ({ ...x, name: e.target.value }))}
+          onChange={nextText => update((x) => ({ ...x, name: nextText }))}
           onBlur={(e) => { if (!e.target.value.trim()) update((x) => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true); }}
-          className="min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-base font-semibold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"
+
         />
         <SaveState />
         <div className="ml-auto flex flex-wrap gap-2">
@@ -251,10 +253,10 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           </>}
           {tab === 'code' && (isMoomus(o) ? (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-col items-start gap-2 rounded-2xl bg-muted p-4">
+              <Card size="compact" variant="muted" className="flex flex-col items-start gap-2 p-4">
                 <p className="text-sm leading-6">This is moomu’s design, and it gets better on its own. To change the code, start a copy of your own.</p>
                 {editable && <Button variant="secondary" className="min-h-11" onClick={startFrom}>Start a copy from this code</Button>}
-              </div>
+              </Card>
               <CodeEditor code={code} onChange={() => {}} readOnly />
             </div>
           ) : (
@@ -304,9 +306,9 @@ function Events({ media, sample, choose, active, fallback }: {
       <div className="event-picker" role="group" aria-label="Event to customize">
         {EVENTS.map(e => {
           const k = kinds?.find(x => x.kind === e.kind);
-          return k && <button key={e.kind} type="button" aria-pressed={sample === e.kind} onClick={() => choose(e.kind)}>
+          return k && <Button variant="plain" key={e.kind} type="button" aria-pressed={sample === e.kind} onClick={() => choose(e.kind)}>
             {e.name}<small>{summary(k, e.unit)}</small>
-          </button>;
+          </Button>;
         })}
       </div>
       {setting && event && <Kind key={sample} fallback={fallback} k={setting} unit={event.unit} message={!!event.message} media={media}
@@ -380,12 +382,8 @@ function Kind({ k, unit, message, media, disabled, set, fallback }: {
             />
           )}
           <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between">
-              <span className="text-sm font-semibold">Time on screen</span>
-              <span className="text-sm tabular-nums text-muted-foreground">{Math.round(k.durationMs / 1000)} seconds</span>
-            </div>
-            <RangeSlider value={Math.round(k.durationMs / 1000)} min={2} max={20} showTicks={false} disabled={disabled}
-              onValueChange={(s) => set({ durationMs: s * 1000 })} aria-label="Time on screen" formatValueText={(s) => `${s} seconds`} />
+            <InlineSlider value={Math.round(k.durationMs / 1000)} min={2} max={20} showTicks={false} disabled={disabled}
+              onValueChange={(s) => set({ durationMs: s * 1000 })} label="Time on screen" format={(s) => `${s} seconds`} />
           </div>
           {message && <Switch checked={k.showMessage} onCheckedChange={(v) => set({ showMessage: v }, true)} label="Show the viewer’s message" disabled={disabled} />}
           <EventSound media={media} file={k.sound} volume={k.volume} disabled={disabled} empty={fallback}
@@ -404,12 +402,8 @@ function EventSound({ media, file, volume, disabled, empty, select, adjust }: {
   return <>
     <MediaPick media={media} kind="sound" label="Sound" value={file} disabled={disabled} empty={empty} onChange={select} />
     {file && <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between">
-        <span className="text-sm font-semibold">Volume</span>
-        <span className="text-sm tabular-nums text-muted-foreground">{volume}%</span>
-      </div>
-      <RangeSlider value={volume} min={0} max={100} step={5} showTicks={false} disabled={disabled}
-        onValueChange={adjust} aria-label="Volume" formatValueText={v => v + '%'} />
+      <InlineSlider value={volume} min={0} max={100} step={5} showTicks={false} disabled={disabled}
+        onValueChange={adjust} label="Volume" format={v => v + '%'} />
     </div>}
   </>;
 }
@@ -433,9 +427,9 @@ function OverlayEvents({ sounds, media, sample, choose, hasAudio, onChange }: {
       <div className="event-picker overlay-events" role="group" aria-label="Event to customize">
         {[{ kind: 'any', name: 'Default' }, ...OVERLAY_EVENTS].map(e => {
           const match = sounds.find(r => r.on === e.kind);
-          return <button key={e.kind} type="button" aria-pressed={on === e.kind} onClick={() => choose(e.kind)}>
+          return <Button variant="plain" key={e.kind} type="button" aria-pressed={on === e.kind} onClick={() => choose(e.kind)}>
             {e.name}{match && <small>{Math.round(match.volume * 100)}%</small>}
-          </button>;
+          </Button>;
         })}
       </div>
       <EventSound key={on} media={media} file={rule?.media} volume={Math.round((rule?.volume ?? 0.8) * 100)}

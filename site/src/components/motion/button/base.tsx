@@ -20,7 +20,7 @@ import { useSound } from "@/lib/sound";
 import { pressSound } from "@/lib/sounds/press";
 import { cn } from "@/lib/utils";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "plain";
 export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
 export interface ButtonProps extends Omit<
@@ -56,6 +56,9 @@ export interface ButtonLinkProps extends Omit<
 type Ripple = { id: number; x: number; y: number; size: number };
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
+  // A custom control (menu row, scene tile, or artwork) supplies its own
+  // geometry while retaining the same interaction and reduced-motion rules.
+  plain: "",
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "border border-border bg-card text-foreground hover:bg-muted",
   ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
@@ -128,18 +131,18 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <motion.button
         ref={ref}
         type="button"
-        data-ui-size={size}
+        data-ui-size={variant === "plain" ? undefined : size}
         whileTap={reduce ? undefined : { scale: pressScale }}
         transition={SPRING_PRESS}
         onPointerDown={handlePointerDown}
         onClick={handleClick}
         className={cn(
-          "inline-flex items-center justify-center font-medium select-none",
+          variant !== "plain" && "inline-flex items-center justify-center font-medium select-none",
           "transition-colors",
           "disabled:pointer-events-none disabled:opacity-50",
           ripple && "relative overflow-hidden",
           VARIANT_CLASS[variant],
-          SIZE_CLASS[size],
+          variant !== "plain" && SIZE_CLASS[size],
           className,
         )}
         {...rest}

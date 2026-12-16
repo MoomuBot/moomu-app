@@ -1,3 +1,5 @@
+import { PageLoader } from '@/app/ui/PageLoader';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // Settings > Sign-in & security. Every way into this account in one list,
 // two-factor with recovery codes, and signing out other browsers.
 // Server: /v1/account/sign-in (workers/edge/src/login.rs).
@@ -87,7 +89,7 @@ export function Security() {
   const open = (f: Form) => { setForm(f); setError(''); };
 
   if (failed) return <Notice tone="error">moomu couldn’t load your sign-in settings. Reload the page to try again.</Notice>;
-  if (!st) return <p className="text-sm text-muted-foreground">Loading</p>;
+  if (!st) return <PageLoader size="inline" label="Loading" />;
 
   const lastOne = st.methods <= 1;
   const showEmail = st.emailReady || !!st.email;
@@ -292,7 +294,7 @@ function Confirm({ st, onDone, onCancel }: { st: Overview; onDone: () => Promise
         <Actions>
           <a href={`/signin?again=1&next=${encodeURIComponent(here)}`} className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline underline-offset-4">Sign in again instead</a>
           <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-          {method && <Button type="submit" className="min-h-11" disabled={busy || !secret.trim()}>{busy ? 'Checking' : 'Continue'}</Button>}
+          {method && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || !secret.trim()}>{'Continue'}</StatefulButton>}
         </Actions>
       </Panel>
     </Section>
@@ -317,7 +319,7 @@ function EmailForm({ current, guarded, post, busy, error, onDone, onCancel }: {
         <Actions>
           <Button variant="ghost" className="min-h-11" onClick={() => setSent(null)}>Use another address</Button>
           <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-          <Button type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{busy ? 'Checking' : 'Add email'}</Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{'Add email'}</StatefulButton>
         </Actions>
       </Panel>
     );
@@ -331,7 +333,7 @@ function EmailForm({ current, guarded, post, busy, error, onDone, onCancel }: {
       {error}
       <Actions>
         <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" className="min-h-11" disabled={busy || !email.trim()}>{busy ? 'Sending' : 'Send code'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" className="min-h-11" disabled={busy || !email.trim()}>{'Send code'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -375,7 +377,7 @@ function PasswordForm({ st, busy, error, onSave, onCancel }: {
       {error}
       <Actions>
         <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" className="min-h-11" disabled={busy || !ready}>{busy ? 'Saving' : renameOnly ? 'Change username' : changing ? 'Change password' : 'Set password'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" className="min-h-11" disabled={busy || !ready}>{renameOnly ? 'Change username' : changing ? 'Change password' : 'Set password'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -431,7 +433,7 @@ function TotpSetup({ guarded, post, busy, error, onDone, onCancel }: {
       {error}
       <Actions>
         <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{busy ? 'Checking' : 'Turn on two-factor'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" className="min-h-11" disabled={busy || code.length !== 6}>{'Turn on two-factor'}</StatefulButton>
       </Actions>
     </Panel>
   );
@@ -486,7 +488,7 @@ function EmailCheck({ ready, onReady }: { ready: boolean; onReady: () => void })
     <Section title="Email sending" lead="Only you see this, as the person who runs moomu.">
       <Rows>
         <Setting title="Email from noreply@moomu.live" desc={result || (ready ? 'Working. Email sign-in shows for everyone.' : 'Not tested yet. Email sign-in stays hidden until a test email goes through.')}>
-          <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void run()}>{busy ? 'Sending' : 'Send a test email'}</Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} variant="secondary" className="min-h-11" disabled={busy} onClick={() => void run()}>{'Send a test email'}</StatefulButton>
         </Setting>
       </Rows>
     </Section>

@@ -1,3 +1,4 @@
+import { Tooltip } from '@/components/motion/tooltip';
 // Each platform's own mark, drawn from its official logo (paths from Simple Icons, CC0).
 // The mark sits beside the platform's name wherever the name appears. Brand colours
 // that read too faintly on a light page (Kick, Spotify) use the page's ink there and
@@ -29,9 +30,9 @@ export const isBrand = (s: string): s is Brand => Object.hasOwn(BRANDS, s);
 export function ViewerPlatform({ id }: { id?: string }) {
   if (!id) return null;
   const brand = /^\d+$/.test(id) ? 'twitch' : /^(kick|twitch|youtube):.+/.exec(id)?.[1];
-  return brand && isBrand(brand) ? <span className="inline-flex shrink-0 items-center align-[-0.12em]" title={BRANDS[brand].name}>
+  return brand && isBrand(brand) ? <Tooltip content={BRANDS[brand].name}><span className="inline-flex shrink-0 items-center align-[-0.12em]">
     <Mark brand={brand} className="size-[1em]" /><span className="sr-only">{BRANDS[brand].name} </span>
-  </span> : null;
+  </span></Tooltip> : null;
 }
 
 /**

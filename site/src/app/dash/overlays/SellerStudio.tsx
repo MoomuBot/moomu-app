@@ -1,3 +1,9 @@
+import { Checkbox } from '@/components/motion/checkbox';
+import { Input } from '@/components/motion/input';
+import { Button } from '@/components/motion/button/base';
+import { PageLoader } from '@/app/ui/PageLoader';
+import { Table, type TableColumn } from '@/components/motion/table';
+import { Tooltip } from '@/components/motion/tooltip';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Plus, RotateCcw } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
@@ -43,7 +49,7 @@ function Split({value,change}:{value:string;change:(price:string)=>void}) {
   const fee = Math.floor((price+5)/10);
   return <div className="seller-split">
     <div><label htmlFor="seller-price">Price in USD</label>
-      <div><span>$</span><input id="seller-price" inputMode="decimal" value={value} maxLength={6} onChange={e=>change(e.target.value)}/></div>
+      <div><span>$</span><Input classNames={{root:"contents",field:"contents"}} id="seller-price" inputMode="decimal" value={value} maxLength={6} onChange={nextText =>change(nextText)}/></div>
     </div>
     {!price ? <p role="alert">Enter $5 to $150, with up to two decimal places.</p> :
       <dl aria-live="polite">
@@ -67,7 +73,7 @@ function Pricing() {
 function Invitation({start}:{start?:()=>void}) {
   return <section className="seller-invitation">
     <p>Publish your own alerts and overlays. Bring your widget code, choose a cover and show the set in action with screenshots and video.</p>
-    {start ? <button className="seller-primary" onClick={start}><Plus/> New set</button>
+    {start ? <Button variant="plain" className="seller-primary" onClick={start}><Plus/> New set</Button>
       : <A className="seller-primary" href={studioPath}>Open seller studio <ArrowRight/></A>}
   </section>;
 }
@@ -159,23 +165,23 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
     } catch(e) { fail((e as Error).message); wait(false); }
   }
   return <>
-    <button className="seller-back" disabled={busy} onClick={close}><ArrowLeft/> {review?'Review queue':'My designs'}</button>
+    <Button variant="plain" className="seller-back" disabled={busy} onClick={close}><ArrowLeft/> {review?'Review queue':'My designs'}</Button>
     <div className="seller-editor">
       <div>
         <h2>{review ? pending?'Review submission':'Published version' : editable ? row?'Edit set':'New set' : 'In review'}</h2>
         {included.length>0 && <div className="seller-tabs" role="group" aria-label="Edit piece">
-          {included.map(p=><button key={p.id} aria-pressed={p===part} onClick={()=>select(p)}>{p.name}</button>)}
+          {included.map(p=><Button variant="plain" key={p.id} aria-pressed={p===part} onClick={()=>select(p)}>{p.name}</Button>)}
         </div>}
         {editable && included.length<parts.length && <section className="seller-add">
           {!included.length && <p>Choose what to add to your set.</p>}
           <div className="seller-actions">
             {parts.filter(p=>!included.includes(p)).map(p=>
-              <button key={p.id} disabled={busy} onClick={()=>addPiece(p)}><Plus/> Add {p.name}</button>)}
+              <Button variant="plain" key={p.id} disabled={busy} onClick={()=>addPiece(p)}><Plus/> Add {p.name}</Button>)}
           </div>
         </section>}
         {source && executed===source && <div className="seller-preview">
           <Demo set={set} part={part} key={part.id+restart} onProblem={report}/>
-          <button aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</button>
+          <Button variant="plain" aria-label="Replay design" onClick={()=>bump(restart+1)}><RotateCcw/> Replay</Button>
         </div>}
         {runtime && <p role="alert">{runtime}</p>}
         <SellerGallery items={gallery} listing={saved} busy={busy} preparing={preparing} prepare={prepare}
@@ -187,23 +193,23 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
         {source && <SellerCode key={part.id} part={part} src={source} readOnly={!editable} change={updateCode}
           run={()=>{report('');run(source);bump(restart+1);}} running={source===executed}/>}
         {editable ? <>
-          {part && <button className="seller-reset" onClick={()=>removePiece(part)}>Remove {part.name}</button>}
-          <label>Set name<input maxLength={40} value={product.title} onChange={e=>change({...product,title:e.target.value})}/></label>
-          <label>Public designer name<input maxLength={40} value={product.seller} onChange={e=>change({...product,seller:e.target.value})}/></label>
+          {part && <Button variant="plain" className="seller-reset" onClick={()=>removePiece(part)}>Remove {part.name}</Button>}
+          <label>Set name<Input maxLength={40} value={product.title} onChange={nextText =>change({...product,title:nextText})}/></label>
+          <label>Public designer name<Input maxLength={40} value={product.seller} onChange={nextText =>change({...product,seller:nextText})}/></label>
           <label>Description<textarea rows={3} maxLength={320} value={product.description}
             onChange={e=>change({...product,description:e.target.value.replace(/[\r\n]+/g,' ')})}/></label>
           <div className="seller-price" role="group" aria-label="Pricing">
-            <button aria-pressed={!paid} onClick={()=>{charge(false);fail('');dirty(true);}}>Free</button>
-            <button aria-pressed={paid} onClick={()=>{charge(true);dirty(true);}}>One-time price</button>
+            <Button variant="plain" aria-pressed={!paid} onClick={()=>{charge(false);fail('');dirty(true);}}>Free</Button>
+            <Button variant="plain" aria-pressed={paid} onClick={()=>{charge(true);dirty(true);}}>One-time price</Button>
           </div>
           {paid && <><Split value={price} change={v=>{setPrice(v);dirty(true);}}/>
             <p>{studio.checkout==='test' ? 'Test checkout only. No real money changes hands.' : 'You can submit a paid set for review. It stays private while checkout is closed.'}</p></>}
           <p>{usage}</p>
-          <label className="seller-rights"><input type="checkbox" checked={rights} onChange={e=>acknowledge(e.target.checked)}/>
-            <span>I have the rights to distribute this set under these terms{gallery.length>0?' and to show its gallery files publicly on Moomu':''}.</span></label>
+          <Checkbox className="seller-rights" checked={rights} onCheckedChange={acknowledge}
+              label={<span>I have the rights to distribute this set under these terms{gallery.length>0?' and to show its gallery files publicly on Moomu':''}.</span>}/>
           <div className="seller-actions">
-            <button disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</button>
-            <button className="seller-primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</button>
+            <Button variant="plain" disabled={!part} onClick={()=>action('save','Draft saved.')}>Save draft</Button>
+            <Button variant="plain" className="seller-primary" disabled={!rights || !part} onClick={()=>action('submit','Sent for review. Check My designs for feedback.')}>Submit for review</Button>
           </div>
         </> : <>
           <h3>{product.title} · {product.seller}</h3>
@@ -211,19 +217,17 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
           <p>{product.parts.length} {product.parts.length===1?'piece':'pieces'} · {product.priceCents ? money(product.priceCents)+' USD · Test only' : 'Free'}</p>
           {review ? <>
             <p>Check each piece for readability, accurate descriptions and brand misuse. Approved free sets are public immediately.</p>
-            {pending && <label className="seller-rights">
-              <input type="checkbox" checked={codeReviewed} onChange={e=>confirmReview(e.target.checked)}/>
-              <span>I inspected the source for every custom piece, checked for hidden behavior and tested the previews.{gallery.length>0?' I checked that the gallery accurately shows the set.':''}</span>
-            </label>}
+            {pending && <Checkbox className="seller-rights" checked={codeReviewed} onCheckedChange={confirmReview}
+              label={<span>I inspected the source for every custom piece, checked for hidden behavior and tested the previews.{gallery.length>0?' I checked that the gallery accurately shows the set.':''}</span>}/>}
             <label>Feedback for the designer<textarea rows={4} value={note} maxLength={300} onChange={e=>setNote(e.target.value)}/></label>
             <div className="seller-actions">
-              {pending ? <><button disabled={note.trim().length<3} onClick={()=>action('return','Changes requested.')}>Request changes</button>
-                <button className="seller-primary" disabled={!!note.trim() || !codeReviewed} onClick={()=>action('approve','Set approved.')}>Approve set</button></>
-              : <button disabled={note.trim().length<3} onClick={()=>action('remove','Removed from the marketplace.')}>Remove listing</button>}
+              {pending ? <><Button variant="plain" disabled={note.trim().length<3} onClick={()=>action('return','Changes requested.')}>Request changes</Button>
+                <Button variant="plain" className="seller-primary" disabled={!!note.trim() || !codeReviewed} onClick={()=>action('approve','Set approved.')}>Approve set</Button></>
+              : <Button variant="plain" disabled={note.trim().length<3} onClick={()=>action('remove','Removed from the marketplace.')}>Remove listing</Button>}
             </div>
           </> : <>
             <p>A reviewer will check your set before publication. Withdraw it to make more changes.</p>
-            <button onClick={()=>action('withdraw','Returned to drafts.')}>Withdraw submission</button>
+            <Button variant="plain" onClick={()=>action('withdraw','Returned to drafts.')}>Withdraw submission</Button>
           </>}
         </>}
         {saving && <p role="status">{progress || 'Saving…'}</p>}
@@ -233,6 +237,17 @@ function Editor({studio,row,review,close,finish,modified,dirty}:{
   </>;
 }
 
+
+const saleColumns:TableColumn<Sale>[] = [
+  { key:'title', header:'Set', rowHeader:true, width:'34%', sortable:true,
+    cell:s=><Tooltip content={s.title}><span className="block truncate">{s.title}</span></Tooltip> },
+  { key:'createdAt', header:'Date', width:'20%', sortable:true,
+    cell:s=><time dateTime={new Date(s.createdAt).toISOString()}>{new Date(s.createdAt).toLocaleDateString()}</time> },
+  { key:'status', header:'Status', width:'18%', sortable:true,
+    cell:s=><span className="capitalize">{s.status}</span> },
+  { key:'priceCents', header:'Price', width:'15%', align:'right', sortable:true, cell:s=>money(s.priceCents) },
+  { key:'feeCents', header:'Fee', width:'13%', align:'right', sortable:true, cell:s=>money(s.feeCents) },
+];
 
 function Sales({studio}:{studio:Studio}) {
   const [sales,load] = useState<Sale[]>();
@@ -245,15 +260,13 @@ function Sales({studio}:{studio:Studio}) {
     <div className="seller-orders">
       <h2>Test orders</h2>
       <p>{studio.checkout==='test' ? 'Stripe test checkout is enabled for your shop.' : 'Test checkout is closed for your shop.'}</p>
-      {error ? <p role="alert">{error}</p> : !sales ? <p>Loading orders…</p> :
+      {error ? <p role="alert">{error}</p> : !sales ? <PageLoader size="inline" label="Loading orders" /> :
         sales.length>0 && <>
           <p>Up to 100 recent orders. Amounts show the original sale before processing fees and taxes.</p>
-          <table><thead><tr><th>Set</th><th>Status</th><th>Price</th><th>Fee</th></tr></thead>
-            <tbody>{sales.map(s=><tr key={s.id}>
-              <td>{s.title}<small>{new Date(s.createdAt).toLocaleDateString()}</small></td>
-              <td>{s.status}</td><td>{money(s.priceCents)}</td><td>{money(s.feeCents)}</td>
-            </tr>)}</tbody>
-          </table>
+          <Table data={sales} columns={saleColumns} getRowId={s=>s.id} label="Recent test orders"
+            defaultSort={{key:'createdAt',direction:'desc'}} minColumnWidth={138}
+            rowHeight={48} height={Math.min(sales.length+1,10)*48+1}
+            className="my-6 rounded-xl tabular-nums [&_table]:w-full"/>
         </>}
       <p>Seller ID <code>{studio.sellerId}</code></p>
     </div>
@@ -301,7 +314,7 @@ export function SellerStudio() {
   const rows = (review ? studio?.review : studio?.listings) ?? [];
   const visible = (r:Listing)=>r.published && (!r.publishedPriceCents || studio?.checkout==='test');
   return <Shell leave={leave}>
-    {error && <p role="alert">{error} <button onClick={()=>finish('')}>Refresh studio</button></p>}
+    {error && <p role="alert">{error} <Button variant="plain" onClick={()=>finish('')}>Refresh studio</Button></p>}
     {!studio ? !error && <p role="status">Opening seller studio…</p> :
       editing ? <Editor studio={studio} row={editing==='new'?undefined:editing} review={review}
         close={()=>{if (leave()) switchView();}} finish={finish} modified={dirty} dirty={mark}/> :
@@ -309,11 +322,11 @@ export function SellerStudio() {
         <div className="seller-head">
           <h1>Seller studio</h1>
           {studio.listings.some(visible) && <A href={shopPath(studio.sellerId)}>View shop <ArrowUpRight/></A>}
-          {!review && studio.listings.length>0 && <button className="seller-primary" onClick={()=>switchView('new')}><Plus/> New set</button>}
+          {!review && studio.listings.length>0 && <Button variant="plain" className="seller-primary" onClick={()=>switchView('new')}><Plus/> New set</Button>}
         </div>
         <nav className="seller-tabs" aria-label="Seller studio">
           {(['Designs','Sales','Review'] as const).filter(t=>t!=='Review'||studio.operator).map(t=>
-            <button key={t} aria-pressed={tab===t} onClick={()=>{show(t);notify('');}}>{t}</button>)}
+            <Button variant="plain" key={t} aria-pressed={tab===t} onClick={()=>{show(t);notify('');}}>{t}</Button>)}
         </nav>
         {message && <p role="status">{message}</p>}
         {tab==='Sales' ? <Sales studio={studio}/> :
@@ -323,7 +336,7 @@ export function SellerStudio() {
               const p = row.product;
               const status = row.status==='live' && p.priceCents ? review ? 'Approved' : visible(row) ? 'Test checkout' : 'Approved · Checkout closed' : labels[row.status];
               return <article key={row.id}>
-                <button className="seller-item" onClick={()=>switchView(row)}>
+                <Button variant="plain" className="seller-item" onClick={()=>switchView(row)}>
                   <Cover listing={row} studio/>
                   <div>
                     <h3>{p.title}</h3>
@@ -331,11 +344,11 @@ export function SellerStudio() {
                     <span>{status}</span>
                     {row.note && <p className="seller-feedback">{row.note}</p>}
                   </div>
-                </button>
+                </Button>
                 <div className="seller-actions">
                   {!review && visible(row) && <A href={'/marketplace?'+(row.publishedPriceCents?'item=':'set=')+row.id}>View listing <ArrowUpRight/></A>}
-                  {!review && (row.published || row.status!=='pending') && <button disabled={busy} onClick={()=>remove(row)}>{row.published?'Unpublish':'Delete'}</button>}
-                  <button onClick={()=>switchView(row)}>{review?'Review set':row.status==='pending'?'View submission':'Edit set'}</button>
+                  {!review && (row.published || row.status!=='pending') && <Button variant="plain" disabled={busy} onClick={()=>remove(row)}>{row.published?'Unpublish':'Delete'}</Button>}
+                  <Button variant="plain" onClick={()=>switchView(row)}>{review?'Review set':row.status==='pending'?'View submission':'Edit set'}</Button>
                 </div>
               </article>;
             })}

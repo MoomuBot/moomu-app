@@ -80,6 +80,7 @@ mod platforms;
 mod polly;
 mod profiles;
 mod redeems;
+mod schedule;
 mod shoutout;
 mod site;
 mod songs;
@@ -593,6 +594,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                 | (Method::Get, ["history"])
                 | (Method::Get, ["summary"])
                 | (Method::Get | Method::Post, ["channel-cover"])
+                | (Method::Get | Method::Post, ["schedule"])
                 | (Method::Get, ["alert-settings"])
                 | (Method::Get, ["widget-settings"])
                 | (Method::Post, ["widget-settings"])
@@ -1541,7 +1543,7 @@ async fn public_profile(env: &Env, login: &str) -> Result<Response> {
 fn complete_public_profile(v: &mut serde_json::Value, ch: tips::PublicChannel) {
     v["login"] = json!(ch.login);
     v["name"] = json!(ch.name);
-    v["avatar"] = json!(ch.avatar);
+    v["avatar"] = json!(ch.avatar_url(&v["avatar"]));
     v["banner"] = json!(ch.banner);
     if let Some(id) = v["cover"]
         .as_str()

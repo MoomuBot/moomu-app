@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/discord: moomu posts to the streamer's Discord when they go live on any
 // platform, greys the post out with how long the stream ran when it ends,
 // follows it with a recap, and posts new YouTube videos. Settings sit beside a
@@ -190,7 +192,7 @@ function Connection({ view, liveTest, saving, setView }: { view: DiscordView; li
       </div>
       {view.ready && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" className="min-h-11" disabled={busy} onClick={() => void open('discord/connect')}>{busy && !pasting ? 'Opening Discord' : 'Connect Discord'}</Button>
+          <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="primary" className="min-h-11" disabled={busy} onClick={() => void open('discord/connect')}>{'Connect Discord'}</StatefulButton>
           {!pasting && <Button variant="ghost" className="min-h-11 text-white hover:bg-white/10" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
         </div>
       )}
@@ -220,13 +222,13 @@ function Line({ label, value, placeholder, disabled, onChange }: { label: string
 
 function OnSwitch({ title, desc, on, disabled, onChange }: { title: string; desc?: string; on: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-3xl bg-mist p-4 dark:bg-muted">
+    <Card size="compact" variant="muted" className="flex flex-row items-start justify-between gap-4 p-4 dark:bg-muted">
       <div>
         <p className="font-semibold">{title}</p>
         {desc && <p className="mt-1 text-sm leading-5 opacity-80">{desc}</p>}
       </div>
       <Switch checked={on} disabled={disabled} ariaLabel={title} onCheckedChange={onChange} />
-    </div>
+    </Card>
   );
 }
 
@@ -246,11 +248,11 @@ function Live({ view, s, set }: Part) {
             {ORDER.map((p) => {
               const pressed = s.platforms.includes(p);
               return (
-                <button key={p} type="button" aria-pressed={pressed} onClick={() => toggle(p)}
+                <Button variant="plain" key={p} type="button" aria-pressed={pressed} onClick={() => toggle(p)}
                   className={cn('inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     pressed ? 'bg-foreground text-background' : 'bg-muted hover:bg-foreground/10')}>
                   <Mark brand={p} className={cn('size-4', pressed && 'text-current')} />{BRANDS[p].name}{!view.available.includes(p) && <span className="text-xs font-normal">Unavailable</span>}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -385,18 +387,18 @@ function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; set
             </Setting>
           </Settings>
           {own && (hook ? (
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-card p-4">
+            <Card size="compact" className="flex flex-row flex-wrap items-center justify-between gap-4 p-4">
               <p className="text-sm">
                 {hook.name ? `Posting as ${hook.name}. ` : ''}
                 {hook.channelUrl ? <a href={hook.channelUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">Open the channel in Discord</a> : 'Posts go to the channel you picked.'}
               </p>
               {can.own && <DeleteButton showLabel labels={{ delete: 'Remove', confirm: 'Remove this channel?' }} onDelete={() => void run('discord/videos/disconnect', 'Video channel removed')} className="min-h-11" />}
-            </div>
+            </Card>
           ) : can.own ? (
             <div className="flex flex-col items-start gap-4">
               {view.ready && (
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" className="min-h-11" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{busy && !pasting ? 'Opening Discord' : 'Pick a channel on Discord'}</Button>
+                  <StatefulButton state={busy && !pasting ? 'loading' : 'idle'} loadingText={'Opening Discord'} variant="secondary" className="min-h-11" disabled={busy || saving} onClick={() => void open('discord/videos/connect')}><Mark brand="discord" className="size-4" />{'Pick a channel on Discord'}</StatefulButton>
                   {!pasting && <Button variant="ghost" className="min-h-11" onClick={() => setPasting(true)}>Use a webhook link instead</Button>}
                 </div>
               )}

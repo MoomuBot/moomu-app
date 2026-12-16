@@ -1,7 +1,8 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useState } from 'react';
 import { A } from '@/app/router';
 import { useToast } from '@/app/toasts';
-import { Button } from '@/components/motion/button/base';
+import { RadioGroup, RadioGroupItem } from '@/components/motion/radio';
 import { channelAddress } from '@/app/api';
 import { useChannel } from '../channel';
 import { useView } from '../kit';
@@ -53,17 +54,14 @@ function Picker({ saved, onSave }: { saved: string; onSave: (v: Cover) => void }
       <div className="absolute inset-0 -z-10 bg-linear-to-r from-black/65 to-transparent"/>
       <span className="truncate text-4xl font-semibold tracking-tighter sm:text-6xl">{channel.name || channel.login}</span>
     </div>
-    <fieldset disabled={busy} className="flex flex-wrap gap-2">
-      <legend className="sr-only">Cover style</legend>
-      {options.map(o => <label key={o.id} className="cursor-pointer">
-        <input type="radio" className="peer sr-only" name="cover" checked={choice === o.id} onChange={() => setChoice(o.id)}/>
-        <span className="block rounded-md bg-muted px-4 py-3 text-sm font-medium peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-2">{o.name}</span>
-      </label>)}
-    </fieldset>
-    <p className="text-sm text-muted-foreground">{options.find(o => o.id === choice)?.hint}</p>
-    {choice === 'image' && <MediaPick media={media} kind="cover" label="Cover image" value={file} onChange={setFile}/>}
+    <RadioGroup value={choice} onValueChange={setChoice} orientation="horizontal" aria-label="Cover style"
+      className="grid grid-cols-2 gap-2 sm:flex sm:gap-5">
+      {options.map(o => <RadioGroupItem key={o.id} value={o.id} label={o.name} disabled={busy} className="min-h-11 gap-2"/>)}
+    </RadioGroup>
+    <p aria-live="polite" className="text-sm text-muted-foreground">{options.find(o => o.id === choice)?.hint}</p>
+    {choice === 'image' && <MediaPick disabled={busy} media={media} kind="cover" label="Cover image" value={file} onChange={setFile}/>}
     <div className="flex flex-wrap items-center gap-5">
-      <Button disabled={!value || value === saved || busy} onClick={save}>{busy ? 'Saving…' : 'Save cover'}</Button>
+      <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving…'} disabled={!value || value === saved || busy} onClick={save}>{'Save cover'}</StatefulButton>
       {channel.profile && <A className="text-sm text-brand-ink" href={'/' + channelAddress(channel)} target="_blank" rel="noreferrer">View channel ↗</A>}
     </div>
   </div>;

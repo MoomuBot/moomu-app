@@ -299,6 +299,20 @@ pub(crate) struct PublicChannel {
     pub description: String,
 }
 
+impl PublicChannel {
+    /// An owner-selected image controls presentation only. The attached
+    /// streaming account keeps its own profile and authentication identity.
+    pub(crate) fn avatar_url(&self, picture: &Value) -> String {
+        match picture
+            .as_str()
+            .filter(|id| moomu_core::media::valid_id(id))
+        {
+            Some(id) => format!("/media/{}/{id}", self.key),
+            None => self.avatar.clone(),
+        }
+    }
+}
+
 /// `GET /v1/public/{login}/tip`: what the tip page needs.
 pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -> Result<Response> {
     if req
@@ -320,7 +334,7 @@ pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -
     let mut v: Value = res.json().await?;
     v["login"] = json!(ch.login);
     v["name"] = json!(ch.name);
-    v["avatar"] = json!(ch.avatar);
+    v["avatar"] = json!(ch.avatar_url(&v["avatar"]));
     v["banner"] = json!(ch.banner);
     v["key"] = json!(ch.key);
     let ready = platform_ready(env);
@@ -1087,6 +1101,7 @@ impl ChannelDo {
             "account": account.filter(|_| open).map(|a| a.id),
             "currency": guess,
             "baseCurrency": base.code,
+            "avatar": self.channel_picture()?,
             "excludedPaymentMethodTypes": EXCLUDED_METHODS,
             "delayedPaymentMethodTypes": DELAYED_METHODS,
             "currencies": currencies,
@@ -1117,7 +1132,7 @@ impl ChannelDo {
                 return error(
                     "Something in the form was not right. Refresh and try again.",
                     400,
-                )
+                );
             }
         };
         let s = self.tip_settings()?;

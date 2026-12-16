@@ -1,3 +1,5 @@
+import { PageLoader } from '@/app/ui/PageLoader';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /signin: every way into a moomu account on one page, plus the steps that
 // follow some of them (?step=2fa for two-factor, ?token= from an email link).
 import { Mark } from '@/app/brand/platforms';
@@ -55,7 +57,7 @@ export function SignIn({ me }: { me: Session }) {
   const again = q.has('again');
 
   const [step, setStep] = useState<Step>(token ? 'link' : q.get('step') === '2fa' ? 'twofactor' : 'ways');
-  const [ways, setWays] = useState<{ email: boolean; platforms: string[] }>({ email: false, platforms: PLATFORMS });
+  const [ways, setWays] = useState<{ email: boolean; platforms: string[] }>();
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
@@ -69,7 +71,7 @@ export function SignIn({ me }: { me: Session }) {
 
   useEffect(() => {
     document.title = 'Sign in · moomu';
-    login<{ email: boolean; platforms: string[] }>('options').then(setWays, () => undefined);
+    login<{ email: boolean; platforms: string[] }>('options').then(setWays, () => setWays({ email: false, platforms: PLATFORMS }));
   }, []);
 
   const finish = (r: SignInStep) => {
@@ -160,9 +162,9 @@ export function SignIn({ me }: { me: Session }) {
           This link from your email signs you in on this device. It works once.
         </p>
         {trouble && <Notice tone="error">{trouble}</Notice>}
-        <Button size="lg" className="h-12 w-full font-semibold" disabled={busy} onClick={() => void attempt(async () => finish(await login('email/verify', { token })))}>
-          {busy ? 'Signing in' : 'Sign in to moomu'}
-        </Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} size="lg" className="h-12 w-full font-semibold" disabled={busy} onClick={() => void attempt(async () => finish(await login('email/verify', { token })))}>
+          {'Sign in to moomu'}
+        </StatefulButton>
         {trouble && <Back />}
       </Frame>
     );
@@ -180,9 +182,9 @@ export function SignIn({ me }: { me: Session }) {
         {recovery ? (
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); checkSecondStep(code); }}>
             <Input label="Recovery code" value={code} onChange={setCode} autoComplete="one-time-code" autoFocus maxLength={16} />
-            <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy || !code.trim()}>
-              {busy ? 'Checking' : 'Continue'}
-            </Button>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy || !code.trim()}>
+              {'Continue'}
+            </StatefulButton>
           </form>
         ) : (
           <OTPInput
@@ -239,9 +241,9 @@ export function SignIn({ me }: { me: Session }) {
         {trouble && <Notice tone="error">{trouble}</Notice>}
         <form className="flex flex-col gap-4" onSubmit={sendLink}>
           <Input label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus required />
-          <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
-            {busy ? 'Sending' : 'Email me a link'}
-          </Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Sending'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
+            {'Email me a link'}
+          </StatefulButton>
         </form>
         <Button variant="ghost" className="h-11 w-full" onClick={() => { setStep('ways'); setTrouble(null); }}>
           Back to all ways in
@@ -250,6 +252,7 @@ export function SignIn({ me }: { me: Session }) {
     );
   }
 
+  if (!ways || me === undefined) return <PageLoader label="Loading sign-in options" size="screen"/>;
   const platforms = ways.platforms.filter((p): p is Platform => p in PLATFORM).sort();
 
   return (
@@ -312,9 +315,9 @@ export function SignIn({ me }: { me: Session }) {
           <label htmlFor={passwordId} className="px-1 text-sm font-medium">Password</label>
           <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" inputClassName="h-11" />
         </div>
-        <Button type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
-          {busy ? 'Signing in' : 'Sign in'}
-        </Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} type="submit" size="lg" className="h-12 w-full font-semibold" disabled={busy}>
+          {'Sign in'}
+        </StatefulButton>
       </form>
 
       {ways.email && (

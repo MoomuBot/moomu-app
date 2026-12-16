@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/settings: one page with its own list of sections. You: account,
 // sign-in and security, connected apps, appearance. Channel (owner only):
 // team, and importing from the bot used before.
@@ -161,7 +162,7 @@ export function DeleteAccount({ me }: { me:Me }) {
             error={error || undefined} className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }} />
           <div className="flex gap-2">
             <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => { setOpen(false); setTyped(''); setError(''); }}>Cancel</Button>
-            <Button type="submit" className="min-h-11 bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{busy ? 'Deleting' : 'Delete everything'}</Button>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Deleting'} type="submit" className="min-h-11 bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{'Delete everything'}</StatefulButton>
           </div>
         </form>
       )}
@@ -186,12 +187,12 @@ function Appearance() {
           {THEMES.map((t) => {
             const on = (theme ?? 'system') === t.id;
             return (
-              <button key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
+              <Button variant="plain" key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
                 className={cn('flex min-h-11 items-center gap-4 rounded-3xl p-4 text-left font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   on ? 'bg-foreground text-background' : 'bg-mist hover:bg-muted dark:bg-muted dark:hover:bg-border')}>
                 <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-black text-white' : t.id === 'light' ? 'bg-mist text-black' : 'bg-[linear-gradient(135deg,#eef2ee_50%,#000_50%)] text-blue')}>{t.icon}</span>
                 {t.label}
-              </button>
+              </Button>
             );
           })}
         </div>

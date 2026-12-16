@@ -44,13 +44,10 @@ dialog.gallery-viewer { background:transparent; border:none; padding:0; margin:a
 .gallery-strip button svg { width:14px; height:14px }
 .listing-gallery .gallery-caption { margin:12px 0 0; font-size:13px; color:var(--muted-foreground); overflow-wrap:anywhere }
 .seller-gallery { margin-top:28px; padding:18px 0 0; border-top:1px solid var(--border) }
-.seller-gallery[data-dragging=true] { outline:2px solid var(--brand-ink); outline-offset:9px }
 .seller-gallery-head,.gallery-edit>div { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
 .seller-gallery-head { justify-content:space-between; margin-bottom:12px }
-.seller-gallery-head button,.gallery-edit button { padding:0 10px; font-size:13px }
-.seller .gallery-drop { width:100%; background:var(--muted); flex-direction:column; gap:5px; padding:25px 12px; border-radius:12px; text-align:center }
-.seller .gallery-drop svg { width:22px; height:22px; margin-bottom:4px }
-.gallery-drop small,.gallery-edit label span,.seller-gallery p { color:var(--muted-foreground); font-weight:450; font-size:13px }
+.gallery-edit button { padding:0 10px; font-size:13px }
+.gallery-edit label span,.seller-gallery p { color:var(--muted-foreground); font-weight:450; font-size:13px }
 .gallery-edit { min-width:0; margin-top:14px }
 .gallery-edit>div { margin-bottom:12px }
 .gallery-edit>div>:first-child { margin-right:auto; font-size:13px; font-weight:560 }
@@ -65,7 +62,7 @@ dialog.gallery-viewer { background:transparent; border:none; padding:0; margin:a
 @media(max-width:540px) {
   .gallery-edit input { font-size:16px }
   .seller .seller-item:has(.listing-cover) { grid-template-columns:94px minmax(0,1fr) }
-  .gallery-edit button,.seller-gallery-head button { min-height:44px }
+  .gallery-edit button { min-height:44px }
 }
 @media(prefers-reduced-motion:reduce) {
   .listing-gallery .gallery-strip button { transition:none }

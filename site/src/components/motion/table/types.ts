@@ -15,6 +15,8 @@ export type TableColumn<T> = {
   key: string;
   /** Header content. */
   header: ReactNode;
+  /** Identify the cells in this column as row headers. */
+  rowHeader?: boolean;
   /** Allow clicking the header to sort by this column. */
   sortable?: boolean;
   /** Cell text alignment. */
@@ -32,6 +34,8 @@ export type TableColumn<T> = {
 export type InsertPosition = "before" | "after";
 
 export interface TableProps<T> {
+  /** Accessible name of this table. */
+  label?: string;
   /** Rows to display, one object per row. */
   data: T[];
   /** Column definitions, in display order. */

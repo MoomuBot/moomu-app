@@ -1,3 +1,5 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Input } from '@/components/motion/input';
 // Pieces the Commands page's tabs share: who may use a command, its wait,
 // the side panel that edits one thing, a message box with variables, the
 // "also answers to" names, and a preview of the reply in chat.
@@ -104,10 +106,10 @@ export function MessageBox({ label, value, onChange, vars = [], max = MAX_REPLY,
       {vars.length > 0 && !disabled && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Put in a variable">
           {vars.map((x) => (
-            <button key={x.v} type="button" title={x.what} onClick={() => insert(x.v)}
+            <Tooltip key={x.v} content={x.what}><Button variant="plain" type="button" onClick={() => insert(x.v)}
               className="min-h-11 rounded-full bg-muted px-4 font-mono text-sm transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {x.v}
-            </button>
+            </Button></Tooltip>
           ))}
         </div>
       )}
@@ -134,21 +136,21 @@ export function Aliases({ label, hint, values, onChange, max = 5, disabled, take
           <span key={a} className="inline-flex items-center gap-1 rounded-full bg-muted py-1 pl-4 pr-1 font-mono text-sm">
             !{a}
             {!disabled && (
-              <button type="button" aria-label={`Remove !${a}`} onClick={() => onChange(values.filter((x) => x !== a))}
+              <Button variant="plain" type="button" aria-label={`Remove !${a}`} onClick={() => onChange(values.filter((x) => x !== a))}
                 className="grid size-8 place-items-center rounded-full hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-ring">
                 <X className="size-4" aria-hidden />
-              </button>
+              </Button>
             )}
           </span>
         ))}
         {!disabled && values.length < max && (
-          <input id={id} value={text} placeholder={values.length ? 'Add another' : placeholder}
-            onChange={(e) => setText(e.target.value.replace(/\s/g, ''))} onBlur={add}
+          <Input classNames={{root:"contents",field:"contents",input:"min-h-9 min-w-32 flex-1 bg-transparent px-2 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted-foreground/60"}} id={id} value={text} placeholder={values.length ? 'Add another' : placeholder}
+            onChange={nextText => setText(nextText.replace(/\s/g, ''))} onBlur={add}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ' || e.key === ',') { e.preventDefault(); add(); }
               if (e.key === 'Backspace' && !text && values.length) onChange(values.slice(0, -1));
             }}
-            className="min-h-9 min-w-32 flex-1 bg-transparent px-2 font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted-foreground/60" />
+             />
         )}
         {disabled && values.length === 0 && <span className="px-2 text-sm text-muted-foreground">None</span>}
       </div>

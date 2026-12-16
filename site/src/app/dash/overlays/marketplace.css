@@ -55,16 +55,17 @@ dialog.market-details { margin:auto; width:min(1080px,94vw); max-height:94dvh; b
 .market-body h3:not(:first-child) { margin-top:20px }
 .market-part { gap:0; min-height:45px; padding:0 12px; border-radius:8px; margin-inline:-6px }
 .market-part input { width:17px; height:17px; accent-color:var(--brand-ink) }
-.market-part button { flex:1; text-align:left; padding-left:12px; min-height:46px; font-weight:540 }
+.market-part>button { flex:1; text-align:left; padding-left:12px; min-height:46px; font-weight:540 }
 .market-part a,.market-part>svg { color:var(--brand-ink); font-size:13px; gap:2px }
 .market-part a { min-height:40px }
 .market-action { margin-top:16px; background:var(--foreground); color:var(--card); width:100%; min-height:46px }
 .market-action:disabled { opacity:.5; cursor:default }
 .market-alt { display:flex; justify-content:center; align-items:center; gap:7px; min-height:44px; margin-top:4px; font-size:13px; font-weight:550; color:var(--brand-ink) }
 .market-alt:hover { text-decoration:underline }
+.demo-tools>.pick-field { max-width:100%; min-width:7.5rem }
 .demo-tools { flex-wrap:wrap; margin:12px 0 16px }
-.demo-tools :is(button,select) { border-radius:7px; min-height:40px; background:var(--muted); padding:0 10px; min-width:0; font-size:13px; max-width:100% }
-.demo-tools select:last-child { margin-left:auto }
+.demo-tools>button { border-radius:7px; min-height:40px; background:var(--muted); padding:0 10px; min-width:0; font-size:13px; max-width:100% }
+.demo-tools>.pick-field:last-child { margin-left:auto }
 @container (max-width:840px) {
   .market-tools label { flex:auto }
   .market-tools input { width:100% }
@@ -81,8 +82,8 @@ dialog.market-details { margin:auto; width:min(1080px,94vw); max-height:94dvh; b
   .market-details>div { padding:16px }
   .market-details header { padding-bottom:12px }
   .demo-tools { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px; margin:8px 0 }
-  .demo-tools select:last-child { grid-column:3 }
-  .demo-tools :is(button,select) { min-height:44px }
+  .demo-tools>.pick-field:last-child { grid-column:3 }
+  .demo-tools>button { min-height:44px }
   .public-market h1 { margin-top:12px; margin-bottom:18px }
   .public-market>header { min-height:64px }
   .masthead nav { gap:16px; font-size:13px }

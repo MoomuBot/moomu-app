@@ -1,10 +1,7 @@
 .get-desktop { display:flex; align-items:center; gap:4px 17px; flex-wrap:wrap; font-size:14px; font-weight:500 }
-.get-desktop label,.get-desktop a { display:inline-flex; align-items:center; min-height:42px; gap:6px }
-.get-desktop label { position:relative }
+.get-desktop a { display:inline-flex; align-items:center; min-height:42px; gap:6px }
+.get-desktop .pick-field { width:12rem; max-width:100% }
 .get-desktop>span { display:inline-flex; gap:14px; align-items:center; flex-wrap:wrap }
-.get-desktop label svg { position:absolute; right:0; pointer-events:none }
-.get-desktop select { cursor:pointer; appearance:none; background:none; padding:0 18px 0 0; min-height:42px; color:inherit; field-sizing:content; font:inherit }
-.get-desktop option { background:Canvas; color:CanvasText }
 .get-desktop a { color:var(--brand-ink); text-decoration:none }
 .get-desktop a:hover { text-decoration:underline; text-underline-offset:4px }
 .get-desktop a.desktop-release { font-size:12px; font-weight:450; color:var(--muted-foreground); font-variant-numeric:tabular-nums }
@@ -12,3 +9,6 @@
 .marketing .get-desktop a { color:white }
 .marketing .get-desktop .desktop-release { color:var(--ink) }
 .marketing .desktop-copy small a { text-decoration:underline; text-underline-offset:3px }
+
+.get-desktop .desktop-pending { min-width:min(15.5rem,100%) }
+.get-desktop .page-loader[data-size=inline] { min-height:42px }

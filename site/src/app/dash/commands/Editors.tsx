@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // The side panels on the Library tab: one of your commands, with a live
 // preview from the server's own bot, and a built-in command's settings, with
 // the extra setup !so and !translate have.
@@ -69,7 +70,7 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
         {!isNew && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
           onDelete={async () => { if (await save({ ...s, commands: s.commands.filter((_, j) => j !== index) }, `Deleted !${command.name}`, s)) onClose(); }} />}
         <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{busy ? 'Saving' : isNew ? 'Add command' : 'Save'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add command' : 'Save'}</StatefulButton>
       </>}>
       <form className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Input label="Command" leftIcon={<span className="font-mono text-base">!</span>} placeholder="discord" maxLength={26} value={draft.name.replace(/^!+/, '')}
@@ -218,7 +219,7 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
       {!ro && (
         <div className="flex items-center justify-end gap-4">
           {saved && !changed && <span role="status" className="text-sm text-muted-foreground">Saved</span>}
-          <Button type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{setup.busy ? 'Saving' : 'Save shoutouts'}</Button>
+          <StatefulButton state={setup.busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{'Save shoutouts'}</StatefulButton>
         </div>
       )}
     </form>
@@ -258,7 +259,7 @@ function TranslateSetup({ bot }: { bot: Bot }) {
       {!ro && (
         <div className="flex items-center justify-end gap-4">
           {saved && !changed && <span role="status" className="text-sm text-muted-foreground">Saved</span>}
-          <Button type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{setup.busy ? 'Saving' : 'Save translations'}</Button>
+          <StatefulButton state={setup.busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{'Save translations'}</StatefulButton>
         </div>
       )}
     </form>

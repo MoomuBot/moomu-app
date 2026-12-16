@@ -54,8 +54,8 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         return true;
     }
     match rest {
-        // Only the owner manages the team.
-        ["team", ..] | ["channel-cover"] => false,
+        // The team and unpublished public-page settings belong to the owner.
+        ["team", ..] | ["channel-cover"] | ["schedule"] => false,
         // An import uses the owner's own StreamElements account.
         ["import", ..] => false,
         // The overlay link is a secret that shows the channel's alerts.

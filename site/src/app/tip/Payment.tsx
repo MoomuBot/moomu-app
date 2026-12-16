@@ -1,3 +1,7 @@
+import { PageLoader } from '@/app/ui/PageLoader';
+import { Checkbox } from '@/components/motion/checkbox';
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { Button } from '@/components/motion/button/base';
 import {useEffect, useRef, useState} from 'react';
 import {useTheme} from 'next-themes';
 import {ArrowLeft, LockKeyhole} from 'lucide-react';
@@ -84,7 +88,7 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
         mode:'payment', amount:minor, currency:order.currency.toLowerCase(),
         excludedPaymentMethodTypes:excluded,
         appearance:{ theme:dark?'night':'stripe',variables:{
-          colorPrimary:dark?'#aabaff':'#2946e9',colorBackground:dark?'#202126':'#f5f6f8',
+          colorPrimary:dark?'#57b9f1':'#068dcc',colorBackground:dark?'#262626':'#f3f3f3',
           colorText:dark?'#fafafa':'#17181a',borderRadius:'10px',fontSizeBase:'16px',
           fontFamily:'system-ui, sans-serif',
         },rules:{'.Input':{boxShadow:'none',border:'1px solid transparent'},'.Label':{fontWeight:'500'}}},
@@ -136,7 +140,7 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
     <div className="send-recap">
       <div><strong>{total}</strong><div className="send-help">From <bdi>{order.name}</bdi></div>
         {order.leaderboard && <div className="send-help">Eligible for the public leaderboard</div>}</div>
-      <button type="button" autoFocus disabled={busy} className="send-back" onClick={edit}><ArrowLeft size={15}/> Edit tip</button>
+      <Button variant="plain" type="button" autoFocus disabled={busy} className="send-back" onClick={edit}><ArrowLeft size={15}/> Edit tip</Button>
     </div>
     <div className="send-methods">
       <p className="send-help">Payment options depend on your location, currency and the creator’s Stripe account.</p>
@@ -144,14 +148,15 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
       {slow && ready && <p role="status" className="send-help">This payment can take several business days. Your tip reaches the creator’s alert queue only after Stripe confirms it.</p>}
     </div>
     {broken ? <div role="alert"><p>Couldn’t load payment options for {order.currency}. Check your connection or edit the tip to try a different currency.</p>
-      <button type="button" className="send-back" onClick={()=>setRetry(n=>n+1)}>Reload payment form</button></div> :
-      !ready && <p role="status" className="send-help">Loading secure payment form…</p>}
-    <label className="send-agree"><input type="checkbox" checked={agreed} disabled={busy} required onChange={e=>setAgreed(e.target.checked)}/>
-      <span>I understand this voluntary tip is <strong>final and non-refundable</strong>, even if my message or media never plays.</span></label>
+      <Button variant="plain" type="button" className="send-back" onClick={()=>setRetry(n=>n+1)}>Reload payment form</Button></div> :
+      !ready && <PageLoader size="inline" label="Loading secure payment form" />}
+    <Checkbox className="send-agree" checked={agreed} onCheckedChange={setAgreed} disabled={busy} required
+      label="I understand this voluntary tip is final and non-refundable."
+      description="An alert or media playback isn’t guaranteed."/>
     <p className="send-help send-terms">Only verified payment errors or refunds required by law are exceptions. <a href="/terms#tips" target="_blank" rel="noreferrer">Tip terms</a></p>
     {error && <p className="send-error" role="alert">{error}</p>}
-    <button type="submit" disabled={!ready || busy} className="send-next"><LockKeyhole size={16}/>
-      {busy?'Checking payment…':order.testMode?'Send test tip':`Send ${total}`}</button>
+    <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking payment…'} type="submit" disabled={!ready || busy || !agreed} className="send-next"><LockKeyhole size={16}/>
+      {order.testMode?'Send test tip':`Send ${total}`}</StatefulButton>
     <p className="send-help">Stripe processes this payment for <bdi>{recipient}</bdi>.</p>
   </form>;
 }

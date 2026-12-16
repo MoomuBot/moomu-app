@@ -1,3 +1,6 @@
+import { Button } from '@/components/motion/button/base';
+import { Card as Surface } from '@/components/motion/card';
+import { PageLoader } from '@/app/ui/PageLoader';
 // Loading states, ranked lists and section headings shared by viewer pages.
 import { type ReactNode, useEffect, useState } from 'react';
 import { Problem } from '@/app/api';
@@ -20,13 +23,13 @@ export function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
 }
 
 export function Waiting({ label }: { label: string }) {
-  return <div role="status" className="channel-wait min-h-48 py-4 text-sm text-muted-foreground">{label}…</div>;
+  return <div className="channel-wait"><PageLoader label={label}/></div>;
 }
 
 export function Failed({ what, retry }: { what: string; retry: () => void }) {
   return <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4" role="alert">
     <p>Couldn’t load {what}.</p>
-    <button className="min-h-11 font-semibold underline underline-offset-4" type="button" onClick={retry}>Try again</button>
+    <Button variant="plain" className="min-h-11 font-semibold underline underline-offset-4" type="button" onClick={retry}>Try again</Button>
   </div>;
 }
 
@@ -68,7 +71,7 @@ export function Ranked({ rows, unit, className }: { rows: RankRow[]; unit: strin
 
 export function Card({ title, lead, actions, children, className }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('flex flex-col gap-4 rounded-[2rem] bg-card p-4 sm:p-6', className)}>
+    <Surface className={cn('gap-4 bg-card p-4 sm:p-6', className)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-xl font-bold tracking-tight">{title}</h2>
@@ -77,6 +80,6 @@ export function Card({ title, lead, actions, children, className }: { title: str
         {actions}
       </div>
       {children}
-    </section>
+    </Surface>
   );
 }

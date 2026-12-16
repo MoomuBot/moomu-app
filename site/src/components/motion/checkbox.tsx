@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { EASE_OUT, SPRING_PRESS } from "@/lib/ease";
 import { useMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -27,9 +27,10 @@ export interface CheckboxProps {
   /** Shows a dash for a partly selected group. Announced as mixed. */
   indeterminate?: boolean;
   /** Visible text beside the box, also its accessible name. */
-  label?: string;
+  label?: ReactNode;
   /** Supporting text under the label, announced as the description rather than the name. */
-  description?: string;
+  description?: ReactNode;
+  required?: boolean;
   /** Classes merged onto the root label element. */
   className?: string;
   /** Id for the checkbox button. Generated when omitted. */
@@ -47,6 +48,7 @@ export function Checkbox({
   onCheckedChange,
   disabled,
   indeterminate,
+  required,
   label,
   description,
   className,
@@ -81,6 +83,7 @@ export function Checkbox({
         id={id}
         type="button"
         role="checkbox"
+        aria-required={required}
         aria-checked={indeterminate ? "mixed" : checked}
         aria-label={ariaLabel}
         aria-labelledby={labelId}

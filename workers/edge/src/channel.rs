@@ -854,26 +854,41 @@ impl DurableObject for ChannelDo {
                 self.media_delete(id)?;
                 Response::from_json(&self.media_list()?)
             }
-            (Method::Get, ["channel-cover"]) => {
-                Response::from_json(&serde_json::json!({ "cover": self.channel_cover()? }))
-            }
+            (Method::Get, ["schedule"]) => self.schedule_view(),
+            (Method::Post, ["schedule"]) => self.save_schedule(req).await,
+            (Method::Get, ["channel-cover"]) => Response::from_json(&serde_json::json!({
+                "cover": self.channel_cover()?, "picture": self.channel_picture()?,
+            })),
             (Method::Post, ["channel-cover"]) => {
                 #[derive(Deserialize)]
                 struct Cover {
-                    cover: String,
+                    cover: Option<String>,
+                    picture: Option<String>,
                 }
-                let Ok(Cover { cover }) = req.json::<Cover>().await else {
-                    return Response::error("Choose a channel cover.", 400);
+                let Ok(update) = req.json::<Cover>().await else {
+                    return Response::error("Choose a channel picture or cover.", 400);
                 };
-                if !matches!(cover.as_str(), "auto" | "dusk" | "plain")
-                    && !(moomu_core::media::valid_id(&cover)
-                        && moomu_core::media::type_of(&cover).starts_with("image/")
-                        && self.media_exists(&cover)?)
-                {
-                    return Response::error("Choose an image from this channel.", 400);
+                let image = |id: &str| -> Result<bool> {
+                    Ok(moomu_core::media::valid_id(id)
+                        && moomu_core::media::type_of(id).starts_with("image/")
+                        && self.media_exists(id)?)
+                };
+                // Save one field at a time so a stale profile form cannot
+                // replace a cover selected on another device, or vice versa.
+                match (update.cover, update.picture) {
+                    (Some(id), None)
+                        if matches!(id.as_str(), "auto" | "dusk" | "plain") || image(&id)? =>
+                    {
+                        self.set_config("channel_cover", &id)?;
+                    }
+                    (None, Some(id)) if id.is_empty() || image(&id)? => {
+                        self.set_config("channel_picture", &id)?;
+                    }
+                    _ => return Response::error("Choose an image from this channel.", 400),
                 }
-                self.set_config("channel_cover", &cover)?;
-                Response::from_json(&serde_json::json!({ "cover": cover }))
+                Response::from_json(&serde_json::json!({
+                    "cover": self.channel_cover()?, "picture": self.channel_picture()?,
+                }))
             }
             (Method::Get, ["alert-settings"]) => Response::from_json(&self.alert_settings()?),
             (Method::Post, ["alert-settings"]) => {

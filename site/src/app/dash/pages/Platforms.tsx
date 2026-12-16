@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/platforms: link Kick, Twitch and YouTube to the channel, switch any of
 // them off without unlinking, and see what works on each. None is the main
 // one; the one the channel was made with stays linked while the account does.
@@ -6,6 +7,7 @@ import { Check, ExternalLink, Minus } from 'lucide-react';
 import { Problem } from '@/app/api';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
+import { Table, type TableColumn } from '@/components/motion/table';
 import { BRANDS, Mark } from '@/app/brand/platforms';
 import { useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -102,7 +104,7 @@ export function Platforms() {
           const view = [...items].sort((a,b) => a.label.localeCompare(b.label));
           return (
           <div className="flex flex-col gap-8">
-            {checksError && <p role="status" className="text-sm">Couldn’t check connection details. <button type="button" className="underline underline-offset-4" onClick={() => void reloadChecks()}>Try again</button></p>}
+            {checksError && <p role="status" className="text-sm">Couldn’t check connection details. <Button variant="plain" type="button" className="underline underline-offset-4" onClick={() => void reloadChecks()}>Try again</Button></p>}
             <ul className="flex flex-col gap-2">
               {view.map((p) => <Row key={p.platform} p={p} focus={focus === p.platform} wantsEdits={focus === p.platform && wantsEdits}
                 check={checks?.connections.find(c => c.platform === p.platform)} reloadChecks={reloadChecks} setView={(n) => v.set(() => n)} />)}
@@ -186,11 +188,11 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
       </div>
       {can.own && (
         <div className="flex max-w-full flex-wrap items-center gap-2 sm:max-w-[56%] sm:justify-end">
-          {canAllowEdits && <Button variant={wantsEdits ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link(true)}>{busy === 'edits' ? 'Opening Kick' : 'Allow title edits'}</Button>}
-          {a && !relink && !off && p.platform !== 'twitch' && <Button variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} className="min-h-11" disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{busy === 'refresh' ? 'Checking' : 'Check again'}</Button>}
+          {canAllowEdits && <StatefulButton state={busy === 'edits' ? 'loading' : 'idle'} loadingText={'Opening Kick'} variant={wantsEdits ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link(true)}>{'Allow title edits'}</StatefulButton>}
+          {a && !relink && !off && p.platform !== 'twitch' && <StatefulButton state={busy === 'refresh' ? 'loading' : 'idle'} loadingText={'Checking'} variant={issue?.action === 'refresh' ? 'secondary' : 'ghost'} className="min-h-11" disabled={!!busy || paused} aria-label={`Check ${p.label} again`} onClick={() => void run('refresh', `${p.label} is up to date`)}>{'Check again'}</StatefulButton>}
           {relink && p.ready && (p.platform === 'twitch' && issue?.state === 'attention'
             ? <ButtonLink href={'/app/reconnect?channel=' + encodeURIComponent(channel.key)}>Renew permission</ButtonLink>
-            : <Button variant="primary" className="min-h-11" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{busy === 'link' ? 'Opening' : 'Link again'}</Button>)}
+            : <StatefulButton state={busy === 'link' ? 'loading' : 'idle'} loadingText={'Opening'} variant="primary" className="min-h-11" disabled={!!busy} aria-label={`Link ${p.label} again`} onClick={() => void link()}>{'Link again'}</StatefulButton>)}
           {a && !p.home && <Button variant="ghost" className="min-h-11" disabled={!!busy} aria-label={`Unlink ${p.label}`} onClick={() => void run('unlink', `${p.label} unlinked`)}>Unlink</Button>}
           {!a && p.ready && <Button variant={focus ? 'primary' : 'secondary'} className="min-h-11" disabled={!!busy} onClick={() => void link()}>{busy === 'link' ? `Opening ${p.label}` : `Link ${p.label}`}</Button>}
           {a && <Switch checked={p.enabled} disabled={!!busy} label={`Use ${p.label}`} onCheckedChange={(on) => void run(on ? 'on' : 'off', `${p.label} switched ${on ? 'on' : 'off'}`)} />}
@@ -202,36 +204,25 @@ function Row({ p, focus, wantsEdits, check, reloadChecks, setView }: {
 
 /** What works where, as each platform's API allows it. */
 function Matrix({ view }: { view: PlatformView[] }) {
+  const columns: TableColumn<(typeof ROWS)[number]>[] = [
+    { key: 'label', header: 'Feature', width: '48%', rowHeader: true },
+    ...view.map((p): TableColumn<(typeof ROWS)[number]> => ({
+      key: p.platform,
+      header: <span className="inline-flex items-center gap-2 align-middle text-foreground">
+        <Mark brand={p.platform} className="size-4" /><span className="sr-only @min-[39rem]:not-sr-only">{p.label}</span>
+      </span>,
+      width: 52 / view.length + '%',
+      align: 'center',
+      cell: r => p.capabilities[r.key]
+        ? <Check className="inline size-5 text-foreground" role="img" aria-label="Yes" />
+        : <Minus className="inline size-5 text-muted-foreground" role="img" aria-label="No" />,
+    })),
+  ];
   return (
     <Section title="What works where" lead="A check marks features available in moomu.">
-      <div className="overflow-x-auto rounded-3xl bg-card">
-        <table className="w-full min-w-[28rem] border-collapse text-sm">
-          <thead>
-            <tr>
-              <th scope="col" className="p-4 text-left font-medium"><span className="sr-only">Feature</span></th>
-              {view.map((p) => (
-                <th key={p.platform} scope="col" className="p-4 text-center font-semibold">
-                  <span className="inline-flex items-center gap-2"><Mark brand={p.platform} className="size-4" />{p.label}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {ROWS.map((r) => (
-              <tr key={r.key} className="border-t border-border">
-                <th scope="row" className="p-4 text-left font-normal">{r.label}</th>
-                {view.map((p) => (
-                  <td key={p.platform} className="p-4 text-center">
-                    {p.capabilities[r.key]
-                      ? <Check className="inline size-5 text-foreground" aria-label="Yes" />
-                      : <Minus className="inline size-5 text-muted-foreground" aria-label="No" />}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table data={ROWS} columns={columns} getRowId={row => row.key} label="Available features by platform"
+        className="@container rounded-xl [&_table]:w-full [&_th>div>span]:px-2 [&_td]:px-2 [&_tbody_th]:whitespace-normal [&_tbody_th]:px-2 [&_tbody_th]:text-[13px] [&_tbody_th]:leading-4"
+        rowHeight={50} height={(ROWS.length + 1) * 50 + 1} minColumnWidth={72} />
     </Section>
   );
 }
@@ -276,6 +267,6 @@ function EventRepair() {
   return <div className="flex flex-wrap items-center gap-3 text-sm" role="status">
     <p>{issue}</p>
     {renew ? can.own ? <ButtonLink href="/auth/twitch/start?next=/app/platforms">Reconnect Twitch</ButtonLink> : 'The owner needs to reconnect Twitch.' :
-      <Button variant="secondary" disabled={busy} onClick={repair}>{busy ? 'Please wait…' : unknown ? 'Check again' : 'Restore event subscriptions'}</Button>}
+      <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Please wait…'} variant="secondary" disabled={busy} onClick={repair}>{unknown ? 'Check again' : 'Restore event subscriptions'}</StatefulButton>}
   </div>;
 }

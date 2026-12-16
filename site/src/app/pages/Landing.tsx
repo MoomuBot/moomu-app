@@ -1,3 +1,5 @@
+import { Picker } from '@/app/ui/Picker';
+import { Button } from '@/components/motion/button/base';
 import { useEffect, useState, useRef } from 'react';
 import { ArrowRight, ArrowDown, ArrowUpRight, Bell, ChartNoAxesCombined, ChevronDown, House, Menu, MessageSquare, X, ZoomIn } from 'lucide-react';
 import { Wordmark } from '../brand/logo';
@@ -19,12 +21,12 @@ function Screenshot({ name, file }: { name: string; file: string }) {
   const src = `/assets/${file}.webp${file === 'control' ? '?v=0.28.0' : file === 'chat' ? '?v=desktop-2' : ''}`;
   return (
     <>
-      <button className="capture" aria-label={`Enlarge Moomu ${name} screenshot`} onClick={() => dialog.current?.showModal()}>
+      <Button variant="plain" className="capture" aria-label={`Enlarge Moomu ${name} screenshot`} onClick={() => dialog.current?.showModal()}>
         <img loading="lazy" src={src} alt={`Moomu ${name} with sample channel data`} />
         <ZoomIn aria-hidden />
-      </button>
+      </Button>
       <dialog ref={dialog} aria-label={`Moomu ${name}`} onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
-        <button aria-label="Close screenshot" onClick={() => dialog.current?.close()}><X/></button>
+        <Button variant="plain" aria-label="Close screenshot" onClick={() => dialog.current?.close()}><X/></Button>
         <img loading="lazy" src={src} alt={`Moomu ${name} with sample channel data`} />
       </dialog>
     </>
@@ -38,9 +40,9 @@ function Tour() {
       <div className="tour-head">
         <h2>Inside Moomu</h2>
         <div role="group" aria-label="Choose dashboard screenshot">
-          {views.map(v => <button key={v.id} aria-pressed={v === view} onClick={() => choose(v)}>
+          {views.map(v => <Button variant="plain" key={v.id} aria-pressed={v === view} onClick={() => choose(v)}>
             <v.icon aria-hidden/>{v.name}
-          </button>)}
+          </Button>)}
         </div>
       </div>
       <Screenshot name={view.name} file={'tour-' + view.id}/>
@@ -66,12 +68,10 @@ function SwitchGuide() {
     <section id="switch" className="wrap editorial">
       <div><div className="folio">Switching to Moomu</div><h2>See what <br/>comes with you.</h2></div>
       <div>
-        <label className="source-picker">Moving from
-          <select value={source[0]} onChange={e => setSource(imports[e.currentTarget.selectedIndex])}>
-            {imports.map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-          </select>
-          <ChevronDown aria-hidden/>
-        </label>
+        <div className="source-picker">Moving from
+          <Picker label="Moving from" value={source[0]} onChange={v=>setSource(imports.find(i=>i[0]===v)??source)}
+            options={imports.map(([value,label])=>({value,label}))}/>
+        </div>
         <p aria-live="polite">{source[2]}</p>
         <A className="text-link" href={'/app/settings?section=import&from=' + source[0]}>Review import options <ArrowRight/></A>
       </div>
@@ -89,10 +89,10 @@ function Desktop() {
           <div className="folio">Desktop apps</div>
           <h2>{id === 0 ? <>Keep chat close <br/>while you stream.</> : <>Run the show <br/>from your desktop.</>}</h2>
           <div className="app-options">
-            {apps.map((app,i)=><button key={app.id} aria-pressed={id===i} aria-label={`Moomu ${app.name}`} onClick={()=>setId(i)}>
+            {apps.map((app,i)=><Button variant="plain" key={app.id} aria-pressed={id===i} aria-label={`Moomu ${app.name}`} onClick={()=>setId(i)}>
               <img loading="lazy" src={`/assets/${app.id}-icon.webp`} width="28" height="28" alt=""/>
               <span><span className="app-brand">Moomu </span>{app.name}</span>
-            </button>)}
+            </Button>)}
           </div>
           <p>{current.text}</p>
           <Installer app={current}/>
@@ -214,13 +214,13 @@ export function Landing({ signedIn, creator }: { signedIn: boolean; creator:bool
     document.title = 'Moomu — Chat, alerts and overlays for your stream';
   }, []);
   return (
-    <div className="marketing">
+    <div className="marketing dark">
       <div className="masthead">
         <header onKeyDown={e => { if (e.key === 'Escape' && menu) { setMenu(false); toggle.current?.focus(); } }}
           onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}>
           <div className="wrap">
             <A href="/" aria-label="Moomu home"><Wordmark /></A>
-            <button ref={toggle} className="mobile-nav" aria-label="Menu" aria-expanded={menu} aria-controls="explore" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>
+            <Button variant="plain" ref={toggle} className="mobile-nav" aria-label="Menu" aria-expanded={menu} aria-controls="explore" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</Button>
             <nav aria-label="Explore" id="explore" data-open={menu} onClick={() => setMenu(false)}>
               <a href="#tools">Product</a><A href="/marketplace">Marketplace</A><a href="#desktop">Desktop apps</a><a href="#switch">Import</a><a href="#help">FAQ</a>
             </nav>

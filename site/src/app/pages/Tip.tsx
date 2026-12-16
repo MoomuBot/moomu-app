@@ -1,3 +1,9 @@
+import { Card } from '@/components/motion/card';
+import { Picker } from '@/app/ui/Picker';
+import { Checkbox } from '@/components/motion/checkbox';
+import { Input } from '@/components/motion/input';
+import { Button } from '@/components/motion/button/base';
+import { PageLoader } from '@/app/ui/PageLoader';
 import {useEffect, useState} from 'react';
 import {ArrowLeft, ArrowRight, Check, CircleAlert, Clock3, FlaskConical, X} from 'lucide-react';
 import {call, Problem} from '@/app/api';
@@ -151,8 +157,8 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
         const other=p.currencies.find(c=>c.code===code);
         if(other && other!==cur){choose(other);change(pick(other));setClip('');setVideo('');setError('');}
       }}/>
-    <label>Display name<input className="send-input" placeholder="Your name" autoComplete="nickname" required
-      maxLength={p.nameMax} dir="auto" value={name} onChange={e=>setName(e.target.value)}/></label>
+    <label>Display name<Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  placeholder="Your name" autoComplete="nickname" required
+      maxLength={p.nameMax} dir="auto" value={name} onChange={nextText =>setName(nextText)}/></label>
     <label>Message <small>{message?message.length+' / '+p.messageMax:'Optional'}</small>
       <textarea rows={2} className="send-input" placeholder="Leave a note" dir="auto" maxLength={p.messageMax}
         value={message} onChange={e=>setMessage(e.target.value)}/></label>
@@ -160,21 +166,19 @@ function Form({p,endpoint,track}:{p:Page;endpoint:string;track:(id:string)=>void
     {(showVideo || offers.length>0) && <details open={!!clip || !!video}>
       <summary>Request media on stream</summary>
       {showVideo && <label>YouTube link · {short(cur.video!,currency)} minimum
-        <input className="send-input" type="url" maxLength={200} placeholder="https://youtu.be/…" value={video} onChange={e=>setVideo(e.target.value)}/></label>}
-      {offers.length>0 && <label>Clip
-        <select className="send-input" value={clip} onChange={e=>setClip(e.target.value)}>
-          <option value="">No clip</option>
-          {offers.map(o=><option key={o.name} value={o.name} disabled={amount<o.min}>{o.name} · {short(o.min,currency)} minimum</option>)}
-        </select></label>}
+        <Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  type="url" maxLength={200} placeholder="https://youtu.be/…" value={video} onChange={nextText =>setVideo(nextText)}/></label>}
+      {offers.length>0 && <div>Clip
+        <Picker className="mt-2" label="Clip" value={clip} onChange={setClip}
+          options={[{value:"",label:"No clip"}, ...offers.map(o=>({value:o.name,label:o.name+" · "+short(o.min,currency)+" minimum",disabled:amount<o.min}))]}/></div>}
     </details>}
     <label>Receipt email <small>Optional</small>
-      <input className="send-input" type="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
-        value={email} onChange={e=>setEmail(e.target.value)}/></label>
-    {p.leaderboard && <label className="send-agree"><input type="checkbox" checked={leaderboard} onChange={e=>share(e.target.checked)}/>
-      <span>Show my name and amount on the public leaderboard</span></label>}
+      <Input className="mt-2" classNames={{field:"rounded-xl bg-muted border-transparent",input:"text-base"}}  type="email" autoComplete="email" maxLength={254} placeholder="you@example.com"
+        value={email} onChange={nextText =>setEmail(nextText)}/></label>
+    {p.leaderboard && <Checkbox className="send-agree" checked={leaderboard} onCheckedChange={share}
+      label="Show my tip on the leaderboard" description="Publish my display name and amount if this tip ranks."/>}
     <TipPolicy/>
     {error && <p className="send-error" role="alert">{error}</p>}
-    <button className="send-next" type="submit">Continue to payment <ArrowRight size={16}/></button>
+    <Button className="send-next" type="submit">Continue to payment <ArrowRight size={16}/></Button>
   </form>;
 }
 
@@ -208,6 +212,7 @@ function TipPage({login}:{login:string}) {
     });
     return ()=>{current=false;};
   },[endpoint,retry]);
+  if(!page && !error) return <PageLoader label="Loading tip page" size="screen"/>;
   const look=page?.look;
   const file=(name?:string)=>name && page?.key?'/media/'+encodeURIComponent(page.key)+'/'+encodeURIComponent(name):'';
   const isTest=id?id.startsWith('tip_test_'):page?.testMode;
@@ -220,7 +225,7 @@ function TipPage({login}:{login:string}) {
         {id ? <Receipt key={endpoint+id} endpoint={endpoint} id={id} onPaid={setPaid}/> :
           page.updating || (page.open && page.policy!=='final-v1') ?
             <div className="send-result" role="status"><p>Checkout is updating. Please reload in a few minutes to review the current tip terms.</p>
-              <button type="button" className="send-next" onClick={()=>location.reload()}>Reload checkout</button></div> :
+              <Button type="button" className="send-next" onClick={()=>location.reload()}>Reload checkout</Button></div> :
           page.open && page.account && page.publishableKey && page.currencies?.length ?
             <Form p={page} endpoint={endpoint} track={ref=>{
               history.replaceState(history.state,'',location.pathname+'?tip='+ref);
@@ -233,8 +238,8 @@ function TipPage({login}:{login:string}) {
             <a href={'mailto:contact@moomu.live?subject='+encodeURIComponent('Tip help for '+page.name+' '+id)}>Payment help</a>}
         </div>
       </TipCard> :
-        <div className="send-card send-core" role="status">{error || 'Loading tip page…'}
-          {error && <button className="send-next mt-4" onClick={()=>reload(n=>n+1)}>Try again</button>}</div>}
+        <Card className="block gap-0 border-0 p-0 send-card send-core"><p role="alert">{error}</p>
+          {error && <Button className="send-next mt-4" onClick={()=>reload(n=>n+1)}>Try again</Button>}</Card>}
       {page?.open && page.leaderboard && !isTest &&
         <TipLeaderboard initial={page.leaderboard} endpoint={endpoint} paid={paid}/>}
       <footer className="send-foot">

@@ -1,11 +1,13 @@
+import { Card } from '@/components/motion/card';
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { PageLoader } from '@/app/ui/PageLoader';
 // /app/activity: everything that happened on the channel, newest first, and
 // the rewards viewers bought with points that still need handing out.
 import { useEffect, useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
-import { Loader } from '@/components/motion/loader';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/motion/select';
+import { MorphSelect as Select, MorphSelectContent as SelectContent, MorphSelectItem as SelectItem, MorphSelectTrigger as SelectTrigger, MorphSelectValue as SelectValue } from '@/components/motion/select-morph';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { usePath, useQuery, go } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -18,6 +20,7 @@ import { ago, time } from '../format';
 import { useReplay } from '../Playback';
 import { type StreamEvent, useLive } from '../live';
 import { Page } from '../page';
+import { LiveStatus } from './Home';
 
 export interface Redemption {
   id: number; itemName: string; cost: number; userId: string; login: string; name: string;
@@ -57,41 +60,45 @@ function Timeline() {
     return FILTERS.some((f) => f.id === v) ? v! : 'all';
   });
   const [typed, setTyped] = useState('');
-  const [q, setQ] = useState('');
-  const [found, setFound] = useState<{ events: StreamEvent[]; more: boolean } | null>(null);
-  const [searching, setSearching] = useState(false);
+  const q = typed.trim();
+  const [result, setResult] = useState<{ q: string; events: StreamEvent[]; more: boolean } | null>(null);
+  const [failed, setFailed] = useState('');
+  const [attempt, retry] = useState(0);
+  const [paging, setPaging] = useState(false);
+  const found = q ? result : null;
+  const searchFailed = !!q && failed === q;
+  const searching = !!q && !searchFailed && found?.q !== q;
 
   useEffect(() => {
-    const t = setTimeout(() => setQ(typed.trim()), 300);
-    return () => clearTimeout(t);
-  }, [typed]);
-
-  useEffect(() => {
+    setFailed('');
     if (!q) {
-      setFound(null);
+      setResult(null);
       return;
     }
+    if (result?.q === q) return;
     let gone = false;
-    setSearching(true);
-    api
-      .get<{ events: StreamEvent[] }>(`history?filter=alerts&limit=${PAGE}&q=${encodeURIComponent(q)}`)
-      .then((r) => !gone && setFound({ events: r.events, more: r.events.length === PAGE }))
-      .catch((e: Error) => !gone && showToast({ title: "Search didn't work", description: e.message, status: 'error' }))
-      .finally(() => !gone && setSearching(false));
+    const timer = window.setTimeout(() => {
+      api.get<{ events: StreamEvent[] }>(`history?filter=alerts&limit=${PAGE}&q=${encodeURIComponent(q)}`)
+        .then((r) => !gone && setResult({ q, events: r.events, more: r.events.length === PAGE }))
+        .catch(() => !gone && setFailed(q));
+    }, 300);
     return () => {
       gone = true;
+      window.clearTimeout(timer);
     };
-  }, [q, api, showToast]);
+  }, [q, api, attempt, result?.q]);
 
   const searchMore = async () => {
     const last = found?.events.at(-1);
-    if (!last) return;
-    setSearching(true);
+    if (!found || found.q !== q || !last) return;
+    setPaging(true);
     try {
       const r = await api.get<{ events: StreamEvent[] }>(`history?filter=alerts&limit=${PAGE}&before=${last.seq}&q=${encodeURIComponent(q)}`);
-      setFound((f) => ({ events: [...(f?.events ?? []), ...r.events], more: r.events.length === PAGE }));
+      setResult(f => f === found ? { q, events: [...found.events, ...r.events], more: r.events.length === PAGE } : f);
+    } catch (e) {
+      showToast({ title: "Couldn't load older results", description: (e as Error).message, status: 'error' });
     } finally {
-      setSearching(false);
+      setPaging(false);
     }
   };
 
@@ -116,7 +123,8 @@ function Timeline() {
   const replay = useReplay();
   const filtered = !!q || show !== 'all';
   const more = found ? found.more : live.more;
-  const loading = !live.loaded || (searching && !found);
+  const loading = q ? searching : !live.loaded;
+  const loadingMore = found ? paging : live.loadingMore;
 
   return (
     <div className="flex flex-col gap-6">
@@ -142,22 +150,23 @@ function Timeline() {
             ))}
           </SelectContent>
         </Select>
-        <Button variant="secondary" className="h-11" disabled={!events.length} onClick={() => saveCsv(events)}>
+        <Button variant="secondary" className="h-11" disabled={loading || searchFailed || !events.length} onClick={() => saveCsv(events)}>
           <Download aria-hidden className="size-4" />
           Export visible events
         </Button>
       </div>
 
-      {!live.connected && live.loaded && (
-        <p className="text-sm text-muted-foreground">Reconnecting to live events…</p>
-      )}
+      {!q && <LiveStatus />}
 
-      {loading ? (
-        <div className="grid min-h-64 place-items-center">
-          <Loader variant="dots" label="Loading activity" />
+      {searchFailed ? (
+        <div className="flex flex-col items-start gap-3">
+          <Notice tone="error">Couldn't search your activity. Try again or clear the search.</Notice>
+          <Button variant="secondary" onClick={() => { setFailed(''); retry(n => n + 1); }}>Try again</Button>
         </div>
+      ) : loading && !days.length ? (
+        <PageLoader label={q ? "Searching activity" : "Loading activity"} />
       ) : days.length === 0 ? (
-        <div className="flex flex-col items-start gap-4 rounded-3xl bg-muted p-8">
+        <Card size="compact" variant="muted" className="flex flex-col items-start gap-4 p-8">
           <h2 className="text-xl font-bold tracking-[-0.02em]">{filtered ? 'Nothing matches' : 'No events yet'}</h2>
           <p className="max-w-[52ch] text-sm leading-6 text-muted-foreground">
             {filtered
@@ -173,24 +182,29 @@ function Timeline() {
               See linked platforms
             </Button>
           )}
-        </div>
+        </Card>
       ) : (
-        days.map((d) => (
-          <section key={d.name} aria-label={d.name}>
-            <h2 className="event-day">{d.name}</h2>
-            <ol>
-              {d.events.map((e) => (
-                <EventRow key={e.seq} e={e} fresh={!found && e.seq > live.freshFrom} onReplay={can.moderate ? replay : undefined} />
-              ))}
-            </ol>
-          </section>
-        ))
+        <div className="relative">
+          {loading && <div className="absolute inset-x-0 top-0 z-10"><PageLoader size="inline" label="Searching activity" /></div>}
+          <div inert={loading} aria-busy={loading} className="flex flex-col gap-6 motion-safe:transition-opacity aria-busy:opacity-25">
+            {days.map((d) => (
+              <section key={d.name} aria-label={d.name}>
+                <h2 className="event-day">{d.name}</h2>
+                <ol>
+                  {d.events.map((e) => (
+                    <EventRow key={e.seq} e={e} fresh={!found && e.seq > live.freshFrom} onReplay={can.moderate ? replay : undefined} />
+                  ))}
+                </ol>
+              </section>
+            ))}
+          </div>
+        </div>
       )}
 
-      {more && !loading && (
-        <Button variant="secondary" className="h-11 self-center" disabled={searching || live.loadingMore} onClick={found ? searchMore : live.loadMore}>
-          {searching || live.loadingMore ? 'Loading' : 'Show older'}
-        </Button>
+      {more && !loading && !searchFailed && (
+        <StatefulButton state={loadingMore ? 'loading' : 'idle'} loadingText={'Loading'} variant="secondary" className="h-11 self-center" disabled={loadingMore} onClick={found ? searchMore : live.loadMore}>
+          {'Show older'}
+        </StatefulButton>
       )}
     </div>
   );
@@ -200,8 +214,10 @@ function useRewards() {
   const { api } = useChannel();
   const [list, setList] = useState<Redemption[] | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     let gone = false;
+    setError(false);
     const load = () =>
       Promise.all([
         api.get<{ redemptions: Redemption[] }>('loyalty/redemptions?status=pending&limit=200'),
@@ -219,11 +235,11 @@ function useRewards() {
       gone = true;
       clearInterval(t);
     };
-  }, [api]);
-  return { list, setList, error };
+  }, [api, attempt]);
+  return { list, setList, error, retry: () => retry(n => n + 1) };
 }
 
-function Rewards({ list, setList, error, waiting }: ReturnType<typeof useRewards> & { waiting: Redemption[] }) {
+function Rewards({ list, setList, error, waiting, retry }: ReturnType<typeof useRewards> & { waiting: Redemption[] }) {
   const { api, can } = useChannel();
   const showToast = useToast();
   const [busy, setBusy] = useState<number | null>(null);
@@ -246,13 +262,12 @@ function Rewards({ list, setList, error, waiting }: ReturnType<typeof useRewards
     }
   };
 
-  if (list === null && !error) {
-    return (
-      <div className="grid min-h-64 place-items-center">
-        <Loader variant="dots" label="Loading rewards" />
-      </div>
-    );
-  }
+  if (list === null) return error ? (
+    <div className="flex flex-col items-start gap-3">
+      <Notice tone="error">Couldn't load your rewards. We'll retry in 20 seconds.</Notice>
+      <Button variant="secondary" onClick={retry}>Try again</Button>
+    </div>
+  ) : <PageLoader label="Loading rewards" />;
 
   return (
     <div className="flex flex-col gap-8">

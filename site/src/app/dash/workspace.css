@@ -2,7 +2,7 @@
 .workspace[data-wide=true] { grid-template-columns:222px minmax(0,1fr) }
 .workspace>aside { background:var(--background) }
 .side { position:sticky; top:0; height:100dvh; display:flex; flex-direction:column; padding:0 12px; background:var(--background); color:color-mix(in srgb,var(--foreground) 70%,var(--muted-foreground)) }
-.side-logo,.workspace-bar,.side nav a,.side-bottom a,.side-bottom button,.workspace-bar button,.workspace-bar a { display:flex; align-items:center; gap:10px }
+.side-logo,.workspace-bar,.side nav a,.side-bottom a,.side-bottom button,.workspace-bar>button,.workspace-bar a { display:flex; align-items:center; gap:10px }
 .side-logo { min-height:58px; padding:0 12px; justify-content:space-between }
 .side-logo a svg { width:102px; color:var(--foreground) }
 .side nav { flex:1; overflow:auto; scrollbar-width:thin; padding:4px 0 20px }
@@ -14,15 +14,13 @@
 .side-bottom { padding:10px 0 }
 .work-area { min-width:0 }
 .workspace-bar { position:sticky; top:0; gap:9px; background:var(--card); z-index:12; padding:0 24px; min-height:58px; font-size:13px }
-.workspace-bar button,.workspace-bar a,.side-logo button { min-width:36px; height:36px; justify-content:center; border-radius:6px; color:var(--muted-foreground) }
+.workspace-bar>button,.workspace-bar a,.side-logo button { min-width:36px; height:36px; justify-content:center; border-radius:6px; color:var(--muted-foreground) }
 .workspace-bar svg,.side-logo button svg { width:17px; height:17px }
-.workspace-bar select { min-width:0; min-height:36px; max-width:28%; background:var(--card); font-weight:600; cursor:pointer }
+.workspace-bar .pick-field { max-width:min(15rem,35%); font-weight:560 }
 .workspace-bar .finder { margin-left:auto; padding:0 10px }
 .workspace-bar kbd { font:11px var(--font-mono); background:var(--background); padding:3px 5px; border-radius:4px }
 .crumb { color:var(--muted-foreground); margin-left:5px }
 .workspace main { width:min(1140px,91%); margin:0 auto; padding:30px 0 88px; outline:none }
-.drawer { margin:0; max-height:100dvh; max-width:92vw; width:310px }
-.drawer::backdrop { background:#06091199 }
 .workspace .small-screen { display:none }
 .work-page { display:flex; flex-direction:column; gap:28px; min-width:0 }
 .work-page>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px }
@@ -36,7 +34,7 @@
 .work-page :is(.rounded-2xl,.rounded-3xl).bg-card { background:var(--muted) }
 .work-page [role=tablist] { max-width:100% }
 .work-page :is(button,a)[role=tab] { font-size:13px; font-weight:550 }
-.work-page :is(button,a).rounded-full:not([role=switch]) { border-radius:7px }
+.work-page :is(button,a).rounded-full:not([role=switch],[role=radio]) { border-radius:7px }
 .work-page :is(button,a).min-h-11 { min-height:36px }
 .work-page [role=switch] { flex-shrink:0 }
 .work-page section { min-width:0 }
@@ -71,7 +69,7 @@
 @media(pointer:coarse),(max-width:680px) {
   .workspace-bar { padding:0 8px; gap:4px }
   .workspace-bar :is(button,a),.side-logo button { min-width:44px; height:44px }
-  .workspace-bar select,.side nav h2 button { min-height:44px }
+  .workspace-bar .pick-field>button,.side nav h2 button { min-height:44px }
   .work-page :is(button,a).min-h-11,.work-page .obs-source button,.preview-controls button,.work-page [role=tab] { min-height:44px }
   .work-page .obs-source summary { display:list-item; padding-block:11px; margin-block:0 }
   .desk-cover .desk-links { gap:4px }

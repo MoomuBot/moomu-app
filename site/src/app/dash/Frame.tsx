@@ -1,8 +1,12 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Picker } from '@/app/ui/Picker';
+import { Button } from '@/components/motion/button/base';
+import { Drawer } from '@/components/motion/drawer';
 import {
-  Activity, AudioLines, Bell, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
+  Activity, AudioLines, Bell, CalendarDays, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
   ListChecks, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState, useRef, useEffect } from 'react';
+import { type ReactNode, useMemo, useState, useEffect } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { channelAddress, signOut } from '@/app/api';
@@ -25,6 +29,7 @@ export interface NavPage {
   group: string;
   /** Extra words the search box should match. */
   keywords?: string[];
+  ownerOnly?: boolean;
 }
 
 export const NAV: NavPage[] = [
@@ -32,6 +37,7 @@ export const NAV: NavPage[] = [
   { path: '/app/checks', label: 'Stream check', icon: ListChecks, group: '', keywords: ['diagnostics', 'status', 'errors', 'timers', 'delivery'] },
   { path: '/app/activity', label: 'Activity', icon: Activity, group: '', keywords: ['events', 'history', 'feed'] },
   { path: '/app/analytics', label: 'Analytics', icon: ChartNoAxesCombined, group: '', keywords: ['statistics', 'streams', 'recap'] },
+  { path: '/app/schedule', label: 'Schedule', icon: CalendarDays, group: 'Stream', ownerOnly: true, keywords: ['calendar', 'weekly', 'time zone', 'channel page'] },
   { path: '/app/alerts', label: 'Alerts', icon: Bell, group: 'Stream', keywords: ['follow', 'sub', 'raid', 'obs', 'meld'] },
   { path: '/app/tts', label: 'Text to speech', icon: AudioLines, group: 'Stream', keywords: ['tts', '!tts', 'voice', 'audio', 'obs', 'meld', 'read aloud', 'spoken alerts'] },
   { path: '/app/overlays', label: 'Overlays', icon: LayoutTemplate, group: 'Stream', keywords: ['widgets', 'obs', 'meld', 'html'] },
@@ -44,7 +50,7 @@ export const NAV: NavPage[] = [
   { path: '/app/points', label: 'Loyalty points', icon: Sparkles, group: 'Community', keywords: ['store', 'rewards', 'balances', 'games'] },
   { path: '/app/redeems', label: 'Platform rewards', icon: Gift, group: 'Community', keywords: ['redeems', 'tts', 'channel points'] },
   { path: '/app/giveaways', label: 'Giveaways', icon: Ticket, group: 'Community', keywords: ['raffle', 'draw'] },
-  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', keywords: ['stripe', 'donations', 'payments', 'refund', 'dispute', 'fraud', 'chargeback'] },
+  { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', ownerOnly: true, keywords: ['stripe', 'donations', 'payments', 'refund', 'dispute', 'fraud', 'chargeback'] },
   { path: '/app/setup', label: 'Setup guide', icon: Route, group: 'Manage', keywords: ['start', 'import', 'connect', 'onboarding'] },
   { path: '/app/platforms', label: 'Connections', icon: Link2, group: 'Manage', keywords: ['twitch', 'kick', 'youtube', 'link'] },
   { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Manage', keywords: ['go live', 'recap', 'webhook'] },
@@ -60,16 +66,16 @@ const shortcuts = [
 ];
 const groups = Array.from(new Set(NAV.map(p => p.group)));
 
-export function Frame({ path, title, children }: { path: string; title: string; children: ReactNode }) {
+export function Frame({ path, title, warm, children }: { warm: (path: string) => void; path: string; title: string; children: ReactNode }) {
   const { me, channel, switchTo, can } = useChannel();
   const toast = useToast();
   const [searching, setSearching] = useState(false);
   const [wide, setWide] = useState(() => localStorage.getItem('moomu.nav') !== 'hidden');
-  const drawer = useRef<HTMLDialogElement>(null);
+  const [drawer, showDrawer] = useState(false);
   const query = useQuery().toString();
   const channelPage = '/' + channelAddress(channel);
   const commands: CommandItem[] = useMemo(() => [
-    ...NAV.filter(p=>can.own || p.path!=='/app/tips').map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
+    ...NAV.filter(p=>can.own || !p.ownerOnly).map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
     ...(can.own ? [{id:'tip-payouts',label:'Balance & payouts',icon:Wallet,group:'Tools',keywords:['stripe','withdraw','bank','schedule'],onSelect:()=>go('/app/tips?tab=payouts')}] : []),
     ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
       .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
@@ -77,7 +83,7 @@ export function Frame({ path, title, children }: { path: string; title: string; 
     ...(channelPage === '/' ? [] : [{id:'site',label:'Your channel page',icon:ExternalLink,group:'Pages',onSelect:()=>go(channelPage)}]),
   ], [can.own, channelPage]);
   useEffect(() => {
-    drawer.current?.close();
+    showDrawer(false);
     setSearching(false);
   }, [path,query]);
   const leave = async () => {
@@ -108,18 +114,18 @@ export function Frame({ path, title, children }: { path: string; title: string; 
     <div className="side">
       <div className="side-logo">
         <A href="/" aria-label="Moomu home"><Wordmark /></A>
-        <button className="small-screen" onClick={()=>drawer.current?.close()} aria-label="Close navigation"><X/></button>
+        <Button variant="plain" className="small-screen" onClick={()=>showDrawer(false)} aria-label="Close navigation"><X/></Button>
       </div>
-      <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) drawer.current?.close();}}>
+      <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) showDrawer(false);}}>
         {groups.map(group=><div key={group}>
-          {group && <h2><button type="button" onClick={()=>toggle(group)} aria-expanded={!closed.has(group)}>{group}<ChevronDown/></button></h2>}
-          {!closed.has(group) && NAV.filter(p=>p.group===group && (can.own || p.path!=='/app/tips')).map(({path:url,label,icon:Icon})=>
-            <A key={url} href={url} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
+          {group && <h2><Button variant="plain" type="button" onClick={()=>toggle(group)} aria-expanded={!closed.has(group)}>{group}<ChevronDown/></Button></h2>}
+          {!closed.has(group) && NAV.filter(p=>p.group===group && (can.own || !p.ownerOnly)).map(({path:url,label,icon:Icon})=>
+            <A key={url} href={url} onPointerEnter={()=>warm(url)} onFocus={()=>warm(url)} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
         </div>)}
       </nav>
       <div className="side-bottom">
-        <A href="/app/settings" aria-current={path==='/app/settings'?'page':undefined}><Settings/>Settings</A>
-        <button onClick={leave}><LogOut/>Sign out</button>
+        <A href="/app/settings" onPointerEnter={()=>warm("/app/settings")} onFocus={()=>warm("/app/settings")} aria-current={path==='/app/settings'?'page':undefined}><Settings/>Settings</A>
+        <Button variant="plain" onClick={leave}><LogOut/>Sign out</Button>
       </div>
     </div>
   );
@@ -127,20 +133,19 @@ export function Frame({ path, title, children }: { path: string; title: string; 
     <div className="workspace" data-page={path.split('/')[2] || 'home'} data-wide={wide}>
       <a href="#workspace-content" className="sr-only focus:not-sr-only">Skip to content</a>
       {wide && <aside>{navigation}</aside>}
-      <dialog className="drawer" ref={drawer} aria-label="Navigation">{navigation}</dialog>
+      <Drawer side="left" open={drawer} onOpenChange={showDrawer} className="overflow-hidden" ariaLabel="Navigation">{navigation}</Drawer>
       <div className="work-area">
         <header className="workspace-bar">
-          <button className="big-screen" aria-label="Toggle sidebar" aria-expanded={wide} onClick={()=>{
+          <Button variant="plain" className="big-screen" aria-label="Toggle sidebar" aria-expanded={wide} onClick={()=>{
             localStorage.setItem('moomu.nav',wide?'hidden':'visible'); setWide(!wide);
-          }}><PanelLeft/></button>
-          <button className="small-screen" aria-label="Open navigation" onClick={()=>drawer.current?.showModal()}><Menu/></button>
+          }}><PanelLeft/></Button>
+          <Button variant="plain" className="small-screen" aria-label="Open navigation" onClick={()=>showDrawer(true)}><Menu/></Button>
           <Avatar src={channel.avatar} name={channel.name || channel.login} size={24}/>
-          {me.channels.length>1 ? <select aria-label="Current channel" value={channel.key} onChange={e=>switchTo(e.target.value)}>
-            {me.channels.map(c=><option key={c.key} value={c.key}>{c.profile?.name || c.name || c.login}</option>)}
-          </select> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
+          {me.channels.length>1 ? <Picker className="max-w-[35%]" label="Current channel" value={channel.key} onChange={switchTo}
+            options={me.channels.map(c=>({value:c.key,label:c.profile?.name || c.name || c.login}))}/> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
           <span className="crumb">{title}</span>
-          <button className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></button>
-          {channel.profile && path !== '/app' && <A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page" title="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A>}
+          <Button variant="plain" className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></Button>
+          {channel.profile && path !== '/app' && <Tooltip content="Public channel page"><A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A></Tooltip>}
           <ThemeToggle className="size-9"/>
         </header>
         <main id="workspace-content" tabIndex={-1} key={channel.key}>{children}</main>

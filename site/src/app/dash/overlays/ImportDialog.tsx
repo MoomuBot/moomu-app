@@ -3,7 +3,7 @@
 // the editor saves it.
 import { useState } from 'react';
 import { Button } from '@/components/motion/button/base';
-import { FileUpload } from '@/components/motion/file-upload';
+import { FileDrop } from '@/app/ui/FileDrop';
 import { MorphingModal } from '@/components/motion/morphing-modal';
 import { Notice } from '@/app/ui/notice';
 import { asCode, type Found, problemWith, readDrop, widgetsIn } from './importWidget';
@@ -56,15 +56,14 @@ export function ImportDialog({ open, alerts, onClose, onPick }: {
             Drop the widget’s zip, or its HTML, CSS, JS and fields files. It runs as it is, settings and all.
           </p>
         </div>
-        <FileUpload
-          variant="centered"
+        <FileDrop
+          label="StreamElements widget files"
+          maxFiles={Number.MAX_SAFE_INTEGER}
           accept=".zip,.html,.htm,.css,.js,.json,.txt"
-          title={reading ? 'Reading…' : 'Drop the zip or files here'}
+          title={reading ? 'Reading…' : 'Drop a ZIP or source files, or browse'}
           description="A bundle with several widgets works too"
-          browseLabel="Choose files"
           disabled={reading}
-          value={[]}
-          onFilesAdded={(_, files) => void read(files)}
+          onFiles={read}
         />
         {error && <Notice tone="error">{error}</Notice>}
         {found && (

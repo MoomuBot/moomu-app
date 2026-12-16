@@ -1,3 +1,4 @@
+import { Button } from '@/components/motion/button/base';
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Bomb, Check } from 'lucide-react';
 import { animate, useMotionValue, useMotionValueEvent } from 'motion/react';
@@ -50,12 +51,12 @@ export function Mines({board,enabled,pending,onPick}:{
         const bomb = board?.bombs?.includes(i);
         const state = !done && !picked ? 'Hidden' : bomb ? hit ? 'Mine hit' : 'Mine' : picked ? 'Gem '+(order+1) : 'Gem';
         const can = enabled && !pending && !!board && !done && !picked;
-        return <button type="button" key={i} className="mine-tile" data-face={hit?'hit':picked?'gem':done?'open':'hidden'}
+        return <Button variant="plain" type="button" key={i} className="mine-tile" data-face={hit?'hit':picked?'gem':done?'open':'hidden'}
           aria-label={'Row '+(Math.floor(i/5)+1)+', column '+(i%5+1)+', '+state} tabIndex={cursor===i && board && !done?0:-1}
           aria-disabled={!can} disabled={!board} onFocus={()=>setCursor(i)} onKeyDown={e=>move(e,i)}
           onClick={()=>{if(can)onPick(i);}} style={{'--ripple':(done&&!picked?ringFrom(last,i,5)*36:0)+'ms'} as CSSProperties}>
           {(done || picked) && <span>{bomb?<Bomb/>:<Crystal/>}{picked && <small>{order+1}</small>}</span>}
-        </button>;
+        </Button>;
       })}
     </div>
     <div className="mine-status" role="status">{!board ? '5 × 5 board' : <>

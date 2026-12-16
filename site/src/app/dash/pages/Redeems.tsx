@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/redeems: channel point rewards moomu makes on Twitch and Kick, with
 // text to speech built in. The page saves as you go; the server
 // (workers/edge/src/redeems.rs) makes, changes or removes each reward on the
@@ -11,6 +13,8 @@ import { Button, ButtonLink } from '@/components/motion/button/base';
 import { ColorPicker, ColorPickerArea, ColorPickerContent, ColorPickerHexInput, ColorPickerHue, ColorPickerTrigger } from '@/components/motion/color-picker';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
+import { RadioGroup, RadioGroupItem } from '@/components/motion/radio';
+import { Tooltip } from '@/components/motion/tooltip';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { BRANDS, Mark, Named, type Brand } from '@/app/brand/platforms';
@@ -218,13 +222,13 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
                 <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', r.enabled ? 'bg-blue text-white' : 'bg-muted text-muted-foreground')}>
                   <Glyph svg={svg(r)} />
                 </span>
-                <button type="button" onClick={() => setEditing(r)}
+                <Button variant="plain" type="button" onClick={() => setEditing(r)}
                   className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-xl text-left focus-visible:outline-2 focus-visible:outline-ring', !r.enabled && 'opacity-60')}>
                   <span className="w-full truncate font-semibold">{r.title}</span>
                   <span className={cn('w-full truncate text-sm', w.bad ? 'text-danger' : 'text-muted-foreground')}>
                     {w.bad ? w.text : [kind, w.text, r.cooldown ? `${cooldown(r.cooldown)} between` : ''].filter(Boolean).join(' · ')}
                   </span>
-                </button>
+                </Button>
                 <span className="shrink-0 text-right font-semibold tabular-nums">{num(r.cost)}<span className="sr-only"> points</span></span>
                 <Switch checked={r.enabled} disabled={ro || (!menus.length && !r.enabled)} ariaLabel={`${r.title} on`}
                   onCheckedChange={(enabled) => enabled && !menus.some(p => r[p]) ? setEditing({ ...r, enabled }) : put({ ...r, enabled })} />
@@ -234,20 +238,20 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
         </ul>
         {list.length > 0 && filter && shown.length === 0 && <p className="text-sm text-muted-foreground">No reward is called that.</p>}
         {!ro && menus.length > 0 && list.length <= 1 && (
-          <div className="flex flex-col gap-4 rounded-3xl bg-card p-6">
+          <Card size="compact" className="flex flex-col gap-4 p-6">
             <div>
               <h3 className="font-semibold">Add a first reward</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Start from one of these, then check the name and cost.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {STARTERS.map(([title, cost, icon]) => (
-                <button key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(view), title, cost, icon })}
+                <Button variant="plain" key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(view), title, cost, icon })}
                   className="flex min-h-11 items-center gap-2 rounded-full bg-muted px-4 text-sm transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   <span className="font-semibold">{title}</span><span className="tabular-nums opacity-70">{num(cost)}</span>
-                </button>
+                </Button>
               ))}
             </div>
-          </div>
+          </Card>
         )}
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
           These rewards use each platform’s own points, separate from Moomu loyalty points. Redemptions appear in Activity and on the rewards overlay.
@@ -326,18 +330,15 @@ function RedeemPanel({ redeem, isNew, view, ro, canTry, onSave, onClose, onDelet
       {icons.length > 0 && (
         <div className="flex flex-col gap-2">
           <span id="redeem-icon" className="text-sm font-semibold">Icon on stream</span>
-          <div role="radiogroup" aria-labelledby="redeem-icon" className="flex flex-wrap gap-2">
-            {icons.map((i) => {
-              const on = i.id === iconOf(d);
-              return (
-                <button key={i.id} type="button" role="radio" aria-checked={on} aria-label={i.name} title={i.name} disabled={ro} onClick={() => set({ icon: i.id })}
-                  className={cn('grid size-11 place-items-center rounded-2xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                    on ? 'bg-blue text-white' : 'bg-muted hover:bg-foreground hover:text-background')}>
-                  <Glyph svg={i.svg} />
-                </button>
-              );
-            })}
-          </div>
+          <RadioGroup value={iconOf(d)} onValueChange={icon => set({ icon })} orientation="horizontal"
+            aria-labelledby="redeem-icon" className="gap-2">
+            {icons.map(i => <Tooltip key={i.id} content={i.name}>
+              <span>
+                <RadioGroupItem value={i.id} disabled={ro} className="min-h-11 gap-2 rounded-xl px-3 transition-colors has-aria-checked:bg-muted hover:bg-muted/60"
+                  label={<><Glyph svg={i.svg}/><span className="sr-only">{i.name}</span></>}/>
+              </span>
+            </Tooltip>)}
+          </RadioGroup>
         </div>
       )}
       {!isNew && !tts && !canTry && !ro && <p className="text-sm text-muted-foreground">Turn on Show on stream under Overlay to try it there.</p>}
@@ -415,12 +416,12 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
             <Slide label="Time on screen" value={Math.round(o.durationMs / 1000)} min={3} max={15} unit=" s" disabled={ro} onCommit={(n) => put({ durationMs: n * 1000 })} />
           </Setting>
         </Settings>
-        <div className="flex flex-col gap-4 rounded-3xl bg-card p-4 sm:flex-row sm:items-end">
+        <Card size="compact" className="flex flex-col gap-4 p-4 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1">
             <MediaPick media={media} kind="sound" label="Sound as each one shows" value={o.sound ?? undefined} onChange={(id) => put({ sound: id ?? null })} />
           </div>
           {o.sound && <Slide label="Sound volume" value={o.volume} min={0} max={100} step={5} unit="%" disabled={ro} onCommit={(volume) => put({ volume })} />}
-        </div>
+        </Card>
         <p className="max-w-[72ch] text-sm leading-6 text-muted-foreground">
           Redemptions take turns and never cover your alerts. Ones still waiting after 15 minutes are dropped. Keep the link to yourself: anyone with it can see your redemptions.
         </p>
@@ -443,7 +444,7 @@ function Held({ queue, setQueue }: { queue: AlertQueue; setQueue: (q: AlertQueue
     }
   };
   return (
-    <div className="flex flex-col items-start gap-4 rounded-3xl bg-mist p-6 text-brand-ink dark:bg-card dark:text-foreground sm:flex-row sm:items-center sm:justify-between">
+    <Card size="compact" className="flex flex-col items-start gap-4 p-6 text-brand-ink dark:dark:text-foreground sm:flex-row sm:items-center sm:justify-between">
       <p className="max-w-[60ch] text-sm leading-6">
         {queue.muted ? 'Alerts are muted, so redemptions show with no sound and text to speech stays silent.' : 'Alerts are paused, so redemptions wait in line until you resume.'}
       </p>
@@ -452,7 +453,7 @@ function Held({ queue, setQueue }: { queue: AlertQueue; setQueue: (q: AlertQueue
           {queue.muted ? <Volume2 className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}{queue.muted ? 'Unmute' : 'Resume'}
         </Button>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -477,7 +478,7 @@ function Platforms({ view }: { view: RedeemsView }) {
     {
       brand: 'kick', linked: k.linked,
       state: k.allowed ? 'Moomu can manage your channel point rewards.' : 'Moomu needs permission to manage your channel point rewards.',
-      act: !k.allowed && can.own && <Button variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}>{busy ? 'Opening Kick…' : 'Allow on Kick'}</Button>,
+      act: !k.allowed && can.own && <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Opening Kick…'} variant="secondary" className="min-h-11" disabled={busy} onClick={() => void allowKick()}>{'Allow on Kick'}</StatefulButton>,
     },
     {
       brand: 'twitch', linked: t.linked,

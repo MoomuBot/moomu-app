@@ -1,5 +1,5 @@
 .seller { max-width:1220px; margin:auto; padding:0 clamp(18px,5vw,66px) 96px; font-size:14px; line-height:1.5; color:var(--foreground); overflow-wrap:anywhere }
-.seller > header,.seller :is(a,button),.seller-tabs,.seller-head,.seller-list article,.seller-actions,.seller-price { display:flex; align-items:center; gap:8px }
+.seller > header,.seller :is(a,button):where(:not([data-dragging])),.seller-tabs,.seller-head,.seller-list article,.seller-actions,.seller-price { display:flex; align-items:center; gap:8px }
 .seller > header { min-height:86px; justify-content:space-between; margin-bottom:46px }
 .seller svg { width:17px; height:17px; flex:none }
 .seller header a:first-child svg { width:114px; height:auto }
@@ -8,8 +8,8 @@
 .seller h2 { font-size:clamp(24px,2.4vw,30px) }
 .seller h3 { font-size:17px; letter-spacing:-.025em }
 .seller p { line-height:1.6; color:var(--muted-foreground); margin:12px 0; text-wrap:pretty }
-.seller :is(button,a) { cursor:pointer; min-height:40px; font-weight:550; justify-content:center; border-radius:8px; width:fit-content; max-width:100% }
-.seller button { padding:0 13px; background:var(--muted) }
+.seller :is(button,a):where(:not([data-dragging])) { cursor:pointer; min-height:40px; font-weight:550; justify-content:center; border-radius:8px; width:fit-content; max-width:100% }
+.seller button:where(:not([data-dragging])) { padding:0 13px; background:var(--muted) }
 .seller :is(button,a):focus-visible { outline:2px solid var(--brand-ink); outline-offset:3px }
 .seller :is(input,textarea,select):focus-visible { outline:2px solid var(--brand-ink) }
 .seller :is(button,a):hover { color:var(--brand-ink) }
@@ -56,10 +56,9 @@
 .seller-actions,.seller-head { gap:14px; flex-wrap:wrap }
 .seller-fields .seller-actions { justify-content:flex-end }
 .seller-orders { border-top:1px solid var(--border); padding-top:36px }
-.seller-orders table { width:100%; margin:24px 0; table-layout:fixed; font-variant-numeric:tabular-nums }
-.seller-orders :is(td,th) { text-align:right; padding:12px 0; border-bottom:1px solid var(--border) }
-.seller-orders :is(td,th):first-child { width:38%; text-align:left }
-.seller-orders small { display:block; color:var(--muted-foreground) }
+.seller .seller-orders th button { width:100%; background:none; gap:4px; padding:0 16px; justify-content:start }
+.seller .seller-orders th button.justify-end { justify-content:end }
+.seller-orders th svg { width:14px; height:14px }
 .seller-list article { border-bottom:1px solid var(--border); padding:22px 0; gap:22px; justify-content:space-between }
 .seller .seller-item { display:grid; grid-template-columns:minmax(0,1fr); gap:22px; padding:0; background:none; text-align:left; flex:1; justify-content:start }
 .seller-item span,.seller-item p { font-size:13px; margin:5px 0 }

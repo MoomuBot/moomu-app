@@ -1,3 +1,4 @@
+import { Button } from '@/components/motion/button/base';
 import { useRef, useState } from 'react';
 import { Maximize2, Play, X } from 'lucide-react';
 import type { GalleryItem, Listing } from './marketClient';
@@ -31,17 +32,17 @@ function GalleryImage({src,alt,fail}:{src:string;alt:string;fail:()=>void}) {
   const [zoomed,zoom]=useState(false);
   return <>
     <img src={src} alt={alt} onError={fail}/>
-    <button className="gallery-expand" aria-label="Enlarge image" onClick={()=>dialog.current?.showModal()}>
+    <Button variant="plain" className="gallery-expand" aria-label="Enlarge image" onClick={()=>dialog.current?.showModal()}>
       <Maximize2/>
-    </button>
+    </Button>
     <dialog ref={dialog} className="gallery-viewer" aria-label="Expanded image"
       onCancel={e=>e.stopPropagation()} onClose={()=>zoom(false)}
       onClick={e=>{if(e.target===e.currentTarget) dialog.current?.close();}}>
-      <button className="gallery-dismiss" aria-label="Close image" onClick={()=>dialog.current?.close()}><X/></button>
+      <Button variant="plain" className="gallery-dismiss" aria-label="Close image" onClick={()=>dialog.current?.close()}><X/></Button>
       <div className="gallery-pan">
-        <button className="gallery-zoom" aria-label="Actual image size" aria-pressed={zoomed} onClick={()=>zoom(!zoomed)}>
+        <Button variant="plain" className="gallery-zoom" aria-label="Actual image size" aria-pressed={zoomed} onClick={()=>zoom(!zoomed)}>
           <img src={src} alt={alt}/>
-        </button>
+        </Button>
       </div>
     </dialog>
   </>;
@@ -50,7 +51,7 @@ function GalleryImage({src,alt,fail}:{src:string;alt:string;fail:()=>void}) {
 function Frame({slide,label}:{slide:Slide;label:string}) {
   const [failed,fail]=useState(false);
   return <div className="gallery-frame">
-    {failed ? <div role="alert">Couldn’t load this {isVideo(slide.id)?'video':'image'}. <button onClick={()=>fail(false)}>Retry</button></div> :
+    {failed ? <div role="alert">Couldn’t load this {isVideo(slide.id)?'video':'image'}. <Button variant="plain" onClick={()=>fail(false)}>Retry</Button></div> :
       isVideo(slide.id) ? <video src={slide.src} poster={slide.preview} aria-label={slide.alt || label} controls playsInline preload="none" onError={()=>fail(true)}/> :
       <GalleryImage src={slide.src} alt={slide.alt || label} fail={()=>fail(true)}/>}
   </div>;
@@ -68,7 +69,7 @@ export function ListingGallery({items,selected,select,editing=false}:{
   return <div className="listing-gallery" role="group" aria-label="Listing gallery">
     <Frame key={slide.src} slide={slide} label={label(slide,index)}/>
     {(items.length>1 || editing) && <div className="gallery-strip" role="group" aria-label="Gallery items">
-      {items.map((item,i)=><button key={item.id} aria-label={label(item,i)+(i===0?' · Cover':'')}
+      {items.map((item,i)=><Button variant="plain" key={item.id} aria-label={label(item,i)+(i===0?' · Cover':'')}
         aria-pressed={index===i} onClick={()=>choose(i)}
         onKeyDown={e=>{
           if (e.key!=='ArrowLeft' && e.key!=='ArrowRight') return;
@@ -79,7 +80,7 @@ export function ListingGallery({items,selected,select,editing=false}:{
         }}>
         <img src={item.preview} alt=""/>
         {isVideo(item.id) && <Play fill="currentColor" aria-hidden/>}
-      </button>)}
+      </Button>)}
     </div>}
     {!editing && slide.alt && <p className="gallery-caption">{slide.alt}</p>}
   </div>;

@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // The Counters and Quotes tabs. Chat changes both too; the rules match
 // crates/moomu-core/src/community.rs, which checks every save again.
 import { useEffect, useMemo, useState } from 'react';
@@ -201,7 +202,7 @@ function QuoteForm({ quote, isNew, onSave, onCancel }: { quote?: Quote; isNew?: 
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" className="min-h-11" disabled={busy || !changed || !text.trim()}>{busy ? 'Saving' : isNew ? 'Add quote' : 'Save'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="primary" className="min-h-11" disabled={busy || !changed || !text.trim()}>{isNew ? 'Add quote' : 'Save'}</StatefulButton>
       </div>
     </form>
   );

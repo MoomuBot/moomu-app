@@ -1,3 +1,4 @@
+import { Button } from '@/components/motion/button/base';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { GROWTH, PULSE, growth, timeAt } from '@/components/motion/casino/motion';
@@ -118,8 +119,8 @@ export function Crash({ flight, clock, target, reduce, mode, choose }:{
     </div>
     <canvas ref={canvas} className="flight-chart" aria-hidden/>
     <div className="flight-styles" role="group" aria-label="Crash style">
-      {modes.map(m=><button type="button" key={m} aria-pressed={m===mode} disabled={!!active}
-        onClick={()=>{ if(m!==mode) { dismiss(receipt); choose(m); } }}>{m}</button>)}
+      {modes.map(m=><Button variant="plain" type="button" key={m} aria-pressed={m===mode} disabled={!!active}
+        onClick={()=>{ if(m!==mode) { dismiss(receipt); choose(m); } }}>{m}</Button>)}
     </div>
   </div>;
 }

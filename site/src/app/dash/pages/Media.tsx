@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/media: YouTube videos viewers ask for, and short clips they play with
 // points or a tip. Both play on the media overlay, its own browser source.
 // Server side: workers/edge/src/viewer_media.rs.
@@ -6,7 +7,7 @@ import { Pause, Play, Plus, SkipForward, X } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
-import { RangeSlider } from '@/components/motion/range-slider';
+import { InlineSlider } from '@/components/motion/range-slider-inline';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { A, go, usePath, useQuery } from '@/app/router';
@@ -139,9 +140,9 @@ function Queue({ view, v }: { view: MediaView; v: V }) {
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void add(); }}>
             <Input aria-label="YouTube link" placeholder="Paste a YouTube link" leftIcon={<Mark brand="youtube" />} value={link} maxLength={200} onChange={setLink}
               className="min-w-0 flex-1 basis-64" classNames={{ input: 'min-h-11' }} />
-            <Button type="submit" variant="secondary" className="min-h-11" disabled={busy || !link.trim()}>
-              <Plus className="size-4" aria-hidden />{busy ? 'Adding' : 'Add video'}
-            </Button>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Adding'} type="submit" variant="secondary" className="min-h-11" disabled={busy || !link.trim()}>
+              <Plus className="size-4" aria-hidden />{'Add video'}
+            </StatefulButton>
           </form>
         )}
         {videos.length === 0
@@ -364,7 +365,7 @@ function Volume({ value, disabled, onCommit }: { value: number; disabled?: boole
   }, [n, value, onCommit]);
   return (
     <div className="w-56">
-      <RangeSlider value={n} min={0} max={100} step={5} showTicks={false} disabled={disabled} onValueChange={setN} aria-label="Volume" formatValueText={(x) => `${x}%`} />
+      <InlineSlider value={n} min={0} max={100} step={5} showTicks={false} disabled={disabled} onValueChange={setN} label="Volume" format={(x) => `${x}%`} />
     </div>
   );
 }

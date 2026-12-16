@@ -1,5 +1,5 @@
 .marketing {
-  --night:#06070c; --ink:#b4bbca; --accent-light:#a2b7ff;
+  --night:var(--background); --ink:oklch(76% 0 0); --accent-light:var(--primary);
   background:var(--night); color:#f9faff; font:500 15px/1.5 Inter,Arial,sans-serif;
   letter-spacing:-.015em; color-scheme:dark;
 }
@@ -11,8 +11,8 @@
 .marketing h2 { font-size:clamp(40px,4.4vw,66px); line-height:1.05; letter-spacing:-.064em; font-weight:550 }
 .marketing .text-link,.marketing .start,.platform-line span,.marketing .account,.tour-head button { display:inline-flex; align-items:center; gap:9px }
 .marketing .text-link,.marketing .start { min-height:49px; width:fit-content; font-size:15px }
-.marketing .start { padding:0 21px; border-radius:9px; color:#121623; background:#fff; font-weight:610; gap:18px }
-.marketing .start:hover { background:#d9e3ff }
+.marketing .start { padding:0 21px; border-radius:9px; color:var(--primary-foreground); background:var(--primary); font-weight:610; gap:18px }
+.marketing .start:hover { background:color-mix(in srgb,var(--primary),white 12%) }
 .marketing .start svg,.marketing .text-link svg { width:17px }
 .marketing .text-link:hover,.marketing .account:hover,.marketing nav a:hover,.marketing footer a:hover,.marketing summary:hover { color:var(--accent-light) }
 .masthead { isolation:isolate; position:relative; overflow:hidden; background:linear-gradient(#030407 87%,var(--night)) }
@@ -82,8 +82,7 @@
 .editorial { padding:clamp(75px,8vw,135px) 0; align-items:start }
 #switch { align-items:start }
 .source-picker { display:flex; align-items:center; width:fit-content; position:relative; gap:14px; color:var(--ink); margin-bottom:21px }
-.source-picker select { cursor:pointer; appearance:none; border:none; background:#1e2433; color:white; font:inherit; padding:12px 40px 12px 14px; border-radius:8px; max-width:100% }
-.source-picker svg { pointer-events:none; width:16px; position:absolute; right:14px; color:white }
+.source-picker .pick-field { width:12rem; max-width:56vw }
 #switch p { min-height:4.8em }
 html:has(.marketing dialog[open]) { overflow:hidden }
 #help,.marketing footer { border-top:1px solid #ffffff1c }

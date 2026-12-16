@@ -1,3 +1,6 @@
+import { Card } from '@/components/motion/card';
+import { Tooltip } from '@/components/motion/tooltip';
+import { Button } from '@/components/motion/button/base';
 import {useEffect, useState} from 'react';
 import {call} from '@/app/api';
 
@@ -35,17 +38,17 @@ export function TipLeaderboard({initial,endpoint,paid}:{initial:Rankings;endpoin
 
   const rows=board?.[range]??[];
   const mixed=rows.some(row=>row.currency!==rows[0].currency);
-  return <aside className="send-card tip-board" aria-labelledby="top-tips">
+  return <Card role="complementary" className="block gap-0 border-0 p-0 send-card tip-board" aria-labelledby="top-tips">
     <h2 id="top-tips">Top tips</h2>
     <div className="tip-period" role="group" aria-label="Leaderboard period">
-      <button type="button" aria-pressed={range==='all'} onClick={()=>select('all')}>All time</button>
-      <button type="button" aria-pressed={range==='month'} onClick={()=>select('month')}>Last 30 days</button>
+      <Button variant="plain" type="button" aria-pressed={range==='all'} onClick={()=>select('all')}>All time</Button>
+      <Button variant="plain" type="button" aria-pressed={range==='month'} onClick={()=>select('month')}>Last 30 days</Button>
     </div>
     {rows.length>0 ? <>
       <ol className="tip-ranks" aria-label={range==='all'?'Top tips of all time':'Top tips in the last 30 days'}>
         {rows.map(({name,amount,currency},i)=><li key={i}>
           <span className="tip-place" aria-hidden>{String(i+1).padStart(2,'0')}</span>
-          <bdi title={name}>{name}</bdi>
+          <Tooltip content={name}><bdi tabIndex={0}>{name}</bdi></Tooltip>
           <span className="tip-value" dir="ltr">
             {amount.toLocaleString(undefined,{maximumFractionDigits:3})} <small>{currency}</small>
           </span>
@@ -56,5 +59,5 @@ export function TipLeaderboard({initial,endpoint,paid}:{initial:Rankings;endpoin
       <p>{!board?'Leaderboard unavailable':range==='month'?'No public tips in the last 30 days':'No public tips yet'}</p>
       {board && <p className="send-help">Only tips shared by viewers appear here.</p>}
     </div>}
-  </aside>;
+  </Card>;
 }

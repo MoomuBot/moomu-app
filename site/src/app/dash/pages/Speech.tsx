@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Headphones, Radio, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -92,7 +93,7 @@ export function Speech() {
           const current = { ...data, settings: { ...data.settings, ...pending } };
           const controls = { view: current, disabled, change: update };
           return <div className="tts-panel">
-            {error && <Notice tone="error">Couldn’t refresh TTS settings. <button className="underline" onClick={reload}>Try again</button></Notice>}
+            {error && <Notice tone="error">Couldn’t refresh TTS settings. <Button variant="plain" className="underline" onClick={reload}>Try again</Button></Notice>}
             {!data.ready && <Notice>TTS is temporarily unavailable. Alerts can still appear without speech.</Notice>}
             {tab === 'filters'
               ? <Filters {...controls} setGuard={guard => update({ guard })} />
@@ -113,10 +114,10 @@ function Playback({ view, disabled, change, reload }: Controls & { reload: () =>
   return <>
     {can.edit && <Preview view={view} disabled={disabled} />}
     <Section title="Stream audio" actions={
-      <Button size="sm" variant="ghost" disabled={refreshing} onClick={async () => {
+      <StatefulButton state={refreshing ? 'loading' : 'idle'} loadingText={'Checking…'} size="sm" variant="ghost" disabled={refreshing} onClick={async () => {
         setRefreshing(true);
         try { await reload(); } finally { setRefreshing(false); }
-      }}><RefreshCw className="size-3.5" aria-hidden />{refreshing ? 'Checking…' : 'Check connection'}</Button>
+      }}><RefreshCw className="size-3.5" aria-hidden />{'Check connection'}</StatefulButton>
     }>
       <Settings>
         <ToggleSetting title="Use a separate TTS source" on={t.separate} disabled={disabled} onChange={separate => change({ separate })}
@@ -302,13 +303,13 @@ function Preview({ view, disabled }: Pick<Controls, 'view' | 'disabled'>) {
           setResult(undefined);
         }} />
       <div className="tts-buttons">
-        <Button className="min-h-11" disabled={blocked} onClick={() => void play('preview')}>
-          <Headphones className="size-4" aria-hidden />{busy === 'preview' ? 'Preparing…' : 'Preview here'}
-        </Button>
-        <Button className="min-h-11" variant="ghost" disabled={blocked || !!reason} aria-expanded={confirm && !reason}
+        <StatefulButton state={busy === 'preview' ? 'loading' : 'idle'} loadingText={'Preparing…'} className="min-h-11" disabled={blocked} onClick={() => void play('preview')}>
+          <Headphones className="size-4" aria-hidden />{'Preview here'}
+        </StatefulButton>
+        <StatefulButton state={busy === 'stream' ? 'loading' : 'idle'} loadingText={'Sending…'} className="min-h-11" variant="ghost" disabled={blocked || !!reason} aria-expanded={confirm && !reason}
           onClick={() => { player.current?.pause(); setConfirm(!confirm); }}>
-          <Radio className="size-4" aria-hidden />{busy === 'stream' ? 'Sending…' : 'Play on stream'}
-        </Button>
+          <Radio className="size-4" aria-hidden />{'Play on stream'}
+        </StatefulButton>
       </div>
     </div>
     {reason && <p>{reason}</p>}

@@ -1,9 +1,9 @@
+import { PageLoader } from '@/app/ui/PageLoader';
 // The parts every dashboard page shares: its heading, and the states before
 // its data arrives.
 import { marked } from '@/app/brand/platforms';
 import { type ReactNode, useEffect } from 'react';
 import { Button } from '@/components/motion/button/base';
-import { Loader } from '@/components/motion/loader';
 import { Notice } from '@/app/ui/notice';
 
 export function Page({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
@@ -38,7 +38,7 @@ export function Loading<T>({ data, error, retry, children }: { data: T | undefin
   if (data === undefined) {
     return (
       <div className="grid min-h-64 place-items-center">
-        <Loader variant="dots" label="Loading" />
+        <PageLoader label="Loading" />
       </div>
     );
   }

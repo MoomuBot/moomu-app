@@ -708,7 +708,9 @@ impl ChannelDo {
             "bot": self.public_commands()?.is_some(),
             "points": self.loyalty_settings()?.enabled,
             "cover": self.channel_cover()?,
+            "avatar": self.channel_picture()?,
             "games": self.page_games_on()?,
+            "schedule": self.published_schedule()?,
             "tips": tips,
             "live": platforms.iter().any(|p| p["live"] == true),
             // Enabled streaming destinations only.

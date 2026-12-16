@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { Tooltip } from '@/components/motion/tooltip';
+import { PageLoader } from '@/app/ui/PageLoader';
+import { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Bell, ListChecks, Layers, MessageSquare, Pencil, Radio, Settings2 } from 'lucide-react';
 import { call, channelAddress, PLATFORM } from '@/app/api';
 import { A } from '@/app/router';
@@ -12,6 +14,25 @@ import { Playback, useReplay } from '../Playback';
 import { EventRow, dayName } from '../EventRow';
 import { setupComplete, type Checks } from '../checks';
 import type { Redemption } from './Activity';
+
+// History resolves before the live socket opens. Don't flash a disconnect
+// warning during that initial handshake or a brief network handoff.
+export function LiveStatus() {
+  const { loaded, connected, queue } = useLive();
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!loaded || connected) {
+      setDelayed(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setDelayed(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [loaded, connected]);
+  if (!loaded || connected || !delayed) return null;
+  return <p role="status" className="text-sm text-muted-foreground">
+    {queue ? 'Reconnecting to live events…' : 'Connecting to live events…'}
+  </p>;
+}
 
 export function Home() {
   const { channel, can } = useChannel();
@@ -28,7 +49,9 @@ export function Home() {
   const live = linked?.some(p => p.live);
   const cover = profile?.cover;
   const image = cover?.startsWith('/media/') ? cover : '/assets/dusk.webp';
-  const setup = can.own && loaded && !events.length && !!checks.view && !checks.view.hasActivity && !setupComplete(channel.key);
+  const needsChecks = can.own && !events.length && !setupComplete(channel.key);
+  const loading = !loaded || (needsChecks && !checks.view && !checks.error);
+  const setup = needsChecks && loaded && checks.view?.hasActivity === false;
   const issue = !checks.error && problem
     ? { title: PLATFORM[problem.platform], detail: problem.detail, url: '/app/checks' }
     : connected && queue && queue.queued > 0 && !queue.overlaysConnected
@@ -52,29 +75,27 @@ export function Home() {
             : can.own && <A href="/app/settings?section=profile">Check public address <ArrowRight/></A>}
         </div>
         <div className="desk-links">
-          {linked?.map(p => <A key={p.platform} href={'/app/platforms?connect=' + p.platform}
-            title={PLATFORM[p.platform] + ' · ' + (p.login || p.name)}>
+          {linked?.map(p => <Tooltip key={p.platform} content={PLATFORM[p.platform] + ' · ' + (p.login || p.name)}><A href={'/app/platforms?connect=' + p.platform}>
             <Mark brand={p.platform}/>{PLATFORM[p.platform]}
-          </A>)}
-          <A href="/app/platforms" aria-label="Manage connections" title="Manage connections">
-            <Settings2/>{!linked?.length && 'Connections'}
-          </A>
-          {can.own && <A href="/app/settings?section=cover" aria-label="Edit channel cover" title="Edit channel cover"><Pencil/></A>}
+          </A></Tooltip>)}
+          <Tooltip content="Manage connections"><A href="/app/platforms" aria-label="Manage connections">
+            <Settings2/>{(linked?.length === 0 || (!linked && checks.error)) && 'Connections'}
+          </A></Tooltip>
+          {can.own && <Tooltip content="Edit channel cover"><A href="/app/settings?section=cover" aria-label="Edit channel cover"><Pencil/></A></Tooltip>}
         </div>
       </div>
       {issue && <A className="desk-issue" href={issue.url}><strong>{issue.title}</strong>{issue.detail}<ArrowRight/></A>}
       <div className="desk-layout">
         <section>
-          <div className="desk-heading"><h2>{setup ? 'Set up your stream' : 'Recent activity'}</h2>
+          <div className="desk-heading min-h-7"><h2>{setup ? 'Set up your stream' : 'Recent activity'}</h2>
             {!setup && <A href="/app/activity">View all <ArrowRight/></A>}
           </div>
-          {!loaded && <p role="status">Loading events…</p>}
-          {loaded && !connected && <p role="status">Reconnecting to live activity…</p>}
-          {setup ? <div className="start-tools">
+          <LiveStatus />
+          {loading ? <PageLoader label="Loading recent activity" /> : setup ? <div className="start-tools">
             <A href="/app/setup"><Settings2/><div>Start the setup guide<p>Connect your channels, bring over existing commands and check your alert source.</p></div><ArrowRight/></A>
             <A href="/app/setup?step=alerts"><Bell/><div>Connect alerts<p>Add the alert source to OBS or Meld Studio.</p></div><ArrowRight/></A>
             <A href="/app/setup?step=chat"><MessageSquare/><div>Try a chat command<p>Test a reply without sending anything to viewers.</p></div><ArrowRight/></A>
-          </div> : loaded && !events.length ? <p>New stream events will appear here.</p> : [...days].map(([day, rows]) => (
+          </div> : !events.length ? <p>New stream events will appear here.</p> : [...days].map(([day, rows]) => (
             <div key={day}>
               <h3 className="event-day">{day}</h3>
               <ol>{rows.map(e => <EventRow key={e.seq} e={e} fresh={e.seq > freshFrom} onReplay={can.moderate ? replay : undefined}/>)}</ol>

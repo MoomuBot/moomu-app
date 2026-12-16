@@ -1,5 +1,8 @@
-import { useRef, useState } from 'react';
-import { FileUp, Play } from 'lucide-react';
+import { Picker } from '@/app/ui/Picker';
+import { Button } from '@/components/motion/button/base';
+import { useState } from 'react';
+import { Play } from 'lucide-react';
+import { FileDrop } from '@/app/ui/FileDrop';
 import { type Part } from './catalog';
 import { type Source } from './marketClient';
 import { readFields } from './model';
@@ -25,7 +28,6 @@ export function SellerCode({part,src,readOnly,change,run,running}:{
   const [key,select] = useState<FileKey>('html');
   const [error,fail] = useState('');
   const [busy,wait] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const issue = sourceIssue(src);
   const screen = part.id==='screen';
   async function importFiles(files:File[]) {
@@ -51,22 +53,15 @@ export function SellerCode({part,src,readOnly,change,run,running}:{
     } catch(e) { fail((e as Error).message); }
     finally { wait(false); }
   }
-  const upload = !readOnly && <>
-    <input type="file" hidden multiple ref={input} aria-label="Source files" accept=".html,.txt,.css,.js,.json"
-      onChange={e=>{void importFiles(Array.from(e.target.files??[]));e.target.value='';}}/>
-    <button disabled={busy} onClick={()=>input.current?.click()}><FileUp/> Import files</button>
-  </>;
   return <section className="seller-code">
     <div className="seller-code-head">
       <h3>{part.name} code</h3>
       {screen ? <span>Offline screen</span> :
-        <select aria-label="Widget format" disabled={readOnly} value={src.format}
-          onChange={e=>change({...src,format:e.target.value as Source['format']})}>
-          <option value="moomu">Moomu</option><option value="streamelements">StreamElements</option>
-        </select>}
+        <Picker label="Widget format" disabled={readOnly} value={src.format} onChange={v=>change({...src,format:v as Source['format']})}
+          options={[{value:'moomu',label:'Moomu'},{value:'streamelements',label:'StreamElements'}]}/>}
     </div>
     <div className="seller-code-files" role="group" aria-label="Source tabs">
-      {keys.map(k=><button key={k} aria-pressed={key===k} onClick={()=>select(k)}>{tabs[k]}</button>)}
+      {keys.map(k=><Button variant="plain" key={k} aria-pressed={key===k} onClick={()=>select(k)}>{tabs[k]}</Button>)}
     </div>
     <textarea key={key} aria-label={tabs[key]+' source'} spellCheck={false} autoCorrect="off" autoCapitalize="off" wrap="off"
       value={src[key]} readOnly={readOnly || busy}
@@ -76,10 +71,12 @@ export function SellerCode({part,src,readOnly,change,run,running}:{
       }}/>
     <div className="seller-code-head">
       <span>{(bytes(src)/1000).toFixed(1)} / 95 KB</span>
-      {upload}
-      <button className="seller-primary" disabled={!!issue || busy} onClick={run}><Play/>{running?'Restart':'Run preview'}</button>
+      <Button variant="plain" className="seller-primary" disabled={!!issue || busy} onClick={run}><Play/>{running?'Restart':'Run preview'}</Button>
     </div>
     {(error || (bytes(src)>0 && issue)) && <p role="alert">{error || issue}</p>}
+    {!readOnly && <FileDrop label="Source files" title={busy ? 'Reading files…' : 'Drop source files or browse'}
+      accept=".html,.txt,.css,.js,.json" description="HTML, CSS, JS and fields.json or .txt files · 95 KB total"
+      maxFiles={4} compact disabled={busy} onFiles={importFiles}/>}
     <details><summary>Writing and exporting this piece</summary>
       <p>Use self-contained code. Moomu runs each custom piece in an isolated frame with external scripts, requests and remote assets restricted. Keep private keys, source URLs and personal data out of the files.</p>
       {screen ? <p>Build a standalone screen using HTML, CSS, JavaScript and Moomu.fields defaults. The OBS file has no event feed.</p>

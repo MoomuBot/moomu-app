@@ -1,3 +1,4 @@
+import { Card } from '@/components/motion/card';
 // The Alerts and Overlays pages: the list on one side, the picked one playing
 // big on the other, and what to do with it under the preview.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -89,12 +90,12 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
 
   if (!current) {
     return (
-      <div className="flex flex-col items-start gap-2 rounded-2xl bg-muted p-8">
+      <Card variant="muted" className="flex flex-col items-start gap-2 p-8">
         <h2 className="text-xl font-bold tracking-[-0.02em]">No overlays yet</h2>
         <p className="max-w-[52ch] text-sm leading-6 text-muted-foreground">
           Start one with New overlay, or bring in a StreamElements widget you already use.
         </p>
-      </div>
+      </Card>
     );
   }
 
@@ -168,7 +169,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
               const on = o.id === current.id;
               return (
                 <li key={o.id}>
-                  <button
+                  <Button variant="plain"
                     type="button"
                     onClick={() => pick(o.id)}
                     aria-current={on ? 'true' : undefined}
@@ -184,7 +185,7 @@ function Shelf({ list, alerts, picked, base }: { list: Overlay[]; alerts: boolea
                       )}
                     </span>
                     <span className="text-sm text-muted-foreground">{describe(o, o.id === pinned?.id)}</span>
-                  </button>
+                  </Button>
                 </li>
               );
             })}
@@ -295,14 +296,14 @@ function Preview({ o, alerts, media }: { o: Overlay; alerts: boolean; media: Ret
           setPlaying(false);
           playKind(sample);
         }}>Replay</Button>}
-        <button className="auto-preview" type="button" aria-pressed={playing} onClick={() => {
+        <Button variant="plain" className="auto-preview" type="button" aria-pressed={playing} onClick={() => {
           window.clearTimeout(timer.current);
           if (playing && alerts) playKind(sample);
           else if (playing) stage.current?.stop();
           else if (alerts) playNext();
           else playEvent();
           setPlaying(!playing);
-        }}>{playing ? <Pause/> : <Play/>}{playing ? 'Stop cycle' : 'Cycle samples'}</button>
+        }}>{playing ? <Pause/> : <Play/>}{playing ? 'Stop cycle' : 'Cycle samples'}</Button>
         <Choice<Backdrop> label="Preview background" value={backdrop} onChange={setBackdrop}
           options={[{value:'studio',label:'Studio'},{value:'dark',label:'Dark'},{value:'light',label:'Light'},{value:'checks',label:'Transparent'}]}/>
       </div>
@@ -327,7 +328,7 @@ function Setup({ link, alerts, height }: { link: string; alerts: boolean; height
       {can.own && (
         <p className="text-sm leading-6 text-muted-foreground">
           {confirm ? 'All existing alert and overlay links will stop working. ' : ''}
-          <button
+          <Button variant="plain"
             type="button"
             disabled={busy}
             className="font-semibold text-foreground underline underline-offset-4 disabled:opacity-60"
@@ -346,8 +347,8 @@ function Setup({ link, alerts, height }: { link: string; alerts: boolean; height
             }}
           >
             {confirm ? 'Replace all links' : 'Reset private links'}
-          </button>
-          {confirm && <button className="ml-3" type="button" onClick={() => setConfirm(false)}>Cancel</button>}
+          </Button>
+          {confirm && <Button variant="plain" className="ml-3" type="button" onClick={() => setConfirm(false)}>Cancel</Button>}
         </p>
       )}
     </div>

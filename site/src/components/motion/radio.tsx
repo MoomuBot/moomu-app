@@ -130,8 +130,8 @@ export function RadioGroup({
 export interface RadioGroupItemProps {
   /** The value the group takes when this item is picked. */
   value: string;
-  /** Text shown beside the radio, used as its name. */
-  label?: string;
+  /** Content beside the radio. Include an accessible name for icon choices. */
+  label?: ReactNode;
   /** Supporting text under the label, announced as the description rather than the name. */
   description?: string;
   /** Dims the item and stops it from being picked. */

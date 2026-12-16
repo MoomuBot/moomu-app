@@ -34,6 +34,10 @@ impl ChannelDo {
             .unwrap_or_else(|| "auto".into()))
     }
 
+    pub(crate) fn channel_picture(&self) -> Result<String> {
+        Ok(self.config("channel_picture")?.unwrap_or_default())
+    }
+
     pub(crate) fn media_list(&self) -> Result<Vec<MediaFile>> {
         self.sql
             .exec(
@@ -130,6 +134,9 @@ impl ChannelDo {
             .exec("DELETE FROM media_pieces WHERE id = ?", vec![id.into()])?;
         if self.channel_cover()? == id {
             self.set_config("channel_cover", "auto")?;
+        }
+        if self.channel_picture()? == id {
+            self.set_config("channel_picture", "")?;
         }
         self.forget_media_in_alerts(id)?;
         self.forget_media_in_clips(id)

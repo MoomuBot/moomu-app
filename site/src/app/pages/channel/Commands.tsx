@@ -1,3 +1,5 @@
+import { Card as CounterCard } from '@/components/motion/card';
+import { Button } from '@/components/motion/button/base';
 // Every chat command the channel's bot answers, searchable, with who can use it.
 import { useMemo, useState } from 'react';
 import type { Platform } from '@/app/api';
@@ -45,10 +47,10 @@ export function Commands() {
         {chats && chats.length > 1 && (
           <div role="group" aria-label="Chat platform" className="flex flex-wrap gap-1">
             {[null, ...chats].map((p) => (
-              <button key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setPlatform(p)}
+              <Button variant="plain" key={p ?? 'all'} type="button" aria-pressed={selected === p} onClick={() => setPlatform(p)}
                 className={cn('inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-medium', selected === p ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}>
                 {p ? <Named brand={p} /> : 'All chats'}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -56,10 +58,10 @@ export function Commands() {
           <Input label="Search" value={q} onChange={setQ} placeholder="!lurk" autoComplete="off" className="sm:flex-1" />
           <div role="group" aria-label="Who can use them" className="flex flex-wrap gap-2">
             {FILTERS.map((f) => (
-              <button key={f} type="button" aria-pressed={who === f} onClick={() => setWho(f)}
+              <Button variant="plain" key={f} type="button" aria-pressed={who === f} onClick={() => setWho(f)}
                 className={cn('min-h-11 rounded-full px-4 text-sm font-semibold', who === f ? 'bg-foreground text-background' : 'bg-mist hover:bg-muted dark:bg-muted dark:hover:bg-border')}>
                 {FILTER_LABEL[f]}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -87,10 +89,10 @@ export function Commands() {
         <Card title="Counters">
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {data.counters.map((c) => (
-              <div key={c.name} className="rounded-3xl bg-mist p-4 dark:bg-muted">
+              <CounterCard size="compact" variant="muted" key={c.name} className="p-4 dark:bg-muted">
                 <dt className="truncate text-sm text-muted-foreground">{c.label || c.name}</dt>
                 <dd className="text-3xl font-extrabold tabular-nums tracking-tight">{num(c.value)}</dd>
-              </div>
+              </CounterCard>
             ))}
           </dl>
         </Card>

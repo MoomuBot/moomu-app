@@ -1,3 +1,5 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Button } from '@/components/motion/button/base';
 // One stream event as a line: the time, who did what, their words, and a
 // button to play its alert again.
 import { Coins, Radio, RotateCcw } from 'lucide-react';
@@ -14,18 +16,18 @@ export function EventRow({ e, fresh, onReplay }: { e: StreamEvent; fresh?: boole
   const source = sources.map(p => PLATFORMS[p] ?? p).join(', ');
   return (
     <li className="event-line" data-fresh={fresh || undefined}>
-      <span className="event-source" title={source} data-multi={sources.length > 1 || undefined}>
+      <Tooltip content={source}><span className="event-source" data-multi={sources.length > 1 || undefined}>
         {sources.map(p => p === 'stripe' ? <Coins key={p}/> : isBrand(p) ? <Mark key={p} brand={p}/> : <Radio key={p}/>)}
         <span className="sr-only">{source}</span>
-      </span>
+      </span></Tooltip>
       <div className="event-copy">
         <p><strong>{s.who}</strong> {s.did}</p>
         {s.message && <p>{s.message}</p>}
         {!!s.facts.length && <small>{s.facts.join(' · ')}</small>}
       </div>
       <time dateTime={e.createdAt}>{time(at)}</time>
-      {canReplay && <button type="button" onClick={() => onReplay(e)} title="Replay alert on stream"
-        aria-label={`Play the alert for ${s.who} again`}><RotateCcw/></button>}
+      {canReplay && <Tooltip content="Replay alert on stream"><Button variant="plain" type="button" onClick={() => onReplay(e)}
+        aria-label={`Play the alert for ${s.who} again`}><RotateCcw/></Button></Tooltip>}
     </li>
   );
 }

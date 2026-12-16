@@ -1,6 +1,7 @@
+import { Loader } from '@/components/motion/loader';
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { ArrowUpRight, LoaderCircle } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { loadConnectAndInitialize, type AppearanceOptions, type StripeConnectInstance } from '@stripe/connect-js/pure';
 import { Button } from '@/components/motion/button/base';
 import { Problem, registerConnectLogout } from '@/app/api';
@@ -20,8 +21,8 @@ function appearance(host: HTMLElement): AppearanceOptions {
       fontFamily: 'Inter, system-ui, sans-serif', fontSizeBase: '15px', borderRadius: '9px',
       colorBackground: token('background'), colorText: token('foreground'),
       colorPrimary: token('brand-ink'), colorSecondaryText: token('muted-foreground'),
-      colorDanger: token('danger'), colorBorder: dark ? '#292a30' : '#dddfe5',
-      buttonPrimaryColorBackground: token('primary'), buttonPrimaryColorText: '#ffffff',
+      colorDanger: token('danger'), colorBorder: dark ? '#343434' : '#dedede',
+      buttonPrimaryColorBackground: token('primary'), buttonPrimaryColorText: token('primary-foreground'),
       buttonSecondaryColorBackground: token('card'), buttonSecondaryColorText: token('foreground'),
       overlayBorderRadius: '14px', overlayZIndex: 1000, overlayBackdropColor: 'rgba(5,7,18,0.55)',
     },
@@ -117,7 +118,7 @@ export function Connect({ account, surface, payment, fallback, close }: {
 
   return <div className="tips-connect-panel" data-detail={surface === 'payment-details'}>
     {(loading || error) && <div className="tips-connect-status" role={error ? 'alert' : 'status'}>
-      {loading && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />}
+      {loading && <Loader variant="ascii" size={22} label="Connecting to Stripe" />}
       <span>{error || 'Connecting to Stripe…'}</span>
       {error && <>
         <Button variant="secondary" onClick={() => retry(n => n + 1)}>Try again</Button>

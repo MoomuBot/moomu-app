@@ -211,6 +211,7 @@ export function TableHeader<T>({
           return (
             <th
               key={column.key}
+              scope="col"
               ref={(el) => {
                 thRefs.current[column.key] = el;
               }}

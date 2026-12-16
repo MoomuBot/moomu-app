@@ -1,3 +1,4 @@
+import { Card } from '@/components/motion/card';
 import type { PlatformView } from '../pages/Platforms';
 // /app/points: what viewers buy with their points, how they earn them, every
 // viewer's balance, and the chat games. Each tab saves as you go. What
@@ -125,10 +126,10 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
         </Setting>
       </Settings>
       {!view.pointsOn && (
-        <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+        <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm leading-6">Points are off, so nobody can earn what these cost.</p>
           <ButtonLink href="/app/points?tab=earning" variant="secondary" className="min-h-11 shrink-0">Set up earning</ButtonLink>
-        </div>
+        </Card>
       )}
       {view.pointsOn && s.enabled && !view.botOn && (
         <Notice>Viewers buy with !redeem in chat, which only answers while the chat bot is on. The switch is on Commands.</Notice>
@@ -136,20 +137,20 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
       <Section title={`Rewards · ${s.items.length}`} lead={s.items.length ? 'Drag to change the order, which sets each reward’s number.' : undefined}
         actions={<Button variant="primary" className="min-h-11" disabled={ro} onClick={() => setEditing(blank())}><Plus className="size-4" aria-hidden />New reward</Button>}>
         {s.items.length === 0 ? (
-          <div className="flex flex-col gap-4 rounded-3xl bg-card p-6">
+          <Card size="compact" className="flex flex-col gap-4 p-6">
             <div>
               <h3 className="font-semibold">Start from one of these</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Check the name and price before you add it.</p>
             </div>
             <div className="flex flex-wrap gap-2">
               {STARTERS.map(([title, cost]) => (
-                <button key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(), name: title, cost })}
+                <Button variant="plain" key={title} type="button" disabled={ro} onClick={() => setEditing({ ...blank(), name: title, cost })}
                   className="flex min-h-11 items-center gap-2 rounded-full bg-muted px-4 text-sm transition-colors hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                   <span className="font-semibold">{title}</span><span className="tabular-nums opacity-70">{num(cost)}</span>
-                </button>
+                </Button>
               ))}
             </div>
-          </div>
+          </Card>
         ) : (
           <SortableList items={s.items} onItemsChange={(items) => set({ ...s, items })} getItemLabel={(i) => i.name} disabled={ro}
             label="Rewards" className="max-w-none" itemClassName="border-0 bg-card p-2 pr-4">
@@ -159,13 +160,13 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
                   <SortableListItem key={item.id} id={item.id}>
                     <SortableListHandle className="size-11" />
                     <SortableListItemContent className="flex items-center gap-4">
-                      <button type="button" onClick={() => setEditing(item)}
+                      <Button variant="plain" type="button" onClick={() => setEditing(item)}
                         className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-xl text-left focus-visible:outline-2 focus-visible:outline-ring', !item.enabled && 'opacity-60')}>
                         <span className="w-full truncate font-semibold">{item.name}</span>
                         <span className="w-full truncate text-sm text-muted-foreground">
                           {[item.enabled ? `!redeem ${shown.indexOf(item) + 1}` : 'Hidden from the store', item.cooldown ? `${wait(item.cooldown)} each` : '', item.stock === null ? '' : item.stock === 0 ? 'Sold out' : `${num(item.stock)} left`, item.tts ? '!tts' : item.input ? 'asks for a message' : ''].filter(Boolean).join(' · ')}
                         </span>
-                      </button>
+                      </Button>
                       <span className="shrink-0 text-right font-semibold tabular-nums">{num(item.cost)}<span className="sr-only"> {name}</span></span>
                       <Switch checked={item.enabled} disabled={ro || (!!item.tts && !item.enabled && voiceTaken(item))} ariaLabel={`${item.name} in the store`} onCheckedChange={(enabled) => put({ ...item, enabled })} />
                     </SortableListItemContent>
@@ -267,12 +268,12 @@ function Earning({ l }: { l: Loyalty }) {
   return (
     <div className="flex flex-col gap-8">
       {usesTwitch && s.enabled && view.permission !== 'ok' && (
-        <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+        <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-[60ch] text-sm leading-6">
             {can.own ? 'On Twitch, only viewers who chat earn for watching right now. Let moomu see who’s in your Twitch chat so people who only watch earn too.' : `On Twitch, only viewers who chat earn for watching until ${channel.name} allows the chat list.`}
           </p>
           {can.own && <ButtonLink href={ALLOW} variant="secondary" className="min-h-11 shrink-0"><Mark brand="twitch" className="size-5" />Allow on Twitch</ButtonLink>}
-        </div>
+        </Card>
       )}
       <Section title="How viewers earn">
         <ChatScope platforms={chats}>Earn points on</ChatScope>

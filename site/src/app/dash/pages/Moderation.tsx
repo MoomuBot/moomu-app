@@ -1,3 +1,5 @@
+import { Card } from '@/components/motion/card';
+import { PageLoader } from '@/app/ui/PageLoader';
 import type { PlatformView } from './Platforms';
 // /app/moderation: how strict chat is, each filter's limits, banned words and
 // allowed sites, the timeouts, and what MoomuBot did. Changes save a moment
@@ -16,6 +18,7 @@ import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { Choice, NumberBox, Setting, Settings, ToggleSetting, useView } from '../kit';
+import { RadioGroup, RadioGroupItem } from '@/components/motion/radio';
 import { Loading, Page, Section } from '../page';
 import { ChatPreview } from '../commands/parts';
 
@@ -215,30 +218,25 @@ function TwitchAccess({ view }: { view: View }) {
   }
   if (!text) return null;
   return (
-    <div className="flex flex-col items-start gap-4 rounded-3xl bg-card p-6 sm:flex-row sm:items-center sm:justify-between">
+    <Card size="compact" className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
       <p className="max-w-[60ch] text-sm leading-6">{text}</p>
       {action}
-    </div>
+    </Card>
   );
 }
 
 function Strictness({ value, ro, onPick }: { value: Preset; ro: boolean; onPick: (p: Preset) => void }) {
   return (
-    <fieldset className="mod-profile" disabled={ro}>
-      <legend className="sr-only">Filter preset</legend>
+    <div className="mod-profile">
       <div>
-        <h2>Filter preset{value === 'custom' ? ' · Custom' : ''}</h2>
+        <h2 id="filter-preset">Filter preset{value === 'custom' ? ' · Custom' : ''}</h2>
         <p aria-live="polite">{LEVELS.find(l => l.id === value)?.what ?? CUSTOM}</p>
       </div>
-      <div>
-        {LEVELS.map(l => (
-          <label key={l.id}>
-            <input type="radio" name="filter-preset" className="sr-only" checked={value === l.id} onChange={() => onPick(l.id)} />
-            <span>{l.label}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+      <RadioGroup value={value} onValueChange={id => onPick(id as Preset)} aria-labelledby="filter-preset" orientation="horizontal"
+        className="grid grid-cols-2 gap-x-5 gap-y-1 max-sm:w-full sm:flex">
+        {LEVELS.map(l => <RadioGroupItem key={l.id} value={l.id} label={l.label} disabled={ro} className="min-h-11 gap-2"/>)}
+      </RadioGroup>
+    </div>
   );
 }
 
@@ -257,7 +255,7 @@ function TuneFields({ filter, s, ro, tune }: TuneProps) {
     tune({ tuning });
   };
   return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-muted p-4 sm:flex-row sm:flex-wrap sm:items-end">
+    <Card size="compact" variant="muted" className="flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-end">
       <label className="flex min-w-0 flex-col gap-2 text-sm font-medium">
         Never checks
         <Choice<Trust | 'same'> label="Never checks" className="w-full sm:w-80" disabled={ro} value={t?.skip ?? 'same'}
@@ -280,7 +278,7 @@ function TuneFields({ filter, s, ro, tune }: TuneProps) {
         {action.kind === 'timeout' && 'From the first message. It counts towards the timeouts of the other filters.'}
         {action.kind === 'ban' && 'From the first message. Check the log for available actions.'}
       </p>
-    </div>
+    </Card>
   );
 }
 
@@ -437,22 +435,22 @@ export function ChipList({ label, hint, items, max, placeholder, mono, clean, on
           <span key={w} className={cn('inline-flex max-w-full items-center gap-1 rounded-full bg-muted py-1 pl-4 pr-1 text-sm', mono && 'font-mono')}>
             <span className="truncate">{w}</span>
             {!disabled && (
-              <button type="button" aria-label={`Remove ${w}`} onClick={() => onChange(items.filter((x) => x !== w))}
+              <Button variant="plain" type="button" aria-label={`Remove ${w}`} onClick={() => onChange(items.filter((x) => x !== w))}
                 className="grid size-8 shrink-0 place-items-center rounded-full hover:bg-foreground hover:text-background focus-visible:outline-2 focus-visible:outline-ring">
                 <X className="size-4" aria-hidden />
-              </button>
+              </Button>
             )}
           </span>
         ))}
         {!disabled && items.length < max && (
-          <input id={id} value={text} placeholder={items.length ? 'Add another' : placeholder} autoComplete="off" spellCheck={false}
+          <Input classNames={{root:"contents",field:"contents",input:"min-h-9 min-w-40 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/70"}} id={id} value={text} placeholder={items.length ? 'Add another' : placeholder} autoComplete="off" spellCheck={false}
             aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
-            onChange={(e) => { setText(e.target.value); if (error) setError(''); }} onBlur={add}
+            onChange={nextText => { setText(nextText); if (error) setError(''); }} onBlur={add}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || (mono && (e.key === ' ' || e.key === ','))) { e.preventDefault(); add(); }
               if (e.key === 'Escape') { setText(''); setError(''); }
             }}
-            className="min-h-9 min-w-40 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/70" />
+             />
         )}
         {disabled && items.length === 0 && <span className="px-2 text-sm text-muted-foreground">None</span>}
       </div>
@@ -470,7 +468,7 @@ function Lists({ s, ro, set, tune }: { s: ModSettings; ro: boolean; set: (p: Par
         <ChipList label="Words and phrases" hint={`${s.words.length} of ${MAX_WORDS}`} items={s.words} max={MAX_WORDS} disabled={ro}
           placeholder="A word or a whole phrase" onChange={(words) => set({ words })}
           clean={(raw) => { const w = cleanWord(raw); return w.length > 50 ? { error: 'A banned word can be 50 characters at most.' } : { value: w }; }} />
-        <div className="flex flex-col gap-4 rounded-2xl bg-card p-4">
+        <Card size="compact" className="flex flex-col gap-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-sm font-semibold">Who and what happens</div>
@@ -479,7 +477,7 @@ function Lists({ s, ro, set, tune }: { s: ModSettings; ro: boolean; set: (p: Par
             <Button variant="ghost" className="min-h-11" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
           </div>
           {open && <TuneFields filter="words" s={s} ro={ro} tune={tune} />}
-        </div>
+        </Card>
       </Section>
       <Section title="Allowed sites" lead="Links to these never count, and neither do their subdomains.">
         <ChipList label="Sites" hint={`${s.allowedLinks.length} of ${MAX_SITES}`} items={s.allowedLinks} max={MAX_SITES} mono disabled={ro}
@@ -582,7 +580,7 @@ function Log() {
     <Section title="Log" lead="Review filtered messages and lift restrictions where the platform allows it."
       actions={<Button variant="ghost" className="min-h-11" onClick={() => void load()}><RefreshCw className="size-4" aria-hidden />Refresh</Button>}>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      {!error && entries === null && <p className="text-sm text-muted-foreground">Loading</p>}
+      {!error && entries === null && <PageLoader size="inline" label="Loading" />}
       {!error && entries?.length === 0 && (
         <p className="rounded-3xl bg-card p-6 text-sm leading-6 text-muted-foreground">
           When a message breaks a filter, you’ll see it here with the chat it came from.

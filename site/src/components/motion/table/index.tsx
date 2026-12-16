@@ -72,6 +72,7 @@ function resolveColumnWidth(
 }
 
 export function Table<T>({
+  label,
   data,
   columns,
   getRowId,
@@ -276,6 +277,8 @@ export function Table<T>({
         style={{ height }}
       >
         <table
+          aria-label={label}
+          aria-rowcount={sortedRows.length ? sortedRows.length + 1 : undefined}
           className={cn("border-collapse", sized ? "w-max" : undefined)}
           style={{
             tableLayout: "fixed",
@@ -361,6 +364,7 @@ export function Table<T>({
                         if (el) rowRefs.current[entry.id] = el;
                         else delete rowRefs.current[entry.id];
                       }}
+                      aria-rowindex={vItem.index + 2}
                       data-selected={isSelected}
                       style={{ height: rowHeight }}
                       onPointerEnter={
@@ -386,11 +390,14 @@ export function Table<T>({
                           </div>
                         </td>
                       ) : null}
-                      {orderedColumns.map((column) => (
-                        <td
+                      {orderedColumns.map((column) => {
+                        const Cell = column.rowHeader ? "th" : "td";
+                        return <Cell
                           key={column.key}
+                          scope={column.rowHeader ? "row" : undefined}
                           className={cn(
                             "truncate px-4 text-foreground",
+                            column.rowHeader && "font-normal",
                             alignText(column.align),
                           )}
                         >
@@ -409,8 +416,8 @@ export function Table<T>({
                           ) : (
                             readCell(entry.row, column)
                           )}
-                        </td>
-                      ))}
+                        </Cell>;
+                      })}
                       <td aria-hidden />
                     </tr>
                   );

@@ -1,3 +1,8 @@
+import { Tooltip } from '@/components/motion/tooltip';
+import { Input } from '@/components/motion/input';
+import { Button } from '@/components/motion/button/base';
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { PageLoader } from '@/app/ui/PageLoader';
 // Personal sign-ins and per-creator balances. None of these reads or links
 // should require a streaming channel, even for a viewer on somebody's team.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -57,9 +62,9 @@ export function ViewerShell({ me, children }: { me: Me; children: ReactNode }) {
         </nav>
         <div className="viewer-user">
           {me.channels.length > 0 && <A href="/app">Dashboard <ArrowUpRight size={15} /></A>}
-          <button type="button" disabled={leaving} onClick={leave}>
-            <LogOut size={15} />{leaving ? 'Signing out…' : 'Sign out'}
-          </button>
+          <StatefulButton variant="plain" state={leaving ? 'loading' : 'idle'} loadingText={'Signing out…'} type="button" disabled={leaving} onClick={leave}>
+            <LogOut size={15} />{'Sign out'}
+          </StatefulButton>
         </div>
       </div>
     </header>
@@ -97,7 +102,7 @@ function issue(why: string, source?: Platform) {
 /** Only carry a return link to a channel page through provider consent. */
 function returnTo(value: string | null) {
   const back = value?.replace(/%40/gi, '@') || '';
-  return /^\/(?:[sc]\/@?[\w.-]{1,30}|@?[\w.-]{1,30}\/(?:games|leaderboard|commands|songs)|@[\w.-]{1,30})$/.test(back)
+  return /^\/(?:[sc]\/@?[\w.-]{1,30}|@?[\w.-]{1,30}\/(?:games|leaderboard|commands|songs|schedule)|@[\w.-]{1,30})$/.test(back)
     && !back.split('/').some(part => part === '..' || part === '.') ? back : '';
 }
 
@@ -176,12 +181,12 @@ function UnlinkProfile({ me, next, platform, profile, close }: Selection & { me:
         <p>You’ll stay signed in here. Moomu will sign you out of all other browsers and connected apps.</p>
       </>}
       <div className="viewer-unlink-actions">
-        <button type="button" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</button>
-        {!error ? <button type="button" className="viewer-confirm" disabled={busy} onClick={unlink}>
-          {busy ? 'Unlinking…' : 'Unlink ' + label}
-        </button> : error === 'recent' ? <A href={'/signin?again=1&next=' + encodeURIComponent(next)}>Sign in again</A> :
+        <Button variant="plain" type="button" disabled={busy} onClick={close}>{error ? 'Close' : 'Cancel'}</Button>
+        {!error ? <StatefulButton variant="plain" state={busy ? 'loading' : 'idle'} loadingText={'Unlinking…'} type="button" className="viewer-confirm" disabled={busy} onClick={unlink}>
+          {'Unlink ' + label}
+        </StatefulButton> : error === 'recent' ? <A href={'/signin?again=1&next=' + encodeURIComponent(next)}>Sign in again</A> :
           error === 'creator' ? <A href={'/app/platforms?connect=' + platform}>Open Platforms</A> :
-          <button type="button" onClick={() => location.replace(next)}>Refresh profiles</button>}
+          <Button variant="plain" type="button" onClick={() => location.replace(next)}>Refresh profiles</Button>}
       </div>
     </div>
   </dialog>;
@@ -223,7 +228,7 @@ function Accounts({ me, create = false, next }: { me: Me; create?: boolean; next
       {issue(problem, error ? undefined : platformName(q.get('platform')))}{' '}
       {(problem === 'recent' || problem === 'claimed') &&
         <A href={'/signin?again=1&next=' + encodeURIComponent(next)}>{problem === 'claimed' ? 'Switch account' : 'Sign in again'}</A>}
-      {problem === 'connected' && <button type="button" onClick={() => location.replace(next)}>Refresh profiles</button>}
+      {problem === 'connected' && <Button variant="plain" type="button" onClick={() => location.replace(next)}>Refresh profiles</Button>}
     </p> : confirmed ? <p role="status" className="viewer-message">
       {PLATFORM[linked]} linked as <bdi>{profileName(confirmed)}</bdi>.
     </p> : !create && unlinked && !me.identities.some(i => i.platform === unlinked) &&
@@ -235,7 +240,7 @@ function Accounts({ me, create = false, next }: { me: Me; create?: boolean; next
           const opening = pending === platform;
           const handle = (identities: Identity[]) => <span className="viewer-handle">
             <strong>{label}</strong>
-            {identities.map(i => <bdi key={i.id} title={profileName(i)}>{profileName(i)}</bdi>)}
+            {identities.map(i => <Tooltip key={i.id} content={profileName(i)}><bdi tabIndex={create ? undefined : 0}>{profileName(i)}</bdi></Tooltip>)}
           </span>;
           if (profiles.length && !create) return <div className="viewer-profile" key={platform}>
             <Mark brand={platform} className="size-6" />
@@ -244,22 +249,22 @@ function Accounts({ me, create = false, next }: { me: Me; create?: boolean; next
                 const owner = me.channels.some(c => c.role === 'owner' && c.key === platform + ':' + profile.id);
                 return <div key={profile.id}>
                   {handle([profile])}
-                  {owner ? <span title="This profile owns your Moomu channel">Creator</span> :
+                  {owner ? <Tooltip content="This profile owns your Moomu channel"><span tabIndex={0}>Creator</span></Tooltip> :
                     only ? <><Check aria-hidden size={18} /><span className="sr-only">Linked</span></> :
-                    <button type="button" disabled={!!pending} aria-haspopup="dialog"
+                    <Button variant="plain" type="button" disabled={!!pending} aria-haspopup="dialog"
                       aria-label={'Unlink ' + label + ' profile ' + profileName(profile)}
-                      onClick={() => select({ platform, profile })}>Unlink</button>}
+                      onClick={() => select({ platform, profile })}>Unlink</Button>}
                 </div>;
               })}
             </div>
           </div>;
-          return <button type="button" key={platform} className="viewer-profile" disabled={!!pending}
+          return <Button variant="plain" type="button" key={platform} className="viewer-profile" disabled={!!pending}
             aria-label={create ? 'Set up a channel with ' + label : 'Link ' + label} onClick={() => connect(platform)}>
             <Mark brand={platform} className="size-6" />
             {handle(profiles)}
             <span className="viewer-action">{opening ? 'Opening…' : create ? 'Continue' : 'Link'}
               {!opening && <ArrowUpRight size={16} />}</span>
-          </button>;
+          </Button>;
         })}
       </div>}
     {!create && <div className="viewer-hint">
@@ -291,9 +296,9 @@ function ChannelBalance({ channel: c }: { channel: ChannelPoints }) {
       <div className="viewer-actions">
         {c.rewards && <A href={'/s' + base}><Gift size={16} />Rewards</A>}
         {c.games && <A href={base + '/games'}><Gamepad2 size={17} />Games</A>}
-        <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+        <Button variant="plain" type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
           History<span className="sr-only"> for {name}</span><ChevronDown size={16} />
-        </button>
+        </Button>
       </div>
     </div>
     <div className="viewer-history" id={id} hidden={!expanded}>
@@ -358,10 +363,10 @@ function Portfolio({ channel, back }: { channel: string; back: string }) {
       <h2 id="viewer-channels">Channel balances</h2>
       <form role="search" onSubmit={find}>
         <Search size={17} aria-hidden />
-        <input aria-label="Find a channel by handle" value={query} onChange={e => { setQuery(e.target.value); setInvalid(false); }}
+        <Input classNames={{root:"contents",field:"contents"}} aria-label="Find a channel by handle" value={query} onChange={nextText => { setQuery(nextText); setInvalid(false); }}
           aria-invalid={invalid} placeholder="Find by @handle" maxLength={31} autoCapitalize="off" autoComplete="off" spellCheck={false} />
-        {channel && <button type="button" aria-label="Clear channel search" onClick={reset}><X size={17} /></button>}
-        <button type="submit" aria-label="Find channel" disabled={!query.trim() || search.busy}><ArrowRight size={18} /></button>
+        {channel && <Button variant="plain" type="button" aria-label="Clear channel search" onClick={reset}><X size={17} /></Button>}
+        <Button variant="plain" type="submit" aria-label="Find channel" disabled={!query.trim() || search.busy}><ArrowRight size={18} /></Button>
       </form>
     </div>
     <div className="viewer-lookup" role="status">
@@ -375,13 +380,13 @@ function Portfolio({ channel, back }: { channel: string; back: string }) {
       Your session expired. <A href={'/signin?again=1&next=' + encodeURIComponent(home(channel, back))}>Sign in again</A>
     </p> : <>
       {((search.error !== undefined && search.error !== 404) || search.data?.partial) &&
-        <p role="alert" className="viewer-message">Couldn’t check {channel}. <button type="button" onClick={search.retry}>Try again</button></p>}
+        <p role="alert" className="viewer-message">Couldn’t check {channel}. <Button variant="plain" type="button" onClick={search.retry}>Try again</Button></p>}
       {(recent.error !== undefined || recent.data?.partial) &&
-        <p role="alert" className="viewer-message">Some recent channels couldn’t load. <button type="button" onClick={recent.retry}>Try again</button></p>}
+        <p role="alert" className="viewer-message">Some recent channels couldn’t load. <Button variant="plain" type="button" onClick={recent.retry}>Try again</Button></p>}
       {(found || rows.length > 0) && <ul>{found && <ChannelBalance key={found.login} channel={found} />}
         {rows.map(c => <ChannelBalance key={c.login} channel={c} />)}
       </ul>}
-      {recent.busy && <p role="status" className="viewer-hint">Loading your points…</p>}
+      {recent.busy && <PageLoader size="inline" label="Loading your points" />}
       {recent.data && !recent.data.partial && !channel && <p className="viewer-hint">
         {rows.length ? 'Looking for older points? Search by the creator’s Moomu @handle.' :
           'Earn points by watching and chatting in channels that use Moomu. Already earned some? Look up the creator’s @handle.'}
@@ -399,7 +404,7 @@ export function Viewer({ me }: { me: Me }) {
     {back && <A className="viewer-return" href={back}><ArrowLeft size={16} />
       Back to {back.endsWith('/games') ? 'games' : back.startsWith('/s/') ? 'rewards' : back.startsWith('/c/') ? 'chat stats' :
         back.endsWith('/commands') ? 'chat commands' : back.endsWith('/songs') ? 'song requests' :
-        back.endsWith('/leaderboard') ? 'the leaderboard' : 'the channel'}
+        back.endsWith('/schedule') ? 'the schedule' : back.endsWith('/leaderboard') ? 'the leaderboard' : 'the channel'}
     </A>}
     <div className="viewer-intro">
       <img src="/assets/moomu-glass.webp" width="224" height="224" alt="" />

@@ -1,3 +1,4 @@
+import { StatefulButton } from '@/components/motion/button/stateful';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -108,7 +109,7 @@ function OwnerTips() {
           const history = embedded && !panel?.tip;
           const showStatus = (tab === 'tips' && !history) || tab === 'page' || (account && ready(view) && !view.settings.enabled);
           return <>
-            {v.error && <Notice tone="error">Showing the last known payments. <button type="button" className="underline" onClick={v.reload}>Refresh now</button></Notice>}
+            {v.error && <Notice tone="error">Showing the last known payments. <Button variant="plain" type="button" className="underline" onClick={v.reload}>Refresh now</Button></Notice>}
             {error && !dirty && <Notice tone="error">{error}</Notice>}
             {showStatus && <TipPageStatus view={view} accountTab={account} locked={saving || ((!!v.error || dirty) && !view.settings.enabled)}
               onToggle={() => view.settings.enabled ? void save({ ...view.settings, enabled: false }, true) : ask('enable')} />}
@@ -131,15 +132,15 @@ function OwnerTips() {
                   reload={v.reload} />
                 : <Section title="Before your first tip">
                   <div className="tips-start">
-                    <button type="button" onClick={() => go(path + '?tab=page')}>
+                    <Button variant="plain" type="button" onClick={() => go(path + '?tab=page')}>
                       <span>Customize the tip page<small>Preview the checkout, set amounts and add a support address.</small></span><ChevronRight aria-hidden />
-                    </button>
-                    <button type="button" onClick={() => go(path + '?tab=protection')}>
+                    </Button>
+                    <Button variant="plain" type="button" onClick={() => go(path + '?tab=protection')}>
                       <span>Choose which alerts need approval<small>Review first-time tippers, large payments and unverified cards.</small></span><ChevronRight aria-hidden />
-                    </button>
-                    <button type="button" onClick={() => go(path + '?tab=voice')}>
+                    </Button>
+                    <Button variant="plain" type="button" onClick={() => go(path + '?tab=voice')}>
                       <span>Set up spoken alerts<small>Control which messages are read aloud on stream.</small></span><ChevronRight aria-hidden />
-                    </button>
+                    </Button>
                   </div>
                 </Section>}
             </div> : account ? <Stripe key={view.account?.id} view={view} reload={v.reload} locked={dirty || saving || !!v.error} /> :
@@ -150,9 +151,9 @@ function OwnerTips() {
               {error ? <p role="alert">{error}</p> : <p>Unsaved tip settings</p>}
               <div className="tips-actions">
                 <Button variant="ghost" className="min-h-11" disabled={saving} onClick={() => { setError(''); edit({}); resetKey(n => n + 1); }}>Discard</Button>
-                <Button className="min-h-11" disabled={saving || !!v.error} onClick={() => void save(s)}>
-                  {saving ? 'Saving…' : 'Save changes'}
-                </Button>
+                <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving…'} className="min-h-11" disabled={saving || !!v.error} onClick={() => void save(s)}>
+                  {'Save changes'}
+                </StatefulButton>
               </div>
             </div>}
             {confirm === 'enable' && <Confirm title={view.testMode ? 'Open your test page?' : 'Start accepting tips?'}

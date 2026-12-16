@@ -1,5 +1,9 @@
-import { type ChangeEvent, type ComponentProps, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Download, FileUp } from 'lucide-react';
+import { Picker } from '@/app/ui/Picker';
+import { Checkbox } from '@/components/motion/checkbox';
+import { StatefulButton } from '@/components/motion/button/stateful';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, Download } from 'lucide-react';
+import { FileDrop } from '@/app/ui/FileDrop';
 import type { Platform } from '@/app/api';
 import { Named, WithMarks } from '@/app/brand/platforms';
 import { A, go, useQuery } from '@/app/router';
@@ -163,7 +167,7 @@ function FromSe({ busy, setBusy }: Busy) {
           <p>{SE_PARTS[k][1]}</p>
         </li>)}</ul>
       </div>}
-      {additions || later.length ? <Button className="self-start" disabled={busy} onClick={() => void apply()}>{busy ? 'Importing…' : 'Confirm import'}</Button>
+      {additions || later.length ? <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Importing…'} className="self-start" disabled={busy} onClick={() => void apply()}>{'Confirm import'}</StatefulButton>
         : <p role="status">Nothing new to import.</p>}
     </ImportStep>;
   }
@@ -190,7 +194,7 @@ function FromSe({ busy, setBusy }: Busy) {
       <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={e => { e.preventDefault(); void review(); }}>
         <Input disabled={busy} label="JWT token" type="password" autoComplete="off" spellCheck={false} placeholder="Paste it here" value={token} onChange={setToken}
           className="min-w-0 flex-1" classNames={{ input: 'min-h-11 font-mono' }}/>
-        <Button type="submit" disabled={busy || !canReview}>{busy ? 'Checking…' : 'Review import'}</Button>
+        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" disabled={busy || !canReview}>{'Review import'}</StatefulButton>
       </form>
       {error && <Notice tone="error">{error}</Notice>}
     </Section>
@@ -226,11 +230,9 @@ function ViewerPicker({ value, choose, busy }: { value: Platform | ''; choose: (
   const linked = view?.filter(p => p.account).sort((a,b) => a.label.localeCompare(b.label));
   return <div className="import-viewers">
     <label htmlFor="import-platform">Where do these viewers watch?</label>
-    <select id="import-platform" value={value} onChange={e => choose(e.target.value as Platform | '')} disabled={!linked?.length || busy}>
-      <option value="">Choose a linked platform</option>
-      {linked?.map(p => <option value={p.platform} key={p.platform}>{p.label} · {p.account?.name}</option>)}
-    </select>
-    {error && <Notice tone="error">{error} <button type="button" className="underline" onClick={() => void reload()}>Try again</button></Notice>}
+    <Picker id="import-platform" label="Platform" disabled={!linked?.length || busy} value={value} onChange={v=>choose(v as Platform | '')}
+      options={[{value:'',label:'Choose a linked platform'},...(linked??[]).map(p=>({value:p.platform,label:p.label+(p.account?.name?' · '+p.account.name:'')}))]}/>
+    {error && <Notice tone="error">{error} <Button variant="plain" type="button" className="underline" onClick={() => void reload()}>Try again</Button></Notice>}
     {linked && !linked.length && <A className="underline" href="/app/platforms">Connect a platform</A>}
     <p>Import one platform at a time. <WithMarks text="Kick and YouTube need a userId column with each viewer’s platform ID. Twitch matches viewers by login." /></p>
   </div>;
@@ -247,7 +249,6 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
   const [selected, setSelected] = useState(new Set<string>());
   const [done, setDone] = useState<OtherResult>();
   const [error, setError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
   const data = files?.data;
   const commands = preview?.prepared ?? [];
   const history = { points: data?.points ?? [], watchtime: data?.watchtime ?? [], tips: data?.tips ?? [] };
@@ -257,9 +258,7 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
   const valid = byName ? !!login.trim() : !!(data?.commands.length || hasHistory) && (!hasViewers || !!platform);
   const reset = () => { setError(''); setDone(undefined); setPreview(undefined); };
 
-  const choose = async (e: ChangeEvent<HTMLInputElement>) => {
-    const list = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  const choose = async (list: File[]) => {
     if (!list.length) return;
     setBusy(true);
     reset();
@@ -315,13 +314,15 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
       ? <Section title={'Your channel on ' + name}>
         <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={e => { e.preventDefault(); void review(); }}>
           <Input label="Channel name" disabled={busy} autoComplete="off" spellCheck={false} value={login} onChange={s => { reset(); setLogin(s); }} className="min-w-0 flex-1"/>
-          <Button type="submit" disabled={!valid || busy}>{busy ? 'Checking…' : 'Review commands'}</Button>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} type="submit" disabled={!valid || busy}>{'Review commands'}</StatefulButton>
         </form>
       </Section>
       : <Section title="Your exported files">
+        <FileDrop label="Exported files" accept=".csv,.tsv,.txt,.json,text/csv,application/json"
+          title={busy ? 'Reading files…' : files ? 'Drop replacement files or browse' : 'Drop exported files or browse'}
+          description="CSV, TSV, TXT or JSON · Up to 20 files and 5 MB total"
+          compact={!!files} maxFiles={20} disabled={busy} onFiles={choose}/>
         <div className="import-file">
-          <input ref={input} type="file" accept=".csv,.tsv,.txt,.json,text/csv,application/json" multiple hidden onChange={e => void choose(e)}/>
-          <Button variant="secondary" disabled={busy} onClick={() => input.current?.click()}><FileUp size={16}/> {files ? 'Change files' : 'Choose files'}</Button>
           <a download="moomu-commands.csv" href={'data:text/csv;charset=utf-8,' + encodeURIComponent(commandTemplate)}><Download size={15}/> CSV template</a>
         </div>
         {files ? <>
@@ -332,8 +333,8 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
           <Skips items={files.skipped}/>
           {hasViewers && <ViewerPicker value={platform} choose={p => { reset(); setPlatform(p); }} busy={busy}/>}
           <p>Only the mapped fields go to moomu for review. Nothing changes until you confirm.</p>
-          <Button className="self-start" disabled={!valid || busy} onClick={() => void review()}>{busy ? 'Checking…' : 'Review import'}</Button>
-        </> : <p>Use UTF-8 files with up to 5,000 rows and 5 MB in total.</p>}
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Checking…'} className="self-start" disabled={!valid || busy} onClick={() => void review()}>{'Review import'}</StatefulButton>
+        </> : <p>Use UTF-8 files with up to 5,000 rows in total.</p>}
         <details>
           <summary>Supported columns and formats</summary>
           <p>Commands need a name and a reply. Add aliases, level, enabled, cooldown and userCooldown to preserve your settings. Cooldowns are in seconds. Missing permissions default to everyone and missing enabled flags default to on.</p>
@@ -346,19 +347,16 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
       {commands.length > 0 && <fieldset disabled={busy}>
         <div className="import-selection">
           <b aria-live="polite">{selected.size} of {commands.length} selected</b>
-          <button type="button" onClick={() => setSelected(selected.size === commands.length ? new Set() : new Set(commands.map(c => c.name)))}>
+          <Button variant="plain" type="button" onClick={() => setSelected(selected.size === commands.length ? new Set() : new Set(commands.map(c => c.name)))}>
             {selected.size === commands.length ? 'Clear selection' : 'Select all'}
-          </button>
+          </Button>
         </div>
         <ul>{commands.map(c => <li key={c.name}>
-          <label>
-            <input type="checkbox" checked={selected.has(c.name)} onChange={e => {
+          <Checkbox label={<CommandDetails command={c}/>} checked={selected.has(c.name)} onCheckedChange={checked => {
               const next = new Set(selected);
-              if (e.target.checked) next.add(c.name); else next.delete(c.name);
+              if (checked) next.add(c.name); else next.delete(c.name);
               setSelected(next);
             }}/>
-            <CommandDetails command={c}/>
-          </label>
         </li>)}</ul>
       </fieldset>}
       {hasHistory && <div>
@@ -368,9 +366,9 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
       </div>}
       <Skips items={[...(files?.skipped ?? []), ...preview.skipped]}/>
       {commands.length || hasHistory
-        ? <Button className="self-start" disabled={busy || !selected.size && !hasHistory} onClick={() => void apply()}>
-          {busy ? 'Importing…' : hasHistory ? 'Confirm import' : 'Import ' + plural(selected.size, 'command')}
-        </Button>
+        ? <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Importing…'} className="self-start" disabled={busy || !selected.size && !hasHistory} onClick={() => void apply()}>
+          {hasHistory ? 'Confirm import' : 'Import ' + plural(selected.size, 'command')}
+        </StatefulButton>
         : <p role="status">Nothing new to import.</p>}
     </ImportStep>}
     {error && <Notice tone="error">{error}</Notice>}

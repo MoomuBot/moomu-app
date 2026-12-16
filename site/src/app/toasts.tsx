@@ -1,3 +1,4 @@
+import { Button } from '@/components/motion/button/base';
 // One toast stack for the whole site, on beUI's AnimatedToastStack.
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { useAnimatedToastStack } from '@/components/motion/animated-toast-stack/use-animated-toast-stack';
@@ -31,8 +32,8 @@ export function Toasts({ children }: { children: ReactNode }) {
       /> : latest && <div role="status" className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md rounded-2xl bg-foreground p-4 text-sm text-background shadow-lg">
         <strong>{latest.title}</strong>
         {latest.description && <div>{latest.description}</div>}
-        {latest.action && <button className="mt-2 underline" onClick={() => latest.action?.onClick(latest)}>{latest.action.label}</button>}
-        {latest.dismissible && <button className="ml-3 underline" onClick={() => stack.dismissToast(latest.id)}>Dismiss</button>}
+        {latest.action && <Button variant="plain" className="mt-2 underline" onClick={() => latest.action?.onClick(latest)}>{latest.action.label}</Button>}
+        {latest.dismissible && <Button variant="plain" className="ml-3 underline" onClick={() => stack.dismissToast(latest.id)}>Dismiss</Button>}
       </div>}
     </Ctx.Provider>
   );

@@ -1,3 +1,4 @@
+import { Tooltip } from '@/components/motion/tooltip';
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -210,7 +211,7 @@ function Payment({ t, busy, act, open: openStripe }: PaymentProps) {
   return (
     <li data-state={t.status} data-review={warning(t) || disputeAction(t) ? 'action' : watching(t) ? 'pending' : undefined}>
       <div className="tips-payment">
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => expand(!open)}>
+        <Button variant="plain" type="button" aria-expanded={open} aria-controls={id} onClick={() => expand(!open)}>
           <span className="tips-amount">
             {amount} {!amount.includes(t.currency) && <small>{t.currency}</small>}
             {t.method && <span>{methodName(t.method)}</span>}
@@ -234,9 +235,9 @@ function Payment({ t, busy, act, open: openStripe }: PaymentProps) {
             {disputeAction(t) && <small><Deadline t={t} /></small>}
             {t.status==='hidden' && <small>Alert hidden</small>}
           </span>}
-          <time dateTime={d.toISOString()} title={d.toLocaleString()}>{date(d)}</time>
+          <Tooltip content={d.toLocaleString()}><time dateTime={d.toISOString()}>{date(d)}</time></Tooltip>
           <ChevronDown aria-hidden />
-        </button>
+        </Button>
         {held && <AlertActions disabled={busy} act={act} />}
       </div>
       <div id={id} hidden={!open}>

@@ -1,5 +1,8 @@
+import { PageLoader } from '@/app/ui/PageLoader';
+import { Tooltip } from '@/components/motion/tooltip';
+import { Picker } from '@/app/ui/Picker';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronDown } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight } from 'lucide-react';
 import { call } from './api';
 import './desktop.css';
 
@@ -59,17 +62,13 @@ export function Installer({ app }: { app: DesktopApp }) {
     return () => { current = false; observer.disconnect(); };
   },[app.id]);
   return <div className="get-desktop" ref={ref}>
-    {version && <label>
-      <select aria-label={'Installer for Moomu ' + app.name} value={target} onChange={e=>setTarget(Number(e.target.value))}>
-        <option value={-1}>Choose system</option>
-        {builds.map(([label],index)=><option key={label} value={index}>{label}</option>)}
-      </select>
-      <ChevronDown aria-hidden size={14}/>
-    </label>}
-    <span><a href={file ? releasePage + '/download/v' + version + '/' + file : releasePage + '/latest'}
-      title={file || 'All installers on GitHub'}>
+    {version !== '' && <>
+      <Picker disabled={!version} label={'Installer for Moomu ' + app.name} value={target} onChange={v=>setTarget(Number(v))}
+      options={[{value:-1,label:'Choose system'},...builds.map(([label],value)=>({label,value}))]}/>
+    </>}
+    {build?.id !== app.id ? <span className="desktop-pending"><PageLoader size="inline" label="Checking latest release"/></span> : <span><Tooltip content={file || 'All installers on GitHub'}><a href={file ? releasePage + '/download/v' + version + '/' + file : releasePage + '/latest'}>
       {file ? <><ArrowDownToLine size={16}/>Download {app.name}</> : <>Get {app.name} on GitHub <ArrowUpRight size={15}/></>}
-    </a>
-    {version && <a className="desktop-release" href={releasePage + '/tag/v' + version} aria-label={'Moomu ' + app.name + ' ' + version + ' release notes'}>v{version}</a>}</span>
+    </a></Tooltip>
+    {version && <a className="desktop-release" href={releasePage + '/tag/v' + version} aria-label={'Moomu ' + app.name + ' ' + version + ' release notes'}>v{version}</a>}</span>}
   </div>;
 }

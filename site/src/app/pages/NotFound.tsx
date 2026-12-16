@@ -1,17 +1,14 @@
 import { useEffect } from 'react';
-import { ButtonLink } from '@/components/motion/button/base';
-import { Symbol } from '@/app/brand/logo';
+import { NotFoundGlitch } from '@/components/motion/not-found/glitch';
 
 export function NotFound() {
   useEffect(() => {
     document.title = 'Not found · moomu';
   }, []);
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col items-start justify-center gap-6 px-4 sm:px-8">
-      <Symbol className="w-24 text-blue dark:text-brand-ink" />
-      <h1 className="text-4xl font-extrabold tracking-[-0.03em]">Page not found</h1>
-      <p className="text-base leading-7 text-muted-foreground">The address may be mistyped, or the page moved.</p>
-      <ButtonLink href="/" size="lg" className="h-12 px-6 font-semibold">Go to the front page</ButtonLink>
+    <main id="content" className="grid min-h-dvh place-items-center">
+      <NotFoundGlitch className="w-full" description="Check the address or return to Moomu."
+        homeHref="/" homeLabel="Back home" browseHref="/app" browseLabel="Open dashboard" />
     </main>
   );
 }
