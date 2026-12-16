@@ -8,101 +8,22 @@
 //! payment, the decision to hold a paid tip, Stripe webhook signatures and
 //! form encoding for Stripe's API.
 //!
-//! Chargeback protection, in order of strength:
-//! 1. Methods that cannot be charged back (bank redirects such as iDEAL,
-//!    Bancontact, BLIK, EPS, Przelewy24, and Pix, vouchers) are offered
-//!    first. Methods that can be reversed for weeks without a reason (bank
-//!    debits), buy now pay later and PayPal are never offered
-//!    ([`EXCLUDED_METHODS`]).
-//! 2. Every card tip asks for 3D Secure, which moves fraud liability to the
-//!    card's bank when the bank authenticates it.
+//! 1. Only cards and supported card wallets are accepted at checkout.
+//! 2. Card payments request 3D Secure, subject to the issuer's response.
 //! 3. Checks before charging ([`precheck`]): Moomu-wide blocklist, attempts
 //!    and declines per address, card country against the
 //!    viewer's country.
 //! 4. Holds after paying ([`hold_reason`]): big tips, first tips, card tips
 //!    without 3D Secure and tips Stripe Radar finds risky wait for approval
 //!    (or a delay) before the alert and text to speech.
-//! 5. After the fact: an early fraud warning refunds the tip before it can
-//!    become a dispute, and a dispute sends Stripe the evidence on its own.
+//! 5. Creators can opt into refunds on actionable fraud warnings and
+//!    preparing draft evidence in Stripe for review before submission.
 
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 use crate::alerts::Invalid;
-
-/// Payment methods Moomu never offers for tips.
-/// * Bank debits (`sepa_debit`, `us_bank_account`, `bacs_debit`,
-///   `au_becs_debit`, `acss_debit`): the payer can reverse them for weeks,
-///   often with no reason needed, and they take days to confirm.
-/// * Buy now pay later (`klarna`, `afterpay_clearpay`, `affirm`, `zip`):
-///   makes no sense for a tip and brings disputes.
-/// * `paypal`: PayPal's seller protection does not cover tips.
-/// * `cashapp`, `amazon_pay`, `revolut_pay`: can be disputed and have no
-///   3D Secure, so they give less control than a card.
-pub const EXCLUDED_METHODS: &[&str] = &[
-    "sepa_debit",
-    "us_bank_account",
-    "bacs_debit",
-    "au_becs_debit",
-    "acss_debit",
-    "klarna",
-    "afterpay_clearpay",
-    "affirm",
-    "zip",
-    "paypal",
-    "cashapp",
-    "amazon_pay",
-    "revolut_pay",
-];
-
-/// The order the tip page lists methods in, when Stripe offers them for the
-/// viewer: methods that cannot be charged back first, then wallets and cards.
-pub const METHOD_ORDER: &[&str] = &[
-    "ideal",
-    "bancontact",
-    "blik",
-    "eps",
-    "p24",
-    "twint",
-    "swish",
-    "pix",
-    "promptpay",
-    "paynow",
-    "grabpay",
-    "fpx",
-    "oxxo",
-    "boleto",
-    "konbini",
-    "apple_pay",
-    "google_pay",
-    "card",
-    "link",
-];
-
-/// Methods Moomu means to offer. Not sent to Stripe: Elements with
-/// `allowedPaymentMethodTypes` cannot be confirmed against a PaymentIntent
-/// with automatic payment methods, so the form and the charge both use
-/// EXCLUDED_METHODS instead. Kept to test that the two lists never overlap.
-pub const ALLOWED_METHODS: &[&str] = &[
-    "card",
-    "link",
-    "ideal",
-    "bancontact",
-    "blik",
-    "eps",
-    "p24",
-    "twint",
-    "swish",
-    "pix",
-    "promptpay",
-    "paynow",
-    "grabpay",
-    "fpx",
-    "oxxo",
-    "boleto",
-    "konbini",
-];
 
 /// The Stripe API version Moomu is written against.
 pub const STRIPE_VERSION: &str = "2025-03-31.basil";
@@ -537,7 +458,7 @@ pub struct TipSettings {
     pub mismatch: Mismatch,
     /// Refund a tip as soon as Stripe gets an early fraud warning for it.
     pub refund_on_warning: bool,
-    /// Send Stripe the tip's evidence as soon as a dispute opens.
+    /// Stage a draft in Stripe for the creator to review on a new dispute.
     pub auto_evidence: bool,
     /// Read tip messages aloud on the overlay.
     pub tts: bool,
@@ -557,6 +478,9 @@ pub struct TipSettings {
     pub tts_word_mode: WordMode,
     /// Shown on the tip page above the form.
     pub note: String,
+    /// Optional address the creator publishes for payment questions.
+    #[serde(default)]
+    pub support_email: String,
     /// The tip page's picture: an uploaded image id, or empty for the
     /// Twitch profile picture.
     pub avatar: String,
@@ -613,7 +537,7 @@ impl TipSettings {
 impl Default for TipSettings {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             currency: "USD".into(),
             min: 1.0,
             max: 500.0,
@@ -624,8 +548,8 @@ impl Default for TipSettings {
             hold_unverified: true,
             delay_seconds: 60,
             mismatch: Mismatch::Block,
-            refund_on_warning: true,
-            auto_evidence: true,
+            refund_on_warning: false,
+            auto_evidence: false,
             tts: true,
             tts_min: 3.0,
             tts_template: TTS_TEMPLATE.into(),
@@ -635,6 +559,7 @@ impl Default for TipSettings {
             tts_words: Vec::new(),
             tts_word_mode: WordMode::Remove,
             note: String::new(),
+            support_email: String::new(),
             avatar: String::new(),
             banner: String::new(),
             background: String::new(),
@@ -775,6 +700,21 @@ impl TipSettings {
             return bad("Filter up to 200 words of up to 40 letters each.");
         }
         self.tts_words = words;
+        self.support_email = self.support_email.trim().into();
+        if !self.support_email.is_empty()
+            && (normalize_email(&self.support_email).is_none()
+                || self
+                    .support_email
+                    .contains(['?', '#', '%', ',', ';', '<', '>']))
+        {
+            return bad("Enter a valid public support email or leave it blank.");
+        }
+        if to_minor(self.min, cur).is_none()
+            || to_minor(self.max, cur).is_none()
+            || self.suggested.iter().any(|&n| to_minor(n, cur).is_none())
+        {
+            return bad("Check the decimal places on the minimum, maximum and suggested tips.");
+        }
         self.note = self.note.trim().chars().take(300).collect();
         if !(self.avatar.is_empty() || image_id(&self.avatar))
             || !(self.banner.is_empty() || self.banner == "none" || image_id(&self.banner))
@@ -812,9 +752,6 @@ pub struct Attempt {
     pub recent_attempts: u32,
     /// Declined or failed payments from this address or email in the last hour.
     pub recent_failures: u32,
-    /// Whether this person has a tip here that went through and was not
-    /// refunded or disputed.
-    pub known: bool,
 }
 
 /// Why a tip is refused before it is charged, in words for the viewer.
@@ -983,6 +920,57 @@ pub fn ident_hash(pepper: &[u8], kind: &str, value: &str) -> String {
     hex::encode(&mac.finalize().into_bytes()[..16])
 }
 
+/// Stripe returns refunds newest first. Count only money Stripe has
+/// confirmed, even if a partial refund and an outstanding request coexist.
+#[derive(Default)]
+pub struct RefundSummary {
+    paid_back: i64,
+    latest: Option<String>,
+    pending: Option<String>,
+}
+
+impl RefundSummary {
+    pub fn record(&mut self, amount: i64, status: &str) -> Result<(), &'static str> {
+        if amount <= 0 {
+            return Err("Invalid refund amount");
+        }
+        if self.latest.is_none() {
+            self.latest = Some(status.to_owned());
+        }
+        match status {
+            "succeeded" => {
+                self.paid_back = self
+                    .paid_back
+                    .checked_add(amount)
+                    .ok_or("Refund overflow")?;
+            }
+            "requires_action" => self.pending = Some(status.to_owned()),
+            "pending" if self.pending.is_none() => self.pending = Some(status.to_owned()),
+            "pending" | "failed" | "canceled" => {}
+            _ => return Err("Unknown refund status"),
+        }
+        Ok(())
+    }
+
+    /// (Tip status, Stripe status, amount refunded in minor units).
+    pub fn outcome(&self, paid: i64) -> Option<(&'static str, &str, i64)> {
+        if paid <= 0 || self.paid_back > paid {
+            return None;
+        }
+        let status = self.pending.as_deref().or(self.latest.as_deref())?;
+        let state = if self.paid_back == paid {
+            "refunded"
+        } else if self.pending.is_some() {
+            "refund_pending"
+        } else if matches!(status, "failed" | "canceled") {
+            "refund_failed"
+        } else {
+            "partially_refunded"
+        };
+        Some((state, status, self.paid_back))
+    }
+}
+
 /// Check a Stripe webhook's `Stripe-Signature` header. `now` and the
 /// tolerance are in seconds.
 pub fn verify_stripe(
@@ -1004,7 +992,10 @@ pub fn verify_stripe(
     if sigs.is_empty() {
         return Err("no signature");
     }
-    if (now - t).abs() > 300 {
+    if secret.is_empty() {
+        return Err("no signing secret");
+    }
+    if now.abs_diff(t) > 300 {
         return Err("too old");
     }
     for sig in sigs {
@@ -1182,17 +1173,6 @@ mod tests {
     }
 
     #[test]
-    fn allowed_never_excluded() {
-        for m in ALLOWED_METHODS {
-            assert!(
-                !EXCLUDED_METHODS.contains(m),
-                "{m} is both allowed and excluded"
-            );
-        }
-        assert!(EXCLUDED_METHODS.contains(&"klarna"));
-    }
-
-    #[test]
     fn nice_numbers() {
         let eur = currency("EUR").unwrap();
         assert_eq!(nice(4.31, eur, false), 4.0);
@@ -1238,7 +1218,6 @@ mod tests {
         let s = TipSettings::default();
         let ok = Attempt {
             base: 5.0,
-            known: false,
             ..Attempt::default()
         };
         assert!(precheck(&s, &ok).is_ok());
@@ -1262,7 +1241,6 @@ mod tests {
             &s,
             &Attempt {
                 base: 501.0,
-                known: true,
                 ..ok.clone()
             }
         )
@@ -1394,6 +1372,46 @@ mod tests {
     }
 
     #[test]
+    fn refunds_track_settled_amount_and_remaining_work() {
+        let mut refunds = RefundSummary::default();
+        assert_eq!(refunds.outcome(500), None);
+        refunds.record(100, "succeeded").unwrap();
+        assert_eq!(
+            refunds.outcome(500),
+            Some(("partially_refunded", "succeeded", 100))
+        );
+        refunds.record(400, "pending").unwrap();
+        assert_eq!(
+            refunds.outcome(500),
+            Some(("refund_pending", "pending", 100))
+        );
+        refunds.record(100, "requires_action").unwrap();
+        assert_eq!(
+            refunds.outcome(500),
+            Some(("refund_pending", "requires_action", 100))
+        );
+
+        let mut failed = RefundSummary::default();
+        failed.record(400, "failed").unwrap();
+        failed.record(100, "succeeded").unwrap();
+        assert_eq!(failed.outcome(500), Some(("refund_failed", "failed", 100)));
+
+        let mut paid = RefundSummary::default();
+        paid.record(400, "succeeded").unwrap();
+        paid.record(400, "canceled").unwrap();
+        paid.record(100, "succeeded").unwrap();
+        assert_eq!(paid.outcome(500), Some(("refunded", "succeeded", 500)));
+        assert_eq!(paid.outcome(499), None);
+        assert!(paid.record(-1, "succeeded").is_err());
+    }
+
+    #[test]
+    fn tips_and_automations_require_opt_in() {
+        let s = TipSettings::default();
+        assert!(!s.enabled && !s.refund_on_warning && !s.auto_evidence);
+    }
+
+    #[test]
     fn stripe_signature() {
         let secret = "whsec_test";
         let body = br#"{"id":"evt_1"}"#;
@@ -1406,6 +1424,8 @@ mod tests {
         assert!(verify_stripe(secret, &header, body, 1_700_001_000).is_err());
         assert!(verify_stripe("whsec_other", &header, body, 1_700_000_100).is_err());
         assert!(verify_stripe(secret, &header, b"{}", 1_700_000_100).is_err());
+        assert!(verify_stripe(secret, "t=-9223372036854775808,v1=1", body, 1_700_000_100).is_err());
+        assert!(verify_stripe("", &header, body, 1_700_000_100).is_err());
     }
 
     #[test]

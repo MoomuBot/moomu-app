@@ -1,0 +1,59 @@
+# Launching Moomu tips
+
+## Release decision
+
+Ship checkout and the dashboard with real charges disabled. Ask Stripe to confirm Moomu’s eligibility before enabling live keys. The current domain is [moomu.live](https://moomu.live). [Tips](https://moomu.live/app/tips) is available to each channel owner.
+
+Moomu uses Stripe Connect direct charges on each creator’s full-dashboard account. No Moomu application fee is added. Stripe processing charges and any applicable dispute fees still matter. Moomu accepts cards and eligible card wallets. Currency conversions for suggestions and limits are estimates. The amount and currency shown on the payment button are the charge requested from Stripe. A viewer’s issuer may apply its own exchange rate or fees.
+
+Keep full refunds in Moomu for the channel owner. This handles a mistake or duplicate payment without giving anyone else access to money. Hide alert keeps the tip and suppresses a held alert. Show alert releases the alert. A refund cannot undo an alert that already played. Partial refunds, failures, disputes, and payout support belong in the creator’s Stripe Dashboard. Never promise an alert or a particular bank posting date.
+
+## What the platform owner needs
+
+1. **Business review.** Complete Stripe’s business, representative and bank verification for the platform. Describe the creator tipping flow and request an explicit decision on whether it is covered under [Stripe’s restricted-business rules](https://stripe.com/legal/restricted-businesses). Mention the marketplace and the points games separately. Describe actual point sources, redemptions and rewards accurately. No tip buys game entries or a cash-out here. Keep real payments disabled until Stripe confirms coverage. Do not assume approval of one product covers another.
+2. **Connect.** Confirm that Stripe Connect, Accounts v2, hosted onboarding, a full creator dashboard and card processing are available in the intended launch countries. Review platform branding, support email, statement descriptors, refund policy, taxes, data retention and incident ownership with the appropriate advisers. Verify that the creator’s business name and contact details are recognizable on receipts and statements.
+3. **Support.** Monitor `contact@moomu.live`. Have each creator set a public support address in **Tips → Tip page**. For a payment question, ask for the private tip reference, amount, currency and approximate time. Never ask for card numbers, security codes, credentials or an unredacted statement.
+4. **Stripe events.** In Workbench create a connected-account event destination with **snapshot** payloads for `https://moomu.live/stripe/webhook`. Use the platform’s Connect destination, with the appropriate signing secret for the environment. The receiver expects a signed body with `account`, `livemode` and `data.object`. A thin event or platform-only destination does not deliver this flow. Use an API version compatible with the project’s v1 payment integration. Keep sandbox and live destinations and credentials separate.
+
+   Subscribe to these events.
+
+   - `account.updated`, `account.application.deauthorized`
+   - `charge.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`
+   - `charge.refunded`, `refund.created`, `refund.updated`, `refund.failed`
+   - `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`
+   - `radar.early_fraud_warning.created`
+
+5. **Secrets.** In Cloudflare Worker `moomu-edge` configure encrypted secrets. Keep them out of Git, screenshots and chat. These are separate from marketplace settings.
+
+| Worker secret | What belongs there |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Platform secret or sufficiently scoped restricted key for the chosen environment |
+| `STRIPE_PUBLISHABLE_KEY` | Matching platform publishable key |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret from the matching connected-account endpoint |
+| `STRIPE_TIPS_LIVE` | Leave unset during testing. Only the literal value `true` with live keys permits live setup and checkout. |
+
+The switch checks key prefixes and intent to launch. It cannot verify that credentials belong to the same Stripe platform, that events arrive or that Stripe has approved Moomu. Changing a key never converts a sandbox account into a live account.
+
+## Sandbox acceptance before launch
+
+Use [Stripe’s sandbox test payment methods](https://docs.stripe.com/testing) and a controlled channel. Avoid sending test alerts to a live broadcast.
+
+- [ ] Sign in as owner. Open **Tips → Stripe & payouts**, connect a test account, complete onboarding and return to the correct channel. Confirm both payments and payouts are ready. Open an expired setup link and resume onboarding.
+- [ ] Configure the page, support address, currency, range, review rules and speech. Enable test tips. Verify the test label on the actual public link. Pause tips and confirm an existing checkout fails closed.
+- [ ] Confirm a successful payment, a decline, a canceled bank challenge and successful 3D Secure. Check the request amount, currency, creator account and receipt reference. Verify the signed event in Workbench and exactly one corresponding payment. Try an eligible wallet on a registered domain and compatible device. Sandbox receipt delivery can differ from live delivery.
+- [ ] Hide a held alert and confirm the charge remains paid. Approve a second one and verify one alert with the intended audio. Confirm no automatic public clip is created. Test records should stay out of live totals.
+- [ ] Confirm a full test refund as owner. Verify pending to successful and failed paths, then issue a partial refund on a different payment in Stripe. Confirm dashboard and private status agree with Stripe. Replay a signed event and verify no duplicate payment, alert or refund. Check editor and moderator access.
+- [ ] Rehearse a dispute and a fraud warning. Leave automatic fraud refunds and dispute drafting off unless deliberately enabled. Review any draft and submit the response in Stripe before the deadline.
+- [ ] Check the support inbox, creator support link, Stripe delivery failure notifications and escalation process. Record who owns each alert.
+
+## Go live and rollback
+
+After the review and sandbox checks, pause test pages. Configure the live destination and matching three keys together, then set the live switch. Connect a separate, verified live creator account. In **Tips → Stripe & payouts** check payments and payouts, review the correct public handle, limits, support email and safety settings, then explicitly choose **Enable live tips**. Start with a single invited creator operationally. No creator allowlist is enforced by this switch. Monitor the first genuine customer payment, webhook delivery, settlement and payout. Use Stripe for reconciliation. Stream analytics measures alert activity and is not a payout ledger.
+
+For an incident, choose **Pause tips** for one creator. To halt new payments across Moomu, unset the live switch and keep valid Stripe credentials and webhook signing in place. Keep managing outstanding cases in Stripe while Moomu’s financial controls are unavailable. Do not disconnect accounts as a routine pause. Old refunds and disputes for a disconnected account must be handled directly in Stripe. If a result is unknown, inspect the payment and its events in Stripe before trying anything again.
+
+## Reference and regression checks
+
+Stripe describes [direct charges and responsibility for refunds](https://docs.stripe.com/connect/charges), [v2 account compatibility](https://docs.stripe.com/connect/accounts-v2), [Connect webhook scope](https://docs.stripe.com/connect/webhooks?accounts-namespace=v1), [refund states](https://docs.stripe.com/refunds), [dispute responses](https://docs.stripe.com/disputes/responding) and [wallet domain registration](https://docs.stripe.com/payments/payment-methods/pmd-registration).
+
+After building the site, run `node site/tools/tipping.mjs` and `node site/tools/game-layout.mjs` with Chromium available. After building the Worker, run `node tools/tips.mjs`. Those checks simulate Stripe. They cannot verify a real Stripe account, wallet, webhook destination, receipt, bank challenge or payout.

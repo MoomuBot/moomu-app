@@ -1,69 +1,79 @@
-// The tip page's card: who's being tipped, their note, the amounts and the
-// form. The public page (/{login}/tip) fills the form in; the dashboard draws
-// the same card, inert, as its preview while the streamer changes the look.
+// The real checkout and the inert creator preview share their layout.
 import type { CSSProperties, ReactNode } from 'react';
-import { cn } from '@/lib/utils';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import './checkout.css';
 
 export interface TipLook { avatar: string; banner: string; background: string; bgColor: string; bgTile: boolean; tileSize: number }
 
-/** A tip in the channel's currency, without ".00". */
 export function short(amount: number, currency: string) {
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount).replace(/\.00$/, '');
+    return new Intl.NumberFormat(undefined, {style:'currency',currency,minimumFractionDigits:0}).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }
 }
 
-/** The page behind the card: a colour, and a picture filled or tiled. */
-export function backdrop(look: { bgColor: string; bgTile: boolean; tileSize: number }, image?: string): CSSProperties {
+export function backdrop(look: Pick<TipLook,'bgColor'|'bgTile'|'tileSize'>, image?: string): CSSProperties {
   const s: CSSProperties = { backgroundColor: look.bgColor || undefined };
   if (image) {
     s.backgroundImage = `url("${image}")`;
     s.backgroundRepeat = look.bgTile ? 'repeat' : 'no-repeat';
-    s.backgroundSize = look.bgTile ? `${look.tileSize * 0.75}px ${look.tileSize * 0.75}px` : 'cover';
+    s.backgroundSize = look.bgTile ? `${look.tileSize}px` : 'cover';
     s.backgroundPosition = look.bgTile ? 'center top' : 'center';
   }
   return s;
 }
 
-export function TipCard({ name, avatar, banner, note, children, className }: {
-  name: string; avatar?: string; banner?: string; note?: string; children: ReactNode; className?: string;
-}) {
-  return (
-    <div className={cn('w-full max-w-[28rem] overflow-hidden rounded-3xl bg-card text-card-foreground', className)}>
-      {banner && <img className="aspect-[3/1] w-full object-cover" src={banner} alt=""/>}
-      <div className="flex flex-col gap-6 px-6 pb-6">
-        <div className="flex flex-col gap-2">
-          <span className={cn("grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-muted text-2xl font-semibold text-brand-ink ring-4 ring-card", banner ? "-mt-8" : "mt-6")}>
-            {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" className="size-full object-cover" /> : (name || '?').charAt(0).toUpperCase()}
-          </span>
-          <h1 className="truncate text-2xl font-bold leading-tight">Tip {name}</h1>
-        </div>
-        {note && <p className="whitespace-pre-line text-base leading-6">{note}</p>}
-        {children}
-      </div>
+interface Identity { name:string; avatar?:string; banner?:string; note?:string }
+export function TipCard({name,avatar,banner,note,children,preview}:Identity & {children:ReactNode;preview?:boolean}) {
+  const Heading = preview ? 'h3' : 'h1';
+  return <section className="send-card" inert={preview}>
+    {banner && <img className="send-cover" src={banner} referrerPolicy="no-referrer" alt=""/>}
+    <div className="send-core">
+      <header>
+        <div className="send-avatar" aria-hidden>{avatar ? <img src={avatar} referrerPolicy="no-referrer" alt=""/> : [...name][0]?.toUpperCase()}</div>
+        <Heading>Tip <bdi>{name}</bdi></Heading>
+      </header>
+      {note && <p className="send-note" dir="auto">{note}</p>}
+      {children}
     </div>
-  );
+  </section>;
 }
 
-/** The amount keys: suggested tips and Other. */
-export function Amounts({ amounts, currency, value, onPick, disabled }: {
-  amounts: number[]; currency: string; value: number | 'other' | null; onPick?: (v: number | 'other') => void; disabled?: boolean;
-}) {
-  return (
-    <div role="radiogroup" aria-label="Amount" className="grid grid-cols-3 gap-2">
-      {[...amounts.slice(0, 5), 'other' as const].map((a) => {
-        const on = value === a;
-        return (
-          <button key={String(a)} type="button" role="radio" aria-checked={on} disabled={disabled} tabIndex={onPick ? undefined : -1}
-            onClick={() => onPick?.(a)}
-            className={cn('min-h-11 rounded-2xl text-base font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-              on ? 'bg-foreground text-background' : 'bg-muted hover:bg-foreground/10')}>
-            {a === 'other' ? 'Other' : short(a, currency)}
-          </button>
-        );
-      })}
+interface AmountProps {
+  amounts:number[]; currency:string; value:string; codes?:string[]; limits?:string;
+  onChange?:(value:string)=>void; onCurrency?:(code:string)=>void;
+}
+export function TipAmount({amounts,currency,value,codes=[currency],limits,onChange,onCurrency}:AmountProps) {
+  return <div className="send-amount">
+    <label className="send-amount-label" htmlFor="send-amount-input">Tip amount</label>
+    <div className="send-figure">
+      <input id="send-amount-input" aria-label="Tip amount" inputMode="decimal" autoComplete="off" required placeholder="0"
+        value={value} maxLength={12} onChange={e=>onChange?.(e.target.value)} readOnly={!onChange}
+        aria-describedby={limits?'send-limits':undefined}/>
+      <label>{currency} <ChevronDown size={15} aria-hidden/>
+        <select aria-label="Currency" value={currency} onChange={e=>onCurrency?.(e.target.value)}>
+          {codes.map(c=><option key={c}>{c}</option>)}
+        </select>
+      </label>
     </div>
-  );
+    {amounts.length>0 && <div className="send-options">
+      {amounts.map(n=><button type="button" key={n} onClick={()=>onChange?.(String(n))}
+        aria-pressed={n===Number(value.replace(',','.'))}>{short(n,currency)}</button>)}
+    </div>}
+    {limits && <small id="send-limits">{limits}</small>}
+  </div>;
+}
+
+export function TipPreview({name,avatar,banner,note,amounts,currency}:Identity & Pick<AmountProps,'currency'|'amounts'>) {
+  return <TipCard name={name} avatar={avatar} banner={banner} note={note} preview>
+    <div className="send-form">
+      <TipAmount currency={currency} amounts={[...new Set(amounts)]} value={String(amounts[1]??amounts[0]??'')}/>
+      <label>Display name<input className="send-input" placeholder="Your name" readOnly/></label>
+      <label>Message <small>Optional</small><textarea className="send-input" rows={2} readOnly placeholder="Leave a note"/></label>
+      <p className="send-help">Your name, amount and message may appear on stream.</p>
+      <label>Receipt email <small>Optional</small><input className="send-input" placeholder="you@example.com" readOnly/></label>
+      <button type="button" className="send-next">Continue to payment <ArrowRight size={16}/></button>
+    </div>
+  </TipCard>;
 }

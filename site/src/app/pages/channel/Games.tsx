@@ -5,6 +5,9 @@ import { ArrowRight, ChevronDown, Gem, Grid2X2, Layers, Plane, RefreshCw, Triang
 import { call, PLATFORM, type Platform } from '@/app/api';
 import { isBrand, Mark } from '@/app/brand/platforms';
 import { A } from '@/app/router';
+import { Button } from '@/components/motion/button/base';
+import { NumberTicker } from '@/components/motion/number-ticker';
+import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { minesMultiplier, OddsRing } from '@/components/motion/casino/motion';
 import type { Profile } from './Channel';
 import { Missing, Waiting, num } from './shared';
@@ -125,26 +128,27 @@ function Room({p, initial, preferred, signedIn, refresh}: {
   if (!available.length) return <Missing title="Games are off" lead={'No games are available here right now.'}/>;
 
   return <section className="arcade" aria-label={'Play for ' + name}>
+    <Tabs<Game> variant="underline" value={game} onValueChange={choose}>
     <header className="arcade-bar">
-      <div className="game-list" role="group" aria-label="Choose game">
+      <TabsList className="game-list" aria-label="Choose game">
         {available.map(id => {
           const Icon = icons[id];
-          return <button type="button" key={id} data-name={id} aria-pressed={game===id}
-            disabled={locked || queued>0 || (flying && game!==id)} onClick={()=>choose(id)}>
+          return <TabsTrigger key={id} value={id} data-name={id} aria-controls="active-game"
+            disabled={locked || queued>0 || (flying && game!==id)}>
             <Icon size={18} strokeWidth={1.8}/>{labels[id]}
-            {id==='mines' && me?.mines && game!==id && <span>Resume</span>}
-          </button>;
+            {id==='mines' && me?.mines && game!==id && <small>Resume</small>}
+          </TabsTrigger>;
         })}
-      </div>
+      </TabsList>
       {me && <div className="game-wallet">
         <span aria-label={platforms.map(platform=>PLATFORM[platform as Platform]).join(', ')} role="img">
           {platforms.map(platform=>isBrand(platform) && <Mark key={platform} brand={platform} className="size-4"/>)}
         </span>
-        <strong>{num(me.balance)} {name}</strong>
+        <strong>{reduce ? num(me.balance) : <NumberTicker value={me.balance} locale duration={0.24} stagger={0} blur={false}/>} {name}</strong>
         {platforms.length<3 && <A href={'/viewer?channel='+encodeURIComponent(p.login)+'&back='+encodeURIComponent(location.pathname)}>Link accounts</A>}
       </div>}
     </header>
-    <div className="arcade-console" data-game={game}>
+    <div className="arcade-console" data-game={game} role="tabpanel" id="active-game" aria-label={labels[game]}>
       <div className="game-stage">
         <button className="arcade-audio" type="button" onClick={table.toggleSound} aria-pressed={table.sound}
           aria-label="Game sounds" title={table.sound?'Mute game sounds':'Enable game sounds'}>
@@ -219,17 +223,17 @@ function Room({p, initial, preferred, signedIn, refresh}: {
             {!invalid && !playing && targeted && <span className="game-projection">At target, {num(Math.floor(cash*target/100))} {name} back</span>}
           </div>
           <div className="play-area">
-            {queued>0 && !cancel ? <button type="button" className="game-primary" onClick={stopAuto}>
+            {queued>0 && !cancel ? <Button type="button" className="game-primary" onClick={stopAuto}>
               Stop autoplay · {queued} left{wait>0 && !locked ? ' ('+wait+'s)' : ''}
-            </button> : uncertain ? <button className="game-primary" onClick={()=>refresh(game)}>Refresh balance</button> :
-              <button className="game-primary" type="button" disabled={locked || !!invalid || !!wait || noGems || !!(flying && me.crash!.elapsed<0)}
+            </Button> : uncertain ? <Button className="game-primary" onClick={()=>refresh(game)}>Refresh balance</Button> :
+              <Button className="game-primary" type="button" disabled={locked || !!invalid || !!wait || noGems || !!(flying && me.crash!.elapsed<0)}
                 onClick={submit}>
                 {busy ? 'Checking…' : rolling ? (game==='plinko'?'Dropping…':'Sliding…') :
                   playing ? noGems ? 'Pick a tile' : flying && me.crash!.elapsed<0 ? 'Starting…' :
                   'Collect ' + num(playing.back) : wait ? 'Play in ' + wait + 's' :
                   plinko && runs>1 ? 'Start '+runs+' drops' : plinko && balls>1 ? 'Drop '+balls+' balls' :
                   game==='crash' && mode==='Tower' ? 'Start tower' : game==='crash' && mode==='Balloon' ? 'Launch balloon' : start[game]}
-              </button>}
+              </Button>}
             <div className="play-note" role="status" data-tone={error ? 'error' : done && result.back>result.bet ? 'win' : undefined}>
               {error || (done ? resultLine(result,name) : '')}
               {invalid && !error && <span>{invalid}</span>}
@@ -243,6 +247,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
         </div>}
       </div>
     </div>
+    </Tabs>
     <footer className="arcade-meta">
       <p>Your linked accounts share one balance on this channel. Points have no cash value. Returns round down to whole points.</p>
       <History table={table}/>

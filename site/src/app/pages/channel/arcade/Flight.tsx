@@ -1,54 +1,20 @@
-import { memo, useEffect, useLayoutEffect, useState } from 'react';
-import { growth, timeAt } from '@/components/motion/casino/motion';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { GROWTH, PULSE, growth, timeAt } from '@/components/motion/casino/motion';
 import { multiplier, short, type Flight } from './types';
 
 export const modes = ['Plane', 'Tower', 'Balloon'] as const;
 export type Mode = typeof modes[number];
 const clamp = (n:number) => Math.max(0,Math.min(1,n));
-const at = (x:number,y:number,a=0) => 'translate('+x+' '+y+') rotate('+a+')';
-const ease = (n:number) => 1 - (1-clamp(n))**3;
-const range = (n:number) => Array.from({length:n},(_,i)=>i);
+const W = 640, H = 360;
+type Context = CanvasRenderingContext2D;
 
 interface Frame {
-  time:number;
-  impact:number; // seconds since impact, negative during flight
-  paid?:number; // exact cash-out time in simulation seconds
-  target:number;
-  reduce:boolean;
-}
-
-// A live receipt never contains the stop. Coast only a short distance beyond
-// the most recent server sample, even if a poll stalls. After collecting, run
-// the unplayed tail as a short replay independent of the fixed payout.
-function useFlight(f: Flight | null | undefined, clock:number, reduce:boolean) {
-  const [stamp,setStamp] = useState(0);
-  useLayoutEffect(()=>{
-    if (!f || reduce) return;
-    let id = 0;
-    const received = performance.now();
-    const end = timeAt((f.stop ?? f.multiplier)/100);
-    const paid = timeAt(f.multiplier/100);
-    const replay = Math.min(3,Math.max(0,end-paid));
-    const tick = () => {
-      const now = performance.now();
-      if (!f.outcome) {
-        const cap = Math.min(timeAt(f.target/100), f.elapsed/1000 + .42);
-        const t = (now-clock)/1000;
-        setStamp(Math.max(0,Math.min(t,cap)));
-        if (t<cap) id = requestAnimationFrame(tick);
-      } else {
-        const elapsed = (now-received)/1000;
-        const time = elapsed < replay ? paid + (end-paid)*elapsed/replay : end + elapsed-replay;
-        setStamp(time);
-        if (elapsed<replay+1.35) id = requestAnimationFrame(tick);
-      }
-    };
-    tick();
-    return ()=>cancelAnimationFrame(id);
-  },[f,clock,reduce]);
-  const end = f?.outcome ? timeAt((f.stop ?? f.multiplier)/100) : Infinity;
-  const now = !f ? 0 : reduce ? (f.outcome ? end+2 : Math.max(0,f.elapsed/1000)) : stamp;
-  return {time:Math.min(now,end),impact:now-end};
+  time: number;
+  impact: number; // seconds since impact, negative during flight
+  paid?: number; // locked collection time, independent of the replay
+  target: number;
+  reduce: boolean;
 }
 
 export function Crash({ flight, clock, target, reduce, mode, choose }:{
@@ -56,34 +22,101 @@ export function Crash({ flight, clock, target, reduce, mode, choose }:{
   mode:Mode; choose:(mode:Mode)=>void;
 }) {
   const [dismissed,dismiss] = useState<string>();
+  const [finished,finish] = useState<string>();
   const receipt = flight?.round;
   if (receipt && receipt===dismissed) flight=null;
-  const {time,impact} = useFlight(flight,clock,reduce);
   const active = flight && !flight.outcome;
   const won = !!flight?.outcome && flight.outcome!=='crash';
-  const ended = impact>=0;
-  useEffect(()=>{
-    if (!ended) return;
-    const timer = window.setTimeout(()=>dismiss(receipt),3200);
-    return ()=>clearTimeout(timer);
-  },[ended,receipt]);
-  const paid = won ? timeAt(flight!.multiplier/100) : undefined;
+  const lost = flight?.outcome==='crash';
   const goal = flight?.target ?? target;
-  const value = ended ? flight!.stop ?? flight!.multiplier : Math.min(flight?.outcome ? Infinity : goal,Math.floor(growth(time)*100+1e-7));
+  const stop = flight?.outcome ? flight.stop ?? flight.multiplier : undefined;
+  const end = stop ? timeAt(stop/100) : Infinity;
+  const paid = won ? timeAt(flight!.multiplier/100) : undefined;
+  const replay = paid===undefined || reduce ? 0 : Math.min(3,Math.max(0,end-paid));
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const display = useRef<HTMLElement>(null);
+  const redraw = useRef<() => void>(()=>{});
+
+  // Fit the same scene into every stage. Only allocate a new bitmap when the
+  // layout changes, never during a game tick or a network update.
+  useLayoutEffect(()=>{
+    const panel = canvas.current!;
+    const resize = () => {
+      const ratio = Math.min(devicePixelRatio,2);
+      panel.width = Math.max(1,Math.round(panel.clientWidth*ratio));
+      panel.height = Math.max(1,Math.round(panel.clientHeight*ratio));
+      redraw.current();
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(panel);
+    resize();
+    return ()=>observer.disconnect();
+  },[]);
+
+  // Keep animation out of the React render loop. A live receipt never exposes
+  // the stop. Coast at most 420ms beyond the server's last sample if it stalls.
+  useLayoutEffect(()=>{
+    const panel = canvas.current!;
+    const ctx = panel.getContext('2d');
+    if (!ctx) return;
+    const received = performance.now();
+    const limit = Math.min(timeAt(goal/100), (flight?.elapsed ?? 0)/1000 + .42);
+    const draw = mode==='Plane' ? plane : mode==='Tower' ? tower : balloon;
+    let raf = 0;
+    let value = -1;
+    const tick = () => {
+      const now = performance.now();
+      let t = 0;
+      if (flight?.outcome) {
+        const age = (now-received)/1000;
+        t = reduce ? end+2 : age<replay ? paid!+(end-paid!)*age/replay : end+age-replay;
+        if (t<end+1.25) raf=requestAnimationFrame(tick);
+      } else if (flight) {
+        const elapsed = (now-clock)/1000;
+        t = Math.max(0,reduce ? flight.elapsed/1000 : Math.min(elapsed,limit));
+        if (!reduce && elapsed<limit) raf=requestAnimationFrame(tick);
+      }
+      const time = Math.min(t,end);
+      const next = flight?.outcome ? flight.multiplier : Math.min(goal,Math.floor(growth(time)*100+1e-7));
+      if (value!==next) {
+        display.current!.textContent=multiplier(next);
+        value=next;
+      }
+      const {width,height} = panel;
+      const scale = Math.min(width/W,height/H);
+      ctx.clearRect(0,0,width,height);
+      ctx.save();
+      ctx.setTransform(scale,0,0,scale,(width-W*scale)/2,(height-H*scale)/2);
+      const font = Math.max(16,Math.min(22,10*Math.min(devicePixelRatio,2)/scale));
+      ctx.font='500 '+font+'px system-ui, sans-serif';
+      ctx.lineJoin=ctx.lineCap='round';
+      draw(ctx,{time,impact:t-end,target:goal,paid,reduce});
+      ctx.restore();
+    };
+    redraw.current=()=>{cancelAnimationFrame(raf);tick();};
+    tick();
+    return ()=>cancelAnimationFrame(raf);
+  },[flight,clock,mode,goal,paid,replay,end,reduce]);
+
+  useEffect(()=>{
+    if (!stop) return;
+    const complete = window.setTimeout(()=>finish(receipt),replay*1000);
+    const clear = window.setTimeout(()=>dismiss(receipt),3200+replay*1000);
+    return ()=>{clearTimeout(complete);clearTimeout(clear);};
+  },[stop,receipt,replay]);
+
   const label = mode==='Tower' ? 'Collapsed' : mode==='Balloon' ? 'Burst' : 'Crashed';
-  const scene = {time,impact,paid,target:goal,reduce};
-  const Board = mode==='Plane' ? Plane : mode==='Balloon' ? Balloon : Tower;
-  return <div className="flight-area" data-mode={mode} data-result={won?'won':ended?'lost':'open'}>
+  return <div className="flight-area" data-mode={mode} data-result={won?'won':lost?'lost':'open'}>
     <div className="flight-copy">
-      <span>{ended ? label : !flight ? 'Ready' : won ? 'After collection' : flight.elapsed<0 ? 'Starting' :
+      <span>{lost ? label : won ? 'Collected' : !flight ? 'Ready' : flight.elapsed<0 ? 'Starting' :
         mode==='Tower' ? 'Building' : mode==='Balloon' ? 'Rising' : 'In flight'}</span>
-      <strong>{multiplier(value)}</strong>
-      <small>{won ? 'Collected at '+multiplier(flight!.multiplier) : 'Auto collect at '+short(goal)}</small>
+      <motion.strong ref={display} initial={false}
+        animate={reduce ? {scale:1,x:0} : won ? {scale:[1.06,1],x:0} : lost ? {scale:1,x:[0,-4,3,-1,0]} : {scale:1,x:0}}
+        transition={won ? PULSE : {duration:.28}}/>
+      <small>{won && stop ? (finished===receipt || !replay ? 'Stopped at '+multiplier(stop) : 'Watching the finish') :
+        'Auto collect at '+short(goal)}</small>
     </div>
-    <svg viewBox="0 0 640 360" className="flight-chart" aria-hidden>
-      <Paint/>
-      <Board {...scene}/>
-    </svg>
+    <canvas ref={canvas} className="flight-chart" aria-hidden/>
     <div className="flight-styles" role="group" aria-label="Crash style">
       {modes.map(m=><button type="button" key={m} aria-pressed={m===mode} disabled={!!active}
         onClick={()=>{ if(m!==mode) { dismiss(receipt); choose(m); } }}>{m}</button>)}
@@ -91,208 +124,220 @@ export function Crash({ flight, clock, target, reduce, mode, choose }:{
   </div>;
 }
 
-const Paint = memo(function Paint(){
-  return <defs>
-    <linearGradient id="flight-trail" x2="0" y2="1">
-      <stop stopColor="#68bdff" stopOpacity=".5"/><stop offset="1" stopColor="#2977ff" stopOpacity="0"/>
-    </linearGradient>
-    <linearGradient id="flight-hull" x2=".2" y2="1">
-      <stop stopColor="white"/><stop offset=".55" stopColor="#cde7ff"/><stop offset="1" stopColor="#7397df"/>
-    </linearGradient>
-    <linearGradient id="flight-fabric" x1="0" y1=".55" x2=".94" y2=".22">
-      <stop stopColor="#b33152"/><stop offset=".45" stopColor="#ff6956"/><stop offset="1" stopColor="#ffb061"/>
-    </linearGradient>
-    <linearGradient id="flight-floor">
-      <stop stopColor="#4c46b7"/><stop offset="1" stopColor="#b0a4ff"/>
-    </linearGradient>
-    <g id="flight-cloud">
-      <path d="M-90 0q10-19 38-16c8-42 69-44 80-3q29-8 37 9q22-3 29 10Z" fill="#ffecd9"/>
-    </g>
-    <g id="flight-block">
-      <path d="M-84-5L-43-22H84L43-5Z" fill="#dfdefe"/>
-      <path d="M-84-5H43V17H-84Z" fill="url(#flight-floor)"/>
-      <path d="M43-5L84-22V0L43 17Z" fill="#51439c"/>
-      <path d="M-74 5H33M48 4L80-9" fill="none" stroke="#1a1b66" strokeWidth="8" strokeDasharray="9 5"/>
-      <path d="M-60 5H-51M-18 5H-9M10 5H19" stroke="#ffe69f" strokeWidth="8"/>
-      <path d="M-84-5H43L84-22" fill="none" stroke="white" strokeWidth="2"/>
-    </g>
-  </defs>;
-});
-
-function Parachute({x,y,age}:{x:number;y:number;age:number}) {
-  const t = Math.min(1.3,age);
-  return <g transform={at(x-48*t,y+68*t,Math.sin(t*6)*10)}>
-    <path d="M-19-3L0 21L19-3M0 21V-4" stroke="#e9fff7" strokeWidth="1.6" fill="none"/>
-    <path d="M-20 0A20 19 0 0 1 20 0Q10-5 0 0Q-10-5-20 0" fill="#71ebcb"/>
-    <path d="M-7-2Q-6-19 0-19Q6-19 7-2" fill="#fff"/>
-    <rect x="-6" y="18" width="12" height="11" rx="3" fill="#65f1cb"/>
-  </g>;
+// Reuse vector paths for the illustrations. Motion uses beUI's logarithmic
+// tape and 1.08× tower steps, driven entirely by the channel's receipt.
+const paths = new Map<string,Path2D>();
+function shape(c:Context,d:string,fill:string|CanvasGradient) {
+  let path=paths.get(d);
+  if (!path) { path=new Path2D(d); paths.set(d,path); }
+  c.fillStyle=fill;
+  c.fill(path);
+}
+function line(c:Context,x:number,y:number,toX:number,toY:number,color:string,width=1) {
+  c.strokeStyle=color;
+  c.lineWidth=width;
+  c.beginPath(); c.moveTo(x,y); c.lineTo(toX,toY); c.stroke();
+}
+function pin(c:Context,x:number,y:number) {
+  c.beginPath(); c.arc(x,y,6,0,Math.PI*2);
+  c.fillStyle='#fff'; c.fill();
+  c.strokeStyle='#1d1e21'; c.lineWidth=2.5; c.stroke();
+}
+function fragments(c:Context,x:number,y:number,age:number) {
+  if (age<0 || age>1) return;
+  for (let i=0;i<12;i++) {
+    const a=i*2.4, radius=(1-(1-age)**3)*(40+i%5*16);
+    c.save();
+    c.globalAlpha=1-age;
+    c.translate(x+Math.cos(a)*radius,y+Math.sin(a)*radius+125*age*age);
+    c.rotate(a+age*5);
+    shape(c,'M-5 -3L6 -7L2 10Z',i%3===0?'#fff':'#aeb5be');
+    c.restore();
+  }
 }
 
-function Burst({age,x,y}:{age:number;x:number;y:number}){
-  if(age<0 || age>1) return null;
-  const spread = ease(age);
-  return <g transform={at(x,y)} opacity={1-age}>
-    <circle r={12+spread*64} fill="none" stroke="#ffad78" strokeWidth={6*(1-age)}/>
-    {range(18).map(i=>{
-      const theta=i*2.4, radius=spread*(60+(i%5)*16);
-      return <path key={i} transform={at(Math.cos(theta)*radius,Math.sin(theta)*radius+95*age*age,i*67+age*240)}
-        d="M-4-4L4-8L2 8Z" fill={['#ff775e','#fff3c8','#ffb358'][i%3]}/>;
-    })}
-  </g>;
+// The camera eases into tracking the plane instead of snapping when it
+// reaches an axis limit. The curve and collection mark share the same scale.
+function plane(c:Context,{time,impact,paid,target,reduce}:Frame) {
+  const m = growth(time);
+  const limit = Math.cbrt(Math.hypot(6**3,(time*1.16)**3));
+  const scale = Math.cbrt(Math.hypot(1.25**3,((m-1)*1.25)**3));
+  const X = (t:number)=>82+504*t/limit;
+  const Y = (v:number)=>294-(v-1)*252/scale;
+  const x=X(time), y=Y(m);
+  const step = limit<8 ? 1 : limit<16 ? 2 : 5;
+  const tick = [.5,1,2,5,10,20,50].find(n=>n*4>=scale) ?? 100;
+  c.fillStyle='#aaafb8';
+  c.textAlign='center';
+  for (let i=0;i<=limit;i+=step) {
+    const at=X(i);
+    line(c,at,294,at,at<270 ? 176 : 52,'#ffffff12');
+    if (Math.abs(at-x)>56 || y<267) c.fillText(i+'s',at,337);
+  }
+  c.textAlign='left';
+  for (let i=0;i<=scale;i+=tick) {
+    const at=Y(1+i);
+    line(c,at<174 ? 270 : 42,at,605,at,'#ffffff17');
+    if (i && at>185) c.fillText((1+i)+'×',42,at-9);
+  }
+  const guide=Y(target/100);
+  if (guide>55 && guide<293) {
+    c.setLineDash([5,7]);
+    line(c,282,guide,597,guide,'#ffffff75',1.5);
+    c.setLineDash([]);
+    c.textAlign='right'; c.fillStyle='#f2f3f5';
+    c.fillText(short(target),596,guide-10);
+  }
+  if (time>0) {
+    c.beginPath(); c.moveTo(82,294);
+    for(let i=1;i<=42;i++) {
+      const t=time*i/42;
+      c.lineTo(X(t),Y(growth(t)));
+    }
+    c.strokeStyle=impact>=0?'#a6abb4':'#e6e9ef'; c.lineWidth=3.5; c.stroke();
+    const trail=c.createLinearGradient(0,y,0,294);
+    trail.addColorStop(0,'#f7f9ff48'); trail.addColorStop(1,'#c5cbd904');
+    c.lineTo(x,294); c.fillStyle=trail; c.fill();
+  }
+  if (paid!==undefined) pin(c,X(paid),Y(growth(paid)));
+  if (impact>=0 && !reduce) {
+    fragments(c,x,y,impact);
+    pin(c,x,y);
+    return;
+  }
+  c.translate(x,y);
+  c.rotate(-Math.atan2(m*GROWTH*252/scale,504/limit));
+  const wing=c.createLinearGradient(-44,0,60,0);
+  wing.addColorStop(0,'#98a0ad'); wing.addColorStop(1,'#fdfdff');
+  shape(c,'M-58 -30L62 0L-30 1Z','#f8f9fa');
+  shape(c,'M-30 1L62 0L-41 18Z','#68717f');
+  shape(c,'M-41 18L-16 16L62 0L-29 9Z','#abb1b9');
+  shape(c,'M-29 9L62 0L-23 37Z',wing);
+  line(c,-29,9,61,0,'#fff',1.5);
 }
 
-const Jet = memo(function Jet(){
-  return <g>
-    <path d="M-27-4L-52-34L-37-33L7-8Z" fill="#6197ed"/>
-    <path d="M-49-6L-67-31L-55-31L-26-10Z" fill="#487af0"/>
-    <path d="M-57-6L-42-10H29Q51-10 61 3Q60 11 24 11L-27 8L-57 1Z" fill="url(#flight-hull)"/>
-    <path d="M34-9Q46-8 53-2H39Z" fill="#173a88"/>
-    <path d="M-18-3H28" stroke="#304c90" strokeWidth="4" strokeDasharray="4 4"/>
-    <path d="M-26 4H16L-29 33L-47 33Z" fill="#82b6ff"/>
-    <path d="M-47 33L-26 4L4 4Z" fill="#eefaff"/>
-    <path d="M-53-1H-35L-56 12H-68Z" fill="#5b90ff"/>
-  </g>;
-});
-
-function Plane({time,impact,paid,target}:Frame){
-  const limit = Math.max(5.5,time*1.18);
-  const scale = Math.max(1.3,(growth(time)-1)*1.24);
-  const X = (t:number)=>80+515*t/limit;
-  const Y = (n:number)=>305-(n-1)*250/scale;
-  const x=X(time), y=Y(growth(time));
-  const slope = -Math.atan2(growth(time)*250/4.2/scale,515/limit)*180/Math.PI;
-  const curve = 'M80 305'+range(34).map(i=>{
-    const t=time*(i+1)/34;
-    return 'L'+X(t).toFixed(2)+' '+Y(growth(t)).toFixed(2);
-  }).join('');
-  const guide = Y(target/100);
-  const step = limit<7 ? 1 : limit<14 ? 2 : 5;
-  const tick = [0.5,1,2,5,10,20,50].find(n=>n*4>=scale) ?? 100;
-  return <>
-    <g fontSize="17" fill="#b6c6ea">
-      {range(Math.floor(limit/step)+1).map(i=><g key={i} transform={at(X(i*step),305)}>
-        <path stroke="#c1d5ff19" d="M0 0V-254"/>
-        {(i>0 || time>.8 || impact>=0) && <text y="30" textAnchor="middle">{i*step}s</text>}
-      </g>)}
-      {range(Math.floor(scale/tick)+1).map(i=><g key={i} transform={at(0,Y(1+i*tick))}>
-        <path d="M37 0H605" stroke="#c1d5ff20"/>
-        {i>0 && Y(1+i*tick)>176 && <text x="38" y="-8">{1+i*tick}×</text>}
-      </g>)}
-      {guide>34 && <g transform={at(0,guide)}>
-        <path d="M266 0H600" stroke="#a9d5ff99" strokeWidth="2" strokeDasharray="6 7"/>
-        <text x="594" y="-10" textAnchor="end">{short(target)}</text>
-      </g>}
-    </g>
-    <path d={curve+' V305Z'} fill="url(#flight-trail)"/>
-    <path d={curve} stroke={impact>=0?'#ff8b7a':'#81dbff'} strokeWidth="5" strokeLinecap="round" fill="none"/>
-    {paid!==undefined && <>
-      <circle cx={X(paid)} cy={Y(growth(paid))} r="7" fill="#65f1cb" stroke="#112a48" strokeWidth="3"/>
-      <Parachute x={Math.max(97,X(paid))} y={Math.min(247,Y(growth(paid)))} age={time-paid}/>
-    </>}
-    {impact<0 ? <g transform={at(x,y,slope)}><Jet/></g> :
-      <><Burst age={impact} x={x} y={y}/><circle cx={x} cy={y} r="7" fill="#ff8969"/></>}
-  </>;
+function altitude(c:Context,f:Frame,center:number,pixelsPerSecond:number) {
+  const {time,target,paid}=f;
+  const y=(seconds:number)=>center+(time-seconds)*pixelsPerSecond;
+  const guide=y(timeAt(target/100));
+  const cash=paid===undefined ? Infinity : y(paid);
+  c.textAlign='left';
+  const start=Math.max(0,Math.floor(time*4-4*H/pixelsPerSecond));
+  for (let i=start; i<=start+Math.ceil(8*H/pixelsPerSecond); i++) {
+    const at=y(i/4);
+    if(at<45 || at>337) continue;
+    c.globalAlpha=.9*clamp(Math.min(at-45,337-at)/46);
+    line(c,i%4 ? 546 : 533,at,554,at,'#dfe3eb',1.7);
+    if(i%4===0 && Math.abs(guide-at)>20 && Math.abs(cash-at)>20) {
+      c.fillStyle='#d5d8df';
+      c.fillText(multiplier(Math.round(growth(i/4)*100)),562,at+6,76);
+    }
+  }
+  c.globalAlpha=1;
+  if(guide>59 && guide<330 && Math.abs(cash-guide)>20) {
+    c.setLineDash([5,5]);
+    line(c,505,guide,554,guide,'#fff',2);
+    c.setLineDash([]);
+    c.fillStyle='white';
+    c.fillText(short(target),562,guide+6,76);
+  }
+  if(cash>46 && cash<336) pin(c,540,cash);
+  c.save();
+  c.translate(516,center);
+  shape(c,'M0 -7L12 0L0 7Z','#fff');
+  c.restore();
 }
 
-function Sky({time}:{time:number}) {
-  return <>
-    {range(7).map(i=><use href="#flight-cloud" key={i}
-      transform={at(42+(i*261)%560,((470+i*127+time*(i%2?35:65))%495)-65)+' scale('+(i%2?.74:1.14)+')'}
-      opacity={i%2?.09:.16}/>)}
-    <g transform={at(0,Math.min(125,time*33))}>
-      <path d="M-100 340L40 235L128 284L232 222L370 312L478 274L585 220L743 336V440H-100Z" fill="#6979b5" opacity=".34"/>
-      <path d="M-90 304L32 274L176 333L308 278L486 325L664 258V456H-90Z" fill="#292e62" opacity=".56"/>
-    </g>
-  </>;
+function balloon(c:Context,f:Frame) {
+  const {time,impact,reduce}=f;
+  const lift=1-(1-clamp(time/1.5))**3;
+  const sway=reduce ? 0 : lift*Math.sin(time*1.55);
+  const x=395+17*sway, y=216-69*lift;
+  const distance = reduce ? 0 : 53*time+Math.min(time,16)**2*1.8;
+  for (let i=0;i<8;i++) {
+    c.save();
+    c.translate(109+(i*191)%370,(i*133+distance*(i%2 ? .74 : 1.2))%516-65);
+    const size=i%2 ? .7 : 1.2;
+    c.scale(size,size);
+    shape(c,'M-82 0Q-70 -14 -52 -12C-39 -44 5 -40 12 -15C40 -34 61 -23 62 -7Q81 -6 91 0Z',i%2?'#eef1f914':'#eef1f90b');
+    c.restore();
+  }
+  altitude(c,f,y,74);
+  c.fillStyle='rgba(255,255,255,' + .13*(1-lift)+')';
+  c.beginPath(); c.ellipse(395,339,57,5,0,0,2*Math.PI); c.fill();
+  c.translate(x,y); c.rotate(sway*.063);
+  if (impact<0 || reduce) {
+    for (const k of [-1,1]) {
+      line(c,k*22,54,k*10,94,'#e3e6ec',1.6);
+      line(c,k*8,61,k*4,94,'#9ea3ae',1.4);
+    }
+    const silk=c.createRadialGradient(-29,-61,5,0,-37,103);
+    silk.addColorStop(0,'#fff'); silk.addColorStop(.56,'#e1e6ed'); silk.addColorStop(1,'#6e7886');
+    shape(c,'M-23 63C-42 26-77 11-77-28C-77-117 77-117 77-28C77 11 42 26 23 63Z',silk);
+    shape(c,'M0 -95C-65 -94 -66 -25 -56 3Q-53 17-21 63H-13C-40 0-47-77 0-95M0 -95C65 -94 66 -25 56 3Q53 17 21 63H13C40 0 47-77 0-95','#20252dba');
+    shape(c,'M-5 63C-18 4-21-76 0-95C21-76 18 4 5 63Z','#272d37bf');
+    shape(c,'M-76-18Q0 11 76-18L74-11Q0 18-74-11Z','#fff5');
+    c.fillStyle='#abb1bb'; c.fillRect(-23,61,46,7);
+    if (time && !reduce) {
+      c.save(); c.translate(0,Math.sin(time*18)*2);
+      shape(c,'M0 93Q-9 84 0 70Q9 84 0 93Z','#fff'); c.restore();
+    }
+  } else fragments(c,0,-18,impact);
+  const fall=reduce ? 0 : Math.max(0,impact);
+  c.translate(0,95+450*fall*fall);
+  c.rotate(fall*2.5);
+  shape(c,'M-16 0H16L12 19H-12Z','#999fa9');
+  c.fillStyle='#f7f8fa'; c.fillRect(-17,-3,34,6);
 }
 
-// The scale is logarithmic, so fixed distances correspond to equal time.
-function Tape({time,target}:{time:number;target:number}){
-  const top = Math.floor(time/.5);
-  const y = (t:number)=>188+(time-t)*84;
-  const guide = y(timeAt(target/100));
-  return <g transform="translate(558 0)" fontSize="17" fill="#e6e7ff">
-    {range(10).map(i=>{
-      const n = top+i-4, pos = y(n*.5);
-      if(n<0 || pos<40 || pos>340) return null;
-      return <g key={n} transform={at(0,pos)} opacity={.72}>
-        <path d={n%2?'M-8 0H0':'M-21 0H0'} stroke="#edeafd" strokeWidth="2"/>
-        {n%2===0 && Math.abs(pos-guide)>20 && <text x="9" y="6">{multiplier(Math.round(growth(n*.5)*100))}</text>}
-      </g>;
-    })}
-    {guide>42 && guide<337 && <g transform={at(0,guide)} fill="#ffdfa5">
-      <path d="M-44 0H0" stroke="#ffdfa5" strokeWidth="2" strokeDasharray="5 4"/>
-      <text x="9" y="6">{short(target)}</text>
-    </g>}
-    <path d="M-36 181L-25 188L-36 195Z" fill="white"/>
-  </g>;
-}
+const floorTime=timeAt(1.08);
+function tower(c:Context,f:Frame) {
+  const {time,impact,paid,reduce}=f;
+  const levels=time/floorTime;
+  const top=Math.floor(levels);
+  const pitch=24;
+  const camera=Math.max(0,levels-7)*pitch;
+  const y=(level:number)=>283-level*pitch+camera;
+  const flag=paid===undefined ? -1 : Math.floor(paid/floorTime);
+  altitude(c,f,y(levels),pitch/floorTime);
 
-const Envelope = memo(function Envelope(){
-  return <>
-    <path d="M-23 51L-11 94M23 51L11 94M-7 51L-4 94M7 51L4 94" stroke="#ffd6b6" strokeWidth="2"/>
-    <path d="M-22 63C-36 35-72 12-72-25A72 68 0 0 1 72-25C72 12 36 35 22 63Z" fill="url(#flight-fabric)"/>
-    <path d="M0-93C-60-93-62-36-49 0Q-45 15-18 63H-10C-30 0-42-73 0-93M0-93C60-93 62-36 49 0Q45 15 18 63H10C30 0 42-73 0-93" fill="#ffe2b7"/>
-    <path d="M-4 63C-13 6-21-62 0-93C21-62 13 6 4 63Z" fill="#fff4c8"/>
-    <path d="M-68-1Q-1 15 68-1L62 11Q0 28-62 11Z" fill="#8b1939" opacity=".25"/>
-    <rect x="-22" y="60" width="44" height="8" rx="3" fill="#d55a50"/>
-  </>;
-});
+  c.save();
+  c.translate(387,316+camera);
+  shape(c,'M-135 -8L-88 -30H139L91 -8Z','#767e8a');
+  shape(c,'M-135 -8H91V14H-135Z','#363a43');
+  shape(c,'M91 -8L139 -30V-8L91 14Z','#252830');
+  line(c,-135,-8,91,-8,'#f9faff99',1.5);
+  c.restore();
 
-function Balloon({time,impact,paid,target,reduce}:Frame){
-  const sway = reduce ? 0 : Math.sin(time*1.7);
-  const x = 398+sway*29;
-  const y = 154+69*Math.exp(-time*1.3)+(reduce ? 0 : 6*Math.sin(time*3));
-  const fall = Math.max(0,impact);
-  return <>
-    <Sky time={time}/>
-    <Tape time={time} target={target}/>
-    {paid!==undefined && <Parachute x={x-85} y={y+48} age={time-paid}/>}
-    <g transform={at(x,y,sway*6)}>
-      {impact<0 ? <>
-        <Envelope/>
-        <path d="M0 91Q-10 84 0 71Q10 84 0 91Z" fill="#ffb13c" transform={'translate(0 '+(reduce?0:3*Math.sin(time*21))+')'}/>
-      </> : <Burst x={0} y={-10} age={impact}/>}
-      <g transform={at(0,94+470*fall**2,fall*165)}>
-        <path d="M-14 0H14L10 19H-10Z" fill="#dc7d43"/>
-        <rect x="-16" y="-3" width="32" height="7" fill="#ffc87b" rx="2"/>
-      </g>
-    </g>
-  </>;
-}
-
-const floorTime = timeAt(1.08);
-function Tower({time,impact,paid,target,reduce}:Frame){
-  const levels = time/floorTime;
-  const count = Math.floor(levels);
-  const camera = Math.max(0,(levels-6)*23);
-  const floor = paid!==undefined ? Math.floor(paid/floorTime) : -1;
-  const floorY = (i:number)=>293-i*23+camera;
-  const sway = (i:number)=>reduce ? 0 : Math.min(20,i*1.65)*Math.sin(time*3.7-i*.17);
-  return <>
-    <Sky time={time*.58}/>
-    <Tape time={time} target={target}/>
-    <g transform={at(403,320+camera)}>
-      <path d="M-127-1L-78-21H128L74 0Z" fill="#9f9de7"/>
-      <path d="M-127-1H74V132H-127Z" fill="#433b8c"/>
-      <path d="M74-1L128-21V102L74 132Z" fill="#292655"/>
-    </g>
-    {range(count+1).map(i=>{
-      if(floorY(i)>400) return null;
-      const age = Math.max(0,impact-Math.min(.52,(count-i)*.055));
-      const side = i%2 ? -1 : 1;
-      const drop = i===0 || reduce ? 0 : 88*(1-ease((levels-i)/.65));
-      const x = 403+sway(i)+side*(age*85+age**2*160);
-      const y = floorY(i)-drop+age**2*750;
-      return <g key={i} transform={at(x,y,side*age*195)}>
-        <use href="#flight-block"/>
-        {i===floor && <g transform="translate(-85 3)">
-          <path d="M0 18V-42" stroke="#fff" strokeWidth="3"/>
-          <path d="M0-43L-40-39L-32-28L-40-16L0-21Z" fill="#64f2c7"/>
-        </g>}
-      </g>;
-    })}
-    <Burst x={403} y={floorY(count)} age={impact}/>
-  </>;
+  for (let i=Math.max(0,top-12);i<=top;i++) {
+    const age=reduce ? 0 : Math.max(0,impact-(top-i)*.05);
+    if (age>.86 || y(i)>H+44) continue;
+    const side=i%2 ? -1 : 1;
+    const sway=reduce ? 0 : Math.min(10,i)*Math.sin(time*2.2-i*.17);
+    const bounce=clamp((levels-i)/.8);
+    const drop=i===0 || reduce ? 0 : 72*(1-bounce)**3-4*Math.sin(bounce*Math.PI);
+    const x=387+sway+side*(3+age*65+age**2*170);
+    c.save();
+    c.translate(x,y(i)-drop+age**2*760);
+    c.rotate(side*age*3);
+    c.scale(1-.035*(i%4),1);
+    const face=c.createLinearGradient(-96,0,54,0);
+    face.addColorStop(0,'#acb3bf'); face.addColorStop(.55,'#585f6a'); face.addColorStop(1,'#8e949f');
+    shape(c,'M-95-4L-56-22H95L56-4Z','#dfe3ea');
+    shape(c,'M-95-4H56V17H-95Z',face);
+    shape(c,'M56-4L95-22V-1L56 17Z','#444a54');
+    line(c,-95,-4,56,-4,'#f3f6fd',2);
+    line(c,56,-4,95,-22,'#adb5c5',2);
+    for(let col=0;col<12;col++) {
+      c.fillStyle=(col+i*5)%7===0 ? '#fcfdff' : '#202329';
+      c.fillRect(-89+col*12,2,9,9);
+    }
+    line(c,62,5,90,-8,'#23262d',8);
+    if(i===flag) {
+      line(c,-91,12,-91,-38,'#fff',2.5);
+      shape(c,'M-91-37L-127-33L-121-23L-127-12L-91-16Z','#f4f5f7');
+    }
+    c.restore();
+  }
+  if (!reduce) fragments(c,387,y(top),impact);
 }

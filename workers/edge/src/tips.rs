@@ -1,6 +1,5 @@
 //! Tips through each streamer's own Stripe account (Stripe Connect with
-//! direct charges: the payment is made on the streamer's account, so money
-//! never passes through Moomu, and Stripe handles payouts and taxes).
+//! direct charges: each connected account receives its own tips).
 //!
 //! The rules (limits, holds, blocklist decisions) are in `moomu_core::tips`.
 //! Here is everything that talks to Stripe, Workers AI and storage:
@@ -13,7 +12,8 @@
 //!
 //! Secrets (set by whoever runs Moomu, never in the repository):
 //! `STRIPE_SECRET_KEY` (the platform's secret key), `STRIPE_PUBLISHABLE_KEY`
-//! and `STRIPE_WEBHOOK_SECRET` (the signing secret of the Connect webhook).
+//! and `STRIPE_WEBHOOK_SECRET` (the Connect webhook). Real charges also require
+//! explicit `STRIPE_TIPS_LIVE` opt-in and publication by the channel owner.
 
 use moomu_core::protocol::{Role, ServerFrame};
 use moomu_core::tips::{self as rules, Form, HoldMode, TipSettings};
@@ -24,6 +24,8 @@ use worker::*;
 
 use crate::channel::ChannelDo;
 use crate::util::random_hex;
+
+mod refunds;
 
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS tips (
@@ -62,7 +64,11 @@ CREATE TABLE IF NOT EXISTS tips (
     evidence_at   INTEGER,
     blocked       INTEGER NOT NULL DEFAULT 0,
     note          TEXT,
-    livemode      INTEGER
+    livemode      INTEGER,
+    stripe_account TEXT,
+    refund_status TEXT,
+    refunded_amount INTEGER NOT NULL DEFAULT 0,
+    refund_revision INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS tips_intent ON tips (intent);
 CREATE INDEX IF NOT EXISTS tips_charge ON tips (charge);
@@ -86,6 +92,15 @@ pub(crate) fn migrate(sql: &SqlStorage) {
     let _ = sql.exec("ALTER TABLE tips ADD COLUMN livemode INTEGER", None);
     // What the tip asked to play on the media overlay, as JSON.
     let _ = sql.exec("ALTER TABLE tips ADD COLUMN media TEXT", None);
+    // Old payments without a confirmed account can still be managed in Stripe.
+    for column in [
+        "stripe_account TEXT",
+        "refund_status TEXT",
+        "refunded_amount INTEGER NOT NULL DEFAULT 0",
+        "refund_revision INTEGER NOT NULL DEFAULT 0",
+    ] {
+        let _ = sql.exec(&format!("ALTER TABLE tips ADD COLUMN {column}"), None);
+    }
     let _ = sql.exec(
         "UPDATE tips SET livemode = 0 WHERE livemode IS NULL AND id LIKE 'tip_test_%'",
         None,
@@ -103,8 +118,7 @@ fn now() -> i64 {
     Date::now().as_millis() as i64
 }
 
-/// Whether whoever runs Moomu has set up the Stripe platform account.
-/// Moomu runs on Stripe test keys (a sandbox): every tip is a test.
+/// Determine the Stripe environment from the secret key, never from a browser flag.
 pub(crate) fn test_mode(env: &Env) -> bool {
     env.secret("STRIPE_SECRET_KEY").is_ok_and(|v| {
         let k = v.to_string();
@@ -113,13 +127,25 @@ pub(crate) fn test_mode(env: &Env) -> bool {
 }
 
 pub(crate) fn platform_ready(env: &Env) -> bool {
-    [
-        "STRIPE_SECRET_KEY",
-        "STRIPE_PUBLISHABLE_KEY",
-        "STRIPE_WEBHOOK_SECRET",
-    ]
-    .iter()
-    .all(|k| env.secret(k).is_ok_and(|v| !v.to_string().is_empty()))
+    let (Ok(secret), Ok(public), Ok(webhook)) = (
+        env.secret("STRIPE_SECRET_KEY"),
+        env.secret("STRIPE_PUBLISHABLE_KEY"),
+        env.secret("STRIPE_WEBHOOK_SECRET"),
+    ) else {
+        return false;
+    };
+    let key = secret.to_string();
+    let public = public.to_string();
+    webhook.to_string().starts_with("whsec_")
+        && if test_mode(env) {
+            public.starts_with("pk_test_")
+        } else {
+            (key.starts_with("sk_live_") || key.starts_with("rk_live_"))
+                && public.starts_with("pk_live_")
+                && env
+                    .secret("STRIPE_TIPS_LIVE")
+                    .is_ok_and(|v| v.to_string() == "true")
+        }
 }
 
 /// One call to Stripe's API. `account` makes the call on a streamer's
@@ -162,22 +188,24 @@ pub(crate) async fn stripe(
 }
 
 /// One call to Stripe's v2 API (JSON bodies), used for connected accounts.
-pub(crate) async fn stripe_v2(
+async fn stripe_v2(
     env: &Env,
-    method: Method,
     path: &str,
-    body: Option<&Value>,
+    body: &Value,
+    idempotency: Option<&str>,
 ) -> Result<(u16, Value)> {
     let key = env.secret("STRIPE_SECRET_KEY")?.to_string();
     let headers = Headers::new();
     headers.set("Authorization", &format!("Bearer {key}"))?;
     headers.set("Stripe-Version", rules::STRIPE_V2_VERSION)?;
-    let mut init = RequestInit::new();
-    if let Some(b) = body {
-        headers.set("Content-Type", "application/json")?;
-        init.with_body(Some(serde_json::to_string(b)?.into()));
+    headers.set("Content-Type", "application/json")?;
+    if let Some(key) = idempotency {
+        headers.set("Idempotency-Key", key)?;
     }
-    init.with_method(method).with_headers(headers);
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post)
+        .with_headers(headers)
+        .with_body(Some(serde_json::to_string(body)?.into()));
     let url = format!("https://api.stripe.com/v2{path}");
     let mut res = Fetch::Request(Request::new_with_init(&url, &init)?)
         .send()
@@ -230,7 +258,7 @@ pub(crate) async fn public_config(req: &Request, env: &Env, ch: PublicChannel) -
     let ready = platform_ready(env);
     v["open"] = json!(ready && v["open"].as_bool().unwrap_or(false));
     v["testMode"] = json!(test_mode(env));
-    if ready {
+    if v["open"] == true {
         v["publishableKey"] = json!(env.secret("STRIPE_PUBLISHABLE_KEY")?.to_string());
     }
     let mut out = Response::from_json(&v)?;
@@ -278,6 +306,15 @@ pub(crate) async fn webhook(mut req: Request, env: &Env) -> Result<Response> {
         return Response::error("Bad signature", 400);
     }
     let event: Value = serde_json::from_slice(&body)?;
+    // Connect can deliver test events to a live endpoint.
+    let live = !test_mode(env);
+    if event["livemode"].as_bool() != Some(live)
+        || event["data"]["object"]["livemode"]
+            .as_bool()
+            .is_some_and(|v| v != live)
+    {
+        return Response::ok("ignored");
+    }
     let Some(account) = event["account"].as_str() else {
         // An event on Moomu's own account: nothing to do.
         return Response::ok("ignored");
@@ -292,13 +329,16 @@ pub(crate) async fn webhook(mut req: Request, env: &Env) -> Result<Response> {
         },
     )
     .await?;
-    if found.status_code() != 200 {
+    if found.status_code() == 404 {
         return Response::ok("unknown account");
+    }
+    if found.status_code() != 200 {
+        return Response::error("Account lookup failed", 503);
     }
     let v: Value = found.json().await?;
     let channel = v["channel"].as_str().unwrap_or_default().to_string();
     if !crate::valid_key(&channel) {
-        return Response::ok("unknown account");
+        return Response::error("Account lookup failed", 503);
     }
     let mut init = RequestInit::new();
     init.with_method(Method::Post)
@@ -346,8 +386,10 @@ async fn directory_blocked(env: &Env, hashes: Vec<String>) -> Result<bool> {
         },
     )
     .await?;
-    let v: Value = res.json().await.unwrap_or(Value::Null);
-    Ok(v["blocked"].as_bool().unwrap_or(false))
+    let v: Value = res.json().await?;
+    v["blocked"]
+        .as_bool()
+        .ok_or_else(|| Error::RustError("Tip blocklist unavailable".into()))
 }
 
 async fn directory_block(env: &Env, hashes: Vec<String>, reason: &str) -> Result<()> {
@@ -355,7 +397,7 @@ async fn directory_block(env: &Env, hashes: Vec<String>, reason: &str) -> Result
         return Ok(());
     }
     let dir = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
-    crate::auth::post(
+    let response = crate::auth::post(
         &dir,
         "/tips/block",
         &crate::account::TipBlock {
@@ -364,6 +406,9 @@ async fn directory_block(env: &Env, hashes: Vec<String>, reason: &str) -> Result
         },
     )
     .await?;
+    if response.status_code() != 200 {
+        return Err(Error::RustError("Could not update tip blocklist".into()));
+    }
     Ok(())
 }
 
@@ -407,6 +452,10 @@ pub(crate) struct TipRow {
     blocked: f64,
     note: Option<String>,
     livemode: Option<f64>,
+    stripe_account: Option<String>,
+    refund_status: Option<String>,
+    refunded_amount: f64,
+    refund_revision: f64,
     event_seq: Option<f64>,
     #[serde(default)]
     media: Option<String>,
@@ -425,6 +474,11 @@ pub(crate) struct TipView {
     email: String,
     method: Option<String>,
     status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payment_intent: Option<String>,
+    refund_status: Option<String>,
+    refunded_amount: f64,
+    can_refund: bool,
     verified: bool,
     risk: Option<String>,
     hold_reason: Option<String>,
@@ -451,7 +505,9 @@ impl TipRow {
     fn paid_amount(&self) -> f64 {
         rules::from_minor(self.amount as i64, self.currency())
     }
-    fn view(&self) -> TipView {
+    // The moderation feed only shows what reviewers need. Keep payment
+    // references and personal details out of moderator responses.
+    fn view(&self, private: bool, account: Option<&AccountState>) -> TipView {
         TipView {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -459,9 +515,23 @@ impl TipRow {
             amount: self.paid_amount(),
             currency: self.currency.clone(),
             base: self.base,
-            email: self.email_hint.clone(),
-            method: self.method.clone(),
+            email: if private {
+                self.email_hint.clone()
+            } else {
+                String::new()
+            },
+            method: self.method.clone().filter(|_| private),
             status: self.status.clone(),
+            payment_intent: self.intent.clone().filter(|_| private),
+            refund_status: self.refund_status.clone(),
+            refunded_amount: if self.refund_status.is_none()
+                && matches!(self.status.as_str(), "rejected" | "refunded")
+            {
+                self.paid_amount()
+            } else {
+                rules::from_minor(self.refunded_amount as i64, self.currency())
+            },
+            can_refund: private && account.is_some_and(|a| self.can_refund(a)),
             verified: self.verified > 0.0,
             risk: self.risk.clone(),
             hold_reason: self.hold_reason.clone(),
@@ -470,13 +540,13 @@ impl TipRow {
             created_at: self.created_at as i64,
             paid_at: self.paid_at.map(|t| t as i64),
             shown_at: self.shown_at.map(|t| t as i64),
-            country: self.ip_country.clone(),
-            card_country: self.card_country.clone(),
-            clip: self.clip.clone(),
+            country: self.ip_country.clone().filter(|_| private),
+            card_country: self.card_country.clone().filter(|_| private),
+            clip: self.clip.clone().filter(|_| private),
             dispute_status: self.dispute_status.clone(),
             evidence_sent: self.evidence_at.is_some(),
             blocked: self.blocked > 0.0,
-            note: self.note.clone(),
+            note: self.note.clone().filter(|_| private),
             test: self.is_test(),
         }
     }
@@ -488,16 +558,11 @@ impl TipRow {
             None => self.id.starts_with("tip_test_"),
         }
     }
-    /// Everything that identifies the tipper, for blocklists.
-    fn hashes(&self, with_ip: bool) -> Vec<String> {
-        let mut h = vec![self.email_hash.clone()];
-        if let Some(c) = &self.card_hash {
-            h.push(c.clone());
-        }
-        if with_ip {
-            h.push(self.ip_hash.clone());
-        }
-        h
+    fn matches_amount(&self, obj: &Value) -> bool {
+        obj["amount"].as_i64() == Some(self.amount as i64)
+            && obj["currency"]
+                .as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case(&self.currency))
     }
 }
 
@@ -522,7 +587,9 @@ struct NewTip {
     amount: f64,
     currency: String,
     name: String,
-    /// Optional: the tip page no longer asks for it.
+    // Bind the reviewed amount to the same recipient and environment after a deploy or reconnect.
+    test_mode: bool,
+    account: String,
     #[serde(default)]
     email: String,
     #[serde(default)]
@@ -533,6 +600,15 @@ struct NewTip {
     /// A video or clip to play on the media overlay.
     #[serde(default)]
     media: moomu_core::viewer_media::TipMedia,
+}
+
+/// Bind publishing and payment automation to the account the owner reviewed.
+#[derive(Deserialize)]
+pub(crate) struct TipChanges {
+    #[serde(flatten)]
+    settings: TipSettings,
+    #[serde(rename = "reviewedAccount")]
+    reviewed_account: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -548,6 +624,9 @@ pub(crate) struct AccountState {
     id: String,
     country: String,
     pub(crate) charges_enabled: bool,
+    payouts_enabled: bool,
+    verified_at: i64,
+    test_mode: Option<bool>,
     details_submitted: bool,
     /// Things Stripe still needs before payouts or payments work.
     due: u32,
@@ -560,6 +639,25 @@ pub(crate) struct AccountState {
     needs: Vec<String>,
 }
 
+impl AccountState {
+    fn matches_mode(&self, env: &Env) -> bool {
+        self.test_mode == Some(test_mode(env))
+    }
+
+    pub(crate) fn ready(&self, env: &Env) -> bool {
+        self.matches_mode(env) && self.charges_enabled && self.payouts_enabled
+    }
+}
+
+// Use identical bounds on both sides of checkout. Never round outside the owner's limits.
+fn tip_limits(s: &TipSettings, c: &rules::Currency) -> Option<(f64, f64)> {
+    let scale = 10f64.powi(c.decimals as i32);
+    let low = (rules::convert(s.min, &s.currency, c.code) * scale - 1e-7).ceil() / scale;
+    let high = ((rules::convert(s.max, &s.currency, c.code) * scale + 1e-7).floor() / scale)
+        .min(rules::stripe_max(c));
+    (low <= high).then_some((low, high))
+}
+
 fn error(message: &str, status: u16) -> Result<Response> {
     Response::error(message, status)
 }
@@ -568,10 +666,22 @@ fn error(message: &str, status: u16) -> Result<Response> {
 
 impl ChannelDo {
     pub(crate) fn tip_settings(&self) -> Result<TipSettings> {
-        Ok(self
+        let mut s: TipSettings = self
             .config("tip_settings")?
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        // Legacy defaults and test account choices must not enable automation
+        // or publish the tip page on a different Stripe account.
+        let account = self.stripe_account()?.filter(|a| a.matches_mode(&self.env));
+        let active_id = account.as_ref().map(|a| &a.id);
+        if active_id.is_none() || self.config("tip_automation_v2")?.as_ref() != active_id {
+            s.auto_evidence = false;
+            s.refund_on_warning = false;
+        }
+        s.enabled = s.enabled
+            && active_id.is_some()
+            && self.config("tip_enabled_account")?.as_ref() == active_id;
+        Ok(s)
     }
 
     pub(crate) fn stripe_account(&self) -> Result<Option<AccountState>> {
@@ -631,20 +741,18 @@ impl ChannelDo {
             .map_or(0, |r| r.n as u32))
     }
 
-    /// Whether this person has a tip here that went through and stayed.
-    fn known_tipper(
-        &self,
-        email_hash: &str,
-        card_hash: Option<&str>,
-        except: &str,
-    ) -> Result<bool> {
+    /// An optional receipt email is unverified. Trust only a previously
+    /// approved payment on the same card in this environment.
+    fn known_tipper(&self, card_hash: Option<&str>) -> Result<bool> {
+        let Some(card) = card_hash else {
+            return Ok(false);
+        };
         Ok(self.tip_count(
-            "SELECT COUNT(*) AS n FROM tips WHERE status = 'shown' AND id != ?
-               AND (email_hash = ? OR (card_hash IS NOT NULL AND card_hash = ?))",
+            "SELECT COUNT(*) AS n FROM tips WHERE status = 'shown' AND blocked = 0
+               AND livemode = ? AND card_hash = ?",
             vec![
-                except.into(),
-                email_hash.into(),
-                card_hash.unwrap_or("-").into(),
+                (if test_mode(&self.env) { 0.0 } else { 1.0 }).into(),
+                card.into(),
             ],
         )? > 0)
     }
@@ -653,9 +761,11 @@ impl ChannelDo {
     fn locally_blocked(&self, hashes: &[&str]) -> Result<bool> {
         for h in hashes {
             let n = self.tip_count(
-                "SELECT COUNT(*) AS n FROM tips WHERE (blocked = 1 OR status = 'disputed')
-                   AND (email_hash = ?1 OR card_hash = ?1 OR ip_hash = ?1)",
-                vec![(*h).into()],
+                "SELECT COUNT(*) AS n FROM tips WHERE livemode = ?2
+                   AND ((blocked = 1 AND (email_hash = ?1 OR card_hash = ?1 OR ip_hash = ?1))
+                       OR (status = 'disputed' AND card_hash = ?1
+                           AND COALESCE(dispute_status, '') NOT IN ('won', 'warning_closed', 'prevented')))",
+                vec![(*h).into(), (if test_mode(&self.env) { 0.0 } else { 1.0 }).into()],
             )?;
             if n > 0 {
                 return Ok(true);
@@ -686,84 +796,46 @@ impl ChannelDo {
     pub(crate) async fn tips_public(&self, country: &str) -> Result<Value> {
         let s = self.tip_settings()?;
         let account = self.stripe_account()?;
-        let open = s.enabled && account.as_ref().is_some_and(|a| a.charges_enabled);
+        let open = self.tips_open()?;
         let base = rules::currency(&s.currency).unwrap_or(&rules::CURRENCIES[0]);
         let media = self.media_settings()?;
         let clips: Vec<&moomu_core::viewer_media::Clip> = media.tip_clips().collect();
-        let currencies: Vec<Value> = rules::CURRENCIES
-            .iter()
-            .map(|c| {
-                let conv = |x: f64| rules::convert(x, base.code, c.code);
-                let exact = c.code == base.code;
-                let pick = |x: f64, up: bool| if exact { x } else { rules::nice(conv(x), c, up) };
-                json!({
-                    "code": c.code,
-                    "decimals": c.decimals,
-                    "min": pick(s.min, true),
-                    "max": (if exact { s.max } else { rules::nice(conv(s.max), c, false).min(conv(s.max)) }).min(rules::stripe_max(c)),
-                    "suggested": s.suggested.iter().map(|x| pick(*x, false)).collect::<Vec<_>>(),
-                    // What a tip must be to add a video or play each clip.
-                    "video": media.video_tip().map(|x| pick(x, true)),
-                    "clips": clips.iter().map(|c| pick(c.tip, true)).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-        let guess = rules::currency_for_country(country).unwrap_or(base.code);
-        // Top tippers over the last 7 days, by total in the streamer's currency.
-        #[derive(Deserialize)]
-        struct Top {
-            name: String,
-            base: f64,
-            email_hash: String,
-            card_hash: Option<String>,
-        }
-        let rows = self
-            .sql
-            .exec(
-                &format!("SELECT name, base, email_hash, card_hash FROM tips WHERE status = 'shown' AND blocked = 0
-                   AND released_at > ? AND (? OR {REAL_TIP})
-                 ORDER BY released_at"),
-                vec![
-                    ((now() - 7 * 86_400_000) as f64).into(),
-                    (if test_mode(&self.env) { 1.0 } else { 0.0 }).into(),
-                ],
-            )?
-            .to_array::<Top>()?;
-        let mut totals: Vec<(String, String, f64)> = Vec::new();
-        for r in rows {
-            // The same person: same email, else same card, else same name.
-            let who = if !r.email_hash.starts_with("none:") {
-                r.email_hash.clone()
-            } else if let Some(c) = &r.card_hash {
-                c.clone()
-            } else {
-                format!("name:{}", r.name.to_lowercase())
+        let mut currencies = Vec::new();
+        for c in rules::CURRENCIES {
+            let Some((min, max)) = tip_limits(&s, c) else {
+                continue;
             };
-            match totals.iter_mut().find(|t| t.0 == who) {
-                // The latest name they tipped under.
-                Some(t) => {
-                    t.1 = r.name;
-                    t.2 += r.base;
+            let pick = |x: f64, up: bool| {
+                if c.code == base.code {
+                    x
+                } else {
+                    rules::nice(rules::convert(x, base.code, c.code), c, up)
                 }
-                None => totals.push((who, r.name, r.base)),
+            };
+            let mut suggested = Vec::new();
+            for amount in &s.suggested {
+                let n = pick(*amount, false).clamp(min, max);
+                if !suggested.contains(&n) {
+                    suggested.push(n);
+                }
             }
+            currencies.push(json!({
+                "code":c.code,"decimals":c.decimals,"min":min,"max":max,"suggested":suggested,
+                "video": media.video_tip().map(|x| pick(x,true)),
+                "clips": clips.iter().map(|c|pick(c.tip,true)).collect::<Vec<_>>(),
+            }));
         }
-        totals.sort_by(|a, b| b.2.total_cmp(&a.2));
-        let top: Vec<Value> = totals
-            .iter()
-            .take(5)
-            .map(|t| json!({ "name": t.1, "amount": (t.2 * 100.0).round() / 100.0 }))
-            .collect();
+        let guess = rules::currency_for_country(country)
+            .filter(|code| currencies.iter().any(|v| v["code"] == *code))
+            .unwrap_or(base.code);
         Ok(json!({
-            "top": top,
             "open": open,
-            "account": account.map(|a| a.id),
+            "account": account.filter(|_| open).map(|a| a.id),
             "currency": guess,
             "baseCurrency": base.code,
             "currencies": currencies,
-            "excluded": rules::EXCLUDED_METHODS,
-            "allowed": rules::ALLOWED_METHODS,
-            "order": rules::METHOD_ORDER,
+            "supportEmail": s.support_email,
+            "tts": s.tts,
             "messageMax": rules::MESSAGE_MAX,
             "nameMax": rules::NAME_MAX,
             "note": s.note,
@@ -795,12 +867,19 @@ impl ChannelDo {
         let s = self.tip_settings()?;
         let Some(account) = self
             .stripe_account()?
-            .filter(|a| a.charges_enabled && s.enabled)
+            .filter(|a| a.ready(&self.env) && s.enabled && platform_ready(&self.env))
         else {
             return error("This streamer is not taking tips right now.", 400);
         };
+        let testing = test_mode(&self.env);
+        if t.test_mode != testing || t.account != account.id {
+            return error(
+                "Checkout has changed. Reload to check the recipient and payment mode.",
+                409,
+            );
+        }
         if !t.agreed {
-            return error("Tick the box to confirm the tip is a gift.", 400);
+            return error("Confirm the tip before sending it.", 400);
         }
         let name = match rules::clean_name(&t.name) {
             Ok(n) => n,
@@ -810,7 +889,7 @@ impl ChannelDo {
             Ok(m) => m,
             Err(m) => return error(&m, 400),
         };
-        // No email is asked for. One sent anyway is checked and used.
+        // Hash the normalized address for rate limiting, send the original to Stripe for delivery.
         let email = if t.email.trim().is_empty() {
             None
         } else {
@@ -825,6 +904,9 @@ impl ChannelDo {
         let Some(minor) = rules::to_minor(t.amount, cur) else {
             return error("Enter an amount like 5 or 5.50.", 400);
         };
+        if !tip_limits(&s, cur).is_some_and(|(lo, hi)| (lo..=hi).contains(&t.amount)) {
+            return error("Choose an amount inside the displayed range.", 400);
+        }
         let token = t.confirmation_token.trim();
         if !token.starts_with("ctoken_")
             || token.len() > 120
@@ -833,6 +915,15 @@ impl ChannelDo {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             return error("The payment details were not ready. Try again.", 400);
+        }
+
+        // One Stripe ConfirmationToken represents exactly one attempt. Its digest
+        // doubles as a private status reference if the browser loses the response.
+        use sha2::{Digest, Sha256};
+        let digest = moomu_core::hex::encode(&Sha256::digest(token.as_bytes())[..12]);
+        let id = format!("tip_{}{digest}", if testing { "test_" } else { "" });
+        if self.tip(&id)?.is_some() {
+            return error("This payment was already submitted. Check its status.", 409);
         }
 
         // What will pay: card country and fingerprint, wallet, method.
@@ -851,7 +942,7 @@ impl ChannelDo {
         }
         let preview = &ct["payment_method_preview"];
         let kind = preview["type"].as_str().unwrap_or("").to_string();
-        if kind.is_empty() || rules::EXCLUDED_METHODS.contains(&kind.as_str()) {
+        if kind != "card" || ct["livemode"].as_bool() != Some(!testing) {
             return error("That payment method can't be used for tips here.", 400);
         }
         let card = &preview["card"];
@@ -878,14 +969,14 @@ impl ChannelDo {
         if let Some(c) = &card_hash {
             global.push(c.clone());
         }
-        let blocked = self.locally_blocked(&ids)? || directory_blocked(&self.env, global).await?;
+        let blocked = self.locally_blocked(&ids)?
+            || (!testing && directory_blocked(&self.env, global).await?);
         // Test mode is for the streamer trying things: no attempt limits.
-        let testing = test_mode(&self.env);
         let recent_attempts = if testing {
             0
         } else {
             self.tip_count(
-            "SELECT COUNT(*) AS n FROM tips WHERE created_at > ? AND (ip_hash = ? OR email_hash = ?)",
+            "SELECT COUNT(*) AS n FROM tips WHERE livemode = 1 AND created_at > ? AND (ip_hash = ? OR email_hash = ?)",
             vec![((now - 10 * 60_000) as f64).into(), ip_hash.as_str().into(), email_hash.as_str().into()],
         )?
         };
@@ -894,7 +985,7 @@ impl ChannelDo {
             0
         } else {
             self.tip_count(
-                "SELECT COUNT(*) AS n FROM tips WHERE status = 'failed' AND created_at > ?
+                "SELECT COUNT(*) AS n FROM tips WHERE livemode = 1 AND status = 'failed' AND created_at > ?
                AND (note IS NULL OR note NOT LIKE 'Not started:%')
                AND (ip_hash = ? OR email_hash = ? OR (card_hash IS NOT NULL AND card_hash = ?))",
                 vec![
@@ -906,7 +997,6 @@ impl ChannelDo {
             )?
         };
         let base = rules::convert(t.amount, cur.code, &s.currency);
-        let known = self.known_tipper(&email_hash, card_hash.as_deref(), "")?;
         let attempt = rules::Attempt {
             base,
             ip_country: Some(ip_country.clone())
@@ -916,7 +1006,6 @@ impl ChannelDo {
             blocked,
             recent_attempts,
             recent_failures,
-            known,
         };
         if let Err(m) = rules::precheck(&s, &attempt) {
             return error(&m, if blocked { 403 } else { 400 });
@@ -938,15 +1027,17 @@ impl ChannelDo {
             "DELETE FROM tips WHERE status IN ('pending', 'failed') AND created_at < ?",
             vec![((now - 3 * 86_400_000) as f64).into()],
         )?;
-        let id = if testing {
-            format!("tip_test_{}", random_hex(12)?)
-        } else {
-            format!("tip_{}", random_hex(12)?)
-        };
+        // Another request may have completed while we checked Stripe or the blocklist.
+        if self.tip(&id)?.is_some() {
+            return error("This payment was already submitted. Check its status.", 409);
+        }
+        if !self.tips_open()? || !self.stripe_account()?.is_some_and(|a| a.id == account.id) {
+            return error("This checkout is no longer available.", 409);
+        }
         self.sql.exec(
             "INSERT INTO tips (id, amount, currency, base, name, message, email_hash, email_hint,
-                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at, livemode)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+                ip, ip_hash, ip_country, card_country, card_hash, method, status, created_at, agreed_at, livemode, stripe_account)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
             vec![
                 id.as_str().into(),
                 (minor as f64).into(),
@@ -965,6 +1056,7 @@ impl ChannelDo {
                 (now as f64).into(),
                 (now as f64).into(),
                 (if testing { 0.0 } else { 1.0 }).into(),
+                account.id.as_str().into(),
             ],
         )?;
 
@@ -977,7 +1069,7 @@ impl ChannelDo {
             .add("currency", cur.code.to_ascii_lowercase())
             .add("confirm", "true")
             .add("confirmation_token", token)
-            .add("automatic_payment_methods[enabled]", "true")
+            .add("payment_method_types[]", "card")
             .add(
                 "payment_method_options[card][request_three_d_secure]",
                 "any",
@@ -985,13 +1077,13 @@ impl ChannelDo {
             .add("description", format!("Tip to {channel}"))
             .add("metadata[moomu_tip]", &id)
             .add("metadata[moomu_channel]", self.key().unwrap_or_default());
-        if let Some(e) = &email {
-            form.push("receipt_email", e);
+        if let (Some(site), Some(login)) = (crate::site::public(&self.env), self.page_address()?) {
+            form.push("return_url", format!("{site}/tip/{login}?tip={id}"));
         }
-        for m in rules::EXCLUDED_METHODS {
-            form.push("excluded_payment_method_types[]", m);
+        if email.is_some() {
+            form.push("receipt_email", t.email.trim());
         }
-        let (status, pi) = stripe(
+        let result = stripe(
             &self.env,
             Method::Post,
             "/payment_intents",
@@ -999,7 +1091,18 @@ impl ChannelDo {
             Some(&form),
             Some(&id),
         )
-        .await?;
+        .await;
+        // An uncertain response is not a decline. Only a webhook can resolve it.
+        let pending = || Response::from_json(&json!({"id":id,"status":"processing"}));
+        let Ok((status, pi)) = result else {
+            return pending();
+        };
+        if status >= 500
+            || status == 409
+            || (200..300).contains(&status) && pi["id"].as_str().is_none()
+        {
+            return pending();
+        }
         if !(200..300).contains(&status) {
             let card_error = pi["error"]["type"].as_str() == Some("card_error");
             // Only a card decline counts toward the tipper's decline limit.
@@ -1008,6 +1111,9 @@ impl ChannelDo {
             } else {
                 format!("Not started: {}", stripe_error(&pi))
             };
+            if !self.tip(&id)?.is_some_and(|t| t.status == "pending") {
+                return pending();
+            }
             self.set_tip(&id, "status = 'failed', note = ?", vec![note.into()])?;
             return if card_error {
                 error(&stripe_error(&pi), 402)
@@ -1031,6 +1137,9 @@ impl ChannelDo {
             self.set_tip(&id, "livemode = ?", vec![(live as i64 as f64).into()])?;
         }
         if pi_status == "requires_payment_method" || pi_status == "canceled" {
+            if !self.tip(&id)?.is_some_and(|t| t.status == "pending") {
+                return pending();
+            }
             self.set_tip(&id, "status = 'failed'", vec![])?;
             return error("The payment was declined. Try another way to pay.", 402);
         }
@@ -1047,128 +1156,138 @@ impl ChannelDo {
             return error("No such tip", 404);
         };
         let status = match t.status.as_str() {
-            "pending" => "pending",
-            "failed" => "failed",
-            "held" | "shown" => "paid",
-            _ => "closed",
+            "held" | "shown" | "hidden" => "paid",
+            "rejected" => "refunded",
+            "failed" | "refunded" | "refund_pending" | "refund_failed" | "partially_refunded"
+            | "disputed" => &t.status,
+            _ => "pending",
         };
-        Response::from_json(
-            &json!({ "status": status, "note": if status == "failed" { t.note } else { None } }),
-        )
+        Response::from_json(&json!({
+            "status": status, "currency": t.currency, "amount": t.paid_amount(), "testMode":t.is_test()
+        }))
     }
 
-    /// Events from the streamer's Stripe account (via the Worker's webhook).
+    /// Connected-account events. Authenticate at the edge, then check again
+    /// against the channel's current account before applying any change.
     pub(crate) async fn stripe_event(&self, ev: Value) -> Result<()> {
+        let Some(mut a) = self.stripe_account()? else {
+            return Ok(());
+        };
+        if !a.matches_mode(&self.env) || ev["account"].as_str() != Some(&a.id) {
+            return Ok(());
+        }
         let obj = &ev["data"]["object"];
         let kind = ev["type"].as_str().unwrap_or_default();
-        match kind {
-            "charge.succeeded" => self.charge_succeeded(obj).await?,
+        let (intent, charge) = match kind {
+            "account.application.deauthorized" => {
+                a.charges_enabled = false;
+                a.payouts_enabled = false;
+                a.stripe_status = "disconnected".into();
+                a.reasons = vec!["Reconnect your Stripe account".into()];
+                self.set_config("tip_enabled_account", "")?;
+                self.save_account(&a)?;
+                return Ok(());
+            }
+            "account.updated" => {
+                if obj["id"].as_str() == Some(a.id.as_str()) {
+                    self.refresh_account(&mut a).await?;
+                }
+                return Ok(());
+            }
             "payment_intent.payment_failed" | "payment_intent.canceled" => {
-                if let Some(t) = self.find_tip(obj["id"].as_str(), None).await? {
-                    if t.status == "pending" {
-                        let why = obj["last_payment_error"]["message"]
-                            .as_str()
-                            .unwrap_or("Declined");
-                        self.set_tip(&t.id, "status = 'failed', note = ?", vec![why.into()])?;
-                    }
+                (obj["id"].as_str(), None)
+            }
+            "charge.succeeded" | "charge.refunded" => {
+                (obj["payment_intent"].as_str(), obj["id"].as_str())
+            }
+            "refund.created"
+            | "refund.updated"
+            | "refund.failed"
+            | "charge.refund.updated"
+            | "charge.dispute.created"
+            | "charge.dispute.closed"
+            | "charge.dispute.updated"
+            | "radar.early_fraud_warning.created" => {
+                (obj["payment_intent"].as_str(), obj["charge"].as_str())
+            }
+            _ => return Ok(()),
+        };
+        let Some(t) = self.find_tip(&a, intent, charge).await? else {
+            return Ok(());
+        };
+        match kind {
+            "charge.succeeded" => self.charge_succeeded(&t, obj).await?,
+            "payment_intent.payment_failed" | "payment_intent.canceled" => {
+                if t.status == "pending" {
+                    let why = obj["last_payment_error"]["message"]
+                        .as_str()
+                        .unwrap_or("Declined");
+                    self.set_tip(&t.id, "status = 'failed', note = ?", vec![why.into()])?;
                 }
             }
-            "charge.refunded" => {
-                if obj["refunded"].as_bool() == Some(true) {
-                    if let Some(t) = self
-                        .find_tip(obj["payment_intent"].as_str(), obj["id"].as_str())
-                        .await?
-                    {
-                        if !matches!(t.status.as_str(), "rejected" | "refunded" | "disputed") {
-                            let was_held = t.status == "held";
-                            self.set_tip(&t.id, "status = 'refunded'", vec![])?;
-                            if was_held {
-                                self.tips_changed()?;
-                            }
-                        }
-                    }
+            "charge.refunded"
+            | "refund.created"
+            | "refund.updated"
+            | "refund.failed"
+            | "charge.refund.updated" => {
+                if let Some(c) = charge.or(t.charge.as_deref()) {
+                    self.reconcile_refunds(&t, &a, c).await?;
                 }
             }
-            "charge.dispute.created" => {
-                let Some(t) = self
-                    .find_tip(obj["payment_intent"].as_str(), obj["charge"].as_str())
-                    .await?
+            "charge.dispute.created" | "charge.dispute.closed" | "charge.dispute.updated" => {
+                let (Some(dispute), Some(status)) = (obj["id"].as_str(), obj["status"].as_str())
                 else {
                     return Ok(());
                 };
-                let was_held = t.status == "held";
-                let dispute = obj["id"].as_str().unwrap_or_default();
+                // A delayed "created" must never reopen a closed dispute or
+                // overwrite evidence already drafted or edited by the owner.
+                let same = t.dispute.as_deref() == Some(dispute);
+                let closed = matches!(
+                    t.dispute_status.as_deref(),
+                    Some("won" | "lost" | "warning_closed" | "prevented")
+                );
+                if same
+                    && (closed && t.dispute_status.as_deref() != Some(status)
+                        || kind == "charge.dispute.created")
+                {
+                    return Ok(());
+                }
                 self.set_tip(
                     &t.id,
-                    "status = 'disputed', dispute = ?, dispute_status = ?",
-                    vec![
-                        dispute.into(),
-                        obj["status"].as_str().unwrap_or("needs_response").into(),
-                    ],
+                    "status = 'disputed', dispute = ?, dispute_status = ?, release_at = NULL, charge = COALESCE(charge, ?)",
+                    vec![dispute.into(), status.into(), charge.into()],
                 )?;
-                directory_block(&self.env, t.hashes(false), "dispute").await?;
-                if was_held {
-                    self.tips_changed()?;
+                self.tips_changed()?;
+                // A warning or an open claim isn't proof of fraud. Never add
+                // unverified emails or shared IP addresses to a global block.
+                if status == "lost" && obj["reason"] == "fraudulent" && !t.is_test() {
+                    if let Some(card) = t.card_hash {
+                        directory_block(&self.env, vec![card], "fraudulent dispute lost").await?;
+                    }
                 }
-                if self.tip_settings()?.auto_evidence {
-                    if let Err(e) = self.send_evidence(&t.id, dispute).await {
+                if !same
+                    && kind == "charge.dispute.created"
+                    && matches!(status, "needs_response" | "warning_needs_response")
+                    && obj["evidence_details"]["has_evidence"] != true
+                    && self.tip_settings()?.auto_evidence
+                {
+                    if let Err(e) = self.draft_evidence(&t.id, dispute).await {
                         console_error!("Dispute evidence for {} failed: {e}", t.id);
                     }
                 }
             }
-            "charge.dispute.closed" | "charge.dispute.updated" => {
-                if let Some(t) = self
-                    .find_tip(obj["payment_intent"].as_str(), obj["charge"].as_str())
-                    .await?
-                {
-                    self.set_tip(
-                        &t.id,
-                        "dispute_status = ?",
-                        vec![obj["status"].as_str().unwrap_or("").into()],
-                    )?;
-                }
-            }
             "radar.early_fraud_warning.created" => {
-                let Some(t) = self
-                    .find_tip(obj["payment_intent"].as_str(), obj["charge"].as_str())
-                    .await?
-                else {
-                    return Ok(());
-                };
-                directory_block(&self.env, t.hashes(false), "fraud warning").await?;
                 let actionable = obj["actionable"].as_bool().unwrap_or(false);
-                if actionable
-                    && self.tip_settings()?.refund_on_warning
-                    && !matches!(t.status.as_str(), "refunded" | "rejected" | "disputed")
-                {
-                    match self.refund(&t, true).await? {
-                        Ok(()) => {
-                            let was_held = t.status == "held";
-                            self.set_tip(
-                                &t.id,
-                                "status = 'refunded', note = ?",
-                                vec!["Refunded on its own after the card's bank warned of fraud"
-                                    .into()],
-                            )?;
-                            if was_held {
-                                self.tips_changed()?;
-                            }
-                        }
-                        Err(m) => console_error!("Refund after fraud warning failed: {m}"),
-                    }
-                } else {
+                if actionable && self.tip_settings()?.refund_on_warning && t.can_refund(&a) {
+                    self.refund(&t, &a, true).await?;
+                } else if matches!(t.status.as_str(), "held" | "pending" | "shown" | "hidden") {
                     self.set_tip(
                         &t.id,
-                        "note = ?",
-                        vec!["The card's bank warned of fraud".into()],
+                        "note = ?, risk = 'warning', release_at = NULL, needs_ok = 1,
+                         hold_reason = CASE WHEN status = 'held' THEN 'Bank fraud warning' ELSE hold_reason END",
+                        vec!["The card's bank warned of possible fraud. Review this payment in Stripe.".into()],
                     )?;
-                }
-            }
-            "account.updated" => {
-                if let Some(mut a) = self.stripe_account()? {
-                    if obj["id"].as_str() == Some(a.id.as_str()) {
-                        self.refresh_account(&mut a).await?;
-                    }
+                    self.tips_changed()?;
                 }
             }
             _ => {}
@@ -1176,50 +1295,78 @@ impl ChannelDo {
         Ok(())
     }
 
-    /// The tip for a payment, by its payment intent or charge. When the
-    /// webhook beats the reply that saved the intent, the intent's metadata
-    /// names the tip.
-    async fn find_tip(&self, intent: Option<&str>, charge: Option<&str>) -> Result<Option<TipRow>> {
-        if let Some(i) = intent {
-            if let Some(t) = self.tip_by("intent", i)? {
-                return Ok(Some(t));
-            }
-        }
-        if let Some(c) = charge {
-            if let Some(t) = self.tip_by("charge", c)? {
-                return Ok(Some(t));
-            }
-        }
-        let (Some(i), Some(a)) = (intent, self.stripe_account()?) else {
-            return Ok(None);
+    /// A webhook can arrive before the payment creation response. Recover
+    /// the intent via Stripe only if its identity, channel and amount match.
+    async fn find_tip(
+        &self,
+        a: &AccountState,
+        intent: Option<&str>,
+        charge: Option<&str>,
+    ) -> Result<Option<TipRow>> {
+        let mut tip = match intent {
+            Some(i) => self.tip_by("intent", i)?,
+            None => None,
         };
-        let (status, pi) = stripe(
-            &self.env,
-            Method::Get,
-            &format!("/payment_intents/{i}"),
-            Some(&a.id),
-            None,
-            None,
-        )
-        .await?;
-        if status != 200 {
+        if let (None, Some(c)) = (&tip, charge) {
+            tip = self.tip_by("charge", c)?;
+        }
+        if let (None, Some(i)) = (&tip, intent) {
+            let (status, pi) = stripe(
+                &self.env,
+                Method::Get,
+                &format!("/payment_intents/{i}"),
+                Some(&a.id),
+                None,
+                None,
+            )
+            .await?;
+            if status == 404 {
+                return Ok(None);
+            }
+            if status != 200 || pi.is_null() {
+                return Err(Error::RustError("Could not verify Stripe payment".into()));
+            }
+            let Some(id) = pi["metadata"]["moomu_tip"].as_str() else {
+                return Ok(None);
+            };
+            let Some(t) = self.tip(id)? else {
+                return Ok(None);
+            };
+            if pi["id"] != i
+                || pi["metadata"]["moomu_channel"].as_str() != self.key().as_deref()
+                || pi["livemode"].as_bool() != Some(!t.is_test())
+                || !t.matches_amount(&pi)
+                || self.stripe_account()?.as_ref().map(|v| &v.id) != Some(&a.id)
+            {
+                return Ok(None);
+            }
+            tip = Some(t);
+        }
+        let Some(mut t) = tip else { return Ok(None) };
+        if t.is_test() != test_mode(&self.env)
+            || t.stripe_account.as_ref().is_some_and(|id| id != &a.id)
+            || intent.zip(t.intent.as_deref()).is_some_and(|(x, y)| x != y)
+            || charge.zip(t.charge.as_deref()).is_some_and(|(x, y)| x != y)
+        {
             return Ok(None);
         }
-        let Some(id) = pi["metadata"]["moomu_tip"].as_str() else {
-            return Ok(None);
-        };
-        let t = self.tip(id)?;
-        if t.is_some() {
-            self.set_tip(id, "intent = ?", vec![i.into()])?;
+        if let (None, Some(i)) = (&t.intent, intent) {
+            self.set_tip(&t.id, "intent = ?", vec![i.into()])?;
+            t.intent = Some(i.to_owned());
         }
-        self.tip(id)
+        Ok(Some(t))
     }
 
-    async fn charge_succeeded(&self, ch: &Value) -> Result<()> {
-        let Some(t) = self.find_tip(ch["payment_intent"].as_str(), None).await? else {
-            return Ok(());
-        };
-        if t.status != "pending" {
+    async fn charge_succeeded(&self, t: &TipRow, ch: &Value) -> Result<()> {
+        if !matches!(t.status.as_str(), "pending" | "failed")
+            || !t.matches_amount(ch)
+            || ch["id"].as_str().is_none_or(str::is_empty)
+            || ch["payment_intent"].as_str() != t.intent.as_deref()
+            || ch["status"] != "succeeded"
+            || ch["paid"] != true
+            || ch["captured"] != true
+            || ch["amount_captured"].as_i64() != Some(t.amount as i64)
+        {
             return Ok(());
         }
         let details = &ch["payment_method_details"];
@@ -1228,13 +1375,14 @@ impl ChannelDo {
         let wallet = card["wallet"]["type"].as_str().map(str::to_string);
         let three_d = card["three_d_secure"]["result"].as_str().unwrap_or("");
         let is_card = kind == "card";
-        let verified = !is_card
-            || matches!(three_d, "authenticated" | "attempt_acknowledged")
+        let verified = three_d == "authenticated"
             || matches!(wallet.as_deref(), Some("apple_pay" | "google_pay"));
-        let risk = ch["outcome"]["risk_level"]
-            .as_str()
-            .unwrap_or("normal")
-            .to_string();
+        let risk = if t.risk.as_deref() == Some("warning") {
+            "warning"
+        } else {
+            ch["outcome"]["risk_level"].as_str().unwrap_or("normal")
+        }
+        .to_string();
         let method = wallet.clone().unwrap_or(kind.clone());
         let card_country = card["country"]
             .as_str()
@@ -1248,7 +1396,7 @@ impl ChannelDo {
         let live = self.uptime_ms()?.is_some();
         let now = now();
         let s = self.tip_settings()?;
-        let known = self.known_tipper(&t.email_hash, card_hash.as_deref(), &t.id)?;
+        let known = self.known_tipper(card_hash.as_deref())?;
         let paid = rules::Paid {
             base: t.base,
             card: is_card,
@@ -1275,7 +1423,12 @@ impl ChannelDo {
                 ch["livemode"].as_bool().map(|l| l as i64 as f64).into(),
             ],
         )?;
-        match rules::hold_reason(&s, &paid) {
+        let hold = if risk == "warning" {
+            Some(("Bank fraud warning", true))
+        } else {
+            rules::hold_reason(&s, &paid)
+        };
+        match hold {
             Some((reason, must_approve)) => {
                 let needs_ok = must_approve || s.hold == HoldMode::Approve;
                 let release_at = if needs_ok {
@@ -1295,13 +1448,6 @@ impl ChannelDo {
                 self.tips_changed()?;
                 if release_at.is_some() {
                     self.schedule().await?;
-                }
-                // Read the message now, so the alert is ready the moment
-                // the tip is let through.
-                if let Some(t) = self.tip(&t.id)? {
-                    if let Some(text) = self.spoken(&s, &t) {
-                        self.make_speech(&t, &text).await;
-                    }
                 }
             }
             None => {
@@ -1324,11 +1470,14 @@ impl ChannelDo {
             "status = 'shown', released_at = ?, release_at = NULL",
             vec![(now as f64).into()],
         )?;
-        // Usually made already, when the payment went through.
+        // Only send a message to a speech provider once approved.
         if let Some(text) = self.spoken(&s, t) {
             if !self.has_speech(&t.id) {
                 self.make_speech(t, &text).await;
             }
+        }
+        if !self.tip(&t.id)?.is_some_and(|row| row.status == "shown") {
+            return Ok(());
         }
         let login: String = t
             .name
@@ -1379,42 +1528,21 @@ impl ChannelDo {
         };
         let result = self.ingest(event).await?;
         self.set_tip(&t.id, "event_seq = ?", vec![(result.seq as f64).into()])?;
-        if let Some(m) = t.media.as_deref().filter(|_| t.blocked == 0.0) {
-            let amount = format!("{} {}", t.paid_amount(), t.currency);
-            if let Err(e) = self.media_from_tip(m, &t.name, &amount).await {
-                console_error!("A tip's video or clip could not be queued: {e}");
+        if let Some(m) = t.media.as_deref() {
+            if self
+                .tip(&t.id)?
+                .is_some_and(|r| r.status == "shown" && r.blocked == 0.0)
+            {
+                let amount = format!("{} {}", t.paid_amount(), t.currency);
+                if let Err(e) = self.media_from_tip(m, &t.name, &amount).await {
+                    console_error!("A tip's video or clip could not be queued: {e}");
+                }
             }
         }
         if t.status == "held" {
             self.tips_changed()?;
         }
-        // A clip of the moment, for dispute evidence.
-        if t.live > 0.0 || self.uptime_ms()?.is_some() {
-            if let Some(url) = self.make_clip().await {
-                self.set_tip(&t.id, "clip = ?", vec![url.into()])?;
-            }
-        }
         Ok(())
-    }
-
-    async fn make_clip(&self) -> Option<String> {
-        let broadcaster = self.broadcaster_id()?;
-        let crate::grants::Token::Ok(token) = self.user_token("commands").await.ok()? else {
-            return None;
-        };
-        let app = crate::twitch_api::App::user(&self.env, &token).ok()?;
-        let (status, v) = app
-            .helix(
-                Method::Post,
-                &format!("/clips?broadcaster_id={broadcaster}"),
-                None,
-            )
-            .await
-            .ok()?;
-        v["data"][0]["id"]
-            .as_str()
-            .filter(|_| status == 202 || status == 200)
-            .map(|id| format!("https://clips.twitch.tv/{id}"))
     }
 
     /// Read a tip's message aloud and keep the audio for its alert: Brian,
@@ -1572,236 +1700,134 @@ impl ChannelDo {
             )?
             .to_array::<TipRow>()?;
         for t in due {
-            self.release(&t).await?;
+            // A previous release can yield to a refund, hide, or manual approval.
+            if let Some(current) = self.tip(&t.id)? {
+                if current.status == "held" && current.release_at.is_some_and(|ts| ts <= now as f64)
+                {
+                    self.release(&current).await?;
+                }
+            }
         }
         Ok(())
     }
 
-    async fn refund(&self, t: &TipRow, fraud: bool) -> Result<std::result::Result<(), String>> {
-        let (Some(charge), Some(a)) = (&t.charge, self.stripe_account()?) else {
-            return Ok(Err("This tip was never paid.".into()));
-        };
-        let mut form = Form::new().add("charge", charge);
-        if fraud {
-            form.push("reason", "fraudulent");
-        }
-        let (status, v) = stripe(
-            &self.env,
-            Method::Post,
-            "/refunds",
-            Some(&a.id),
-            Some(&form),
-            Some(&format!("refund-{}", t.id)),
-        )
-        .await?;
-        Ok(
-            if (200..300).contains(&status)
-                || v["error"]["code"].as_str() == Some("charge_already_refunded")
-            {
-                Ok(())
-            } else {
-                Err(stripe_error(&v))
-            },
-        )
-    }
-
-    /// Send Stripe everything Moomu knows about a disputed tip.
-    async fn send_evidence(&self, id: &str, dispute: &str) -> Result<()> {
+    /// Prepare facts for the creator to review in Stripe. A display name
+    /// isn't a cardholder identity and alert delivery is never guaranteed.
+    async fn draft_evidence(&self, id: &str, dispute: &str) -> Result<()> {
         let (Some(t), Some(a)) = (self.tip(id)?, self.stripe_account()?) else {
             return Ok(());
         };
-        let channel = self.channel_name()?;
-        let login = self.config("channel_login")?.unwrap_or_default();
-        let when = |ms: Option<f64>| {
-            ms.map(|m| {
-                js_sys::Date::new(&m.into())
-                    .to_iso_string()
-                    .as_string()
-                    .unwrap_or_default()
-            })
-            .unwrap_or_else(|| "not recorded".into())
-        };
-        let paid = when(t.paid_at);
-        let amount = format!("{:.2} {}", t.paid_amount(), t.currency);
-        let stream = if login.is_empty() {
-            format!("the Twitch channel {channel}")
-        } else {
-            format!("the Twitch channel {channel} (https://twitch.tv/{login})")
+        if !a.matches_mode(&self.env)
+            || t.stripe_account.as_ref() != Some(&a.id)
+            || t.evidence_at.is_some()
+        {
+            return Ok(());
+        }
+        let when = |ms: f64| {
+            js_sys::Date::new(&ms.into())
+                .to_iso_string()
+                .as_string()
+                .unwrap_or_default()
         };
         let mut lines = vec![
-            format!("This was a voluntary tip of {amount} to {stream}, paid on the streamer's own tip page on Moomu."),
-            format!("Tip id: {}. Paid at {paid}.", t.id),
-            format!("Payment method: {}.", t.method.clone().unwrap_or_default()),
-            format!(
-                "3D Secure or wallet authentication: {}.",
-                if t.verified > 0.0 { "yes" } else { "no" }
-            ),
-            format!("Name the tipper gave: {}.", t.name),
-            format!("Message the tipper wrote: {}", if t.message.is_empty() { "(none)".into() } else { t.message.clone() }),
-            format!("Country of the tipper's IP address: {}. Card country: {}.", t.ip_country.clone().unwrap_or("unknown".into()), t.card_country.clone().unwrap_or("not a card".into())),
-            format!("The tipper ticked the box \"I understand this tip is a voluntary gift and is not refundable\" at {}.", when(Some(t.agreed_at))),
-            format!("The stream was {} when the tip was paid.", if t.live > 0.0 { "live" } else { "offline" }),
-            format!("The tip's alert, with the tipper's name and message, was sent to the live stream at {} and finished showing at {}.", when(t.released_at), when(t.shown_at)),
+            format!("Voluntary tip of {} {} to {} on Moomu.", t.paid_amount(), t.currency, self.channel_name()?),
+            format!("Tip reference {}.", t.id),
+            format!("Checkout consent recorded at {}. “I’m sending a voluntary tip. A stream alert or playback isn’t guaranteed.”", when(t.agreed_at)),
         ];
-        if let Some(c) = &t.clip {
-            lines.push(format!("Clip of the stream at the moment of the tip: {c}"));
+        if let Some(ms) = t.paid_at {
+            lines.push(format!("Payment confirmation received at {}.", when(ms)));
+        }
+        if let Some(ms) = t.shown_at {
+            lines.push(format!(
+                "The overlay reported that the alert finished at {}.",
+                when(ms)
+            ));
         }
         let mut form = Form::new()
-            .add("evidence[customer_name]", &t.name)
-            .add("evidence[product_description]", format!(
-                "A voluntary digital tip to {stream}. Nothing is shipped: the tip is delivered instantly when the tipper's name and message appear on the live stream."
-            ))
-            .add("evidence[refund_policy_disclosure]", "Tips are voluntary gifts and are not refundable. The tip page shows this, and the tipper must tick a box saying so before paying.")
+            .add(
+                "evidence[product_description]",
+                "A voluntary tip to a creator on Moomu. An alert or media playback is optional.",
+            )
             .add("evidence[uncategorized_text]", lines.join("\n"))
-            .add("evidence[access_activity_log]", format!(
-                "Tip page used from IP address {} ({}) at {}; payment confirmed at {paid}.",
-                t.ip, t.ip_country.clone().unwrap_or("unknown country".into()), when(Some(t.created_at))
-            ))
-            .add("submit", "true");
+            .add("submit", "false");
         if !t.ip.is_empty() {
             form.push("evidence[customer_purchase_ip]", &t.ip);
         }
-        if let Some(d) = t.paid_at {
-            let iso = when(Some(d));
-            form.push("evidence[service_date]", iso.get(..10).unwrap_or(&iso));
-        }
-        let (status, v) = stripe(
+        let (status, _) = stripe(
             &self.env,
             Method::Post,
             &format!("/disputes/{dispute}"),
             Some(&a.id),
             Some(&form),
-            None,
+            Some(&format!("draft-{dispute}")),
         )
         .await?;
         if (200..300).contains(&status) {
             self.set_tip(id, "evidence_at = ?", vec![(now() as f64).into()])?;
         } else {
-            console_error!("Stripe refused the evidence: {}", stripe_error(&v));
+            console_error!("Stripe refused the dispute draft ({status})");
         }
         Ok(())
     }
 
-    /// Bring the account's state up to date straight from Stripe. Reads the
-    /// Accounts v2 object (card payments `active` on the merchant
-    /// configuration means tips can be taken). If that read fails or has no
-    /// card payments status, the v1 view of the same account is used.
+    /// Refresh the creator's ability to accept payments and receive payouts.
     async fn refresh_account(&self, a: &mut AccountState) -> Result<()> {
-        let (status, obj) = stripe_v2(
+        // Stripe supports retrieving v2 accounts through v1. This response
+        // includes both payout readiness and card processing capability.
+        let (status, v) = stripe(
             &self.env,
             Method::Get,
-            &format!(
-                "/core/accounts/{}?include=configuration.merchant&include=identity&include=requirements",
-                a.id
-            ),
+            &format!("/accounts/{}", a.id),
+            None,
+            None,
             None,
         )
         .await?;
-        let card = &obj["configuration"]["merchant"]["capabilities"]["card_payments"];
-        if status == 200 && card["status"].is_string() {
-            let state = card["status"].as_str().unwrap_or_default();
-            a.charges_enabled = state == "active";
-            a.stripe_status = state.into();
-            a.reasons = card["status_details"]
-                .as_array()
-                .map(|d| {
-                    d.iter()
-                        .filter_map(|x| x["code"].as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let open: Vec<&Value> = obj["requirements"]["entries"]
-                .as_array()
-                .map(|e| {
-                    e.iter()
-                        .filter(|x| {
-                            x["minimum_deadline"]["status"].as_str() != Some("eventually_due")
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let entries = open.len() as u32;
-            a.needs = open
-                .iter()
-                .map(|x| {
-                    let mut n = x["description"].as_str().unwrap_or("unknown").to_string();
-                    if x["awaiting_action_from"].as_str() == Some("stripe") {
-                        n.push_str(" (Stripe is reviewing)");
-                    }
-                    if let Some(e) = x["errors"].as_array().and_then(|e| e.first()) {
-                        n.push_str(&format!(": {}", e["description"].as_str().unwrap_or("")));
-                    }
-                    n
-                })
-                .collect();
-            a.due = if a.charges_enabled {
-                entries
-            } else {
-                (a.reasons.len() as u32).max(entries)
-            };
-            // Sent in once nothing Stripe lists is waiting on the streamer.
-            a.details_submitted = a.charges_enabled
-                || card["status_details"].as_array().is_some_and(|d| {
-                    d.iter().all(|x| {
-                        x["code"].as_str() != Some("requirements_past_due")
-                            && x["resolution"].as_str() != Some("provide_info")
-                    })
-                });
-            if let Some(c) = obj["identity"]["country"].as_str() {
-                a.country = c.to_ascii_uppercase();
-            }
-        } else {
-            if status != 200 {
-                console_warn!(
-                    "Reading the Stripe account (v2) failed: {}",
-                    stripe_error(&obj)
-                );
-            }
-            let (status, v) = stripe(
-                &self.env,
-                Method::Get,
-                &format!("/accounts/{}", a.id),
-                None,
-                None,
-                None,
-            )
-            .await?;
-            if status != 200 {
-                console_warn!("Reading the Stripe account failed: {}", stripe_error(&v));
-                return Ok(());
-            }
-            a.charges_enabled = v["charges_enabled"].as_bool() == Some(true);
-            a.details_submitted = v["details_submitted"].as_bool() == Some(true);
-            a.stripe_status = v["capabilities"]["card_payments"]
-                .as_str()
-                .unwrap_or_default()
-                .into();
-            let req = &v["requirements"];
-            let count = |k: &str| req[k].as_array().map_or(0, |x| x.len());
-            a.due = (count("currently_due") + count("past_due")) as u32;
-            a.needs = ["past_due", "currently_due"]
-                .iter()
-                .flat_map(|k| req[*k].as_array().cloned().unwrap_or_default())
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect();
-            a.reasons = req["disabled_reason"]
-                .as_str()
-                .map(|r| vec![r.to_string()])
-                .unwrap_or_default();
-            if let Some(c) = v["country"].as_str() {
-                a.country = c.to_ascii_uppercase();
-            }
+        if !self
+            .stripe_account()?
+            .is_some_and(|latest| latest.id == a.id)
+        {
+            return Ok(());
         }
-        console_log!(
-            "Stripe account {}: card payments {}, due {}, reasons {:?}, needs {:?}",
-            a.id,
-            a.stripe_status,
-            a.due,
-            a.reasons,
-            a.needs
-        );
-        self.save_account(a)?;
-        Ok(())
+        if status != 200 || v["id"] != a.id {
+            if matches!(status, 403 | 404) {
+                a.charges_enabled = false;
+                a.payouts_enabled = false;
+                a.stripe_status = "restricted".into();
+                a.reasons = vec!["account_unavailable".into()];
+                self.save_account(a)?;
+            } else {
+                return Err(Error::RustError(
+                    "Stripe could not verify this account. Try again.".into(),
+                ));
+            }
+            return Ok(());
+        }
+        let capability = v["capabilities"]["card_payments"].as_str();
+        a.charges_enabled =
+            v["charges_enabled"] == true && capability.is_none_or(|c| c == "active");
+        a.payouts_enabled = v["payouts_enabled"] == true;
+        a.details_submitted = v["details_submitted"] == true;
+        a.test_mode = Some(test_mode(&self.env));
+        a.verified_at = now();
+        a.stripe_status = capability.unwrap_or_default().into();
+        let req = &v["requirements"];
+        a.needs = ["past_due", "currently_due"]
+            .iter()
+            .flat_map(|k| req[*k].as_array().into_iter().flatten())
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect();
+        a.needs.sort();
+        a.needs.dedup();
+        a.due = a.needs.len() as u32;
+        a.reasons = req["disabled_reason"]
+            .as_str()
+            .map(|r| vec![r.to_string()])
+            .unwrap_or_default();
+        if let Some(c) = v["country"].as_str() {
+            a.country = c.to_ascii_uppercase();
+        }
+        self.save_account(a)
     }
 
     /// Apple Pay and Google Pay show only on domains registered on the account.
@@ -1826,8 +1852,12 @@ impl ChannelDo {
         if (200..300).contains(&status)
             || v["error"]["code"].as_str() == Some("resource_already_exists")
         {
-            a.domain = host.into();
-            self.save_account(a)?;
+            // Account state may have changed during the wallet registration request.
+            if let Some(mut latest) = self.stripe_account()?.filter(|latest| latest.id == a.id) {
+                latest.domain = host.into();
+                self.save_account(&latest)?;
+                *a = latest;
+            }
         } else {
             console_warn!(
                 "Registering {host} for wallets failed: {}",
@@ -1850,10 +1880,16 @@ impl ChannelDo {
         let brian = crate::polly::ready(&self.env).await;
         let mut account = self.stripe_account()?;
         if let (true, Some(a)) = (ready, account.as_mut()) {
-            if !a.charges_enabled || a.due > 0 {
-                self.refresh_account(a).await?;
+            if a.test_mode.is_none() || a.matches_mode(&self.env) {
+                // The dashboard polls payments frequently. Reuse healthy accounts
+                // between account.updated webhooks, but recheck incomplete setup.
+                if !a.ready(&self.env) || a.due > 0 || now() - a.verified_at >= 120_000 {
+                    self.refresh_account(a).await?;
+                }
+                if a.ready(&self.env) {
+                    self.register_domain(a, host).await?;
+                }
             }
-            self.register_domain(a, host).await?;
         }
         self.check_tip_modes().await;
         let listed = "status != 'pending' AND NOT (status = 'failed' AND created_at < ?)";
@@ -1863,17 +1899,20 @@ impl ChannelDo {
         } else {
             format!("AND (status = 'held' OR {REAL_TIP})")
         };
+        let eligible = account
+            .as_ref()
+            .filter(|a| ready && a.matches_mode(&self.env));
         let tips: Vec<TipView> = self
             .sql
             .exec(
                 &format!(
-                    "SELECT * FROM tips WHERE {listed} {which} ORDER BY created_at DESC LIMIT 200"
+                    "SELECT * FROM tips WHERE {listed} {which} ORDER BY (status = 'held') DESC, created_at DESC LIMIT 200"
                 ),
                 vec![day_ago.into()],
             )?
             .to_array::<TipRow>()?
             .iter()
-            .map(TipRow::view)
+            .map(|t| t.view(true, eligible))
             .collect();
         // How many test tips the page leaves out, so it can offer them.
         let test_tips = self.tip_count(
@@ -1890,6 +1929,12 @@ impl ChannelDo {
             "testTips": test_tips,
             "pageUrl": if login.is_empty() { Value::Null } else { json!(format!("{origin}/tip/{login}")) },
             "currencies": rules::CURRENCIES.iter().map(|c| c.code).collect::<Vec<_>>(),
+            "currencyRules": rules::CURRENCIES.iter().map(|c| (c.code, json!({
+                "min":rules::nice(rules::convert(1.0, "USD", c.code),c,true),
+                "perUsd":rules::convert(1.0,"USD",c.code),
+                "max":rules::convert(10_000.0,"USD",c.code).floor().min(rules::stripe_max(c)),
+                "decimals":c.decimals,
+            }))).collect::<std::collections::BTreeMap<_,_>>(),
             "countries": rules::STRIPE_COUNTRIES,
             "brianReady": brian,
         }))
@@ -2007,25 +2052,51 @@ impl ChannelDo {
             )?
             .to_array::<TipRow>()?
             .iter()
-            .map(TipRow::view)
+            .map(|t| t.view(false, None))
             .collect())
     }
 
     pub(crate) fn tips_save_settings(
         &self,
-        s: TipSettings,
+        changes: TipChanges,
     ) -> std::result::Result<TipSettings, String> {
-        let s = s.validate().map_err(|e| e.0)?;
+        let s = changes.settings.validate().map_err(|e| e.0)?;
         for id in s.images() {
             if !self.media_exists(id).map_err(|e| e.to_string())? {
                 return Err("That image is no longer in your files. Pick another one.".into());
             }
         }
+        let account = self
+            .stripe_account()
+            .map_err(|e| e.to_string())?
+            .filter(|a| a.matches_mode(&self.env));
+        if (s.enabled || s.auto_evidence || s.refund_on_warning)
+            && (account.is_none()
+                || account.as_ref().map(|a| &a.id) != changes.reviewed_account.as_ref())
+        {
+            return Err(
+                "Your Stripe account changed. Refresh the page and review your settings.".into(),
+            );
+        }
+        let enabled_for = if s.enabled {
+            account
+                .as_ref()
+                .filter(|a| platform_ready(&self.env) && a.ready(&self.env))
+                .ok_or("Finish Stripe setup for payments and payouts before enabling tips.")?
+                .id
+                .as_str()
+        } else {
+            ""
+        };
+        self.set_config("tip_enabled_account", enabled_for)
+            .map_err(|e| e.to_string())?;
         self.set_config(
             "tip_settings",
             &serde_json::to_string(&s).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
+        self.set_config("tip_automation_v2", account.as_ref().map_or("", |a| &a.id))
+            .map_err(|e| e.to_string())?;
         Ok(s)
     }
 
@@ -2036,12 +2107,27 @@ impl ChannelDo {
             return error("Moomu's Stripe setup is not finished yet.", 503);
         }
         let body: ConnectBody = req.json().await.unwrap_or_default();
-        let account = match self.stripe_account()? {
-            Some(a) => a,
+        let current = self.stripe_account()?;
+        if current.as_ref().is_some_and(|a| a.test_mode.is_none()) {
+            return error(
+                "Verify this account in Stripe before connecting again.",
+                409,
+            );
+        }
+        let testing = test_mode(&self.env);
+        let key = self.key().unwrap_or_default();
+        let account = match current.as_ref().filter(|a| a.matches_mode(&self.env)) {
+            Some(a) => a.clone(),
             None => {
                 let country = body.country.to_ascii_uppercase();
                 if !rules::STRIPE_COUNTRIES.contains(&country.as_str()) {
                     return error("Pick the country you live in.", 400);
+                }
+                if testing && current.is_some() {
+                    return error(
+                        "Restore live mode before managing a live Stripe connection.",
+                        409,
+                    );
                 }
                 let name = self.channel_name()?;
                 let body = json!({
@@ -2057,48 +2143,79 @@ impl ChannelDo {
                     "metadata": { "moomu_channel": self.key().unwrap_or_default() },
                     "include": ["configuration.merchant", "identity"],
                 });
-                let (status, v) =
-                    stripe_v2(&self.env, Method::Post, "/core/accounts", Some(&body)).await?;
+                let attempt = match self.config("tip_connect_attempt")? {
+                    Some(s) if !s.is_empty() => s,
+                    _ => {
+                        let id = random_hex(16)?;
+                        self.set_config("tip_connect_attempt", &id)?;
+                        id
+                    }
+                };
+                let (status, v) = stripe_v2(
+                    &self.env,
+                    "/core/accounts",
+                    &body,
+                    Some(&format!("connect-{attempt}-{country}")),
+                )
+                .await?;
                 if !(200..300).contains(&status) {
                     console_error!("Making a Stripe account failed: {}", stripe_error(&v));
                     return error(&format!("Stripe said: {}", stripe_error(&v)), 502);
                 }
+                if !v["id"].as_str().is_some_and(|id| id.starts_with("acct_"))
+                    || v["livemode"].as_bool().is_some_and(|live| live == testing)
+                {
+                    return error("Stripe could not confirm this account.", 502);
+                }
+                if self.stripe_account()?.as_ref().map(|a| &a.id) != current.as_ref().map(|a| &a.id)
+                    || self.config("tip_connect_attempt")?.as_ref() != Some(&attempt)
+                {
+                    return error("Your Stripe connection changed. Refresh this page.", 409);
+                }
                 let a = AccountState {
                     id: v["id"].as_str().unwrap_or_default().into(),
+                    test_mode: Some(testing),
                     country,
                     ..AccountState::default()
                 };
+                self.set_config("tip_enabled_account", "")?;
                 self.save_account(&a)?;
-                let dir = self
-                    .env
-                    .durable_object("DIRECTORY")?
-                    .get_by_name("directory")?;
-                crate::auth::post(
-                    &dir,
-                    "/stripe/link",
-                    &crate::account::StripeLink {
-                        account: a.id.clone(),
-                        channel: self.key().unwrap_or_default(),
-                    },
-                )
-                .await?;
+                self.set_config("tip_connect_attempt", "")?;
                 a
             }
         };
+        // Repeating the link on retry repairs a failed directory write.
+        let dir = self
+            .env
+            .durable_object("DIRECTORY")?
+            .get_by_name("directory")?;
+        let link = crate::auth::post(
+            &dir,
+            "/stripe/link",
+            &crate::account::StripeLink {
+                account: account.id.clone(),
+                channel: key.clone(),
+            },
+        )
+        .await?;
+        if link.status_code() != 200 {
+            return error("Could not link the Stripe account. Retry setup.", 503);
+        }
+        let channel = moomu_core::auth::encode(&key);
         let body = json!({
             "account": account.id,
             "use_case": {
                 "type": "account_onboarding",
                 "account_onboarding": {
-                    "refresh_url": format!("{origin}/app/tips?stripe=again"),
-                    "return_url": format!("{origin}/app/tips?stripe=back"),
+                    "configurations": ["merchant"],
+                    "refresh_url": format!("{origin}/app/tips?tab=payouts&stripe=again&channel={channel}"),
+                    "return_url": format!("{origin}/app/tips?tab=payouts&stripe=back&channel={channel}"),
                     // Collect everything Stripe will ever ask for in one pass.
                     "collection_options": { "fields": "eventually_due", "future_requirements": "include" },
                 }
             }
         });
-        let (status, v) =
-            stripe_v2(&self.env, Method::Post, "/core/account_links", Some(&body)).await?;
+        let (status, v) = stripe_v2(&self.env, "/core/account_links", &body, None).await?;
         if !(200..300).contains(&status) {
             return error(&format!("Stripe said: {}", stripe_error(&v)), 502);
         }
@@ -2123,12 +2240,11 @@ impl ChannelDo {
             )
             .await?;
         }
-        self.sql
-            .exec("DELETE FROM config WHERE key = 'stripe_account'", None)?;
+        self.sql.exec("DELETE FROM config WHERE key IN ('stripe_account','tip_enabled_account','tip_connect_attempt')", None)?;
         Response::ok("ok")
     }
 
-    /// `POST tips/{id}/{approve|reject|refund|block}`.
+    /// Moderate a paid alert, refund it as the owner or block future payments.
     pub(crate) async fn tips_action(&self, id: &str, action: &str) -> Result<Response> {
         let Some(t) = self.tip(id)? else {
             return error("No such tip", 404);
@@ -2140,32 +2256,35 @@ impl ChannelDo {
                 }
                 self.release(&t).await?;
             }
+            "hide" => {
+                if t.status != "held" {
+                    return error("This tip is no longer waiting for review.", 409);
+                }
+                self.set_tip(&t.id, "status = 'hidden', release_at = NULL", vec![])?;
+                self.tips_changed()?;
+            }
+            // Older versions of Moomu Control use "reject" for a held refund.
             "reject" | "refund" => {
-                let ok_state = if action == "reject" {
-                    t.status == "held"
-                } else {
-                    t.status == "shown"
+                let account = self
+                    .stripe_account()?
+                    .filter(|a| a.matches_mode(&self.env) && t.can_refund(a));
+                let Some(a) = account.filter(|_| {
+                    platform_ready(&self.env) && (action != "reject" || t.status == "held")
+                }) else {
+                    return error(
+                        "This tip can’t be refunded here. Review the payment in Stripe.",
+                        409,
+                    );
                 };
-                if !ok_state {
-                    return error("This tip can't be refunded from here now.", 409);
-                }
-                if let Err(m) = self.refund(&t, false).await? {
-                    return error(&format!("Stripe said: {m}"), 502);
-                }
-                let status = if action == "reject" {
-                    "rejected"
-                } else {
-                    "refunded"
-                };
-                self.set_tip(&t.id, "status = ?, release_at = NULL", vec![status.into()])?;
-                if t.status == "held" {
-                    self.tips_changed()?;
+                if let Err(e) = self.refund(&t, &a, false).await {
+                    console_error!("Could not confirm refund for {}: {e}", t.id);
+                    return error("We couldn’t confirm the refund. Check Stripe before taking further action.", 502);
                 }
             }
             "block" => self.set_tip(&t.id, "blocked = 1", vec![])?,
             "unblock" => self.set_tip(&t.id, "blocked = 0", vec![])?,
             _ => return error("Not found", 404),
         }
-        Response::from_json(&self.tip(id)?.map(|t| t.view()))
+        Response::from_json(&self.tip(id)?.map(|t| t.view(false, None)))
     }
 }

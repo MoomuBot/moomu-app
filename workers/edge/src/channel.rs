@@ -766,7 +766,7 @@ impl DurableObject for ChannelDo {
             }
             (Method::Get, ["tips", "held"]) => Response::from_json(&self.tips_held()?),
             (Method::Post, ["tips", "settings"]) => {
-                let s: moomu_core::tips::TipSettings = match req.json().await {
+                let s: crate::tips::TipChanges = match req.json().await {
                     Ok(s) => s,
                     Err(_) => return Response::error("Those settings could not be read.", 400),
                 };

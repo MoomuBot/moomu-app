@@ -24,7 +24,10 @@ export function useTable(initial: View, preferred?: Game) {
   const [rolling, setRolling] = useState(false);
   const [error, setError] = useState('');
   const [uncertain, setUncertain] = useState(false);
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(() => {
+    try { return localStorage.getItem('moomu.games.sound') !== 'off'; }
+    catch { return true; }
+  });
   const [recent, setRecent] = useState<{line:string; game:Game}[]>([]);
   const [round, setRound] = useState(0);
   const [now, setNow] = useState(() => performance.now());
@@ -69,6 +72,7 @@ export function useTable(initial: View, preferred?: Game) {
       speaker.current.prepare();
       speaker.current.gem(1);
     }
+    try { localStorage.setItem('moomu.games.sound', sound ? 'off' : 'on'); } catch { /* private browsing */ }
     setSound(!sound);
   }
   function choose(next: Game) {
@@ -167,6 +171,14 @@ export function useTable(initial: View, preferred?: Game) {
     setBusy(true);
     setError('');
     try {
+      // Browsers unlock Web Audio only during a user gesture. A denied
+      // audio context must never stop a play or a time-sensitive collection.
+      if (sound && !speaker.current) {
+        try {
+          speaker.current = createGameSounds();
+          speaker.current.prepare();
+        } catch { speaker.current?.dispose(); speaker.current = undefined; }
+      }
       // Don't queue a time-sensitive collection behind a slow status request.
       // The new sequence number discards its stale reply.
       await request(game,move);

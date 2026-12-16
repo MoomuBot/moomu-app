@@ -1,0 +1,121 @@
+.tips-activity,.tips-settings,.tips-design { display:grid; gap:38px; grid-template-columns:minmax(0,1fr); min-width:0 }
+.tips-settings { max-width:820px; align-content:start }
+.tips-fields { border:0; min-width:0; padding:0 }
+.tips-fields,.tips-activity,.tips-settings,.tips-confirm,.tips-page-status { line-height:1.5; overflow-wrap:anywhere }
+.tips-settings .field-row>div:first-child { min-width:160px }
+.tips-settings .field-row:has([role=slider]) span { white-space:nowrap }
+.tips-settings .field-row:first-child { padding-top:2px }
+.tips-settings .field-row:last-child { padding-bottom:0 }
+.tips-actions,.tips-find,.tips-page-status,.tips-external,.tips-url,.tips-save,.tips-reference,.tips-summary,.tips-connect { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.tips-actions { gap:8px }
+.tips-mode,.tips-count { color:var(--brand-ink); font-size:13px; font-weight:580 }
+.tips-count { margin-inline-start:6px; font-variant-numeric:tabular-nums }
+.tips-mode { color:var(--warning) }
+.tips-external,.tips-connect { font-size:13px; font-weight:560; gap:5px; color:var(--brand-ink); min-height:36px; width:fit-content; flex-wrap:nowrap }
+.tips-external svg { height:16px; width:16px; flex:none }
+.tips-external:hover,.tips-foot a:hover { text-decoration:underline; text-underline-offset:3px }
+.tips-foot a { color:var(--brand-ink); font-weight:540 }
+.tips-start button { width:100%; text-align:left; display:flex; gap:18px; align-items:center; justify-content:space-between; padding:19px 0; font-size:14px; font-weight:560; border-top:1px solid var(--line) }
+.tips-start button svg { color:var(--muted-foreground); width:17px; height:17px; flex:none }
+.tips-start button:hover,.tips-start button:hover svg { color:var(--brand-ink) }
+.tips-start small { display:block; font-size:13px; color:var(--muted-foreground); margin-top:4px; font-weight:430 }
+.tips-start button:last-child { border-bottom:1px solid var(--line) }
+.tips-connect { padding:0 14px; border-radius:7px; background:var(--primary); color:var(--primary-foreground) }
+.tips-connect:hover { background:color-mix(in srgb,var(--primary) 88%,black) }
+.tips-page-status { justify-content:space-between; gap:12px 20px; padding:19px 22px; background:var(--soft); border-radius:12px }
+.tips-page-status>div { min-width:0; max-width:100% }
+.tips-page-status p,.tips-empty,.tips-foot,.tips-design figcaption,.tips-settings section>p,.tips-needs { color:var(--muted-foreground); font-size:13px; line-height:1.6; max-width:72ch }
+.tips-page-status p,.tips-design figcaption,.tips-settings .tips-foot { margin-top:6px }
+.tips-url { gap:5px; margin-bottom:-6px; flex-wrap:nowrap }
+.tips-url a { overflow:hidden }
+.tips-url a span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tips-empty { padding-top:16px; border-top:1px solid var(--line); max-width:none }
+.tips-settings .field-row code,.tips-reference code,.tips-summary code { font:12px var(--font-mono); min-width:0 }
+.tips-needs { list-style:disc; padding-left:18px }
+.tips-country { display:grid; width:min(100%,300px); font-size:13px; font-weight:550; gap:6px }
+.tips-country select { background:var(--muted); min-height:44px; border-radius:7px; width:100%; padding:0 12px; font-size:14px; color:var(--foreground); font-weight:450 }
+.tips-find { margin:0 0 3px; max-width:670px }
+.tips-payments { border-bottom:1px solid var(--line) }
+.tips-payments>li { border-top:1px solid var(--line) }
+.tips-payment { display:flex; gap:10px 24px; align-items:center; font-size:14px }
+.tips-payment>button { display:grid; grid-template-columns:minmax(95px,16%) minmax(0,1fr) minmax(115px,20%) 96px 16px; align-items:center; gap:7px 18px; text-align:left; min-width:0; flex:1; padding:15px 0 }
+.tips-held .tips-payment>button { grid-template-columns:minmax(95px,20%) minmax(0,1fr) 96px 16px }
+.tips-payment>button>svg { width:16px; height:16px; color:var(--muted-foreground) }
+.tips-payment>button[aria-expanded=true]>svg { transform:rotate(180deg) }
+.tips-payment>button:hover :is(.tips-amount,svg),.tips-payment>button[aria-expanded=true] .tips-amount { color:var(--brand-ink) }
+.tips-amount { font-weight:600; letter-spacing:-.016em; font-size:16px; font-variant-numeric:tabular-nums }
+.tips-amount small { font-weight:480; font-size:11px; color:var(--muted-foreground); margin-left:2px; letter-spacing:.01em }
+.tips-message { display:grid; grid-template-columns:minmax(0,1fr); gap:3px }
+.tips-message>span { font-weight:570; display:flex; gap:9px; align-items:baseline; flex-wrap:wrap }
+.tips-message>span strong { color:var(--warning); font-size:12px; font-weight:550 }
+.tips-message>bdi { color:var(--muted-foreground); font-size:13px; white-space:pre-line }
+.tips-held .tips-message>bdi { font-size:14px; color:var(--foreground) }
+.tips-payment>button[aria-expanded=false] .tips-message>bdi { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.tips-held .tips-payment>button[aria-expanded=false] .tips-message>bdi { display:block; overflow:visible }
+.tips-message small { font-size:12px; color:var(--warning); margin-top:3px }
+.tips-payment time,.tips-state,.tips-details { color:var(--muted-foreground); font-size:13px }
+.tips-payment time { text-align:right; font-variant-numeric:tabular-nums }
+.tips-payments [data-state=shown] .tips-state { color:var(--success) }
+.tips-payments :is([data-state=refund_failed],[data-state=failed],[data-state=disputed]) .tips-state { color:var(--danger) }
+.tips-payments [data-state=refund_pending] .tips-state { color:var(--warning) }
+.tips-details,.tips-script { background:var(--soft); padding:16px 20px; border-radius:10px }
+.tips-details { display:grid; gap:5px; margin-bottom:15px }
+.tips-details .tips-actions { margin-top:6px }
+.tips-details a { margin-right:10px }
+.tips-reference { gap:5px 9px }
+.tips-script span { font-size:13px; color:var(--muted-foreground) }
+.tips-script p { font-weight:540; font-size:18px; margin-top:7px; letter-spacing:-.02em }
+.tips-design { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(32px,5vw,74px); align-items:start }
+.tips-design .field-row { gap:10px }
+.tips-design .field-row>div:first-child { min-width:0 }
+.tips-design figure { position:sticky; top:80px; min-width:0 }
+.tips-preview { overflow-wrap:normal; display:grid; place-items:center; grid-template-columns:minmax(0,1fr); background:var(--background); padding:clamp(12px,2vw,30px); border-radius:14px; overflow:hidden }
+.tips-save { position:sticky; bottom:12px; margin-top:auto; z-index:5; justify-content:space-between; background:var(--card); padding:12px 14px 12px 18px; border-radius:12px; box-shadow:0 2px 16px #0001,0 0 0 1px var(--border) }
+.tips-save>p { font-size:13px; flex:1 1 220px; font-weight:520 }
+.tips-save .tips-actions { margin-left:auto }
+.tips-save [role=alert],.tips-confirm [role=alert] { color:var(--danger) }
+dialog.tips-confirm { padding:0; border:0; margin:auto; width:min(440px,94vw); max-height:92dvh; background:var(--card); color:var(--foreground); border-radius:14px; box-shadow:0 24px 80px #0004 }
+.tips-confirm::backdrop { background:#05071291 }
+.tips-confirm>div { display:grid; gap:15px; padding:24px; font-size:14px }
+.tips-confirm h2 { font-size:20px; letter-spacing:-.035em; line-height:1.2 }
+.tips-confirm p { color:var(--muted-foreground) }
+.tips-summary { align-items:baseline; justify-content:space-between; gap:6px 10px; background:var(--soft); padding:15px; border-radius:8px; font-weight:580 }
+.tips-summary :is(small,code) { width:100%; color:var(--muted-foreground); font-weight:450 }
+.tips-confirm .tips-actions { justify-content:end; margin-top:5px }
+.tips-confirm [data-danger] { background:#b33132; color:white }
+.tips-confirm [data-danger]:hover { background:#982325 }
+@media(max-width:1150px) {
+  .tips-design { grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:32px }
+  .tips-payment>button,.tips-held .tips-payment>button { column-gap:12px }
+  .tips-design .field-row { flex-wrap:wrap }
+}
+@media(max-width:880px) {
+  .tips-design { grid-template-columns:minmax(0,1fr); gap:28px }
+  .tips-design figure { position:static }
+  .tips-held .tips-payment { display:block; padding-bottom:15px }
+  .tips-held .tips-payment>button { width:100% }
+}
+@media(max-width:680px) {
+  .tips-payment>button,.tips-held .tips-payment>button { grid-template-columns:minmax(0,1fr) auto 16px; align-items:center; gap:5px 10px }
+  .tips-amount { grid-area:1/1 }
+  .tips-payment time { grid-area:1/2 }
+  .tips-payment>button>svg { grid-area:1/3 }
+  .tips-message { grid-area:2/1/3/-1 }
+  .tips-state { grid-area:3/1/4/-1; font-size:12px }
+  .tips-details,.tips-page-status { padding:15px }
+  .tips-details .tips-actions { gap:5px }
+  .tips-external,.tips-connect { min-height:44px }
+  .tips-activity,.tips-settings { gap:30px }
+  .tips-page-status { gap:10px; padding-block:12px }
+  .tips-page-status>div:first-child:has(.tips-url) { flex:1 1 185px }
+  .tips-page-status .tips-url { margin-bottom:0 }
+  .tips-page-status .tips-url a { min-height:36px }
+  .tips-fields .tips-settings input,.tips-country select,.tips-find input { font-size:16px }
+  .tips-settings .field-row>div:last-child:has([role=slider]) { width:100%; justify-content:flex-end }
+  .tips-settings .field-row>div:first-child:has(p) { flex-basis:230px }
+  .tips-confirm>div { padding:19px }
+  .tips-find { display:grid; grid-template-columns:minmax(0,1fr) }
+  .tips-preview { padding:7px }
+  .tips-save { gap:8px; bottom:6px; padding:12px }
+  .tips-save .tips-actions { margin-left:0; width:100%; justify-content:space-between }
+}

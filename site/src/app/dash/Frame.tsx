@@ -67,7 +67,7 @@ export function Frame({ path, title, children }: { path: string; title: string; 
   const query = useQuery().toString();
   const channelPage = '/' + channelAddress(channel);
   const commands: CommandItem[] = useMemo(() => [
-    ...NAV.map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
+    ...NAV.filter(p=>can.own || p.path!=='/app/tips').map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
     ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
       .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
     {id:'settings',label:'Settings',icon:Settings,group:'Pages',onSelect:()=>go('/app/settings')},
@@ -110,7 +110,7 @@ export function Frame({ path, title, children }: { path: string; title: string; 
       <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) drawer.current?.close();}}>
         {groups.map(group=><div key={group}>
           {group && <h2><button type="button" onClick={()=>toggle(group)} aria-expanded={!closed.has(group)}>{group}<ChevronDown/></button></h2>}
-          {!closed.has(group) && NAV.filter(p=>p.group===group).map(({path:url,label,icon:Icon})=>
+          {!closed.has(group) && NAV.filter(p=>p.group===group && (can.own || p.path!=='/app/tips')).map(({path:url,label,icon:Icon})=>
             <A key={url} href={url} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
         </div>)}
       </nav>

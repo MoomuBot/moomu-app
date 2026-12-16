@@ -55,6 +55,8 @@ jobs:
           test "$raw" -lt 8000000
       - name: Verify marketplace orders with simulated payments
         run: node tools/market-orders.mjs
+      - name: Verify tips, moderation and refunds with simulated Stripe events
+        run: node tools/tips.mjs
       - name: Verify private YouTube chat with simulated Google OAuth and streaming
         run: node tools/youtube-relay.mjs
       - name: Verify timers across simulated Twitch, Kick and YouTube chats

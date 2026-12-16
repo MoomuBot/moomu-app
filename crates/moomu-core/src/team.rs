@@ -62,7 +62,9 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
         ["overlay"] => role >= Role::Editor && !post,
         ["overlay", "rotate"] => false,
         // Only the owner decides where their money goes and how tips work.
-        ["tips", "connect" | "disconnect" | "settings"] => false,
+        ["tips", "held"] if !post => role >= Role::Moderator,
+        ["tips", _, "approve" | "hide"] if post => role >= Role::Moderator,
+        ["tips", ..] => false,
         // `!ask` spends the owner's own AI credit.
         ["bot", "ask"] => false,
         // The Spotify sign in is the owner's own account.
@@ -81,8 +83,6 @@ pub fn allows(role: Role, post: bool, rest: &[&str]) -> bool {
                 | ["loyalty", "viewers", _, "adjust"]
                 | ["loyalty", "redemptions", ..]
                 | ["giveaways", ..]
-                // Moderators can let a held tip through or turn it back.
-                | ["tips", _, "approve" | "reject"]
                 | ["bot", "quotes", ..]
                 // Moderators run the song queue; settings stay with editors.
                 | ["songs", "skip" | "add" | "clear" | "unban"]
@@ -108,6 +108,28 @@ mod tests {
     fn can(role: Role, post: bool, path: &str) -> bool {
         let rest: Vec<&str> = path.split('/').collect();
         allows(role, post, &rest)
+    }
+
+    #[test]
+    fn tip_permissions() {
+        for role in [Role::Viewer, Role::Moderator, Role::Editor, Role::Owner] {
+            let owner = role == Role::Owner;
+            assert_eq!(can(role, false, "tips"), owner);
+            for action in [
+                "connect",
+                "disconnect",
+                "settings",
+                "id/refund",
+                "id/reject",
+                "id/block",
+            ] {
+                assert_eq!(can(role, true, &format!("tips/{action}")), owner);
+            }
+            let moderate = role >= Role::Moderator;
+            assert_eq!(can(role, false, "tips/held"), moderate);
+            assert_eq!(can(role, true, "tips/id/approve"), moderate);
+            assert_eq!(can(role, true, "tips/id/hide"), moderate);
+        }
     }
 
     #[test]

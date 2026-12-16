@@ -28,7 +28,7 @@ export function OddsRing({ safe, reduce }: { safe: number; reduce: boolean }) {
         fill="none"
         strokeWidth={2}
         strokeLinecap="round"
-        className={safe < 0.5 ? "stroke-rose-500 dark:stroke-rose-400" : "stroke-current"}
+        className="stroke-current"
         initial={false}
         animate={{ pathLength: safe }}
         transition={reduce ? { duration: 0 } : { duration: 0.2, ease: EASE_OUT }}
@@ -37,7 +37,6 @@ export function OddsRing({ safe, reduce }: { safe: number; reduce: boolean }) {
   );
 }
 
-
 /** Rings between two tiles: 0 for the same tile, 1 for its neighbours. */
 export function ringFrom(from: number, tile: number, size: number) {
   return Math.max(
@@ -45,8 +44,6 @@ export function ringFrom(from: number, tile: number, size: number) {
     Math.abs((tile % size) - (from % size)),
   );
 }
-
-
 
 // Presentation only. The result card always comes from the server.
 
@@ -68,6 +65,20 @@ export function seeded(seed: string) {
 }
 
 export const SLIDE_EASE = [0.12, 0.7, 0.16, 1] as const;
+export const DETENT = { type: 'spring', duration: .28, bounce: .2 } as const;
+export const PULSE = { type: 'spring', duration: .35, bounce: .3 } as const;
+
+// beUI's cover-flow geometry. Each slot keeps its DOM node until it moves
+// completely past the edge of the mask.
+export function slidePose(distance: number) {
+  const gap = Math.abs(distance);
+  const turn = Math.max(-50, Math.min(50, -distance * 30));
+  const scale = Math.max(.8, 1.12 - .1 * gap);
+  return {
+    transform: 'translate3d(calc(-50% + ' + distance * 98 + 'px),-50%,0) rotateY(' + turn + 'deg) scale(' + scale + ')',
+    opacity: String(Math.max(0, 1 - .2 * gap)),
+  };
+}
 
 // Plinko motion planner. Every deflection comes from the server path.
 
@@ -83,7 +94,6 @@ const DROP_TIME = 0.122; // seconds falling to the next peg
 const HOP_HEIGHT = 7;
 
 const contactY = (row: number) => TOP + row * ROW - PEG - BALL;
-
 
 export function plan(path: number[], width: number) {
   const rows = path.length;

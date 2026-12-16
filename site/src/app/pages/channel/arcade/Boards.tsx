@@ -1,18 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Bomb, Check } from 'lucide-react';
 import { animate, useMotionValue, useMotionValueEvent } from 'motion/react';
-import { BALL, GAP, PEG, ROW, SLOT, TOP, SLIDE_EASE, decorativeValue, plan, ringFrom, seeded } from '@/components/motion/casino/motion';
+import { BALL, GAP, PEG, ROW, SLOT, TOP, DETENT, SLIDE_EASE, slidePose, decorativeValue, plan, ringFrom, seeded } from '@/components/motion/casino/motion';
 import { LAUNCH_GAP, multiplier, short, type Board, type Drop, type Slide } from './types';
 
 function Crystal() {
   return <svg viewBox="0 0 48 44" aria-hidden>
-    <path fill="#4ad7cb" d="M2 16 12 4h24l10 12-22 25Z"/>
+    <path fill="#ced2d9" d="M2 16 12 4h24l10 12-22 25Z"/>
     <path fill="#fff" d="M2 16 12 4h10l-8 12Z"/>
-    <path fill="#7cf9ed" d="M14 16 22 4l11 12Z"/>
-    <path fill="#bcfff9" d="M22 4h14l-3 12Z"/>
-    <path fill="#169f9c" d="M2 16h12l10 25Z"/>
-    <path fill="#5ae9e7" d="M14 16h19l-9 25Z"/>
-    <path fill="#248cb3" d="M33 16h13L24 41Z"/>
+    <path fill="#c2c6cc" d="M14 16 22 4l11 12Z"/>
+    <path fill="#f7f8fa" d="M22 4h14l-3 12Z"/>
+    <path fill="#828891" d="M2 16h12l10 25Z"/>
+    <path fill="#edf0f5" d="M14 16h19l-9 25Z"/>
+    <path fill="#a3aab5" d="M33 16h13L24 41Z"/>
   </svg>;
 }
 
@@ -32,12 +32,13 @@ export function Mines({board,enabled,pending,onPick}:{
   }, [activeRound]);
   const last = board?.hit ?? board?.picks.at(-1) ?? 12;
   function move(e:KeyboardEvent<HTMLButtonElement>,i:number) {
+    if (e.repeat && (e.key===' ' || e.key==='Enter')) e.preventDefault();
     const row = Math.floor(i/5)*5;
     const next = ({ArrowRight:row+(i+1)%5, ArrowLeft:row+(i+4)%5, ArrowUp:(i+20)%25, ArrowDown:(i+5)%25,
       Home:row, End:row+4} as Record<string,number>)[e.key];
     if (next===undefined) return;
     e.preventDefault();
-    grid.current?.querySelectorAll('button')[next]?.focus();
+    grid.current?.querySelectorAll('button')[next]?.focus({ preventScroll:true });
   }
   return <div className="mine-stage">
     <div className="mine-grid" ref={grid} role="group" aria-label="Mines, five rows of five tiles. Use the arrow keys to move and Enter to reveal." aria-busy={pending}>
@@ -47,7 +48,7 @@ export function Mines({board,enabled,pending,onPick}:{
         const hit = board?.hit === i;
         const bomb = board?.bombs?.includes(i);
         const state = !done && !picked ? 'Hidden' : bomb ? hit ? 'Mine hit' : 'Mine' : picked ? 'Gem '+(order+1) : 'Gem';
-        const can = enabled && !picked;
+        const can = enabled && !pending && !!board && !done && !picked;
         return <button type="button" key={i} className="mine-tile" data-face={hit?'hit':picked?'gem':done?'open':'hidden'}
           aria-label={'Row '+(Math.floor(i/5)+1)+', column '+(i%5+1)+', '+state} tabIndex={cursor===i && board && !done?0:-1}
           aria-disabled={!can} disabled={!board} onFocus={()=>setCursor(i)} onKeyDown={e=>move(e,i)}
@@ -66,11 +67,22 @@ export function Mines({board,enabled,pending,onPick}:{
 function PlinkoBall({count=1}:{count?:number}) {
   const radius = count>1 ? BALL+4 : BALL;
   return <>
-    <circle r={radius+3} fill="#ffc05a" opacity=".18"/>
+    <circle r={radius+3} fill="#e0e4ee" opacity=".18"/>
     <circle r={radius} fill="url(#ball-sheen)"/>
-    {count>1 && <text y="5" textAnchor="middle" fill="#301323" fontSize={count>9 ? 13 : 15} fontWeight="760">{count}</text>}
+    {count>1 && <text y="5" textAnchor="middle" fill="#15161a" fontSize={count>9 ? 13 : 15} fontWeight="760">{count}</text>}
   </>;
 }
+
+// Keep the peg field out of React updates as individual balls land.
+const PegField = memo(function PegField({rows, width}:{rows:number; width:number}) {
+  return <g>{Array.from({length:rows},(_,row)=>Array.from({length:row+3},(_,i)=>{
+    const peg = row+'-'+(i-1);
+    return <g key={peg} transform={'translate('+(width/2+(i-1-row/2)*GAP)+' '+(TOP+row*ROW)+')'}>
+      <circle r={PEG} fill="#afb4be"/>
+      <circle r={PEG*3.5} opacity="0" fill="url(#peg-glow)" data-peg={peg}/>
+    </g>;
+  }))}</g>;
+});
 
 export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
   rows:number; payouts:number[]; drop:Drop|null; round:number; reduce:boolean; rolling:boolean;
@@ -90,6 +102,9 @@ export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
     const balls=board.querySelectorAll('[data-ball]');
     const pockets=board.querySelectorAll('[data-pocket]');
     const animations:Animation[]=[];
+    const lights = new Map<string, SVGCircleElement>();
+    const contacts = new Map<string, number[]>();
+    board.querySelectorAll<SVGCircleElement>('[data-peg]').forEach(node=>lights.set(node.dataset.peg!,node));
     routes.forEach((route,index)=>{
       const delay = index*(LAUNCH_GAP*1000);
       const duration = route.duration*1000;
@@ -99,17 +114,27 @@ export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
       }));
       const motion = balls[index].animate(frames,{duration,delay});
       // Every path has the same number of rows, so balls arrive in launch order.
-      motion.onfinish=()=>setLanded({round,count:index+1});
+      motion.onfinish=()=>setLanded(last=>last.round===round && last.count>index ? last : {round,count:index+1});
       animations.push(motion);
       route.pegs.forEach((peg,i)=>{
-        const light=board.querySelector('[data-peg="'+peg+'"]');
-        if (light) animations.push(light.animate([{opacity:0},{opacity:1,offset:.15},{opacity:0}],
-          {duration:240,delay:delay+route.times[2*i+1]*duration}));
+        const instant=delay+route.times[2*i+1]*duration;
+        const hits=contacts.get(peg);
+        if (hits) hits.push(instant);
+        else contacts.set(peg,[instant]);
       });
       animations.push(pockets[route.slot].animate([
         {transform:'translateY(0)'},{transform:'translateY(3px)',offset:.28},{transform:'translateY(0)'},
       ],{duration:190,delay:delay+duration,easing:'ease-out'}));
     });
+    // A single timeline per peg keeps repeated hits from fighting over opacity.
+    for (const [peg,hits] of contacts) {
+      const end=hits.at(-1)!+220;
+      const frames=hits.flatMap((hit,i)=>{
+        const until=Math.min(hit+220,hits[i+1] ?? end);
+        return [{opacity:0,offset:hit/end},{opacity:1,offset:(hit+30)/end},{opacity:0,offset:until/end}];
+      });
+      animations.push(lights.get(peg)!.animate(frames,{duration:end}));
+    }
     return ()=>animations.forEach(a=>{a.onfinish=null;a.cancel();});
   },[round,routes,moving]);
 
@@ -118,25 +143,20 @@ export function Plinko({rows,payouts,drop,round,reduce,rolling}:{
     viewBox={'0 0 '+width+' '+(baseline+SLOT+10)}>
     <defs>
       <radialGradient id="ball-sheen" cx=".3" cy=".24" r=".84">
-        <stop stopColor="white"/><stop offset=".44" stopColor="#ffda93"/><stop offset="1" stopColor="#ff7643"/>
+        <stop stopColor="white"/><stop offset=".44" stopColor="#e3e7ec"/><stop offset="1" stopColor="#8a919b"/>
       </radialGradient>
       <radialGradient id="peg-glow">
-        <stop offset=".3" stopColor="#fff6d4"/><stop offset=".36" stopColor="#ffb343" stopOpacity=".74"/>
-        <stop offset="1" stopColor="#ff9343" stopOpacity="0"/>
+        <stop offset=".3" stopColor="#ffffff"/><stop offset=".36" stopColor="#dfe4eb" stopOpacity=".74"/>
+        <stop offset="1" stopColor="#cad1db" stopOpacity="0"/>
       </radialGradient>
     </defs>
-    {Array.from({length:rows},(_,row)=>Array.from({length:row+3},(_,i)=>{
-      const peg = row+'-'+(i-1);
-      return <g key={peg} transform={'translate('+(width/2+(i-1-row/2)*GAP)+' '+(TOP+row*ROW)+')'}>
-        <circle r={PEG} fill="#c0c9e9"/>
-        <circle r={PEG*3} opacity="0" fill="url(#peg-glow)" data-peg={peg}/>
-      </g>;
-    }))}
+    <PegField rows={rows} width={width}/>
     {payouts.map((p,i)=><g key={i} className="pocket" data-landed={hits[i]>0} data-hits={hits[i]}
       transform={'translate('+((i+1)*GAP)+' '+baseline+')'}>
+      <title>{short(p)}{hits[i]>0 ? ' · '+hits[i]+(hits[i]===1?' ball':' balls') : ''}</title>
       <g data-pocket={i}>
-        <rect x={-GAP/2+1} y="3" width={GAP-2} height={SLOT} rx="6" fill={p>=1000?'#ff9066':p>=250?'#ffbf7e':p>100?'#907bed':p===100?'#7060be':'#36345b'}/>
-        <text y="25" textAnchor="middle" fill={p>=250?'#1b1323':'white'} fontSize={p%10===0?13:11} fontWeight="650">{p/100}</text>
+        <rect x={-GAP/2+1} y="3" width={GAP-2} height={SLOT} rx="6" fill={p>=1000?'#edefef':p>=250?'#b9bfc9':p>100?'#555b65':p===100?'#41464e':'#30333a'}/>
+        <text y="25" textAnchor="middle" fill={p>=250?'#15171a':'#fff'} fontSize={String(p/100).length>3 ? 14 : 16} fontWeight="650">{p/100}</text>
       </g>
       {hits[i]>0 && <g transform={'translate(0 '+(3-BALL)+')'}><PlinkoBall count={hits[i]}/></g>}
     </g>)}
@@ -160,18 +180,22 @@ export function SlideGame({slide,target,round,rolling,reduce}:{
     const nodes=track.current?.children;
     if(!nodes)return;
     for(let n=0;n<nodes.length;n++){
-      const tile = nodes[n] as HTMLElement;
       const index = Math.round(at)+n-5;
+      const tile = nodes[(index+5)%nodes.length] as HTMLElement;
       const d=index-at;
       const price=strip.current[index+5] ?? 100;
-      const scale=Math.max(.72,1.1-.115*Math.abs(d));
-      tile.style.transform='translate(-50%,-50%) translateX('+(d*96)+'px) rotateY('+Math.max(-53,Math.min(53,-d*28))+'deg) scale('+scale+')';
-      tile.style.opacity=String(Math.max(0,1-.185*Math.abs(d)));
-      tile.dataset.tier=price>=1000?'gold':price>=300?'purple':price>=200?'blue':'slate';
-      tile.dataset.target=String(price>=goal.current);
-      tile.dataset.center=String(Math.abs(d)<.5);
-      const label=multiplier(price);
-      if(tile.firstElementChild!.textContent!==label)tile.firstElementChild!.textContent=label;
+      const pose=slidePose(d);
+      tile.style.transform=pose.transform;
+      tile.style.opacity=pose.opacity;
+      const center=String(Math.abs(d)<.5);
+      if(tile.dataset.center!==center)tile.dataset.center=center;
+      const qualifies=String(price>=goal.current);
+      if(tile.dataset.target!==qualifies)tile.dataset.target=qualifies;
+      if(tile.dataset.value!==String(price)){
+        tile.dataset.value=String(price);
+        tile.dataset.tier=price>=1000?'gold':price>=300?'purple':price>=200?'blue':'slate';
+        tile.firstElementChild!.textContent=multiplier(price);
+      }
     }
   }
   useMotionValueEvent(offset,'change',paint);
@@ -183,7 +207,7 @@ export function SlideGame({slide,target,round,rolling,reduce}:{
     const random=seeded('moomu-'+round+'-'+(slide?.multiplier??0));
     const cards=Array.from({length:stop+11},()=>Math.min(10000,Math.round(decorativeValue(random)*100)));
     if (slide) {
-      cards.splice(0,11,...strip.current.slice(last.current,last.current+11));
+      if (strip.current.length) cards.splice(0,11,...strip.current.slice(last.current,last.current+11));
       cards[stop+5]=slide.multiplier;
       last.current=stop;
     } else {
@@ -191,15 +215,15 @@ export function SlideGame({slide,target,round,rolling,reduce}:{
       last.current=0;
     }
     strip.current=cards;
-    const start=slide&&reduce ? stop : 0;
+    const start=slide&&(reduce || !rolling) ? stop : 0;
     offset.jump(start);
     paint(start);
-    if (!slide || reduce) return;
+    if (!slide || reduce || !rolling) return;
     let spin=animate(offset,stop+.14,{duration:2.34,ease:SLIDE_EASE,onComplete:()=>{
-      spin=animate(offset,stop,{type:'spring',duration:.28,bounce:.16});
+      spin=animate(offset,stop,DETENT);
     }});
     return ()=>spin.stop();
-  },[slide,round,reduce,offset]);
+  },[slide,round,reduce,rolling,offset]);
   return <div className="slide-stage" data-settled={!!slide&&!rolling} data-won={!!slide&&slide.back>0}>
     <div className="slide-track" ref={track} aria-hidden>
       {Array.from({length:11},(_,i)=><div key={i} className="slide-tile"><span/><Check size={15}/></div>)}

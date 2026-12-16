@@ -66,6 +66,7 @@ binding = "AI"
 #   TWITCH_EVENTSUB_SECRET  the secret given to Twitch when creating the conduit shard
 #   MOOMU_TOKEN_KEY         64 hex characters: encrypts Twitch tokens at rest
 #   MOOMU_ADMIN_TOKEN       bearer token for /admin routes and test scripts
+#   STRIPE_TIPS_LIVE        set to true only after the live review in docs/tipping-launch.md
 #   STRIPE_SECRET_KEY       Moomu's Stripe platform secret key (tips)
 #   STRIPE_PUBLISHABLE_KEY  its publishable key (secret only so deploys keep it)
 #   STRIPE_WEBHOOK_SECRET   signing secret of the Connect webhook at /stripe/webhook

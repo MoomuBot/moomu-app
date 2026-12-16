@@ -44,15 +44,15 @@ function tips() {
   const min = 60000;
   const tip = (id, name, amount, status, ago, extra = {}) => ({
     id, name, message: '', amount, currency: 'USD', base: amount, email: '', method: 'card', status, verified: true,
-    needsApproval: false, createdAt: now - ago * min, paidAt: now - ago * min, country: 'US', evidenceSent: false, blocked: false, ...extra,
+    needsApproval: false, createdAt: now - ago * min, paidAt: now - ago * min, country: 'US', evidenceSent: false, blocked: false, canRefund:status!=='refunded', ...extra,
   });
   return {
-    platformReady: true, testMode: false, pageUrl: 'https://moomu.live/maplestream/tip', testTips: 2,
-    account: { id: 'acct_1Pdemo', country: 'US', chargesEnabled: true, detailsSubmitted: true, due: 0, domain: 'moomu.live' },
+    platformReady: true, testMode: false, pageUrl: 'https://moomu.live/tip/maplestream', testTips: 2,
+    account: { id: 'acct_1Pdemo', country: 'US', testMode:false, payoutsEnabled:true, chargesEnabled: true, detailsSubmitted: true, due: 0, domain: 'moomu.live' },
     currencies: ['USD', 'EUR', 'GBP', 'CAD', 'AUD'], countries: ['US', 'CA', 'GB', 'DE', 'AU'], brianReady: true,
     settings: {
       enabled: true, currency: 'USD', min: 2, max: 500, suggested: [3, 5, 10, 25], hold: 'delay', holdOver: 100, holdFirst: true,
-      holdUnverified: true, delaySeconds: 60, mismatch: 'hold', refundOnWarning: true, autoEvidence: true, tts: true, ttsMin: 3,
+      holdUnverified: true, delaySeconds: 60, mismatch: 'hold', supportEmail: '', refundOnWarning: false, autoEvidence: false, tts: true, ttsMin: 3,
       ttsTemplate: '{name} tipped {amount}. {message}', ttsDelayMs: 1500, ttsVolume: 80, ttsMaxChars: 200, ttsWords: ['darn', 'heck'],
       ttsWordMode: 'remove', note: 'Every tip goes toward a new mic. Thank you for hanging out!', avatar: '', banner: '', background: '',
       bgColor: '#eef2ee', bgTile: false, tileSize: 96,
@@ -75,10 +75,9 @@ export function answer(path) {
   if (p === '/v1/viewer/points') return {channels:[],partial:false};
   if (p === '/v1/me') return me;
   if (p === '/v1/public/maplestream/tip') return {
-    open: true, account: 'acct_demo', currency: 'USD', baseCurrency: 'USD', excluded: [], order: [], messageMax: 300, nameMax: 40,
+    open: true, account: 'acct_demo', testMode:true, publishableKey:'pk_test_mock', key:'demo', currency: 'USD', baseCurrency: 'USD', messageMax: 300, nameMax: 40,
     currencies: [{ code: 'USD', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50], video: 10, clips: [5] }, { code: 'EUR', decimals: 2, min: 1, max: 500, suggested: [3, 5, 10, 25, 50] }],
     note: 'Every tip goes toward a better mic. Thank you for being here.', login: 'maplestream', name: 'Maple', avatar: '', banner: '', clips: ['airhorn'],
-    top: [{ name: 'mossy_moss', amount: 25 }, { name: 'nightowl_88', amount: 10 }, { name: 'saffron', amount: 5 }, { name: 'pebble', amount: 3 }],
   };
   if (p === '/v1/public/maplestream/profile') return {
     login: 'maplestream', name: 'Maple', avatar: '', banner: '', description: 'Cozy games, slow mornings and too much tea. Streaming Tuesday to Saturday.',

@@ -694,8 +694,9 @@ impl ChannelDo {
 
     /// Whether viewers can tip right now.
     pub(crate) fn tips_open(&self) -> Result<bool> {
-        Ok(self.tip_settings()?.enabled
-            && self.stripe_account()?.is_some_and(|a| a.charges_enabled))
+        Ok(crate::tips::platform_ready(&self.env)
+            && self.tip_settings()?.enabled
+            && self.stripe_account()?.is_some_and(|a| a.ready(&self.env)))
     }
 
     /// `GET /public/profile`: which parts of the channel page have something
