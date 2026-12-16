@@ -1,6 +1,6 @@
-// The design's own code, in StreamElements' four parts. Changes reach the
-// preview half a second after typing stops.
-import { useEffect, useRef, useState } from 'react';
+// The parent owns the live draft so a tab change never drops pending edits.
+// Only refreshing the preview and writing to the server are debounced.
+import { useMemo, useRef, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { type Code, codeBytes, MAX_CODE_BYTES, readFields } from './model';
 
@@ -14,30 +14,24 @@ const PARTS: { id: Part; label: string; hint: string }[] = [
 
 export function CodeEditor({ code, onChange, readOnly }: { code: Code; onChange: (patch: Partial<Code>) => void; readOnly?: boolean }) {
   const [part, setPart] = useState<Part>('html');
-  const [draft, setDraft] = useState<Record<Part, string>>({ html: code.html, css: code.css, js: code.js, fields: code.fields });
-  const timer = useRef<number>(0);
-  const typing = useRef(false);
+  // Preserve oversized pastes locally so they can be trimmed or copied out.
+  const [overflow, setOverflow] = useState<{ base: Code; text: Record<Part, string> }>();
+  const draft = overflow && PARTS.every(({ id }) => code[id] === overflow.base[id]) ? overflow.text : code;
   const leaving = useRef(false);
 
-  // Someone else changed the code (an import, a reset): show theirs.
-  useEffect(() => {
-    if (!typing.current) setDraft({ html: code.html, css: code.css, js: code.js, fields: code.fields });
-  }, [code.html, code.css, code.js, code.fields]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
   const edit = (text: string) => {
-    const next = { ...draft, [part]: text };
-    setDraft(next);
-    typing.current = true;
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      typing.current = false;
-      onChange({ [part]: text });
-    }, 500);
+    const { html, css, js, fields } = draft;
+    const next = { html, css, js, fields, [part]: text };
+    if (codeBytes({ ...code, ...next }) > MAX_CODE_BYTES) {
+      setOverflow({ base: code, text: next });
+      return;
+    }
+    setOverflow(undefined);
+    onChange(next);
   };
 
-  const size = codeBytes({ ...code, ...draft });
-  const fieldError = readFields(draft.fields).error;
+  const size = useMemo(() => codeBytes({ ...code, ...draft }), [code, draft]);
+  const fieldError = useMemo(() => readFields(draft.fields).error, [draft.fields]);
   const hint = PARTS.find((p) => p.id === part)!.hint;
 
   return (

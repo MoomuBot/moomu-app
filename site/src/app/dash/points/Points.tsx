@@ -1,3 +1,4 @@
+import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
 import type { PlatformView } from '../pages/Platforms';
 // /app/points: what viewers buy with their points, how they earn them, every
@@ -19,7 +20,7 @@ import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { channelAddress, PLATFORM } from '@/app/api';
 import { useChannel } from '../channel';
-import { Choice, NumberBox, num, SaveState, Setting, Settings, ToggleSetting, useAutosave, useView } from '../kit';
+import { Choice, NumberBox, num, Setting, Settings, ToggleSetting, useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 import { Panel } from '../commands/parts';
 import { Games } from './Games';
@@ -54,21 +55,33 @@ export function Points() {
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : 'rewards';
   const lv = useView<LoyaltyView>('loyalty');
   const sv = useView<StoreView>('loyalty/store');
-  const onLoyalty = useCallback((r: LoyaltyView) => lv.set(r), [lv.set]); // eslint-disable-line react-hooks/exhaustive-deps
-  const adopt = useRef<(r: StoreView) => void>(undefined);
-  const onStore = useCallback((r: StoreView) => { sv.set(r); adopt.current?.(r); }, [sv.set]); // eslint-disable-line react-hooks/exhaustive-deps
-  const loyalty = useAutosave('loyalty', lv.view, pickLoyalty, onLoyalty);
-  const store = useAutosave('loyalty/store', sv.view, pickStore, onStore);
-  // A new reward gets its id from the server; keep it so later saves don't make it new again.
-  adopt.current = (r) => store.setDraft((d) => d && d.items.some((i) => i.id.startsWith('new-')) ? {
-    ...d, items: d.items.map((i, n) => (i.id.startsWith('new-') && r.settings.items[n]?.name === i.name.trim() ? { ...i, id: r.settings.items[n].id } : i)),
-  } : d);
+  const loyalty = useAutosave('loyalty', lv.view, pickLoyalty, lv.set);
+  const assigned = useRef(new Map<string, string>());
+  const acceptStore = sv.set;
+  const onStore = useCallback((result: StoreView, sent: StoreSettings) => {
+    sent.items.forEach(({ id }, i) => {
+      const saved = result.settings.items[i];
+      if (saved && id.startsWith('new-')) assigned.current.set(id, saved.id);
+    });
+    acceptStore(result);
+  }, [acceptStore]);
+  const store = useAutosave('loyalty/store', sv.view, pickStore, onStore, {
+    // The server assigns permanent IDs in submission order. Match by the
+    // temporary ID, even if the creator renamed/reordered the item meanwhile.
+    reconcile(current, sent, saved) {
+      const ids = new Map(sent.items.map((item, i) => [item.id, saved.items[i]?.id]));
+      return { ...current, items: current.items.map(item => {
+        const id = ids.get(item.id);
+        return item.id.startsWith('new-') && id ? { ...item, id } : item;
+      }) };
+    },
+  });
   const name = loyalty.draft?.name || 'points';
-  const state = tab === 'rewards' ? store.state : tab === 'viewers' ? null : loyalty.state;
 
   return (
-    <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting. Accounts they link and verify with Moomu share one balance on your channel.`}
-      actions={<SaveState state={state} />}>
+    <Page title="Loyalty points" lead={`Viewers earn ${name} by watching and chatting. Accounts they link and verify with Moomu share one balance on your channel.`}>
+      {loyalty.notice}
+      {store.notice}
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of points">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
@@ -76,7 +89,7 @@ export function Points() {
       </Tabs>
       {tab === 'rewards' && (
         <Loading data={sv.view && store.draft ? { view: sv.view, s: store.draft } : undefined} error={sv.error} retry={sv.reload}>
-          {({ view, s }) => <Rewards view={view} s={s} set={store.setDraft} />}
+          {({ view, s }) => <Rewards view={view} s={s} assigned={assigned.current} set={store.setDraft} />}
         </Loading>
       )}
       {tab !== 'rewards' && tab !== 'viewers' && (
@@ -97,7 +110,7 @@ export function Points() {
 const blank = (): StoreItem => ({ id: `new-${Math.random().toString(36).slice(2, 10)}`, name: '', description: '', cost: 500, enabled: true, stock: null, cooldown: 0, input: false });
 const STARTERS: [string, number][] = [['Hydrate', 100], ['Pick a song', 500], ['Choose the next game', 2000]];
 
-function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s: StoreSettings) => void }) {
+function Rewards({ view, s, set, assigned }: { assigned: ReadonlyMap<string, string>; view: StoreView; s: StoreSettings; set: (s: StoreSettings | ((current: StoreSettings) => StoreSettings)) => void }) {
   const { can, channel } = useChannel();
   const showToast = useToast();
   const [editing, setEditing] = useState<StoreItem | null>(null);
@@ -105,16 +118,23 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
   const login = channelAddress(channel);
   const link = login ? `${location.origin}/s/${login}` : null;
   const shown = s.items.filter((i) => i.enabled);
-  const known = (i: StoreItem) => s.items.some((x) => x.id === i.id);
   const ro = !can.edit;
 
+  // A reward may be reopened before its first POST assigns its permanent ID.
+  // Keep the form mounted under the temporary key while resolving the current item.
+  const current = editing && s.items.find(item => item.id === (assigned.get(editing.id) ?? editing.id));
   const voiceTaken = (item: StoreItem) => s.items.some(i => i.id !== item.id && i.enabled && i.tts);
   const put = (item: StoreItem) => set({ ...s, items: s.items.some((i) => i.id === item.id) ? s.items.map((i) => (i.id === item.id ? item : i)) : [...s.items, item] });
   const remove = (item: StoreItem) => {
-    const before = s;
+    const index = s.items.findIndex(x => x.id === item.id);
     set({ ...s, items: s.items.filter((i) => i.id !== item.id) });
     setEditing(null);
-    showToast({ title: `${item.name} removed`, status: 'success', action: { label: 'Undo', onClick: () => set(before) } });
+    showToast({ title: `${item.name} removed`, status: 'success', action: { label: 'Undo', onClick: () => set(current => {
+      if (current.items.some(x => x.id === item.id)) return current;
+      const items = [...current.items];
+      items.splice(index, 0, item);
+      return { ...current, items };
+    }) } });
   };
 
   return (
@@ -181,9 +201,9 @@ function Rewards({ view, s, set }: { view: StoreView; s: StoreSettings; set: (s:
         </p>
       </Section>
       {editing && (
-        <RewardPanel voiceTaken={voiceTaken(editing)} key={editing.id} item={editing} isNew={!known(editing)} name={name} ro={ro} onClose={() => setEditing(null)}
-          onSave={(it) => { put(it); setEditing(null); showToast({ title: known(editing) ? `${it.name} saved` : `${it.name} added`, status: 'success' }); }}
-          onDelete={known(editing) ? () => remove(editing) : undefined} />
+        <RewardPanel voiceTaken={voiceTaken(current || editing)} key={editing.id} item={editing} isNew={!current} name={name} ro={ro} onClose={() => setEditing(null)}
+          onSave={(it) => { put(current ? { ...it, id: current.id } : it); setEditing(null); }}
+          onDelete={current ? () => remove(current) : undefined} />
       )}
     </div>
   );

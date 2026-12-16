@@ -12,11 +12,12 @@ import { Notice } from '@/app/ui/notice';
 import { ChatScope } from '@/app/brand/platforms';
 import { useToast } from '@/app/toasts';
 import { useChannel } from '../channel';
+import { useUnsavedChanges } from '../unsaved';
 import { useEnabledPlatform, Choice, Setting, Settings } from '../kit';
 import { Section } from '../page';
 import { type Bot, mine, replaced, setBuiltin } from './Commands';
 import { Aliases, MessageBox, WaitChoice, WhoChoice } from './parts';
-import type { AskProvider, AskSettings, BotView, ChatbotSettings } from './types';
+import type { AskProvider, AskSettings, ChatbotSettings } from './types';
 
 // OpenRouter comes last: one key for most other companies' models, and its default model is free.
 const PROVIDERS: { value: AskProvider; label: string; model: string; keys: string; free?: boolean }[] = [
@@ -31,13 +32,11 @@ const PROVIDERS: { value: AskProvider; label: string; model: string; keys: strin
 
 export function Chatbot({ bot }: { bot: Bot }) {
   const { view } = bot;
-  const { can, channel, api } = useChannel();
-  const showToast = useToast();
+  const { can, channel } = useChannel();
   const enabled = useEnabledPlatform('twitch');
   const canMention = (view.activeChats?.includes('twitch') ?? enabled) && view.sender.kind === 'moomu';
   const ro = !can.edit;
   const b = view.builtins.find((x) => x.name === 'ask');
-  const [busy, setBusy] = useState(false);
   if (!b) return <p className="text-sm text-muted-foreground">The AI chatbot isn’t available on this channel.</p>;
   const m = mine(view, b);
   const over = replaced(view.settings, 'ask');
@@ -47,17 +46,8 @@ export function Chatbot({ bot }: { bot: Bot }) {
   const taken = chatbot.aliases.filter((a) => view.settings.commands.some((c) => c.name === a || c.aliases.includes(a)));
   const login = view.sender.login ?? 'MoomuBot';
 
-  const saveChatbot = async (next: ChatbotSettings, done: string) => {
-    setBusy(true);
-    try {
-      bot.set(await api.post<BotView>('bot/chatbot', next));
-      showToast({ title: done, status: 'success' });
-    } catch (x) {
-      showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const saveChatbot = (patch: Partial<ChatbotSettings>) => bot.update('bot/chatbot',
+    (v) => ({ ...v, chatbot: { ...v.chatbot, ...patch } }), (v) => v.chatbot);
 
   const state = ask.keyLost ? 'Stopped: paste your API key again below.'
     : !ask.keyHint ? 'Waiting for an API key. It starts answering once one is added below.'
@@ -76,25 +66,25 @@ export function Chatbot({ bot }: { bot: Bot }) {
       <Section title="When it answers">
         <Settings>
           <Setting title="The !ask command" desc={over ? 'Your own !ask command answers instead.' : `Viewers type ${b.usage}.`}>
-            <Switch checked={m.enabled} disabled={ro} ariaLabel="!ask on or off" onCheckedChange={(on) => void setBuiltin(bot, b, { enabled: on }, `!ask ${on ? 'on' : 'off'}`)} />
+            <Switch checked={m.enabled} disabled={ro} ariaLabel="!ask on or off" onCheckedChange={(on) => setBuiltin(bot, b, { enabled: on })} />
           </Setting>
           {canMention && <Setting title="Replies and @-mentions on Twitch"
             desc={`Also answer when someone replies to @${login} or mentions it on Twitch.`}>
-            <Switch checked={chatbot.mentions} disabled={ro || busy} ariaLabel="Answer replies and @-mentions" onCheckedChange={(on) => void saveChatbot({ ...chatbot, mentions: on }, `Replies and @-mentions ${on ? 'on' : 'off'}`)} />
+            <Switch checked={chatbot.mentions} disabled={ro} ariaLabel="Answer replies and @-mentions" onCheckedChange={(on) => saveChatbot({ mentions: on })} />
           </Setting>}
           <Setting title="Who can use it" desc={canMention && chatbot.mentions ? "For !ask, replies and mentions." : "For !ask."}>
-            <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => void setBuiltin(bot, b, { level }, 'Saved')} />
+            <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => setBuiltin(bot, b, { level })} />
           </Setting>
           <Setting title="Cooldown" desc="Time between questions in each chat.">
-            <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => void setBuiltin(bot, b, { cooldown }, 'Saved')} />
+            <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => setBuiltin(bot, b, { cooldown })} />
           </Setting>
         </Settings>
-        <Aliases label="!ask also answers to" values={chatbot.aliases} disabled={ro || busy} taken={['ask']} placeholder="Other names, like !ai"
+        <Aliases label="!ask also answers to" values={chatbot.aliases} disabled={ro} taken={['ask']} placeholder="Other names, like !ai"
           hint={taken.length ? `Your own ${taken.map((a) => '!' + a).join(' and ')} answers instead.` : undefined}
-          onChange={(aliases) => void saveChatbot({ ...chatbot, aliases }, 'Saved the other names')} />
+          onChange={(aliases) => saveChatbot({ aliases })} />
       </Section>
 
-      {can.own ? <AskForm key={JSON.stringify(ask.settings) + (ask.keyHint ?? '')} bot={bot} />
+      {can.own ? <AskForm bot={bot} />
         : (
           <Section title="The AI">
             <p className="text-sm leading-6 text-muted-foreground">{ask.keyHint ? `Answers come from ${p.label}. ` : ''}Only {channel.name} can change the AI or its key, since it bills their account.</p>
@@ -106,18 +96,21 @@ export function Chatbot({ bot }: { bot: Bot }) {
 
 function AskForm({ bot }: { bot: Bot }) {
   const ask = bot.view.ask;
-  const { api } = useChannel();
   const showToast = useToast();
-  const [draft, setDraft] = useState<AskSettings>(ask.settings);
+  const [edits, setDraft] = useState<AskSettings>();
+  const draft = edits ?? ask.settings;
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
   const p = PROVIDERS.find((x) => x.value === draft.provider) ?? PROVIDERS[0];
   const changed = key.trim() !== '' || JSON.stringify(draft) !== JSON.stringify(ask.settings);
+  useUnsavedChanges(changed);
 
   const send = async (clearKey = false) => {
+    if (busy || (!changed && !clearKey)) return;
     setBusy(true);
     try {
-      bot.set(await api.post<BotView>('bot/ask', { ...draft, key: clearKey ? undefined : key.trim() || undefined, clearKey }));
+      await bot.post('bot/ask', { ...draft, key: clearKey ? undefined : key.trim() || undefined, clearKey });
+      setDraft(undefined);
       setKey('');
       showToast({ title: clearKey ? 'Removed the key' : 'Saved the AI', status: 'success' });
     } catch (x) {
@@ -131,7 +124,7 @@ function AskForm({ bot }: { bot: Bot }) {
     <Section title="The AI" lead={p.free
       ? 'Answers use your own OpenRouter key. Leave the model empty to use one of its free models, so questions cost nothing.'
       : `Answers use your own API key, so ${p.label} bills your account for each question. Chat app subscriptions don't include API use.`}>
-      <form className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
+      <form inert={busy} aria-busy={busy} className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); if (changed) void send(); }}>
         <div className="grid gap-6 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <span className="px-1 text-sm font-medium">Provider</span>

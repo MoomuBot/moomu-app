@@ -2,12 +2,11 @@ import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/media: YouTube videos viewers ask for, and short clips they play with
 // points or a tip. Both play on the media overlay, its own browser source.
 // Server side: workers/edge/src/viewer_media.rs.
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Pause, Play, Plus, SkipForward, X } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
-import { InlineSlider } from '@/components/motion/range-slider-inline';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { A, go, usePath, useQuery } from '@/app/router';
@@ -15,12 +14,15 @@ import { Mark } from '@/app/brand/platforms';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { ago } from '../format';
-import { Choice, FOLLOW_RULE, money, NumberBox, BrowserLink, Setting, Settings, seconds, ToggleSetting, useView, WHO, type Who } from '../kit';
+import { Choice, FOLLOW_RULE, money, NumberBox, BrowserLink, Setting, Settings, seconds, Slide, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { MediaPick, useMedia } from '../overlays/Media';
 import { Loading, Page, Section } from '../page';
+import { useUnsavedChanges } from '../unsaved';
+import { RequestSave, useRequestDraft, type RequestUpdate } from './requestDraft';
 
 interface VideoRules { enabled: boolean; who: Who; points: number; tip: number; maxSeconds: number; maxQueue: number; perViewer: number; approve: boolean }
 interface MediaClip { name: string; file: string; points: number; tip: number; enabled: boolean }
+interface NewClipDraft { name: string; file?: string }
 interface ClipRules { enabled: boolean; who: Who; cooldownS: number; list: MediaClip[] }
 interface MediaSettings { videos: VideoRules; clips: ClipRules; volume: number; liveOnly: boolean }
 type Paid = { type: 'free' } | { type: 'points'; points: number } | { type: 'tip'; amount: string };
@@ -51,6 +53,12 @@ export function Media() {
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : 'queue';
   // Requests arrive from chat and tips, and videos end by themselves.
   const v = useView<MediaView>('viewer-media', 5000);
+  const { can } = useChannel();
+  const draft = useRequestDraft(v.view?.settings, (settings) =>
+    v.run(v.api.post<MediaView>('viewer-media', settings)));
+  const [adding, setAdding] = useState<NewClipDraft | null>(null);
+  const unfinished = !!(adding?.name || adding?.file);
+  useUnsavedChanges(unfinished);
 
   return (
     <Page title="viewer media" lead="YouTube videos and short clips your viewers play on stream, with points, a tip or for free.">
@@ -68,9 +76,15 @@ export function Media() {
               </TabsList>
             </Tabs>
             {tab === 'queue' && <Queue view={view} v={v} />}
-            {tab === 'clips' && <Clips view={view} v={v} />}
-            {tab === 'rules' && <Rules view={view} v={v} />}
+            {tab === 'clips' && draft.settings && <Clips view={view} v={v} c={draft.settings.clips}
+              update={draft.update} adding={adding} setAdding={setAdding} />}
+            {tab === 'rules' && draft.settings && <Rules view={view} s={draft.settings} update={draft.update} />}
             {tab === 'history' && <Played view={view} />}
+            {can.edit && (tab === 'clips' || tab === 'rules' || draft.dirty || unfinished) && (
+              <RequestSave {...draft.controls}
+                discard={() => { setAdding(null); draft.controls.discard(); }}
+                blocked={unfinished && <span>Finish adding the clip in <A href={`${path}?tab=clips`} className="underline">Clips</A> or cancel it first.</span>} />
+            )}
           </div>
         )}
       </Loading>
@@ -79,10 +93,6 @@ export function Media() {
 }
 
 type V = ReturnType<typeof useView<MediaView>>;
-
-function save(v: V, s: MediaSettings, done = 'Saved') {
-  return v.run(v.api.post<MediaView>('viewer-media', s), done);
-}
 
 function Queue({ view, v }: { view: MediaView; v: V }) {
   const { can } = useChannel();
@@ -220,67 +230,93 @@ function Now({ label, playing, pointsName, empty, onSkip }: { label: string; pla
   );
 }
 
-function Clips({ view, v }: { view: MediaView; v: V }) {
+function Clips({ view, v, c, update, adding, setAdding }: {
+  view: MediaView; v: V; c: ClipRules; update: RequestUpdate<MediaSettings>;
+  adding: NewClipDraft | null; setAdding: (clip: NewClipDraft | null) => void;
+}) {
   const { can } = useChannel();
-  const media = useMedia();
-  const s = view.settings;
-  const c = s.clips;
+  const { files, upload, remove, url } = useMedia();
+  const media = useMemo(() => ({ files, upload, remove, url }), [files, upload, remove, url]);
   const ro = !can.edit;
-  const set = (p: Partial<ClipRules>, done?: string) => save(v, { ...s, clips: { ...c, ...p } }, done);
-  const setClip = (at: number, p: Partial<MediaClip>) => void set({ list: c.list.map((x, j) => (j === at ? { ...x, ...p } : x)) });
-  const [adding, setAdding] = useState(false);
+  const set = (p: Partial<ClipRules>) => update(({ clips }) => ({ clips: { ...clips, ...p } }));
+  const change = useCallback((name: string, patch: Partial<MediaClip> | null) => {
+    update(({ clips }) => ({
+      clips: { ...clips, list: patch ? clips.list.map(x => x.name === name ? { ...x, ...patch } : x)
+        : clips.list.filter(x => x.name !== name) },
+    }));
+  }, [update]);
+  const { api, run } = v;
+  const play = useCallback((name: string) => {
+    void run(api.post<MediaView>(`viewer-media/${encodeURIComponent(name)}/test`),
+      view.overlays ? `Playing !sound ${name}` : 'Sent. Open the media overlay to see it');
+  }, [api, run, view.overlays]);
 
   return (
     <div className="flex flex-col gap-8">
       <Settings>
         <ToggleSetting title="Clips" desc="Viewers play a clip with !sound and its name, like !sound airhorn. Each plays over the video for up to a minute."
-          on={c.enabled} disabled={ro} onChange={(on) => void set({ enabled: on }, on ? 'Clips are on' : 'Clips are off')} />
+          on={c.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
         <Setting title="Who can play clips" desc={c.who === 'followers' ? FOLLOW_RULE + ' Tips can still play clips.' : 'Tips play clips whoever sends them.'}>
-          <Choice label="Who can play clips" value={c.who} options={WHO} disabled={ro} onChange={(w) => void set({ who: w })} />
+          <Choice label="Who can play clips" value={c.who} options={WHO} disabled={ro} onChange={(w) => set({ who: w })} />
         </Setting>
         <Setting title="Wait between clips" desc="For everyone but you and your moderators.">
-          <Choice label="Wait between clips" value={c.cooldownS} disabled={ro} onChange={(n) => void set({ cooldownS: n })}
+          <Choice label="Wait between clips" value={c.cooldownS} disabled={ro} onChange={(n) => set({ cooldownS: n })}
             options={withOwn(COOLDOWNS, c.cooldownS).map((n) => ({ value: n, label: n === 0 ? 'No wait' : seconds(n) }))} />
         </Setting>
       </Settings>
 
       <Section title="Your clips" lead={`Set a cost in ${view.pointsName}, a tip price in ${view.currency}, or both. 0 points makes a clip free; a 0 tip means tips can’t play it.`}
-        actions={!ro && !adding ? <Button variant="secondary" className="min-h-11" disabled={c.list.length >= 40} onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Add a clip</Button> : undefined}>
-        {adding && <NewClip media={media} taken={c.list.map((x) => x.name)} onCancel={() => setAdding(false)}
-          onAdd={async (clip) => { if (await set({ list: [...c.list, clip] }, `Added !sound ${clip.name}`)) setAdding(false); }} />}
+        actions={!ro && !adding ? <Button variant="secondary" className="min-h-11" disabled={c.list.length >= 40} onClick={() => setAdding({ name: '' })}><Plus className="size-4" aria-hidden />Add a clip</Button> : undefined}>
+        {adding && <NewClip media={media} draft={adding} change={setAdding} taken={c.list.map((x) => x.name)}
+          onAdd={(clip) => {
+            update(({ clips }) => ({ clips: { ...clips, list: [...clips.list, clip] } }));
+            setAdding(null);
+          }} />}
         {c.list.length === 0 && !adding && <p className="text-sm text-muted-foreground">No clips yet. Upload a short sound or video to start.</p>}
         <ul className="flex flex-col divide-y divide-border">
-          {c.list.map((clip, i) => (
-            <li key={`${i}:${clip.name}`} className="flex flex-col gap-4 py-4 lg:flex-row lg:items-end">
-              <div className="flex min-w-0 items-center gap-4 lg:w-48 lg:self-center">
-                <Switch checked={clip.enabled} disabled={ro} onCheckedChange={(on) => setClip(i, { enabled: on })} ariaLabel={`!sound ${clip.name} on or off`} />
-                <span className="truncate font-semibold">!sound {clip.name}</span>
-              </div>
-              <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-[1fr_auto_auto]">
-                <div className="col-span-2 sm:col-span-1"><MediaPick media={media} kind="any" label="File" value={clip.file} onChange={(f) => { if (f) setClip(i, { file: f }); }} /></div>
-                <Labelled label={view.pointsName}>
-                  <NumberBox label={`!sound ${clip.name} cost in ${view.pointsName}`} value={clip.points} max={10_000_000} disabled={ro} onCommit={(n) => setClip(i, { points: n })} />
-                </Labelled>
-                <Labelled label={`Tip, ${view.currency}`}>
-                  <NumberBox label={`Tip that plays !sound ${clip.name}`} value={clip.tip} decimals={2} disabled={ro} onCommit={(n) => setClip(i, { tip: n })} />
-                </Labelled>
-              </div>
-              <div className="flex items-center gap-2">
-                {can.moderate && (
-                  <Button variant="ghost" size="sm" className="min-h-11"
-                    onClick={() => void v.run(v.api.post<MediaView>(`viewer-media/${encodeURIComponent(clip.name)}/test`), view.overlays ? `Playing !sound ${clip.name}` : 'Sent. Open the media overlay to see it')}>
-                    <Play className="size-4" aria-hidden />Try it
-                  </Button>
-                )}
-                {!ro && <DeleteButton onDelete={() => set({ list: c.list.filter((_, j) => j !== i) }, `Removed !sound ${clip.name}`)} labels={{ delete: 'Remove', confirm: `Remove !sound ${clip.name}?` }} className="min-h-11" />}
-              </div>
-            </li>
+          {c.list.map(clip => (
+            <ClipRow key={clip.name} clip={clip} media={media} change={change} play={play}
+              playable={view.settings.clips.list.some(saved => saved.name === clip.name && saved.file === clip.file)}
+              pointsName={view.pointsName} currency={view.currency} />
           ))}
         </ul>
       </Section>
     </div>
   );
 }
+
+// Editing one price shouldn't rebuild every other upload control and file menu.
+const ClipRow = memo(function ClipRow({ clip, media, change, play, playable, pointsName, currency }: {
+  clip: MediaClip; media: ReturnType<typeof useMedia>; change: (name: string, patch: Partial<MediaClip> | null) => void;
+  play: (name: string) => void; playable: boolean; pointsName: string; currency: string;
+}) {
+  const { can } = useChannel();
+  const ro = !can.edit;
+  return <li className="flex flex-col gap-4 py-4 lg:flex-row lg:items-end">
+    <div className="flex min-w-0 items-center gap-4 lg:w-48 lg:self-center">
+      <Switch checked={clip.enabled} disabled={ro} onCheckedChange={(on) => change(clip.name, { enabled: on })} ariaLabel={`!sound ${clip.name} on or off`} />
+      <span className="truncate font-semibold">!sound {clip.name}</span>
+    </div>
+    <div className="grid flex-1 grid-cols-2 gap-4 sm:grid-cols-[1fr_auto_auto]">
+      <div className="col-span-2 sm:col-span-1"><MediaPick media={media} kind="any" label="File" disabled={ro} value={clip.file} onChange={(f) => { if (f) change(clip.name, { file: f }); }} /></div>
+      <Labelled label={pointsName}>
+        <NumberBox draft label={`!sound ${clip.name} cost in ${pointsName}`} value={clip.points} max={10_000_000} disabled={ro} onCommit={(n) => change(clip.name, { points: n })} />
+      </Labelled>
+      <Labelled label={`Tip, ${currency}`}>
+        <NumberBox draft label={`Tip that plays !sound ${clip.name}`} value={clip.tip} decimals={2} disabled={ro} onCommit={(n) => change(clip.name, { tip: n })} />
+      </Labelled>
+    </div>
+    <div className="flex items-center gap-2">
+      {can.moderate && (
+        <Button variant="ghost" size="sm" className="min-h-11" disabled={!playable}
+          onClick={() => play(clip.name)}>
+          <Play className="size-4" aria-hidden />{playable ? 'Try it' : 'Save to try'}
+        </Button>
+      )}
+      {!ro && <DeleteButton onDelete={() => change(clip.name, null)} labels={{ delete: 'Remove', confirm: `Remove !sound ${clip.name}?` }} className="min-h-11" />}
+    </div>
+  </li>;
+});
 
 function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -291,81 +327,67 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
   );
 }
 
-function NewClip({ media, taken, onAdd, onCancel }: { media: ReturnType<typeof useMedia>; taken: string[]; onAdd: (c: MediaClip) => Promise<void>; onCancel: () => void }) {
-  const [name, setName] = useState('');
-  const [file, setFile] = useState<string | undefined>();
+function NewClip({ media, taken, draft, change, onAdd }: {
+  media: ReturnType<typeof useMedia>; taken: string[]; draft: NewClipDraft;
+  change: (clip: NewClipDraft | null) => void; onAdd: (c: MediaClip) => void;
+}) {
+  const { name, file } = draft;
   const clean = name.trim().toLowerCase().replace(/^!/, '');
   const bad = !clean ? undefined : !/^[a-z0-9_-]{1,20}$/.test(clean) ? 'Use letters, digits, - or _, up to 20.' : taken.includes(clean) ? 'Another clip already has that name.' : undefined;
-  const ready = !!clean && !bad && !!file;
+  const ready = !!clean && !bad && !!file && taken.length < 40;
   return (
     <form className="flex flex-col gap-4 rounded-3xl bg-muted p-6" onSubmit={(e) => { e.preventDefault(); if (ready) void onAdd({ name: clean, file: file!, points: 0, tip: 0, enabled: true }); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Name viewers type after !sound" placeholder="airhorn" value={name} maxLength={21} onChange={setName} error={bad} autoFocus classNames={{ input: 'min-h-11' }} />
-        <MediaPick media={media} kind="any" label="Sound or video" value={file} onChange={setFile} />
+        <Input label="Name viewers type after !sound" placeholder="airhorn" value={name} maxLength={21} onChange={(name) => change({ name, file })} error={bad} autoFocus classNames={{ input: 'min-h-11' }} />
+        <MediaPick media={media} kind="any" label="Sound or video" value={file} onChange={(file) => change({ name, file })} />
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" className="min-h-11" disabled={!ready}>Add clip</Button>
+        <Button type="button" variant="ghost" className="min-h-11" onClick={() => change(null)}>Cancel</Button>
+        <Button type="submit" variant="primary" className="min-h-11" disabled={!ready}>Add to list</Button>
       </div>
     </form>
   );
 }
 
-function Rules({ view, v }: { view: MediaView; v: V }) {
+function Rules({ view, s, update }: { view: MediaView; s: MediaSettings; update: (p: Partial<MediaSettings>) => void }) {
   const ro = !useChannel().can.edit;
-  const s = view.settings;
   const r = s.videos;
-  const set = (p: Partial<VideoRules>, done?: string) => void save(v, { ...s, videos: { ...r, ...p } }, done);
+  const set = (p: Partial<VideoRules>) => update({ videos: { ...r, ...p } });
   return (
     <div className="flex flex-col gap-8">
       <Settings>
         <ToggleSetting title="Video requests" desc="Viewers ask with !vr and a YouTube link, or with a link in a tip."
-          on={r.enabled} disabled={ro} onChange={(on) => set({ enabled: on }, on ? 'Video requests are on' : 'Video requests are off')} />
+          on={r.enabled} disabled={ro} onChange={(enabled) => set({ enabled })} />
         <Setting title="Who can ask" desc={r.who === 'followers' ? FOLLOW_RULE : 'You and your moderators can always ask.'}>
           <Choice label="Who can ask" value={r.who} options={WHO} disabled={ro} onChange={(w) => set({ who: w })} />
         </Setting>
         <Setting title={`Cost in ${view.pointsName}`}
           desc={view.pointsOn ? 'Given back if the video is removed or can’t play. 0 makes it free.' : <>Points are off, so videos are free in chat. You can turn them on in <A href="/app/points" className="font-semibold underline">Points</A>.</>}>
-          <NumberBox label={`Video cost in ${view.pointsName}`} value={r.points} max={10_000_000} disabled={ro} onCommit={(n) => set({ points: n })} />
+          <NumberBox draft label={`Video cost in ${view.pointsName}`} value={r.points} max={10_000_000} disabled={ro} onCommit={(n) => set({ points: n })} />
         </Setting>
         <Setting title="Tip that adds a video" desc={`A tip of at least ${r.tip ? money(r.tip, view.currency) : 'this much'} can carry a YouTube link. 0 means tips can’t add videos.`}>
-          <NumberBox label="Tip that adds a video" value={r.tip} decimals={2} disabled={ro} suffix={view.currency} onCommit={(n) => set({ tip: n })} />
+          <NumberBox draft label="Tip that adds a video" value={r.tip} decimals={2} disabled={ro} suffix={view.currency} onCommit={(n) => set({ tip: n })} />
         </Setting>
         <Setting title="Longest a video plays" desc="Longer videos stop here and the next one starts.">
           <Choice label="Longest a video plays" value={r.maxSeconds} disabled={ro} onChange={(n) => set({ maxSeconds: n })}
             options={withOwn(LENGTHS, r.maxSeconds).map((n) => ({ value: n, label: seconds(n) }))} />
         </Setting>
         <Setting title="Videos in the queue">
-          <NumberBox label="Videos in the queue" value={r.maxQueue} min={1} max={50} disabled={ro} onCommit={(n) => set({ maxQueue: n })} />
+          <NumberBox draft label="Videos in the queue" value={r.maxQueue} min={1} max={50} disabled={ro} onCommit={(n) => set({ maxQueue: n })} />
         </Setting>
         <Setting title="Videos one viewer can have waiting">
-          <NumberBox label="Videos one viewer can have waiting" value={r.perViewer} min={1} max={r.maxQueue} disabled={ro} onCommit={(n) => set({ perViewer: n })} />
+          <NumberBox draft label="Videos one viewer can have waiting" value={Math.min(r.perViewer, r.maxQueue)} min={1} max={r.maxQueue} disabled={ro} onCommit={(n) => set({ perViewer: n })} />
         </Setting>
         <ToggleSetting title="Approve each video first" desc="Videos wait in the queue until you or a moderator approves them. Yours never wait."
           on={r.approve} disabled={ro} onChange={(on) => set({ approve: on })} />
         <ToggleSetting title="Only while you’re live" desc="Covers clips too. Offline, viewers can’t add videos or play clips."
-          on={s.liveOnly} disabled={ro} onChange={(on) => void save(v, { ...s, liveOnly: on })} />
+          on={s.liveOnly} disabled={ro} onChange={(liveOnly) => update({ liveOnly })} />
         <Setting title="Volume" desc="Clips play at this volume. A video drops to a third while a clip plays over it.">
-          <Volume value={s.volume} disabled={ro} onCommit={(n) => void save(v, { ...s, volume: n })} />
+          <Slide label="Volume" unit="%" value={s.volume} min={0} max={100} step={5} disabled={ro}
+            onCommit={(volume) => update({ volume })} />
         </Setting>
       </Settings>
       <Notice>Who can use !vr, !sound and !skipvideo in chat is set with your other commands on <A href="/app/commands" className="font-semibold underline">Commands</A>.</Notice>
-    </div>
-  );
-}
-
-/** A slider that saves once it stops moving. */
-function Volume({ value, disabled, onCommit }: { value: number; disabled?: boolean; onCommit: (n: number) => void }) {
-  const [n, setN] = useState(value);
-  useEffect(() => setN(value), [value]);
-  useEffect(() => {
-    if (n === value) return;
-    const t = window.setTimeout(() => onCommit(n), 600);
-    return () => window.clearTimeout(t);
-  }, [n, value, onCommit]);
-  return (
-    <div className="w-56">
-      <InlineSlider value={n} min={0} max={100} step={5} showTicks={false} disabled={disabled} onValueChange={setN} label="Volume" format={(x) => `${x}%`} />
     </div>
   );
 }

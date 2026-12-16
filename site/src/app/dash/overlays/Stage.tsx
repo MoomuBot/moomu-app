@@ -31,6 +31,8 @@ export interface AlertView {
 
 interface Props {
   code: Code;
+  /** Keep the current iframe while typing in the code editor. */
+  deferCode?: boolean;
   values: Record<string, unknown>;
   backdrop?: Backdrop;
   /** Play sounds the alert brings. Off unless the person turned it on. */
@@ -48,16 +50,30 @@ interface Props {
 const W = 1920;
 const H = 1080;
 
-/** What makes the frame start over: anything but the values. */
-const shape = (c: Code) => [c.html, c.css, c.js, c.fields, c.alerts].join('\u0000');
+const sameSource = (a: Code, b: Code) =>
+  a.html === b.html && a.css === b.css && a.js === b.js && a.fields === b.fields && a.alerts === b.alerts;
 
-export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, values, backdrop = 'dark', sound = false, onDone, onLoaded, onProblem, className, title }, ref) {
+// A successful save echoes the same fields in a new object. Resending those
+// fields restarts widgets that don't support in-place updates.
+function sameValues(a: Props['values'], b: Props['values']) {
+  if (a === b) return true;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k =>
+    Object.hasOwn(b, k) && (Object.is(a[k], b[k]) ||
+      (typeof a[k] === 'object' && typeof b[k] === 'object' && JSON.stringify(a[k]) === JSON.stringify(b[k]))));
+}
+
+export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, deferCode, values, backdrop = 'dark', sound = false, onDone, onLoaded, onProblem, className, title }, ref) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const market = code.marketSource === true;
   const port = useRef<MessagePort | null>(null);
   const [scale, setScale] = useState(0);
   const [generation, setGeneration] = useState(0);
+  const source = useRef(code);
+  const sent = useRef<Props['values'] | null>(values);
+  const requiresReload = useRef(false);
+  const reloadTimer = useRef(0);
   const loaded = useRef(false);
   const current = useRef<{ id: number; view?: AlertView } | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -90,12 +106,34 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
   }, []);
 
   // New code means a fresh frame: the old code's timers and listeners go with it.
-  const codeShape = shape(code);
   useEffect(() => {
-    loaded.current = false;
-    current.current = null;
-    setGeneration((g) => g + 1);
-  }, [codeShape]);
+    if (sameSource(source.current, code)) return;
+    const restart = () => {
+      source.current = code;
+      requiresReload.current = false;
+      loaded.current = false;
+      current.current = null;
+      setGeneration(g => g + 1);
+    };
+    if (!deferCode) return restart();
+    const timer = window.setTimeout(restart, 400);
+    return () => window.clearTimeout(timer);
+  }, [code, deferCode]);
+
+  const syncFields = useCallback(() => {
+    const next = latest.current.values;
+    if (!loaded.current || (sent.current && sameValues(sent.current, next))) return;
+    if (requiresReload.current) {
+      window.clearTimeout(reloadTimer.current);
+      reloadTimer.current = window.setTimeout(() => {
+        loaded.current = false;
+        setGeneration(g => g + 1);
+      }, 220);
+    } else {
+      sent.current = next;
+      send({ type: 'fields', values: next });
+    }
+  }, [send]);
 
   useLayoutEffect(() => {
     const onMessage = (m: MessageEvent) => {
@@ -110,6 +148,8 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
       } else if (market && f.type === 'ready') return;
       const { code: c, values: v } = latest.current;
       if (f.type === 'ready') {
+        source.current = c;
+        sent.current = v;
         send({ type: 'load', html: c.html, css: c.css, js: c.js, fields: c.fields, values: v, alerts: c.alerts, data: SAMPLE_DATA, channel: '', site: market ? '' : location.origin, preview: true, muted: !latest.current.sound });
       } else if (market && f.type === 'problem') {
         if (typeof f.message === 'string' && f.message.length <= 500 && f.message.trim()) {
@@ -117,11 +157,14 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
         }
       } else if (f.type === 'loaded') {
         loaded.current = true;
+        syncFields();
         latest.current.onLoaded?.();
       } else if (f.type === 'fields' && f.ok === false) {
         // The design can't take new settings in place: start it again.
-        loaded.current = false;
-        setGeneration((g) => g + 1);
+        if (!loaded.current) return;
+        requiresReload.current = true;
+        sent.current = null;
+        syncFields();
       } else if (f.type === 'shown' && current.current?.id === f.id) {
         if (current.current?.view) {
           playAudio(current.current.view);
@@ -135,17 +178,21 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ code, value
     addEventListener('message', onMessage);
     return () => {
       removeEventListener('message', onMessage);
+      window.clearTimeout(reloadTimer.current);
       port.current?.close();
       port.current = null;
       loaded.current = false;
       current.current = null;
     };
-  }, [send, playAudio, generation, market]);
+  }, [send, playAudio, generation, market, syncFields]);
 
-  // Settings change in place when the design allows it.
+  // One preview update per frame. Legacy widgets need a full reload, so
+  // wait for the slider to settle before recreating the sandbox.
   useEffect(() => {
-    if (loaded.current) send({ type: 'fields', values });
-  }, [values, send]);
+    if (!loaded.current) return;
+    const frameId = requestAnimationFrame(syncFields);
+    return () => cancelAnimationFrame(frameId);
+  }, [values, syncFields]);
 
   useEffect(() => {
     if (!sound) audio.current?.pause();

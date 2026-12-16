@@ -53,6 +53,8 @@ function nearestStop(stops: Stop[], x: number) {
 }
 
 export interface InlineSliderProps extends SliderOptions {
+  /** Publish the final value separately from the local drag readout. */
+  onValueCommit?: (value: number) => void;
   /** Rounds snap-stop values. While dragging, the readout keeps this step's decimal precision. */
   step?: number;
   /** Compact label inside the left edge of the track. */
@@ -69,6 +71,7 @@ export interface InlineSliderProps extends SliderOptions {
  * around its labels, keeping their text readable as the handle passes them. */
 export function InlineSlider({
   label,
+  onValueCommit,
   format = String,
   showTicks = true,
   className,
@@ -227,9 +230,11 @@ export function InlineSlider({
       const x = event.type === "pointerup"
         ? event.clientX - active.left - active.offset
         : active.x;
-      const stop = nearestStop(stops, x);
-      commit(stop.value);
-      settleTo(options.value === undefined ? stop.x : restingX);
+      const next = showTicks ? nearestStop(stops, x).value
+        : snapSliderValue(mapBetweenStops(stops, x, "x", "value"), min, max, step);
+      commit(next);
+      settleTo(mapBetweenStops(stops, next, "value", "x"));
+      onValueCommit?.(next);
     } else {
       settleTo(restingX);
     }
@@ -327,11 +332,15 @@ export function InlineSlider({
         {...sliderProps}
         onKeyDown={(event) => {
           if (options.disabled) return;
+          const up = showTicks ? stops.find((stop) => stop.value > current)?.value ?? max
+            : snapSliderValue(current + step, min, max, step);
+          const down = showTicks ? stops.findLast((stop) => stop.value < current)?.value ?? min
+            : snapSliderValue(current - step, min, max, step);
           const next = {
-            ArrowRight: stops.find((stop) => stop.value > current)?.value ?? max,
-            ArrowUp: stops.find((stop) => stop.value > current)?.value ?? max,
-            ArrowLeft: stops.findLast((stop) => stop.value < current)?.value ?? min,
-            ArrowDown: stops.findLast((stop) => stop.value < current)?.value ?? min,
+            ArrowRight: up,
+            ArrowUp: up,
+            ArrowLeft: down,
+            ArrowDown: down,
             Home: min,
             End: max,
             PageUp: max,
@@ -340,6 +349,7 @@ export function InlineSlider({
           if (next !== undefined) {
             event.preventDefault();
             commit(next);
+            onValueCommit?.(next);
           }
         }}
         className="absolute inset-0 cursor-inherit touch-none rounded-lg border-0 outline-none"

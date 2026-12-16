@@ -1,7 +1,7 @@
 // Which channel the dashboard is showing, and what this account may do there.
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import { channel as callsFor, type ChannelRef, type Me, type ProfileUpdate } from '@/app/api';
-import { A, go, useQuery } from '@/app/router';
+import { A, confirmLeavingEditor, go, useQuery } from '@/app/router';
 
 const STORE = 'moomu.channel';
 
@@ -57,7 +57,7 @@ export function ChannelProvider({ me, children, updateProfile }: { me: Me; child
       can: { own: r === 'owner', edit: r === 'owner' || r === 'editor', moderate: r !== 'viewer' },
       api,
       switchTo: (k: string) => {
-        if (!me.channels.some(c => c.key === k)) return;
+        if (k === key || !me.channels.some(c => c.key === k) || !confirmLeavingEditor()) return;
         remember(k);
         setKey(k);
         // A connection or action selected for another channel must not be carried across.

@@ -14,6 +14,7 @@ import { Tooltip } from '@/components/motion/tooltip';
 import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
+import { useUnsavedChanges } from '../unsaved';
 import { Choice, Setting, Settings } from '../kit';
 import { Section } from '../page';
 import type { Bot } from './Commands';
@@ -66,7 +67,7 @@ const blank = (): BotTimer => ({ id: '', name: '', message: '', interval: 15, li
 export function Timers({ bot }: { bot: Bot }) {
   const { view, save } = bot;
   const s = view.settings;
-  const { can, api } = useChannel();
+  const { can } = useChannel();
   const showToast = useToast();
   const [open, setOpen] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -79,7 +80,7 @@ export function Timers({ bot }: { bot: Bot }) {
   const sendNow = async (platform: Platform) => {
     if (!editing?.id) return false;
     try {
-      bot.set(await api.post<BotView>(`bot/timers/${encodeURIComponent(editing.id)}/send?platform=${platform}`));
+      await bot.post(`bot/timers/${encodeURIComponent(editing.id)}/send?platform=${platform}`);
       showToast({ title: `Posted ${editing.name} to ${PLATFORM[platform]}`, status: 'success' });
       return true;
     } catch (x) {
@@ -94,7 +95,7 @@ export function Timers({ bot }: { bot: Bot }) {
       {s.timers.length === 0 && <p className="text-sm text-muted-foreground">No timers yet. One that shares your Discord every half hour is a good start.</p>}
       {s.timers.length > 0 && (
         <ul className="flex flex-col divide-y divide-border">
-          {s.timers.map((t, i) => (
+          {s.timers.map((t) => (
             <li key={t.id} className={cn('flex items-center gap-2 py-2 sm:gap-4', !t.enabled && 'text-muted-foreground')}>
               <Button variant="plain" type="button" onClick={() => setOpen(t.id)}
                 className="flex min-h-11 min-w-0 flex-1 flex-col items-start gap-1 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
@@ -108,7 +109,7 @@ export function Timers({ bot }: { bot: Bot }) {
                 </span>
               </Button>
               <Switch checked={t.enabled} disabled={!can.edit} ariaLabel={`${t.name} on or off`}
-                onCheckedChange={(on) => void save({ ...s, timers: s.timers.map((x, j) => (j === i ? { ...x, enabled: on } : x)) }, `${t.name} ${on ? 'on' : 'off'}`)} />
+                onCheckedChange={(on) => bot.change((s) => ({ ...s, timers: s.timers.map((x) => x.id === t.id ? { ...x, enabled: on } : x) }))} />
             </li>
           ))}
         </ul>
@@ -116,10 +117,21 @@ export function Timers({ bot }: { bot: Bot }) {
       <TimerPanel key={String(open)} open={editing !== undefined} timer={editing ?? blank()} isNew={open === 'new'} ro={!can.edit}
         platforms={view.timerPlatforms && alphabetic(view.timerPlatforms)} now={now}
         canSend={s.enabled && !!editing?.enabled} onSend={sendNow} onClose={() => setOpen(null)}
-        onDelete={async () => { if (editing?.id && await save({ ...s, timers: s.timers.filter(t => t.id !== open) }, `Deleted ${editing.name}`, s)) setOpen(null); }}
+        onDelete={async () => {
+          if (!editing?.id) return;
+          const index = s.timers.findIndex((t) => t.id === editing.id);
+          await bot.remove(
+            (s) => ({ ...s, timers: s.timers.filter((t) => t.id !== editing.id) }),
+            `Deleted ${editing.name}`,
+            (s) => ({ ...s, timers: [...s.timers.slice(0, index), editing, ...s.timers.slice(index)] }),
+          );
+          setOpen(null);
+        }}
         onSave={async (t) => {
-          const timers = open === 'new' ? [...s.timers, t] : s.timers.map(x => x.id === open ? t : x);
-          if (await save({ ...s, timers }, open === 'new' ? `Added ${t.name.trim()}` : `Saved ${t.name.trim()}`)) setOpen(null);
+          if (await save((s) => ({
+            ...s,
+            timers: open === 'new' ? [...s.timers, t] : s.timers.map((x) => x.id === open ? { ...t, enabled: x.enabled } : x),
+          }), open === 'new' ? `Added ${t.name.trim()}` : `Saved ${t.name.trim()}`)) setOpen(null);
         }} />
     </Section>
   );
@@ -131,6 +143,7 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
 }) {
   const [draft, setDraft] = useState(timer);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [sending, setSending] = useState<Platform | null>(null);
   const [sent, setSent] = useState<Platform | null>(null);
   useEffect(() => {
@@ -138,10 +151,11 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
     const timeout = window.setTimeout(() => setSent(null), 3500);
     return () => window.clearTimeout(timeout);
   }, [sent]);
-  const busy = saving || sending !== null;
+  const busy = saving || deleting || sending !== null;
   const set = (p: Partial<BotTimer>) => setDraft((d) => ({ ...d, ...p }));
   const ready = !!draft.name.trim() && !!draft.message.trim();
-  const changed = isNew || JSON.stringify(draft) !== JSON.stringify(timer);
+  const changed = JSON.stringify({ ...draft, enabled: timer.enabled }) !== JSON.stringify(timer);
+  useUnsavedChanges(open && !ro && changed);
   const blocked = !canSend ? 'Turn the bot and this timer on first' : changed ? 'Save changes before posting'
     : !platforms?.some(p => p.canSend) ? 'No chat is available right now' : undefined;
   const send = async (platform: Platform) => {
@@ -158,9 +172,13 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
     try { await onSave(draft); } finally { setSaving(false); }
   };
   return (
-    <Panel open={open} onClose={onClose} title={isNew ? 'New timer' : timer.name}
+    <Panel open={open} onClose={() => { if (!saving && !deleting) onClose(); }} title={isNew ? 'New timer' : timer.name}
       footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
-        {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={onDelete} />}
+        {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete ${timer.name}?` }} onDelete={async () => {
+          if (busy) return;
+          setDeleting(true);
+          try { await onDelete(); } finally { setDeleting(false); }
+        }} />}
         {!isNew && <DropdownMenu>
           <Tooltip content={blocked}>
             <span className="inline-flex" tabIndex={blocked ? 0 : undefined}>
@@ -183,7 +201,7 @@ function TimerPanel({ open, timer, isNew, ro, platforms, now, canSend, onSend, o
         </DropdownMenu>}
         <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="ml-auto min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add timer' : 'Save'}</StatefulButton>
       </>}>
-      <form className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form inert={saving || deleting} aria-busy={saving || deleting} className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Input label="Name, only you see it" placeholder="Discord reminder" maxLength={40} value={draft.name} onChange={(name) => set({ name })} disabled={ro} autoFocus={isNew} classNames={{ input: 'min-h-11' }} />
         <MessageBox label="Message" value={draft.message} onChange={(message) => set({ message })} vars={TIMER_VARIABLES} disabled={ro} placeholder="Our Discord is where clips and schedules land first." />
         <Settings>

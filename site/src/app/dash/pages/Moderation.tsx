@@ -1,3 +1,4 @@
+import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
 import { PageLoader } from '@/app/ui/PageLoader';
 import type { PlatformView } from './Platforms';
@@ -122,42 +123,14 @@ function cleanSite(raw: string) {
 export function Moderation() {
   const v = useView<View>('moderation');
   const { can } = useChannel();
-  const showToast = useToast();
   const path = usePath();
   const asked = useQuery().get('tab') ?? '';
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : OLD[asked] ?? 'filters';
-  const [draft, setDraft] = useState<ModSettings | undefined>();
-  const [state, setState] = useState<'saving' | 'saved' | null>(null);
-  const sent = useRef('');
-
-  useEffect(() => {
-    if (v.view && !draft) { setDraft(v.view.settings); sent.current = JSON.stringify(v.view.settings); }
-  }, [v.view, draft]);
-
-  useEffect(() => {
-    if (!draft || !can.edit) return;
-    const body = JSON.stringify(draft);
-    if (body === sent.current) return;
-    setState('saving');
-    const t = window.setTimeout(async () => {
-      try {
-        const r = await v.api.post<View>('moderation', draft);
-        sent.current = body;
-        v.set(r);
-        setState('saved');
-      } catch (x) {
-        setState(null);
-        showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-      }
-    }, 500);
-    return () => window.clearTimeout(t);
-  }, [draft, can.edit, v, showToast]);
-
-  const status = state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : null;
+  const { draft, setDraft, notice } = useAutosave('moderation', v.view, view => view.settings, v.set);
 
   return (
-    <Page title="moderation"
-      actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
+    <Page title="moderation">
+      {notice}
       <Loading data={v.view && draft ? { view: v.view, s: draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
           const ro = !can.edit;

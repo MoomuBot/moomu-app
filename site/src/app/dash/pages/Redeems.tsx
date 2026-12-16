@@ -1,3 +1,4 @@
+import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
 import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/redeems: channel point rewards moomu makes on Twitch and Kick, with
@@ -23,7 +24,7 @@ import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { Choice, NumberBox, num, BrowserLink, SaveState, Setting, Settings, Slide, ToggleSetting, useAutosave, useView } from '../kit';
+import { Choice, NumberBox, num, BrowserLink, Setting, Settings, Slide, ToggleSetting, useView } from '../kit';
 import { type AlertQueue, useLive } from '../live';
 import { Loading, Page, Section } from '../page';
 import { Panel } from '../commands/parts';
@@ -129,8 +130,7 @@ export function Redeems() {
   const asked = query.get('tab') ?? '';
   const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : 'rewards';
   const v = useView<RedeemsView>('redeems');
-  const onSaved = useCallback((r: RedeemsView) => v.set(r), [v.set]); // eslint-disable-line react-hooks/exhaustive-deps
-  const store = useAutosave('redeems', v.view, pick, onSaved, 500);
+  const store = useAutosave('redeems', v.view, pick, v.set);
 
   // Back from Kick after allowing rewards.
   useEffect(() => {
@@ -141,15 +141,16 @@ export function Redeems() {
 
   return (
     <Page title="Platform rewards" lead="Choose how viewers spend points in chat and in their channel’s reward menu."
-      actions={<><SaveState state={store.state} /><ButtonLink href="/app/tts" variant="secondary" className="min-h-11">Text to speech</ButtonLink></>}>
+      actions={<ButtonLink href="/app/tts" variant="secondary" className="min-h-11">Text to speech</ButtonLink>}>
       <Tabs value={tab} onValueChange={(t) => go(t === 'rewards' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
         <TabsList aria-label="Part of point redeems">
           {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
+      {store.notice}
       <Loading data={v.view && store.draft ? { view: v.view, s: store.draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
-          const set = store.setDraft as (s: RedeemSettings) => void;
+          const set = store.setDraft;
           if (tab === 'overlay') return <Overlay view={view} s={s} set={set} />;
           if (tab === 'platforms') return <Platforms view={view} />;
           return <Rewards view={view} s={s} set={set} />;
@@ -161,7 +162,7 @@ export function Redeems() {
 
 /* ------------------------------------------------------------- Rewards */
 
-function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: (s: RedeemSettings) => void }) {
+function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: (s: RedeemSettings | ((current: RedeemSettings) => RedeemSettings)) => void }) {
   const { can } = useChannel();
   const showToast = useToast();
   const [editing, setEditing] = useState<PointRedeem | null>(null);
@@ -179,10 +180,15 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
 
   const put = (r: PointRedeem) => set({ ...s, redeems: known(r) ? s.redeems.map((x) => (x.id === r.id ? r : x)) : [...s.redeems, r] });
   const remove = (r: PointRedeem) => {
-    const before = s;
+    const index = s.redeems.findIndex(x => x.id === r.id);
     set({ ...s, redeems: s.redeems.filter((x) => x.id !== r.id) });
     setEditing(null);
-    showToast({ title: `${r.title} removed`, description: 'Removed from linked reward menus.', status: 'success', action: { label: 'Undo', onClick: () => set(before) } });
+    showToast({ title: `${r.title} removed`, status: 'success', action: { label: 'Undo', onClick: () => set(current => {
+      if (current.redeems.some(x => x.id === r.id)) return current;
+      const redeems = [...current.redeems];
+      redeems.splice(index, 0, r);
+      return { ...current, redeems };
+    }) } });
   };
 
   return (
@@ -260,7 +266,7 @@ function Rewards({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
       {editing && (
         <RedeemPanel key={editing.id} redeem={editing} isNew={!known(editing)} view={view} ro={ro} canTry={s.overlay.enabled}
           onClose={() => setEditing(null)}
-          onSave={(r) => { put(r); setEditing(null); showToast({ title: known(r) ? `${r.title} saved` : `${r.title} added`, status: 'success' }); }}
+          onSave={(r) => { put(r); setEditing(null); }}
           onDelete={known(editing) && editing.kind !== 'tts' ? () => remove(editing) : undefined} />
       )}
     </div>

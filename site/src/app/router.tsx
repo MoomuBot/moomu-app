@@ -4,6 +4,22 @@
 import { type AnchorHTMLAttributes, useSyncExternalStore } from 'react';
 
 const subscribers = new Set<() => void>();
+const pendingEdits = new Set<symbol>();
+
+export function registerEdits() {
+  const id = Symbol();
+  pendingEdits.add(id);
+  return () => { pendingEdits.delete(id); };
+}
+
+export function confirmLeavingEditor() {
+  return !pendingEdits.size || window.confirm('Leave without saving your changes?');
+}
+
+function leavesEditor(to: URL) {
+  return to.pathname.replace(/\/+$/, '') !== location.pathname.replace(/\/+$/, '')
+    || (to.searchParams.has('channel') && to.searchParams.get('channel') !== new URLSearchParams(location.search).get('channel'));
+}
 
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -30,6 +46,7 @@ export function go(to: string, opts: { replace?: boolean } = {}) {
     else location.assign(to);
     return;
   }
+  if (leavesEditor(destination) && !confirmLeavingEditor()) return false;
   history[opts.replace ? 'replaceState' : 'pushState'](null, '', to);
   for (const fn of subscribers) fn();
 }
@@ -60,6 +77,13 @@ const SERVER_PATHS = /^\/(auth|v1|overlay|overlay-frame|media|tts|kokoro|health|
  * beUI pieces (ButtonLink, sidebar items). Call once at start-up.
  */
 export function interceptLinks() {
+  // Back and forward between SPA routes do not dispatch beforeunload.
+  window.navigation?.addEventListener('navigate', (e) => {
+    if (e.navigationType === 'traverse' && e.cancelable && e.destination.sameDocument
+        && e.destination.url && leavesEditor(new URL(e.destination.url)) && !confirmLeavingEditor()) {
+      e.preventDefault();
+    }
+  });
   addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = (e.target as Element | null)?.closest?.('a');
@@ -67,7 +91,7 @@ export function interceptLinks() {
     if (SERVER_PATHS.test(a.pathname)) return;
     if (a.hash && a.pathname === location.pathname && a.search === location.search) return;
     e.preventDefault();
-    go(a.pathname + a.search + a.hash);
+    if (go(a.pathname + a.search + a.hash) === false) return;
     if (a.hash) requestAnimationFrame(() => document.getElementById(a.hash.slice(1))?.scrollIntoView());
     else if (!a.hasAttribute('data-keep-scroll')) scrollTo(0, 0);
   });

@@ -43,12 +43,20 @@ export function ToggleSetting({ title, desc, on, onChange, disabled }: { title: 
 }
 
 /** A whole number that saves when the field is left or Enter is pressed. */
-export function NumberBox({ label, value, min = 0, max = 1_000_000, onCommit, disabled, suffix, decimals = 0, className }: {
-  label: string; value: number; min?: number; max?: number; onCommit: (n: number) => void; disabled?: boolean; suffix?: string; decimals?: number; className?: string;
+export function NumberBox({ label, value, min = 0, max = 1_000_000, onCommit, disabled, suffix, decimals = 0, className, draft = false }: {
+  label: string; value: number; min?: number; max?: number; onCommit: (n: number) => void; disabled?: boolean; suffix?: string; decimals?: number; className?: string; draft?: boolean;
 }) {
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  const focused = useRef(false);
+  useEffect(() => { if (!draft || !focused.current) setText(String(value)); }, [value, draft]);
+  const change = (next: string) => {
+    setText(next);
+    if (!draft || !next.trim()) return;
+    const n = Number(next.replace(',', '.'));
+    if (Number.isFinite(n) && n >= min && n <= max && n !== value && Number(n.toFixed(decimals)) === n) onCommit(n);
+  };
   const commit = () => {
+    focused.current = false;
     const n = Number(text.replace(',', '.'));
     const f = 10 ** decimals;
     const v = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n * f) / f)) : value;
@@ -62,7 +70,8 @@ export function NumberBox({ label, value, min = 0, max = 1_000_000, onCommit, di
         inputMode={decimals ? 'decimal' : 'numeric'}
         value={text}
         disabled={disabled}
-        onChange={setText}
+        onFocus={() => { focused.current = true; }}
+        onChange={change}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         className="w-28"
@@ -206,66 +215,20 @@ export function money(n: number, currency: string) {
   }
 }
 
-/**
- * A draft of the settings in a page's view that saves itself a moment after
- * each change. `pick` and `onSaved` need to be stable.
- */
-export function useAutosave<V, S>(path: string, view: V | undefined, pick: (v: V) => S, onSaved: (v: V) => void, delay = 600) {
-  const { api, can } = useChannel();
-  const showToast = useToast();
-  const [draft, setDraft] = useState<S | undefined>();
-  const [state, setState] = useState<'saving' | 'saved' | null>(null);
-  const sent = useRef('');
-  useEffect(() => {
-    if (view && draft === undefined) { const s = pick(view); setDraft(s); sent.current = JSON.stringify(s); }
-  }, [view, draft, pick]);
-  useEffect(() => {
-    if (draft === undefined || !can.edit) return;
-    const body = JSON.stringify(draft);
-    if (body === sent.current) return;
-    setState('saving');
-    const t = window.setTimeout(async () => {
-      try {
-        const r = await api.post<V>(path, draft);
-        sent.current = body;
-        onSaved(r);
-        setState('saved');
-      } catch (x) {
-        setState(null);
-        showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-      }
-    }, delay);
-    return () => window.clearTimeout(t);
-  }, [draft, can.edit, api, path, onSaved, delay, showToast]);
-  return { draft, setDraft, state };
-}
-
-/** "Saving" or "Saved" beside a page's title. */
-export function SaveState({ state }: { state: 'saving' | 'saved' | null }) {
-  if (!state) return null;
-  return <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{state === 'saving' ? 'Saving' : 'Saved'}</span>;
-}
-
 /** 1,234 */
 export const num = (n: number) => n.toLocaleString();
 
-/** A slider that saves once it stops moving. */
+/** Keep pointer frames local and hand the final value to the form on release. */
 export function Slide({ label, value, min, max, step = 1, unit = '', disabled, onCommit, className }: {
   label: string; value: number; min: number; max: number; step?: number; unit?: string; disabled?: boolean; onCommit: (n: number) => void; className?: string;
 }) {
   const [n, setN] = useState(value);
-  const latest = useRef(onCommit);
-  latest.current = onCommit;
-  useEffect(() => setN(value), [value]);
-  useEffect(() => {
-    if (n === value) return;
-    const t = window.setTimeout(() => latest.current(n), 400);
-    return () => window.clearTimeout(t);
-  }, [n, value]);
+  useLayoutEffect(() => setN(value), [value]);
   return (
     <div className={cn('flex w-full items-center gap-4 sm:w-64', className)}>
       <div className="min-w-0 flex-1">
-        <InlineSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN} label={label} format={(x) => `${x}${unit}`} />
+        <InlineSlider value={n} min={min} max={max} step={step} showTicks={false} disabled={disabled} onValueChange={setN}
+          onValueCommit={next => { if (next !== value) onCommit(next); }} label={label} format={(x) => `${x}${unit}`} />
       </div>
     </div>
   );

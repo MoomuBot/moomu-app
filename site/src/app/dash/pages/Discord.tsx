@@ -1,3 +1,4 @@
+import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
 import { StatefulButton } from '@/components/motion/button/stateful';
 // /app/discord: moomu posts to the streamer's Discord when they go live on any
@@ -5,7 +6,7 @@ import { StatefulButton } from '@/components/motion/button/stateful';
 // follows it with a recap, and posts new YouTube videos. Settings sit beside a
 // preview of the post at the stage the tab picks. The post itself is built by
 // crates/moomu-core/src/discord.rs, which the preview follows.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { DeleteButton } from '@/components/motion/delete-button';
@@ -19,7 +20,7 @@ import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { Choice, SaveState, Setting, Settings, useAutosave, useView } from '../kit';
+import { Choice, Setting, Settings, useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 import { MessageBox } from '../commands/parts';
 
@@ -75,8 +76,7 @@ export function Discord() {
   const asked = q.get('tab') ?? '';
   const stage: Stage = TABS.some((t) => t.id === asked) ? (asked as Stage) : 'live';
   const v = useView<DiscordView>('discord');
-  const onSaved = useCallback((r: DiscordView) => v.set(r), [v.set]); // eslint-disable-line react-hooks/exhaustive-deps
-  const auto = useAutosave('discord/settings', v.view, pick, onSaved, 700);
+  const auto = useAutosave('discord/settings', v.view, pick, v.set, { delay: 700 });
 
   // Back from Discord's own page.
   useEffect(() => {
@@ -89,10 +89,11 @@ export function Discord() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Page title="discord" lead="Tell your server when you go live, wrap the stream up with a recap, and share new YouTube videos." actions={<SaveState state={auto.state} />}>
+    <Page title="discord" lead="Tell your server when you go live, wrap the stream up with a recap, and share new YouTube videos.">
+      {auto.notice}
       <Loading data={v.view && auto.draft ? { view: v.view, s: auto.draft } : undefined} error={v.error} retry={v.reload}>
         {({ view, s }) => {
-          const saving = auto.state === 'saving' || (auto.state === null && JSON.stringify(s) !== JSON.stringify(view.settings));
+          const saving = auto.pending;
           const set = (p: Partial<DiscordSettings>) => auto.setDraft((d) => d && { ...d, ...p });
           return (
             <div className="flex flex-col gap-8">

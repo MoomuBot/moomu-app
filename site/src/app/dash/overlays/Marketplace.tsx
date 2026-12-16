@@ -342,10 +342,12 @@ function Details({set,item,library,signedIn,close,standalone}:{
               {signedIn ? 'Continue in dashboard' : 'Sign in to add to Moomu'} <ArrowRight/></A>}
           </>
           : !library.editable ? <p>Only owners and editors can add designs.</p>
-          : store?.status==='error' && !submitted ? <p role="alert">A previous edit hasn’t saved. Retry that edit before adding designs.</p>
+          : store?.status==='error' && !submitted ? <div role="alert">
+            <p>A previous edit hasn’t saved. {store.saveError}</p>
+            <Button variant="plain" className="market-action" onClick={store.retry}>Try again</Button></div>
           : store?.error || store?.status==='error' ? <div role="alert">
             <p>Couldn’t confirm your library. Reload to check your designs.</p>
-            <Button variant="plain" className="market-action" onClick={()=>store.reload()}>Reload library</Button></div>
+            <Button variant="plain" className="market-action" onClick={store.error ? store.reload : store.retry}>Check library</Button></div>
           : done ? <p role="status">Added to {library.channel}. Choose Edit to customize or set up a browser source.</p>
           : <><p>Works with OBS and Meld Studio. Your active alert and browser sources stay unchanged.</p>
             {full && <p role="alert">Your library holds {MAX_ITEMS} designs. Choose fewer pieces or remove an unused design.</p>}

@@ -12,6 +12,7 @@ import { PLATFORM, type Platform } from '@/app/api';
 import { Named } from '@/app/brand/platforms';
 import { availableChats } from './types';
 import { useChannel } from '../channel';
+import { useUnsavedChanges } from '../unsaved';
 import { Choice, Setting, Settings } from '../kit';
 import { type Bot, mine, replaced, setBuiltin } from './Commands';
 import { Aliases, ChatPreview, type ChatLine, MessageBox, Panel, VARIABLES, WaitChoice, WhoChoice, withValue } from './parts';
@@ -24,7 +25,9 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   const ro = !can.edit;
   const isNew = index === undefined;
   const [draft, setDraft] = useState(command);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const busy = saving || deleting;
   const [scope, setScope] = useState<Platform | null>(null);
   const chats = view.activeChats ?? [];
   const platform = scope && chats.includes(scope) ? scope : chats[0];
@@ -35,7 +38,9 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   const cool = each ? draft.userCooldown : draft.cooldown;
   const clash = full.name && s.commands.some((c, j) => j !== index && (c.name === full.name || c.aliases.includes(full.name)));
   const ready = !!full.name && !!full.reply.trim() && !clash;
-  const changed = isNew || JSON.stringify(full) !== JSON.stringify(command);
+  // Chat can update the use count while the editor is open.
+  const changed = JSON.stringify({ ...full, count: command.count, enabled: command.enabled }) !== JSON.stringify(command);
+  useUnsavedChanges(open && !ro && changed);
 
   // The preview runs the unsaved command through the server's bot.
   useEffect(() => {
@@ -57,22 +62,35 @@ export function CommandPanel({ bot, open, command, index, onClose }: { bot: Bot;
   }, [open, full, s, index, isNew, api, channel.name, sender, platform]);
 
   const submit = async () => {
-    if (ro || !ready) return;
-    setBusy(true);
-    const next = isNew ? [...s.commands, full] : s.commands.map((x, j) => (j === index ? full : x));
-    if (await save({ ...s, commands: next }, isNew ? `Added !${full.name}` : `Saved !${full.name}`)) onClose();
-    setBusy(false);
+    if (ro || busy || !ready || !changed) return;
+    setSaving(true);
+    if (await save((s) => ({
+      ...s,
+      commands: isNew ? [...s.commands, full] : s.commands.map((x) =>
+        x.name === command.name ? { ...full, count: x.count, enabled: x.enabled } : x),
+    }), isNew ? `Added !${full.name}` : `Saved !${full.name}`)) onClose();
+    setSaving(false);
   };
 
   return (
-    <Panel open={open} onClose={onClose} title={isNew ? 'New command' : `!${command.name}`}
+    <Panel open={open} onClose={() => { if (!busy) onClose(); }} title={isNew ? 'New command' : `!${command.name}`}
       footer={ro ? <Button variant="secondary" className="ml-auto min-h-11" onClick={onClose}>Close</Button> : <>
-        {!isNew && <DeleteButton showLabel labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
-          onDelete={async () => { if (await save({ ...s, commands: s.commands.filter((_, j) => j !== index) }, `Deleted !${command.name}`, s)) onClose(); }} />}
-        <Button variant="ghost" className="ml-auto min-h-11" onClick={onClose}>Cancel</Button>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add command' : 'Save'}</StatefulButton>
+        {!isNew && <DeleteButton disabled={busy} showLabel labels={{ delete: 'Delete', confirm: `Delete !${command.name}?` }}
+          onDelete={async () => {
+            setDeleting(true);
+            try {
+              await bot.remove(
+                (s) => ({ ...s, commands: s.commands.filter((x) => x.name !== command.name) }),
+                `Deleted !${command.name}`,
+                (s) => ({ ...s, commands: [...s.commands.slice(0, index), command, ...s.commands.slice(index)] }),
+              );
+              onClose();
+            } finally { setDeleting(false); }
+          }} />}
+        <Button variant="ghost" className="ml-auto min-h-11" disabled={busy} onClick={onClose}>Cancel</Button>
+        <StatefulButton state={saving ? 'loading' : 'idle'} loadingText={'Saving'} variant="primary" className="min-h-11" disabled={busy || !ready || !changed} onClick={() => void submit()}>{isNew ? 'Add command' : 'Save'}</StatefulButton>
       </>}>
-      <form className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <form inert={busy} aria-busy={busy} className="flex flex-col gap-8" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Input label="Command" leftIcon={<span className="font-mono text-base">!</span>} placeholder="discord" maxLength={26} value={draft.name.replace(/^!+/, '')}
           onChange={(v) => set({ name: v.replace(/\s/g, '') })} disabled={ro} autoFocus={isNew}
           error={clash ? 'Another of your commands already answers to that.' : undefined} classNames={{ input: 'min-h-11 font-mono' }} />
@@ -125,13 +143,13 @@ export function BuiltinPanel({ bot, b, onClose }: { bot: Bot; b?: Builtin; onClo
               <code className="rounded-xl bg-muted px-4 py-2 font-mono text-sm">{b.usage}</code>
             </Setting>
             <Setting title="On">
-              <Switch checked={m.enabled} disabled={ro} ariaLabel={`!${b.name} on or off`} onCheckedChange={(on) => void setBuiltin(bot, b, { enabled: on }, `!${b.name} ${on ? 'on' : 'off'}`)} />
+              <Switch checked={m.enabled} disabled={ro} ariaLabel={`!${b.name} on or off`} onCheckedChange={(on) => setBuiltin(bot, b, { enabled: on })} />
             </Setting>
             <Setting title="Who can use it">
-              <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => void setBuiltin(bot, b, { level }, `Saved !${b.name}`)} />
+              <WhoChoice value={m.level} min={b.min} disabled={ro} onChange={(level) => setBuiltin(bot, b, { level })} />
             </Setting>
             <Setting title="Cooldown" desc="Each chat has its own wait. Moderators skip it.">
-              <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => void setBuiltin(bot, b, { cooldown }, `Saved !${b.name}`)} />
+              <WaitChoice value={m.cooldown} disabled={ro} onChange={(cooldown) => setBuiltin(bot, b, { cooldown })} />
             </Setting>
           </Settings>
           <p className="text-sm text-muted-foreground">These save as you change them.</p>
@@ -151,16 +169,15 @@ const SO_VARIABLES = [
 const MIN_RAIDERS = [1, 5, 10, 25];
 
 /** Saves one of the bot's side setups and keeps the page's view in step. */
-function useSetup<T>(bot: Bot, path: string, from: (v: BotView) => T, done: string) {
-  const { api } = useChannel();
+function useSetup<T>(bot: Bot, path: string, from: (v: BotView) => T) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = async (next: T) => {
+    if (busy) return null;
     setBusy(true);
     setError(null);
     try {
-      const v = await api.post<BotView>(path, next);
-      bot.set(v);
+      const v = await bot.post(path, next);
       return from(v);
     } catch (x) {
       setError((x as Error).message);
@@ -169,7 +186,7 @@ function useSetup<T>(bot: Bot, path: string, from: (v: BotView) => T, done: stri
       setBusy(false);
     }
   };
-  return { busy, error, send, done };
+  return { busy, error, send };
 }
 
 function ShoutoutSetup({ bot }: { bot: Bot }) {
@@ -178,18 +195,24 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
   const [draft, setDraft] = useState<ShoutoutSettings>(so.settings);
   const [names, setNames] = useState(so.settings.streamers.join(' '));
   const [saved, setSaved] = useState(false);
-  const setup = useSetup(bot, 'bot/shoutout', (v) => v.shoutout.settings, 'Saved');
+  const setup = useSetup(bot, 'bot/shoutout', (v) => v.shoutout.settings);
   const list = names.split(/[\s,]+/).map((n) => n.replace(/^@/, '')).filter(Boolean);
   const next = { ...draft, streamers: list };
   const changed = JSON.stringify(next) !== JSON.stringify(so.settings);
+  useUnsavedChanges(!ro && changed);
   const set = (p: Partial<ShoutoutSettings>) => { setSaved(false); setDraft((d) => ({ ...d, ...p })); };
   const login = bot.view.sender.login ?? 'moomubot';
 
   return (
     <form className="flex flex-col gap-6 border-t border-border pt-8" onSubmit={async (e) => {
       e.preventDefault();
+      if (ro || !changed) return;
       const r = await setup.send(next);
-      if (r) { setDraft(r); setNames(r.streamers.join(' ')); setSaved(true); }
+      if (r) {
+        setDraft((current) => current === draft ? r : current);
+        setNames((current) => current === names ? r.streamers.join(' ') : current);
+        setSaved(true);
+      }
     }}>
       <h3 className="text-xl font-bold tracking-[-0.02em]">Shoutouts</h3>
       <MessageBox label="What the bot says" value={draft.message} onChange={(message) => set({ message })} vars={SO_VARIABLES} disabled={ro} />
@@ -218,8 +241,7 @@ function ShoutoutSetup({ bot }: { bot: Bot }) {
       {setup.error && <Notice tone="error">{setup.error}</Notice>}
       {!ro && (
         <div className="flex items-center justify-end gap-4">
-          {saved && !changed && <span role="status" className="text-sm text-muted-foreground">Saved</span>}
-          <StatefulButton state={setup.busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{'Save shoutouts'}</StatefulButton>
+          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-h-11 min-w-40" disabled={setup.busy || !changed}>{'Save shoutouts'}</StatefulButton>
         </div>
       )}
     </form>
@@ -231,8 +253,9 @@ function TranslateSetup({ bot }: { bot: Bot }) {
   const ro = !useChannel().can.edit;
   const [draft, setDraft] = useState<TranslateSettings>(tr.settings);
   const [saved, setSaved] = useState(false);
-  const setup = useSetup(bot, 'bot/translate', (v) => v.translate.settings, 'Saved');
+  const setup = useSetup(bot, 'bot/translate', (v) => v.translate.settings);
   const changed = JSON.stringify(draft) !== JSON.stringify(tr.settings);
+  useUnsavedChanges(!ro && changed);
   const s = bot.view.settings;
   const taken = draft.aliases.filter((a) => s.commands.some((c) => c.name === a || c.aliases.includes(a)));
   const askReady = !!bot.view.ask.keyHint;
@@ -240,8 +263,9 @@ function TranslateSetup({ bot }: { bot: Bot }) {
   return (
     <form className="flex flex-col gap-6 border-t border-border pt-8" onSubmit={async (e) => {
       e.preventDefault();
+      if (ro || !changed) return;
       const r = await setup.send(draft);
-      if (r) { setDraft(r); setSaved(true); }
+      if (r) { setDraft((current) => current === draft ? r : current); setSaved(true); }
     }}>
       <h3 className="text-xl font-bold tracking-[-0.02em]">Translations</h3>
       <p className="text-sm leading-6 text-muted-foreground">
@@ -258,8 +282,7 @@ function TranslateSetup({ bot }: { bot: Bot }) {
       {setup.error && <Notice tone="error">{setup.error}</Notice>}
       {!ro && (
         <div className="flex items-center justify-end gap-4">
-          {saved && !changed && <span role="status" className="text-sm text-muted-foreground">Saved</span>}
-          <StatefulButton state={setup.busy ? 'loading' : 'idle'} loadingText={'Saving'} type="submit" variant="secondary" className="min-h-11" disabled={setup.busy || !changed}>{'Save translations'}</StatefulButton>
+          <StatefulButton state={setup.busy ? 'loading' : saved && !changed ? 'success' : 'idle'} loadingText="Saving" successText="Saved" type="submit" variant="secondary" className="min-h-11 min-w-40" disabled={setup.busy || !changed}>{'Save translations'}</StatefulButton>
         </div>
       )}
     </form>

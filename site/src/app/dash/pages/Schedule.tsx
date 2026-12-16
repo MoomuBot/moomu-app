@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '../unsaved';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { AvailabilityScheduler, type WeekAvailability } from '@/components/motion/availability-scheduler';
@@ -95,12 +96,7 @@ function Editor({ initial, update }: { initial: SavedSchedule; update: (s: Saved
   const problem = collision !== undefined ? 'Times overlap on ' + WEEKDAYS[collision].label + '. Check streams that cross midnight.'
     : published && empty ? 'Add a stream or turn off public visibility before saving.' : '';
   const busy = state === 'loading';
-  useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [changed]);
+  useUnsavedChanges(changed);
   useEffect(() => {
     if (state !== 'success') return;
     const timer = setTimeout(() => setState('idle'), 2000);

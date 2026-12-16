@@ -17,6 +17,7 @@ import { useChannel } from '../channel';
 import { useLive } from '../live';
 import { Choice, FOLLOW_RULE, NumberBox, Setting, Settings, ToggleSetting, useView, WHO, type Who } from '../kit';
 import { Loading, Page, Section } from '../page';
+import { RequestSave, useRequestDraft } from './requestDraft';
 
 interface SongSettings { enabled: boolean; service: 'spotify' | 'youtube' | 'soundcloud'; who: Who; maxQueue: number; maxPerUser: number; maxDurationS: number; liveOnly: boolean; voteskipVotes: number }
 interface Song { id: number; track: string; videoId: string; title: string; author: string; durationS: number; by: string; byId: string; at: number; removed?: boolean }
@@ -62,15 +63,17 @@ export function Songs() {
   const { set } = v;
   useEffect(() => { if (songs) set(songs); }, [songs, set]);
   const { can } = useChannel();
-  const s = v.view?.settings;
+  const draft = useRequestDraft(v.view?.settings, (_, patch) =>
+    v.run(v.api.post<SongsView>('songs/changes', patch)));
+  const s = draft.settings;
 
   return (
     <Page
       title="song requests"
       lead="Viewers ask for songs with !sr in chat, and they join your Spotify queue."
-      actions={s && (
-        <Switch checked={s.enabled} disabled={!can.edit} label={s.enabled ? 'Taking requests' : 'Requests are off'}
-          onCheckedChange={(on) => void save(v, { enabled: on }, on ? 'Song requests are on' : 'Song requests are off')} />
+      actions={(
+        <Switch className={s ? undefined : 'invisible'} checked={!!s?.enabled} disabled={!s || !can.edit} label="Song requests"
+          onCheckedChange={(enabled) => draft.update({ enabled })} />
       )}
     >
       <SpotifyResult />
@@ -88,17 +91,14 @@ export function Songs() {
               </TabsList>
             </Tabs>
             {tab === 'queue' && <Queue view={view} v={v} />}
-            {tab === 'rules' && <Rules view={view} v={v} />}
+            {tab === 'rules' && s && <Rules view={view} v={v} s={s} set={draft.update} />}
             {tab === 'history' && <Played list={view.history} />}
+            {can.edit && <RequestSave {...draft.controls} />}
           </div>
         )}
       </Loading>
     </Page>
   );
-}
-
-function save(v: V, s: Partial<SongSettings>, done = 'Saved') {
-  return v.run(v.api.post<SongsView>('songs/changes', s), done);
 }
 
 /** Spotify sends people back here with ?spotify=connected or a reason. */
@@ -146,7 +146,7 @@ function Queue({ view, v }: { view: SongsView; v: V }) {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="max-w-[56ch] text-base leading-7">Requests go somewhere other than Spotify on this channel, which moomu no longer plays from.</p>
-        {can.edit && <Button variant="primary" className="min-h-11" onClick={() => void save(v, { service: 'spotify' }, 'Requests go to Spotify')}>Send requests to Spotify</Button>}
+        {can.edit && <Button variant="primary" className="min-h-11" onClick={() => void v.run(v.api.post<SongsView>('songs/changes', { service: 'spotify' }), 'Requests go to Spotify')}>Send requests to Spotify</Button>}
       </div>
     );
   }
@@ -280,11 +280,9 @@ function NowPlayingCard({ view, v }: { view: SongsView; v: V }) {
   );
 }
 
-function Rules({ view, v }: { view: SongsView; v: V }) {
+function Rules({ view, v, s, set }: { view: SongsView; v: V; s: SongSettings; set: (p: Partial<SongSettings>) => void }) {
   const { can } = useChannel();
   const ro = !can.edit;
-  const s = view.settings;
-  const set = (p: Partial<SongSettings>) => void save(v, p);
   return (
     <div className="flex flex-col gap-8">
       <Settings>
@@ -296,13 +294,13 @@ function Rules({ view, v }: { view: SongsView; v: V }) {
             options={(LENGTHS.includes(s.maxDurationS) ? LENGTHS : [...LENGTHS, s.maxDurationS].sort((a, b) => a - b)).map((n) => ({ value: n, label: n >= 3600 ? `${n / 3600} hour` : `${Math.round(n / 60)} minutes` }))} />
         </Setting>
         <Setting title="Songs in the queue" desc="Once it’s full, new requests are turned away until a song plays.">
-          <NumberBox label="Songs in the queue" value={s.maxQueue} min={1} max={200} disabled={ro} onCommit={(n) => set({ maxQueue: n })} />
+          <NumberBox draft label="Songs in the queue" value={s.maxQueue} min={1} max={200} disabled={ro} onCommit={(n) => set({ maxQueue: n })} />
         </Setting>
         <Setting title="Songs one viewer can have waiting" desc="You and your moderators have no limit.">
-          <NumberBox label="Songs one viewer can have waiting" value={s.maxPerUser} min={1} max={20} disabled={ro} onCommit={(n) => set({ maxPerUser: n })} />
+          <NumberBox draft label="Songs one viewer can have waiting" value={s.maxPerUser} min={1} max={20} disabled={ro} onCommit={(n) => set({ maxPerUser: n })} />
         </Setting>
         <Setting title="Votes to skip" desc="How many viewers !voteskip needs to skip the song that’s playing.">
-          <NumberBox label="Votes to skip" value={s.voteskipVotes ?? 3} min={1} max={50} disabled={ro} onCommit={(n) => set({ voteskipVotes: n })} />
+          <NumberBox draft label="Votes to skip" value={s.voteskipVotes ?? 3} min={1} max={50} disabled={ro} onCommit={(n) => set({ voteskipVotes: n })} />
         </Setting>
         <ToggleSetting title="Only while you’re live" desc="Offline, viewers can’t ask for songs." on={s.liveOnly} disabled={ro} onChange={(on) => set({ liveOnly: on })} />
       </Settings>

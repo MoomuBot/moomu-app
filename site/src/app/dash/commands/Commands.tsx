@@ -3,7 +3,7 @@ import { useEnabledPlatform } from '../kit';
 // /app/commands: what the chat bot answers. Your own commands and the
 // built-in ones, timers, counters, quotes and the AI chatbot, each in a tab.
 // A side panel edits one thing at a time.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Button, ButtonLink } from "@/components/motion/button/base";
 import { Input } from '@/components/motion/input';
@@ -12,12 +12,13 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { ChatScope, Mark, Named } from '@/app/brand/platforms';
 import type { Platform } from '@/app/api';
 import { availableChats } from './types';
-import { A, go, usePath, useQuery } from '@/app/router';
-import { useToast } from '@/app/toasts';
+import { A, confirmLeavingEditor, go, usePath, useQuery } from '@/app/router';
+import { useBot, type Bot } from './useBot';
+export type { Bot } from './useBot';
 import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
-import { Choice, useView } from '../kit';
+import { Choice } from '../kit';
 import { Loading, Page, Section } from '../page';
 import { Chatbot } from './Chatbot';
 import { Counters, Quotes } from './Community';
@@ -38,30 +39,6 @@ type Tab = (typeof TABS)[number]['id'];
 const OLD: Record<string, Tab> = { commands: 'library', assistant: 'chatbot' };
 export const ALLOW_COMMANDS = '/auth/twitch/start?scopes=commands&next=/app/commands';
 
-export type Save = (next: BotSettings, done?: string, undo?: BotSettings) => Promise<boolean>;
-export interface Bot { view: BotView; save: Save; set: (v: BotView) => void; sender: string }
-
-/** The bot's view and one way to save it, with an undo on the toast when there's something to bring back. */
-function useBot() {
-  const v = useView<BotView>('bot', 30_000);
-  const showToast = useToast();
-  const { api } = v;
-  const save: Save = useCallback(async (next, done, undo) => {
-    try {
-      v.set(await api.post<BotView>('bot', next));
-      if (done) showToast({
-        title: done, status: 'success',
-        action: undo ? { label: 'Undo', onClick: () => { void api.post<BotView>('bot', undo).then(v.set, () => undefined); } } : undefined,
-      });
-      return true;
-    } catch (x) {
-      showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-      return false;
-    }
-  }, [api, showToast, v]);
-  return { ...v, save };
-}
-
 export function Commands() {
   const path = usePath();
   const query = useQuery();
@@ -75,17 +52,17 @@ export function Commands() {
   return (
     <Page
       title="Chat bot"
-      actions={s && (
-        <Switch checked={s.enabled} disabled={!can.edit} label="Enable bot"
-          onCheckedChange={(on) => void b.save({ ...s, enabled: on }, on ? 'The bot is on' : 'The bot is off')} />
+      actions={(
+        <Switch className={s ? undefined : 'invisible'} checked={!!s?.enabled} disabled={!s || !can.edit} label="Enable bot"
+          onCheckedChange={(on) => b.change((settings) => ({ ...settings, enabled: on }))} />
       )}
     >
       <Loading data={b.view} error={b.error} retry={b.reload}>
         {(view) => {
-          const bot: Bot = { view, save: b.save, set: b.set, sender };
+          const bot: Bot = { ...b, view, sender };
           return (
             <div className="flex flex-col gap-8">
-              <Tabs value={tab} onValueChange={(t) => go(t === 'library' ? path : `${path}?tab=${t}`, { replace: true })} variant="underline" className="page-tabs">
+              <Tabs value={tab} onValueChange={(t) => { if (t !== tab && confirmLeavingEditor()) go(t === 'library' ? path : `${path}?tab=${t}`, { replace: true }); }} variant="underline" className="page-tabs">
                 <TabsList aria-label="Part of commands">
                   {TABS.map((t) => <TabsTrigger key={t.id} value={t.id} className="min-h-11 shrink-0 px-4">{t.label}</TabsTrigger>)}
                 </TabsList>
@@ -107,21 +84,28 @@ const blank = (): BotCommand => ({ name: '', aliases: [], reply: '', level: 'eve
 
 /** A built-in's own settings, or its defaults if never changed. */
 export const mine = (view: BotView, b: Builtin): BuiltinSetting =>
-  view.settings.builtins.find((x) => x.name === b.name) ?? { name: b.name, enabled: b.on, level: b.level, cooldown: b.cooldown };
+  builtinSetting(view.settings, b);
+
+const builtinSetting = (settings: BotSettings, b: Builtin): BuiltinSetting =>
+  settings.builtins.find((x) => x.name === b.name) ?? { name: b.name, enabled: b.on, level: b.level, cooldown: b.cooldown };
 
 /** A streamer's own command or counter with the same name answers instead. */
 export const replaced = (s: BotSettings, name: string) =>
   s.commands.some((c) => c.name === name || c.aliases.includes(name)) || s.counters.some((c) => c.name === name);
 
-export function setBuiltin(bot: Bot, b: Builtin, patch: Partial<BuiltinSetting>, done: string) {
-  const { view } = bot;
-  return bot.save({ ...view.settings, builtins: view.builtins.map((x) => (x.name === b.name ? { ...mine(view, x), ...patch } : mine(view, x))) }, done);
+export function setBuiltin(bot: Bot, b: Builtin, patch: Partial<BuiltinSetting>) {
+  bot.change((settings) => {
+    const builtins = [...settings.builtins];
+    const index = builtins.findIndex((x) => x.name === b.name);
+    builtins[index < 0 ? builtins.length : index] = { ...builtinSetting(settings, b), ...patch };
+    return { ...settings, builtins };
+  });
 }
 
 type Show = 'all' | 'mine' | 'builtin' | 'enabled' | 'disabled';
 
 function Library({ bot }: { bot: Bot }) {
-  const { view, save } = bot;
+  const { view } = bot;
   const [filter, setFilter] = useState<Platform | null>(null);
   const chats = view.activeChats;
   const selected = filter && chats?.includes(filter) ? filter : null;
@@ -132,7 +116,7 @@ function Library({ bot }: { bot: Bot }) {
   const query = useQuery();
   const [find, setFind] = useState('');
   const [show, setShow] = useState<Show>('all');
-  const [open, setOpen] = useState<number | 'new' | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const [builtin, setOpenBuiltin] = useState<string | null>(null);
 
   // /app/commands?new=1 opens a blank command.
@@ -145,7 +129,7 @@ function Library({ bot }: { bot: Bot }) {
   const q = find.trim().toLowerCase().replace(/^!/, '');
   const hit = (name: string, aliases: string[], text: string) => !q || name.includes(q) || aliases.some((a) => a.includes(q)) || text.toLowerCase().includes(q);
   const matches = (on: boolean) => show === 'enabled' ? on : show === 'disabled' ? !on : true;
-  const own = s.commands.map((c, i) => ({ c, i })).filter(({ c }) => matches(c.enabled) && hit(c.name, c.aliases, c.reply));
+  const own = s.commands.filter((c) => matches(c.enabled) && hit(c.name, c.aliases, c.reply));
   // Music and media commands live on their own pages; !ask on the AI chatbot tab.
   const builtins = view.builtins.filter((b) => {
     if (b.group === 'music' || b.group === 'media' || b.name === 'ask') return false;
@@ -153,7 +137,9 @@ function Library({ bot }: { bot: Bot }) {
     if (chats && !(selected ? available.includes(selected) : available.length)) return false;
     return matches(mine(view, b).enabled) && hit(b.name, b.aliases, b.about);
   });
-  const editing = open === 'new' ? blank() : open !== null ? s.commands[open] : undefined;
+  // Polls and Undo can move rows. Keep the drawer tied to the command name.
+  const index = s.commands.findIndex((c) => '!' + c.name === open);
+  const editing = open === 'new' ? blank() : s.commands[index];
   const editingBuiltin = builtin ? view.builtins.find((b) => b.name === builtin) : undefined;
   const waiting = (needs: 'commands' | 'moderation') => usesTwitch && s.enabled && view.permissions[needs] !== 'ok'
     && builtins.some((b) => b.needs === needs && mine(view, b).enabled && !replaced(s, b.name));
@@ -181,11 +167,11 @@ function Library({ bot }: { bot: Bot }) {
           {own.length > 0 && (
             <ul className="command-list">
               <ColumnNames/>
-              {own.map(({ c, i }) => (
-                <Row key={c.name + i} name={c.name} text={c.reply} on={c.enabled} who={levelShort(c.level)}
+              {own.map((c) => (
+                <Row key={c.name} name={c.name} text={c.reply} on={c.enabled} who={levelShort(c.level)}
                   wait={c.cooldown ? short(c.cooldown) : c.userCooldown ? `${short(c.userCooldown)} each` : 'None'}
-                  onOpen={() => setOpen(i)} disabled={!can.edit}
-                  onToggle={(on) => void save({ ...s, commands: s.commands.map((x, j) => (j === i ? { ...x, enabled: on } : x)) }, `!${c.name} ${on ? 'on' : 'off'}`)} />
+                  onOpen={() => setOpen('!' + c.name)} disabled={!can.edit}
+                  onToggle={(on) => bot.change((s) => ({ ...s, commands: s.commands.map((x) => x.name === c.name ? { ...x, enabled: on } : x) }))} />
               ))}
             </ul>
           )}
@@ -233,7 +219,7 @@ function Library({ bot }: { bot: Bot }) {
                   <Row key={b.name} name={b.name} platforms={!selected && available.length !== chats?.length ? available : undefined} on={m.enabled} dim={over || quotesOff} who={levelShort(m.level)} wait={short(m.cooldown)}
                     text={over ? `Your own !${b.name} answers instead.` : quotesOff ? 'Quotes are off, on the Quotes tab.' : b.about}
                     onOpen={() => setOpenBuiltin(b.name)} disabled={!can.edit}
-                    onToggle={(on) => void setBuiltin(bot, b, { enabled: on }, `!${b.name} ${on ? 'on' : 'off'}`)} />
+                    onToggle={(on) => setBuiltin(bot, b, { enabled: on })} />
                 );
               })}
             </ul>
@@ -242,8 +228,8 @@ function Library({ bot }: { bot: Bot }) {
         </Section>
       )}
 
-      <CommandPanel key={String(open)} bot={bot} open={editing !== undefined} command={editing ?? blank()} index={typeof open === 'number' ? open : undefined}
-        onClose={() => setOpen(null)} />
+      <CommandPanel key={String(open)} bot={bot} open={editing !== undefined} command={editing ?? blank()} index={index >= 0 ? index : undefined}
+        onClose={() => setOpen((current) => current === open ? null : current)} />
       <BuiltinPanel bot={bot} b={editingBuiltin} onClose={() => setOpenBuiltin(null)} />
     </div>
   );

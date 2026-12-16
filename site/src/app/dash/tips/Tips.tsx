@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '../unsaved';
 import { StatefulButton } from '@/components/motion/button/stateful';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
@@ -52,12 +53,7 @@ function OwnerTips() {
   const [version, resetKey] = useState(0);
   const [confirm, ask] = useState<'enable'>();
   const dirty = !!Object.keys(changes).length;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useUnsavedChanges(dirty);
 
   async function save(s: TipSettings, toggle = false) {
     if (saving) return;

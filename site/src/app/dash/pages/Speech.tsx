@@ -1,4 +1,6 @@
-import { StatefulButton } from '@/components/motion/button/stateful';
+import { RequestSave } from './requestDraft';
+import { useUnsavedChanges } from '../unsaved';
+import { StatefulButton, type ButtonState } from '@/components/motion/button/stateful';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Headphones, Radio, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
@@ -6,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
 import { A, go, useQuery } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
-import { BrowserLink, Choice, SaveState, Setting, Settings, Slide, ToggleSetting, useView } from '../kit';
+import { BrowserLink, Choice, Setting, Settings, Slide, ToggleSetting, useView } from '../kit';
 import { Loading, Page, Section } from '../page';
 import { ChipList } from './Moderation';
 import './speech.css';
@@ -61,27 +63,68 @@ export function Speech() {
   const { can } = useChannel();
   const requested = useQuery().get('tab');
   const tab = tabs.find(t => t.id === requested)?.id ?? 'playback';
-  const { api, view, run, reload, error } = useView<SpeechView>('speech', 15_000);
-  const [pending, setPending] = useState<Partial<TtsRules> | { guard: boolean }>();
-  const [saved, setSaved] = useState(false);
-  const disabled = !can.edit || !!pending || !!error;
+  const { api, view, set, reload, error } = useView<SpeechView>('speech', 15_000);
+  type Settings = SpeechView['settings'];
+  const [changes, edit] = useState<Partial<Settings>>({});
+  const [state, setState] = useState<ButtonState>('idle');
+  const saving = state === 'loading';
+  const [problem, setProblem] = useState('');
+  const dirty = !!view && (Object.keys(changes) as (keyof Settings)[]).some(key =>
+    JSON.stringify(changes[key]) !== JSON.stringify(view.settings[key]));
+  useUnsavedChanges(dirty || saving);
 
-  // Send changes immediately so following a link to another tool can't cancel the edit.
-  async function update(patch: Partial<TtsRules> | { guard: boolean }) {
-    if (disabled || !view || ('guard' in patch && !can.own)) return;
-    setPending(patch);
-    const { guard: _guard, ...rules } = view.settings;
-    const ok = 'guard' in patch
-      ? await run(api.post<{ guard: boolean }>('speech/guard', patch).then(({ guard }) =>
-          ({ ...view, settings: { ...view.settings, guard } })))
-      : await run(api.post<SpeechView>('speech', { ...rules, ...patch }));
-    setSaved(ok);
-    setPending(undefined);
-    if (!ok) void reload();
+  function update(patch: Partial<Settings>) {
+    if (!view || !can.edit || ('guard' in patch && !can.own)) return;
+    setProblem('');
+    if (!saving) setState('idle');
+    edit(previous => {
+      const next = { ...previous, ...patch };
+      // An edit back to the original value during a save is still a new edit.
+      if (!saving) for (const key of Object.keys(patch) as (keyof Settings)[]) {
+        if (JSON.stringify(next[key]) === JSON.stringify(view.settings[key])) delete next[key];
+      }
+      return next;
+    });
+  }
+
+  async function save() {
+    if (!view || !can.edit || saving || !dirty) return;
+    const { guard, ...patch } = changes;
+    const { guard: currentGuard, ...rules } = view.settings;
+    // Playback and the owner-only filter are separate operations. Acknowledge
+    // only the fields actually sent, preserving edits made during each request.
+    function acknowledge(sent: Partial<Settings>) {
+      edit(previous => {
+        const next = { ...previous };
+        for (const key of Object.keys(sent) as (keyof Settings)[]) {
+          if (previous[key] === sent[key]) delete next[key];
+        }
+        return next;
+      });
+    }
+    setState('loading');
+    setProblem('');
+    try {
+      if (Object.keys(patch).length) {
+        set(await api.post<SpeechView>('speech', { ...rules, ...patch }));
+        acknowledge(patch);
+      }
+      if (guard !== undefined && can.own) {
+        if (guard !== currentGuard) {
+          const saved = await api.post<{ guard: boolean }>('speech/guard', { guard });
+          set(current => current && { ...current, settings: { ...current.settings, guard: saved.guard } });
+        }
+        acknowledge({ guard });
+      }
+      setState('success');
+    } catch (e) {
+      setProblem((e as Error).message);
+      setState('error');
+    }
   }
 
   return (
-    <Page title="Text to speech" actions={<SaveState state={pending ? 'saving' : saved ? 'saved' : null} />}>
+    <Page title="Text to speech">
       <Tabs value={tab} variant="underline" className="page-tabs"
         onValueChange={id => go(id === 'playback' ? '/app/tts' : '/app/tts?tab=' + id, { replace: true })}>
         <TabsList aria-label="Text to speech">
@@ -90,29 +133,32 @@ export function Speech() {
       </Tabs>
       <Loading data={view} error={error} retry={reload}>
         {data => {
-          const current = { ...data, settings: { ...data.settings, ...pending } };
-          const controls = { view: current, disabled, change: update };
+          const current = { ...data, settings: { ...data.settings, ...changes } };
+          const controls = { view: current, disabled: !can.edit, change: update };
           return <div className="tts-panel">
+            {problem && <Notice tone="error">Some TTS settings couldn’t be saved. {problem}</Notice>}
             {error && <Notice tone="error">Couldn’t refresh TTS settings. <Button variant="plain" className="underline" onClick={reload}>Try again</Button></Notice>}
             {!data.ready && <Notice>TTS is temporarily unavailable. Alerts can still appear without speech.</Notice>}
             {tab === 'filters'
               ? <Filters {...controls} setGuard={guard => update({ guard })} />
               : tab === 'sources' ? <Sources {...controls} />
-                : <Playback {...controls} reload={reload} />}
+                : <Playback {...controls} previewLocked={dirty || saving} reload={reload} />}
           </div>;
         }}
       </Loading>
+      {can.edit && view && <RequestSave dirty={dirty} state={state} save={save}
+        discard={() => { edit({}); setProblem(''); setState('idle'); }} />}
     </Page>
   );
 }
 
-function Playback({ view, disabled, change, reload }: Controls & { reload: () => Promise<void> }) {
+function Playback({ view, disabled, change, reload, previewLocked }: Controls & { previewLocked: boolean; reload: () => Promise<void> }) {
   const { can } = useChannel();
   const [refreshing, setRefreshing] = useState(false);
   const t = view.settings;
   const status = (count: number) => !count ? 'Disconnected' : count === 1 ? 'Connected' : count + ' connections';
   return <>
-    {can.edit && <Preview view={view} disabled={disabled} />}
+    {can.edit && <Preview view={view} disabled={disabled || previewLocked} />}
     <Section title="Stream audio" actions={
       <StatefulButton state={refreshing ? 'loading' : 'idle'} loadingText={'Checking…'} size="sm" variant="ghost" disabled={refreshing} onClick={async () => {
         setRefreshing(true);
@@ -293,7 +339,7 @@ function Preview({ view, disabled }: Pick<Controls, 'view' | 'disabled'>) {
 
   return <section className="tts-preview" aria-labelledby="tts-preview-title">
     <h2 id="tts-preview-title">Preview a message</h2>
-    <p>Listen in this browser with your reward filters applied. If you’re live, check whether your stream captures desktop audio.</p>
+    <p>Save changes before previewing. If you’re live, check whether your stream captures desktop audio.</p>
     <div className="tts-input">
       <textarea aria-label="Message to preview" rows={3} maxLength={1000} value={message} disabled={!!busy}
         placeholder="Type a message to hear how it sounds…" onChange={e => {

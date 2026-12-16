@@ -10,54 +10,77 @@ type Status = 'saved' | 'saving' | 'error';
 
 // Each endpoint saves a complete snapshot. Invalidate an old response as soon
 // as typing starts, then serialize requests so the newest write also wins on disk.
-function useSaveQueue() {
+function useSaveQueue(tail: { current: Promise<void> }) {
   const showToast = useToast();
   const [status, setStatus] = useState<Status>('saved');
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [error, setError] = useState<string>();
   const version = useRef(0);
   const timer = useRef(0);
-  const tail = useRef(Promise.resolve());
+  const pending = useRef<() => void>(undefined);
+  const failed = useRef<() => void>(undefined);
+  const mounted = useRef(false);
 
   const reset = useCallback(() => {
     window.clearTimeout(timer.current);
+    pending.current = failed.current = undefined;
+    setError(undefined);
     version.current++;
   }, []);
-  useEffect(() => reset, [reset]);
+  const flush = useCallback(() => {
+    window.clearTimeout(timer.current);
+    pending.current?.();
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      // Switching workspaces unmounts the provider. Dispatch the final edit
+      // through its original channel API, even inside the debounce window.
+      flush();
+      mounted.current = false;
+    };
+  }, [flush]);
 
   const save = useCallback(<T,>(write: () => Promise<T>, accept: (saved: T) => void, now = false) => {
     reset();
     const mine = version.current;
     const send = () => {
       if (mine !== version.current) return;
+      pending.current = failed.current = undefined;
+      setError(undefined);
       setStatus('saving');
       tail.current = tail.current.then(async () => {
         if (mine !== version.current) return;
         try {
           const result = await write();
-          if (mine !== version.current) return;
+          if (mine !== version.current || !mounted.current) return;
           accept(result);
-          setSavedAt(Date.now());
           setStatus('saved');
         } catch (x) {
           if (mine !== version.current) return;
+          const message = x instanceof Error ? x.message : 'Couldn’t save your changes.';
+          if (!mounted.current) {
+            showToast({ title: 'The previous channel’s edits didn’t save', description: message, status: 'error' });
+            return;
+          }
+          failed.current = send;
+          setError(message);
           setStatus('error');
-          showToast({ title: 'Your change didn’t save', description: (x as Error).message,
-            status: 'error', action: { label: 'Try again', onClick: send } });
         }
       });
     };
     if (now) send();
     else {
+      pending.current = send;
       setStatus('saving');
       timer.current = window.setTimeout(send, 700);
     }
-  }, [reset, showToast]);
+  }, [reset, showToast, tail]);
   const clear = useCallback(() => {
     reset();
     setStatus('saved');
-    setSavedAt(null);
   }, [reset]);
-  return { status, savedAt, save, clear };
+  const retry = useCallback(() => failed.current?.(), []);
+  return { status, error, save, clear, retry, flush };
 }
 
 function useStore(active: boolean) {
@@ -66,15 +89,40 @@ function useStore(active: boolean) {
   const [kinds, setKinds] = useState<EventSetting[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
-  const designs = useSaveQueue();
-  const settings = useSaveQueue();
+  const tail = useRef(Promise.resolve());
+  const designs = useSaveQueue(tail);
+  const settings = useSaveQueue(tail);
   const status: Status = designs.status === 'error' || settings.status === 'error' ? 'error'
     : designs.status === 'saving' || settings.status === 'saving' ? 'saving' : 'saved';
-  const savedAt = Math.max(designs.savedAt ?? 0, settings.savedAt ?? 0) || null;
+  const saveError = designs.error ?? settings.error;
+  const needsConfirmation = useRef(false);
   const latest = useRef<Overlay[] | undefined>(undefined);
   const latestKinds = useRef<EventSetting[] | undefined>(undefined);
   const past = useRef<{ id: string; list: Overlay[] }[]>([]);
   const generation = useRef(0);
+
+  const flush = useCallback(() => {
+    designs.flush();
+    settings.flush();
+  }, [designs.flush, settings.flush]);
+  useEffect(() => {
+    if (!active) flush();
+  }, [active, flush]);
+  useEffect(() => {
+    if (status === 'saved') return;
+    const hidden = () => { if (document.hidden) flush(); };
+    const warn = (event: BeforeUnloadEvent) => {
+      flush();
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [status, flush]);
 
   const load = useCallback(() => {
     const mine = ++generation.current;
@@ -112,13 +160,17 @@ function useStore(active: boolean) {
     // An edit made during installation must build on the pending snapshot.
     // Only show a new marketplace item in the library after the POST succeeds.
     const previous = latest.current;
+    needsConfirmation.current = false;
     latest.current = next;
     if (!confirmedOnly) setList(next);
     designs.save(async () => {
       try {
         return await api.post<Overlay[]>('overlays', next);
       } catch (error) {
-        if (confirmedOnly && latest.current === next) latest.current = previous;
+        if (confirmedOnly && latest.current === next) {
+          latest.current = previous;
+          needsConfirmation.current = true;
+        }
         throw error;
       }
     }, saved => {
@@ -162,9 +214,10 @@ function useStore(active: boolean) {
   }, [api]);
 
   // A failed marketplace write may have reached the server. Re-read its
-  // snapshot before retrying, and invalidate the failed save's toast action.
+  // snapshot before retrying. Never discard unrelated pending changes.
   const reload = () => {
-    if (status === 'saving') return;
+    if (settings.status !== 'saved' || designs.status === 'saving' || (designs.status === 'error' && !needsConfirmation.current)) return;
+    needsConfirmation.current = false;
     designs.clear();
     settings.clear();
     latest.current = undefined;
@@ -174,7 +227,23 @@ function useStore(active: boolean) {
     setKinds(undefined);
     load();
   };
-  return { list, kinds, error, reload, url, status, savedAt, change, undo, canUndo, setKind, showOnStream, rotate };
+  const retry = () => {
+    settings.retry();
+    if (needsConfirmation.current) reload();
+    else designs.retry();
+  };
+  const showToast = useToast();
+  const warned = useRef(false);
+  useEffect(() => {
+    if (!saveError) { warned.current = false; return; }
+    // Pages within the editor have a persistent retry control. Only notify
+    // once if a background write fails after leaving the overlay workspace.
+    if (!active && !warned.current) {
+      warned.current = true;
+      showToast({ title: 'Overlay changes didn’t save', description: saveError, status: 'error' });
+    }
+  }, [active, saveError, showToast]);
+  return { list, kinds, error, reload, url, status, saveError, retry, change, undo, canUndo, setKind, showOnStream, rotate };
 }
 
 export type Store = ReturnType<typeof useStore>;

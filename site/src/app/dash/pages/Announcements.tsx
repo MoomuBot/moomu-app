@@ -1,3 +1,4 @@
+import { useAutosave } from '../autosave';
 import { Card } from '@/components/motion/card';
 import type { PlatformView } from './Platforms';
 // /app/announcements: what the bot says in chat when something happens, like
@@ -5,13 +6,12 @@ import type { PlatformView } from './Platforms';
 // right; changes save a moment after typing stops. The rules match
 // crates/moomu-core/src/chat_alerts.rs, which checks them again. What plays
 // on stream is the Alerts page.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Switch } from '@/components/motion/switch';
 import { BRANDS, Mark, Named } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
-import { useToast } from '@/app/toasts';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { Choice, NumberBox, Setting, Settings, useView } from '../kit';
@@ -48,56 +48,19 @@ export function Announcements() {
   const usesTwitch = active.some(p => p.platform === 'twitch');
   const v = useView<View>('chat-alerts');
   const { can, channel } = useChannel();
-  const showToast = useToast();
   const path = usePath();
   const open = useQuery().get('open');
-  const [draft, setDraft] = useState<ChatSettings | undefined>();
-  const [state, setState] = useState<'saved' | 'saving' | 'waiting' | null>(null);
-  const sent = useRef<string>('');
-  const writes = useRef(Promise.resolve());
-  const queued = useRef(0);
-  const { api, set: accept } = v;
-
-  useEffect(() => {
-    if (v.view && !draft) { setDraft(v.view.settings); sent.current = JSON.stringify(v.view.settings); }
-  }, [v.view, draft]);
-
-  const infos = useMemo(() => v.view?.groups.flatMap((g) => g.alerts) ?? [], [v.view]);
-  const valid = draft ? infos.every((i) => !draft.alerts[i.id] || !problem(i, draft.alerts[i.id].message)) : false;
-
-  // Save a moment after the last change, once every message passes.
-  useEffect(() => {
-    if (!draft || !can.edit) return;
-    const body = JSON.stringify(draft);
-    if (body === sent.current && queued.current === 0) { setState(null); return; }
-    if (!valid) { setState('waiting'); return; }
-    setState('saving');
-    let current = true;
-    const t = window.setTimeout(() => {
-      ++queued.current;
-      writes.current = writes.current.then(async () => {
-        try {
-          const r = await api.post<View>('chat-alerts', draft);
-          sent.current = body;
-          if (current) { accept(r); setState('saved'); }
-        } catch (x) {
-          if (current) {
-            setState(null);
-            showToast({ title: 'That didn’t save', description: (x as Error).message, status: 'error' });
-          }
-        } finally {
-          --queued.current;
-        }
-      });
-    }, 700);
-    return () => { current = false; window.clearTimeout(t); };
-  }, [draft, valid, can.edit, api, accept, showToast]);
-
-  const status = state === 'saving' ? 'Saving' : state === 'waiting' ? 'Fix the message to save' : state === 'saved' ? 'Saved' : null;
+  const { draft, setDraft, notice } = useAutosave('chat-alerts', v.view, view => view.settings, v.set, {
+    delay: 700,
+    validate(s) {
+      const invalid = v.view?.groups.flatMap(g => g.alerts).find(i => s.alerts[i.id] && problem(i, s.alerts[i.id].message));
+      return invalid ? 'Fix the message for ' + invalid.label + ' to save.' : undefined;
+    },
+  });
 
   return (
-    <Page title="announcements" lead={<>Send a message in the chat where the event happened. For on-screen alerts, open <A className="text-brand-ink" href="/app/alerts">Alerts</A>.</>}
-      actions={status ? <span role="status" className="inline-flex min-h-11 items-center text-sm text-muted-foreground">{status}</span> : undefined}>
+    <Page title="announcements" lead={<>Send a message in the chat where the event happened. For on-screen alerts, open <A className="text-brand-ink" href="/app/alerts">Alerts</A>.</>}>
+      {notice}
       <Loading data={platforms.view && v.view && draft ? { view: v.view, s: draft } : undefined} error={platforms.error || v.error} retry={platforms.error ? platforms.reload : v.reload}>
         {({ view, s }) => {
           // The server declares one destination per rule. Keep inactive rules

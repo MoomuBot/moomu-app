@@ -2,33 +2,33 @@ import { Card } from '@/components/motion/card';
 import { PageLoader } from '@/app/ui/PageLoader';
 // One alert or overlay, full window: the canvas on the left playing it, and
 // everything about it on the right. Changes save as they're made.
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Maximize, RotateCcw, Undo2, Upload } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CloudCheck, CloudUpload, Maximize, RotateCcw, Undo2, Upload } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { Input } from '@/components/motion/input';
-import { InlineSlider } from '@/components/motion/range-slider-inline';
 import { MorphSelect as Select, MorphSelectContent as SelectContent, MorphSelectItem as SelectItem, MorphSelectTrigger as SelectTrigger, MorphSelectValue as SelectValue } from '@/components/motion/select-morph';
 import { Switch } from '@/components/motion/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/motion/tabs';
+import { Tooltip } from '@/components/motion/tooltip';
 import { A, go } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Notice } from '@/app/ui/notice';
 import { useChannel } from '../channel';
 import { PreviewPlatforms } from './PreviewPlatforms';
-import { BrowserSteps, Choice } from '../kit';
-import { ago } from '../format';
+import { BrowserSteps, Choice, Slide } from '../kit';
 import { CodeEditor } from './CodeEditor';
 import { useLinkFor, useOverlays } from './data';
 import { Fields, splitFields } from './Fields';
 import { ImportDialog } from './ImportDialog';
 import { type Media, MediaPick, useMedia } from './Media';
 import {
-  type Code, codeBytes, codeOf, EVENTS, type EventSetting, freeName, isAlert, isMoomus, MAX_CODE_BYTES, MAX_ITEMS, newId,
+  type Code, codeOf, EVENTS, type EventSetting, freeName, isAlert, isMoomus, MAX_ITEMS, newId,
   onStream, type Overlay, pinnedAlert, previewSource, soundFor, type Sound, type SoundOn, TESTS, withValues,
 } from './model';
 import { type Backdrop, Stage, type StageHandle } from './Stage';
+import './studio.css';
 
 const OVERLAY_EVENTS = [
   { kind: 'follow', name: 'Follow' },
@@ -48,7 +48,12 @@ export function Editor({ id, alerts }: { id: string; alerts: boolean }) {
   const back = alerts ? '/app/alerts' : '/app/overlays';
   const o = store.list?.find((x) => x.id === id);
 
-  if (store.error && !store.list) return <Shell back={back} alerts={alerts}><Notice tone="error">{store.error}</Notice></Shell>;
+  if (store.error && !store.list) return (
+    <Shell back={back} alerts={alerts}>
+      <Notice tone="error">{store.error}</Notice>
+      <Button variant="secondary" className="mt-3 min-h-11" onClick={store.reload}>Try again</Button>
+    </Shell>
+  );
   if (!store.list || !store.kinds) return <Shell back={back} alerts={alerts}><PageLoader label="Loading editor"/></Shell>;
   if (!o) {
     return (
@@ -91,6 +96,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
   const [hold, setHold] = useState(true);
   const [sound, setSound] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [nameDraft, setNameDraft] = useState<{ id: string; value: string }>();
   const code = useMemo(() => codeOf(o), [o]);
   const { design, audio, error } = useMemo(() => splitFields(code.fields), [code.fields]);
   const hasAudio = Object.keys(audio).length > 0;
@@ -101,9 +107,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
 
   const update = (fn: (x: Overlay) => Overlay, now = false) => editable && store.change((l) => l.map((x) => (x.id === o.id ? fn(x) : x)), { now });
   const setCode = (patch: Partial<Code>) => {
-    const next = { ...code, ...patch };
-    if (codeBytes(next) > MAX_CODE_BYTES) return;
-    update((x) => ({ ...x, code: next }));
+    update((x) => ({ ...x, code: { ...codeOf(x), ...patch } }));
   };
 
   const play = (kind: string, keep = hold, source = preferred) => {
@@ -157,15 +161,23 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
           <ArrowLeft className="size-5" aria-hidden />
         </A>
         <Input classNames={{root:"contents",field:"contents",input:"min-h-11 min-w-40 flex-1 rounded-xl bg-transparent px-2 text-base font-semibold tracking-[-0.02em] outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-transparent sm:max-w-sm"}}
-          value={o.name}
+          value={nameDraft?.id === o.id ? nameDraft.value : o.name}
           maxLength={40}
           disabled={!editable || pinned}
           aria-label="Name"
-          onChange={nextText => update((x) => ({ ...x, name: nextText }))}
-          onBlur={(e) => { if (!e.target.value.trim()) update((x) => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true); }}
-
+          onChange={value => {
+            // The server trims names. Keep trailing spaces until the next
+            // word is typed and never send an empty intermediate name.
+            setNameDraft({ id: o.id, value });
+            const name = value.trim();
+            if (name && name !== o.name) update(x => ({ ...x, name }));
+          }}
+          onBlur={e => {
+            setNameDraft(undefined);
+            if (!e.target.value.trim()) update(x => ({ ...x, name: alerts ? 'Alert' : 'Overlay' }), true);
+          }}
         />
-        <SaveState />
+        {editable && <SaveState />}
         <div className="ml-auto flex flex-wrap gap-2">
           {editable && (
             <Button variant="ghost" size="sm" className="min-h-11" disabled={!store.canUndo(o.id) || (alerts && tab === 'events' && !hasAudio)} onClick={() => store.undo(o.id)}>
@@ -188,7 +200,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
       <div className="studio-body">
         <div className="studio-canvas">
           <div className="studio-screen">
-          <Stage ref={stage} title={`Preview of ${o.name}`} code={code} values={code.values} backdrop={backdrop} sound={!!hasSound && sound}
+          <Stage ref={stage} title={`Preview of ${o.name}`} code={code} deferCode={tab === 'code'} values={code.values} backdrop={backdrop} sound={!!hasSound && sound}
             onLoaded={() => {
               // Something on the canvas from the start, so the design shows.
               if (o.builtin === 'chat') stage.current?.press('testChat');
@@ -244,7 +256,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
               ? <Events media={media} sample={sample} choose={choose} active={live}
                   fallback={soundFor(o.sounds, sample, true) ? 'Design sound' : hasAudio ? 'Widget default' : 'None'} />
               : <OverlayEvents sounds={o.sounds} media={media} sample={defaults ? 'any' : sample} choose={choose} hasAudio={hasAudio}
-                  onChange={sounds => update(x => ({ ...x, sounds }), true)} />}
+                  onChange={(sounds, now) => update(x => ({ ...x, sounds }), now)} />}
             {hasAudio && <details className="widget-audio">
               <summary>Widget audio</summary>
               <p className="mb-4 text-sm text-muted-foreground">These settings belong to this widget. An event sound takes priority.</p>
@@ -266,7 +278,7 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
                   <Upload className="size-4" aria-hidden /> Replace with a StreamElements widget
                 </Button>
               )}
-              <CodeEditor code={code} onChange={setCode} readOnly={!editable} />
+              <CodeEditor key={o.id} code={code} onChange={setCode} readOnly={!editable} />
             </div>
           ))}
           {tab === 'source' && <Source o={o} alerts={alerts} pinned={pinned} onReset={() => update((x) => ({ ...x, values: {} }), true)} />}
@@ -286,9 +298,23 @@ function Workbench({ o, alerts, back }: { o: Overlay; alerts: boolean; back: str
 }
 
 function SaveState() {
-  const { status, savedAt } = useOverlays();
-  const text = status === 'saving' ? 'Saving…' : status === 'error' ? 'Not saved' : savedAt ? `Saved ${ago(savedAt)}` : 'All saved';
-  return <span role="status" className={status === 'error' ? 'text-sm font-semibold text-danger' : 'text-sm text-muted-foreground'}>{text}</span>;
+  const { status, saveError, retry } = useOverlays();
+  const label = status === 'saving' ? 'Saving changes' : 'Changes saved automatically';
+  return <div className="grid h-11 w-16 shrink-0 place-items-center whitespace-nowrap">
+    {status === 'error' ? (
+      <Tooltip content={saveError || 'Changes didn’t save'}>
+        <Button variant="ghost" size="sm" className="h-11 w-full text-danger" onClick={retry}
+          aria-label={`Retry saving. ${saveError ?? ''}`}>Retry</Button>
+      </Tooltip>
+    ) : (
+      <Tooltip content={label}>
+        <span className="grid size-11 place-items-center text-muted-foreground">
+          {status === 'saving' ? <CloudUpload aria-hidden className="size-4"/> : <CloudCheck aria-hidden className="size-4"/>}
+        </span>
+      </Tooltip>
+    )}
+    <span className="sr-only" role="status">{status === 'error' ? `Not saved. ${saveError}` : label}</span>
+  </div>;
 }
 
 /** How each event plays. Shared by every alert design. */
@@ -314,19 +340,19 @@ function Events({ media, sample, choose, active, fallback }: {
       {setting && event && <Kind key={sample} fallback={fallback} k={setting} unit={event.unit} message={!!event.message} media={media}
         disabled={!can.edit} set={(patch, now) => can.edit && setKind({ ...setting, ...patch }, { now })} />}
       {can.edit && setting?.enabled && test && (active
-        ? status === 'saved' && <StreamTest key={sample} test={test} />
+        ? <StreamTest key={sample} test={test} ready={status === 'saved'} />
         : <p className="text-sm text-muted-foreground">Switch to this design to test it on stream.</p>)}
     </div>
   );
 }
 
-function StreamTest({ test }: { test: typeof TESTS[number] }) {
+function StreamTest({ test, ready }: { test: typeof TESTS[number]; ready: boolean }) {
   const { api } = useChannel();
   const showToast = useToast();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const send = async () => {
-    if (busy) return;
+    if (busy || !ready) return;
     setBusy(true);
     const { kind, name, amount, message } = test;
     try {
@@ -346,7 +372,7 @@ function StreamTest({ test }: { test: typeof TESTS[number] }) {
       <p>Viewers can see and hear this {test.label.toLowerCase()} alert from {test.name}.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
-        <Button variant="primary" disabled={busy} onClick={send}>Send to stream</Button>
+        <Button variant="primary" disabled={busy || !ready} onClick={send}>Send to stream</Button>
       </div>
     </div>
   ) : <Button variant="secondary" onClick={() => setConfirm(true)}>Test on stream…</Button>;
@@ -364,6 +390,7 @@ function Kind({ k, unit, message, media, disabled, set, fallback }: {
   k: EventSetting; unit?: string; fallback: string; message: boolean; media: Media; disabled: boolean;
   set: (patch: Partial<EventSetting>, now?: boolean) => void;
 }) {
+  const [minimum, setMinimum] = useState<string>();
   return (
     <div className="flex flex-col gap-4 pb-2">
       <Switch checked={k.enabled} onCheckedChange={(v) => set({ enabled: v }, true)} label="Show an alert" disabled={disabled} />
@@ -375,15 +402,24 @@ function Kind({ k, unit, message, media, disabled, set, fallback }: {
               type="number"
               inputMode="decimal"
               min={0}
-              value={String(k.minAmount)}
+              max={1_000_000}
+              step="any"
+              value={minimum ?? String(k.minAmount)}
               disabled={disabled}
-              onChange={(v) => set({ minAmount: Math.max(0, Number(v) || 0) })}
+              onChange={v => {
+                setMinimum(v);
+                if (v && Number.isFinite(Number(v))) set({ minAmount: Math.max(0, Number(v)) });
+              }}
+              onBlur={e => {
+                setMinimum(undefined);
+                if (!e.target.value && !e.target.validity.badInput) set({ minAmount: 0 });
+              }}
               classNames={{ input: 'min-h-11' }}
             />
           )}
           <div className="flex flex-col gap-2">
-            <InlineSlider value={Math.round(k.durationMs / 1000)} min={2} max={20} showTicks={false} disabled={disabled}
-              onValueChange={(s) => set({ durationMs: s * 1000 })} label="Time on screen" format={(s) => `${s} seconds`} />
+            <Slide value={Math.round(k.durationMs / 1000)} min={2} max={20} disabled={disabled} className="sm:w-full"
+              onCommit={(s) => set({ durationMs: s * 1000 })} label="Time on screen" unit=" seconds" />
           </div>
           {message && <Switch checked={k.showMessage} onCheckedChange={(v) => set({ showMessage: v }, true)} label="Show the viewer’s message" disabled={disabled} />}
           <EventSound media={media} file={k.sound} volume={k.volume} disabled={disabled} empty={fallback}
@@ -402,15 +438,15 @@ function EventSound({ media, file, volume, disabled, empty, select, adjust }: {
   return <>
     <MediaPick media={media} kind="sound" label="Sound" value={file} disabled={disabled} empty={empty} onChange={select} />
     {file && <div className="flex flex-col gap-2">
-      <InlineSlider value={volume} min={0} max={100} step={5} showTicks={false} disabled={disabled}
-        onValueChange={adjust} label="Volume" format={v => v + '%'} />
+      <Slide value={volume} min={0} max={100} step={5} disabled={disabled} className="sm:w-full"
+        onCommit={adjust} label="Volume" unit="%" />
     </div>}
   </>;
 }
 
 function OverlayEvents({ sounds, media, sample, choose, hasAudio, onChange }: {
   sounds: Sound[]; media: Media; sample: string; choose: (kind: string) => void; hasAudio: boolean;
-  onChange: (sounds: Sound[]) => void;
+  onChange: (sounds: Sound[], now?: boolean) => void;
 }) {
   const { can } = useChannel();
   const on = sample as SoundOn;
@@ -419,7 +455,7 @@ function OverlayEvents({ sounds, media, sample, choose, hasAudio, onChange }: {
   const fallback = on !== 'any' && sounds.some(r => r.on === 'any') ? 'Overlay default' : hasAudio ? 'Widget default' : 'None';
   const select = (file?: string) => {
     const others = sounds.filter(r => r.on !== on);
-    onChange(file ? [...others, { on, media: file, volume: rule?.volume ?? 0.8 }] : others);
+    onChange(file ? [...others, { on, media: file, volume: rule?.volume ?? 0.8 }] : others, true);
   };
   return (
     <div className="flex flex-col gap-4">

@@ -8,6 +8,7 @@ import { CopyButton } from '@/components/motion/copy-button';
 import { DeleteButton } from '@/components/motion/delete-button';
 import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
+import { Notice } from '@/app/ui/notice';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { PreviewPlatforms } from './PreviewPlatforms';
@@ -62,6 +63,12 @@ export function Library({ alerts }: { alerts: boolean }) {
         </>
       )}
     >
+      {store.status === 'error' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Notice tone="error">Changes haven’t saved. {store.saveError}</Notice>
+          <Button variant="secondary" className="min-h-11" onClick={store.retry}>Try again</Button>
+        </div>
+      )}
       <Loading data={store.list && store.kinds ? store.list : undefined} error={store.error} retry={store.reload}>
         {(list) => <Shelf list={list} alerts={alerts} picked={query.get('id')} base={base} />}
       </Loading>
