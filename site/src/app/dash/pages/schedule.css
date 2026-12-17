@@ -1,0 +1,43 @@
+.stream-times { container-type: inline-size; padding: 0 var(--panel-inset) }
+.stream-times > * { border-bottom: 1px solid var(--border) }
+.stream-times > :last-child { border: 0; padding-block: 8px }
+
+/* One time and the days it repeats on. Everything fits on one line when there is room. */
+.stream-time {
+  display: grid;
+  grid-template: "name all remove" minmax(var(--control-height), auto) "days days days" "hours hours hours" / 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 12px 20px;
+}
+.stream-time > p { grid-area: name; font-weight: 560 }
+.stream-remove { grid-area: remove; justify-self: end; margin-right: -12px }
+.stream-all { grid-area: all; justify-self: start }
+.stream-hours { grid-area: hours; display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px }
+.stream-hours > label { min-height: var(--control-height) }
+.stream-hours > div { flex: 1 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100% }
+.stream-hours > div > div { flex: 1 1 116px }
+
+/* Neighboring days join into one bar, so a day off reads as a gap in the week. */
+.stream-days { grid-area: days; display: flex; height: var(--control-height); padding: 3px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--background) }
+.stream-days button { flex: 1; border-radius: 5px; font-size: 13px; font-weight: 500; color: var(--muted-foreground) }
+.stream-days button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px }
+.stream-days [aria-pressed=true] { background: var(--primary); color: var(--primary-foreground) }
+.stream-days [data-clash=true] { background: var(--danger); color: var(--background) }
+.stream-days [aria-pressed=true] + [aria-pressed=true] { border-start-start-radius: 0; border-end-start-radius: 0 }
+.stream-days [aria-pressed=true]:has(+ [aria-pressed=true]) { border-start-end-radius: 0; border-end-end-radius: 0 }
+@media (hover: hover) {
+  .stream-days [aria-pressed=false]:hover { background: var(--muted); color: var(--foreground) }
+}
+
+@container (min-width: 480px) {
+  .stream-time { grid-template: "name name remove" minmax(var(--control-height), auto) "days all all" "hours hours hours" / auto 1fr auto }
+  .stream-days button { width: 46px }
+  .stream-hours { padding-top: 4px }
+  .stream-hours > div { flex: none }
+  .stream-hours > div > div { flex: none; width: 136px }
+}
+@container (min-width: 840px) {
+  .stream-time { grid-template-areas: "name name remove" "days all hours"; grid-template-rows: minmax(var(--control-height), auto) }
+  .stream-hours { padding: 0 }
+}

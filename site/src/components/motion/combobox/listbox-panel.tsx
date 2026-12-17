@@ -109,10 +109,11 @@ export function ListboxPanel({
   const transition = reduce || !morphReady ? { duration: 0 } : SPRING_MORPH;
   // Revealed from the field's edge by a clip, so the panel keeps its size and
   // nothing reflows while it opens. Percentages throughout, so motion can
-  // interpolate every edge.
+  // interpolate every edge. It opens past the panel, which keeps the panel's
+  // own corners and shadow whole.
   const clipClosed =
     actualSide === "bottom" ? "inset(0% 0% 100% 0% round 16px)" : "inset(100% 0% 0% 0% round 16px)";
-  const clipOpen = "inset(0% 0% 0% 0% round 16px)";
+  const clipOpen = "inset(-20% -20% -20% -20% round 16px)";
 
   return createPortal(
     <motion.div
@@ -146,7 +147,7 @@ export function ListboxPanel({
         } as CSSProperties
       }
       className={cn(
-        "fixed z-[9999] w-(--listbox-trigger-width) overflow-hidden rounded-2xl border border-border bg-background text-popover-foreground outline-none will-change-[clip-path,transform]",
+        "fixed z-[9999] w-(--listbox-trigger-width) overflow-hidden rounded-2xl border border-border bg-background text-popover-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none will-change-[clip-path,transform]",
         className,
       )}
     >

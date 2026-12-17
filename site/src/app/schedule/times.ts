@@ -76,18 +76,3 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
   }
   return results.sort((a, b) => a.start - b.start);
 }
-
-/** Validate against a whole week so Sunday to Monday overlaps count too. */
-export function overlap(slots: Slot[]) {
-  const taken = new Set<number>();
-  for (const { day, start, end } of slots) {
-    const startMinute = day * 1440 + start;
-    const length = end == null ? 15 : (end - start + 1440) % 1440;
-    for (let offset = 0; offset < length; offset += 15) {
-      const at = (startMinute + offset) % (7 * 1440);
-      if (taken.has(at)) return Math.floor(at / 1440);
-      taken.add(at);
-    }
-  }
-  return undefined;
-}

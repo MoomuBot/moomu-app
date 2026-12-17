@@ -26,7 +26,7 @@ function downloadReminder(channel: ChannelLink, stream: StreamTime) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 
-export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; channel?: ChannelLink }) {
+export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; channel: ChannelLink }) {
   const [now, setNow] = useState(Date.now);
   const [creatorTime, showCreatorTime] = useState(false);
   useEffect(() => {
@@ -44,30 +44,29 @@ export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; 
   }, [schedule, now]);
   if (!streams?.length) return streams ? null : <p>Unable to read this schedule’s time zone on this device.</p>;
   const userZone = localZone();
-  const timeZone = creatorTime || !channel ? schedule.timeZone : userZone;
+  const timeZone = creatorTime ? schedule.timeZone : userZone;
   const date = new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'short', month: 'short', day: 'numeric' });
   const time = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
-  const preview = !channel;
-  return <Card className="min-w-0 gap-3 bg-card" size={preview ? 'compact' : 'default'}>
+  return <Card className="min-w-0 gap-3 bg-card">
     <CardHeader className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <CardTitle as="h2">{preview ? 'Coming up' : 'Stream schedule'}</CardTitle>
+        <CardTitle as="h2">Stream schedule</CardTitle>
         <CardDescription className="mt-1">
-          {preview ? 'Preview' : creatorTime ? 'Channel time' : 'Your local time'} · {zoneName(timeZone)}
+          {creatorTime ? 'Channel time' : 'Your local time'} · {zoneName(timeZone)}
         </CardDescription>
       </div>
-      {channel && userZone !== schedule.timeZone &&
+      {userZone !== schedule.timeZone &&
         <Button size="sm" variant="secondary" onClick={() => showCreatorTime(!creatorTime)}>
           {creatorTime ? 'Show my time' : 'Show channel time'}
         </Button>}
     </CardHeader>
     <CardContent>
       <ol className="divide-y divide-border">
-        {(preview ? streams.slice(0, 4) : streams).map(({ start, end, startOnly, around }) => {
+        {streams.map(({ start, end, startOnly, around }) => {
           const label = date.format(start);
           const nextDay = date.format(end) !== label;
           return <li key={start + '-' + end} className="flex items-center gap-2 py-3 last:pb-0">
-            <div className={preview ? 'grid gap-1' : 'flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 gap-y-1'}>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 gap-y-1">
               <span className="min-w-36 font-medium">{label}</span>
               <span className="tabular-nums text-muted-foreground">
                 {around && 'Around '}<time dateTime={new Date(start).toISOString()}>{time.format(start)}</time>
@@ -75,11 +74,11 @@ export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; 
                 <time dateTime={new Date(end).toISOString()}>{nextDay && date.format(end) + ', '}{time.format(end)}</time></>}
               </span>
             </div>
-            {channel && <Tooltip content="Download calendar event">
+            <Tooltip content="Download calendar event">
               <Button variant="ghost" size="icon" className="size-10 shrink-0"
                 aria-label={'Add ' + label + ' at ' + time.format(start) + ' to calendar'}
                 onClick={() => downloadReminder(channel, { start, end, startOnly, around })}><CalendarPlus size={17}/></Button>
-            </Tooltip>}
+            </Tooltip>
           </li>;
         })}
       </ol>

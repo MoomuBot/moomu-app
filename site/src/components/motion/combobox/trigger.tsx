@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
   useMemo,
+  useRef,
 } from "react";
 import { useTouchCapable } from "@/lib/hooks/use-touch-capable";
 import { mergeRefs } from "@/lib/merge-refs";
@@ -104,6 +105,7 @@ export function ComboboxInput({
   onChange,
   onClick,
   onFocus,
+  onBlur,
   onKeyDown,
   onPointerDown,
   placeholder,
@@ -114,6 +116,9 @@ export function ComboboxInput({
   const mergedRef = useMemo(() => mergeRefs(ref, inputRef), [ref, inputRef]);
   const canTouch = useTouchCapable();
   const selectedLabel = context.labelFor(context.value);
+  // Browsers focus the field again when their window comes back. Only open when
+  // someone moves to the field.
+  const windowLeft = useRef(false);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(event);
@@ -180,8 +185,13 @@ export function ComboboxInput({
           context.setOpen(true);
         }}
         onFocus={(event) => {
-          context.setOpen(true);
+          if (!windowLeft.current) context.setOpen(true);
+          windowLeft.current = false;
           onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          windowLeft.current = document.activeElement === event.currentTarget;
+          onBlur?.(event);
         }}
         onClick={(event) => {
           context.setOpen(true);
