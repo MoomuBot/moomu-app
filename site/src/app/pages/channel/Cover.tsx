@@ -128,7 +128,7 @@ export function channelSections(p: Profile, tab: ChannelTab) {
   const base = '/' + enc(p.login);
   return ([
     { id: 'profile', show: true, icon: House, label: 'Channel', href: base },
-    { id: 'schedule', show: !!p.schedule?.slots.length, icon: CalendarDays, label: 'Schedule', href: base + '/schedule' },
+    { id: 'schedule', show: !!(p.schedule?.slots.length || p.schedule?.events?.length), icon: CalendarDays, label: 'Schedule', href: base + '/schedule' },
     { id: 'commands', show: p.bot, icon: Terminal, label: 'Chat commands', href: base + '/commands' },
     { id: 'songs', show: p.bot, icon: Music2, label: 'Song requests', href: base + '/songs' },
     { id: 'games', show: p.games, icon: Dices, label: 'Games', href: base + '/games' },

@@ -24,9 +24,11 @@ export function StreamAgenda({ schedule }: { schedule: WeeklySchedule }) {
     catch { return null; } // Some older browsers lack newer IANA zones.
   }, [schedule, now, timeZone]);
   if (!week) return <p>Unable to read this schedule's time zone on this device.</p>;
-  if (!week.length) return null;
+  const events = (schedule.events ?? []).filter(event => event.startsAt > now).sort((a, b) => a.startsAt - b.startsAt);
+  if (!week.length && !events.length) return <p>There are no upcoming events.</p>;
   const day = new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long' });
   const time = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
+  const date = new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: 'medium', timeStyle: 'short' });
   return <Card className="min-w-0 gap-4 border-transparent bg-card">
     <CardHeader className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -40,6 +42,17 @@ export function StreamAgenda({ schedule }: { schedule: WeeklySchedule }) {
           {creatorTime ? 'Show my time' : 'Show channel time'}
         </Button>}
     </CardHeader>
+    {!!events.length && <CardContent>
+      <h3 className="mb-1 text-sm font-medium text-muted-foreground">Upcoming events</h3>
+      <ol className="divide-y divide-border">
+        {events.map(({ title, startsAt }, i) => (
+          <li key={startsAt + '-' + i} className="flex flex-wrap items-baseline gap-x-8 gap-y-1 py-3 last:pb-0">
+            <span className="min-w-36 max-w-full font-medium [overflow-wrap:anywhere]">{title}</span>
+            <time className="tabular-nums text-muted-foreground" dateTime={new Date(startsAt).toISOString()}>{date.format(startsAt)}</time>
+          </li>
+        ))}
+      </ol>
+    </CardContent>}
     {!!week.length && <CardContent>
       <h3 className="mb-1 text-sm font-medium text-muted-foreground">Weekly schedule</h3>
       <ol className="divide-y divide-border">
