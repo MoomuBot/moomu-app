@@ -169,8 +169,10 @@ try {
     await page.locator('.flight-area[data-mode="'+mode+'"]').waitFor();
   }
   await page.locator('[data-name="plinko"]').click();
-  await page.locator('#ball-count').selectOption('10');
-  await page.locator('#repeat-count').selectOption('3');
+  await page.locator('#ball-count').click();
+  await page.getByRole('option', { name: '10', exact: true }).click();
+  await page.locator('#repeat-count').click();
+  await page.getByRole('option', { name: '3 drops', exact: true }).click();
   await page.locator('#stake').fill('20');
   assert.match(await page.locator('.game-projection').innerText(),/200 moos per drop · 600 total/);
   await page.locator('#stake').fill('501');
@@ -202,9 +204,9 @@ try {
   assert.ok(await page.locator('.command-row').count());
   assert.equal(await page.locator('.command-row [aria-checked=true]').count(), 0);
   await visit('/app/moderation');
-  await page.getByRole('group', { name: 'Filter preset' }).waitFor();
+  await page.getByRole('radiogroup', { name: 'Filter preset' }).waitFor();
   await page.getByRole('tab', { name: 'Log' }).click();
-  assert.equal(await page.getByRole('group', { name: 'Filter preset' }).count(), 0);
+  assert.equal(await page.getByRole('radiogroup', { name: 'Filter preset' }).count(), 0);
   await visit('/app/analytics');
   await page.getByRole('button', { name: /New followers/ }).click();
   await page.getByRole('heading', { name: 'New followers per day' }).waitFor();
@@ -224,7 +226,7 @@ try {
   await chooseEvent('Raids');
   assert.equal(await providerPicker.count(), 0);
   assert.equal(streamTests.length, 0);
-  await page.getByRole('button', { name: 'Cycle samples' }).click();
+  await page.getByRole('button', { name: 'Start cycle' }).click();
   await page.getByRole('button', { name: 'Stop cycle' }).click();
   await page.getByText('Setup instructions').click();
   await page.getByText(/Add an audio track for the source/).waitFor();
@@ -252,7 +254,7 @@ try {
   await page.waitForTimeout(500);
   assert.equal(await title.inputValue(), 'Indigo');
   delaySave = false;
-  await page.getByText(/Saved now/).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Changes saved automatically' }).waitFor();
   assert.equal(designs.at(-1).at(-1).name, 'Indigo');
   assert.equal(designs.at(-1).find(o => o.active).id, 'spotlight');
   await page.getByRole('tab', { name: 'Events' }).click();
@@ -273,12 +275,12 @@ try {
   await click('Create overlay');
   await preview.getByText('Pebble').first().waitFor();
   assert.equal(await preview.locator('article').count(), 4);
-  await page.getByText(/Saved now/).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Changes saved automatically' }).waitFor();
   await visit('/app/overlays');
   await click('New overlay');
   await gallery.getByRole('button', { name: /Live chat/ }).click();
   await click('Create overlay');
-  await page.getByText(/Saved now/).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Changes saved automatically' }).waitFor();
   const chat = designs.at(-1).at(-1);
   await page.getByRole('tab', { name: 'Setup' }).click();
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
@@ -361,7 +363,8 @@ try {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
   }
-  await page.getByRole('combobox', { name: 'Moving from' }).selectOption('nightbot');
+  await page.getByLabel('Moving from').click();
+  await page.getByRole('option', { name: 'Nightbot', exact: true }).click();
   await page.getByRole('link', { name: 'Review import options' }).click();
   await page.getByLabel('Import from').filter({ hasText: 'Nightbot' }).waitFor();
   console.log('Landing page mobile navigation, tour and import handoff passed');
