@@ -76,3 +76,16 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
   }
   return results.sort((a, b) => a.start - b.start);
 }
+
+/** Resolve the next real offsets, then group by the displayed weekday.
+ * A late Sunday stream can be a Monday morning stream for a viewer. */
+export function weeklyPattern(schedule: WeeklySchedule, now: number, timeZone: string) {
+  const wall = wallClock(timeZone);
+  const groups: StreamTime[][] = Array.from({ length: 7 }, () => []);
+  for (const stream of upcoming(schedule, now)) {
+    const weekday = (new Date(wall(stream.start)).getUTCDay() + 6) % 7;
+    groups[weekday].push(stream);
+  }
+  return groups.filter(group => group.length).map(group =>
+    group.sort((a, b) => wall(a.start) % day - wall(b.start) % day));
+}

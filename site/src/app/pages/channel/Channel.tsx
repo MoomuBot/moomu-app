@@ -99,7 +99,7 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
             </nav>
             <div className="channel-inner">
               <div className="channel-panel" inert={leaving}>
-                {panel === 'schedule' && p.schedule && <StreamAgenda schedule={p.schedule} channel={{name:p.name, url:sections[0].href}}/>}
+                {panel === 'schedule' && p.schedule && <StreamAgenda schedule={p.schedule}/>}
                 {panel === 'store' && <Store login={p.login}/>}
                 {panel === 'stats' && <ChatStatsPage login={p.login}/>}
                 {panel === 'leaderboard' && <Leaderboard login={p.login} />}
