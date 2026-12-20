@@ -1,6 +1,6 @@
 import { StatefulButton } from '@/components/motion/button/stateful';
 // The points leaderboard, with a box to look anyone up by name. The channel
-// page shows it on its own tab; the store page shows it beside the rewards.
+// page shows it on its own tab; the store page shows it below the rewards.
 import { type FormEvent, useState } from 'react';
 import { call, PLATFORM, type Platform } from '@/app/api';
 import { Mark } from '@/app/brand/platforms';
@@ -58,24 +58,26 @@ export function Board({ login, data, className }: { login: string; data: Store; 
     }
   };
 
+  const search = (
+    <form onSubmit={look} className="flex w-full flex-col gap-2 sm:max-w-sm sm:flex-row sm:items-end">
+      <Input label="Find a viewer" value={who} onChange={(v) => { setWho(v); setFound(null); }} placeholder="Name or @handle" maxLength={100} readOnly={busy} autoComplete="off" className="min-w-0 sm:flex-1" />
+      <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Finding…'} type="submit" variant="secondary" disabled={busy || !query} className="min-w-28">{'Find'}</StatefulButton>
+    </form>
+  );
   return (
-    <Card className={className} title={`Most ${name}`} lead={<>
+    <Card className={className} title={`Most ${name}`} actions={search} lead={<>
       Your linked accounts share one balance and one rank on this channel.{' '}
-      <A href={'/viewer?channel='+encodeURIComponent(login)+'&back='+encodeURIComponent(location.pathname)} className="font-medium text-brand-ink underline-offset-4 hover:underline">Link my accounts</A>
+      <A href={'/viewer?channel='+encodeURIComponent(login)+'&back='+encodeURIComponent(location.pathname)} className="inline-block font-medium text-brand-ink underline-offset-4 hover:underline">Link my accounts</A>
     </>}>
-      {data.top.length ? (
-        <Ranked unit={name} rows={ranked(data.top)} />
-      ) : <Empty>Nobody has {name} yet.</Empty>}
-      <form onSubmit={look} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <Input label="Find a viewer" value={who} onChange={(v) => { setWho(v); setFound(null); }} placeholder="Name or @handle" maxLength={100} readOnly={busy} autoComplete="off" className="sm:flex-1" />
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Finding…'} type="submit" variant="secondary" disabled={busy || !query} className="min-w-28">{'Find'}</StatefulButton>
-      </form>
-      <div aria-live="polite" className="text-sm leading-6 empty:hidden">
+      <div aria-live="polite" className="rounded-lg bg-muted p-2 text-sm leading-6 empty:hidden">
         {found === 'error' && <span>Couldn’t look up that viewer. Try again.</span>}
         {Array.isArray(found) && (found.length
           ? <Ranked unit={name} rows={ranked(found)} />
           : <span className="text-muted-foreground">Nobody by that name has {name} here.</span>)}
       </div>
+      {data.top.length ? (
+        <Ranked unit={name} rows={ranked(data.top)} />
+      ) : <Empty>Nobody has {name} yet.</Empty>}
       <p className="text-sm leading-6 text-muted-foreground">Earn {name} by watching and chatting. These free loyalty points have no cash value.</p>
     </Card>
   );

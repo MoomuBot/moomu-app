@@ -4,7 +4,7 @@
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { A } from '@/app/router';
 import { SiteFrame } from '@/app/ui/site';
-import { ChannelCover, Community } from './Cover';
+import { ChannelCover, Community, channelSections } from './Cover';
 import { Footer } from '@/app/ui/footer';
 import './channel.css';
 import { Commands } from './Commands';
@@ -66,17 +66,7 @@ function ChannelVisit({ login, tab, signedIn }: ChannelProps) {
 
 function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: Profile }) {
   const pages = usePages();
-  const base = '/' + enc(p.login);
-  const sections = ([
-    { id: 'profile', label: 'Channel', show: true },
-    { id: 'schedule', label: 'Schedule', show: !!p.schedule?.slots.length },
-    { id: 'commands', label: 'Chat commands', show: p.bot },
-    { id: 'songs', label: 'Song requests', show: p.bot },
-    { id: 'games', label: 'Games', show: p.games },
-    { id: 'leaderboard', label: 'Leaderboard', show: p.points },
-    { id: 'store', label: 'Rewards', show: p.points || tab === 'store' },
-    { id: 'stats', label: 'Chat stats', show: true },
-  ] as const).filter(t => t.show);
+  const sections = channelSections(p, tab);
   const selected = sections.find(t => t.id === tab) ?? sections[0];
   const current = selected.id;
   const home = current === 'profile';
@@ -98,18 +88,18 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
     <div className="channel-page dark" key={p.login}>
       <ChannelCover profile={p} signedIn={signedIn} compact={!home}/>
       <main className="channel-wrap" id="channel-content">
-        {home ? <Community profile={p} warm={warm}/> : (
+        {home ? <Community profile={p} sections={sections} warm={warm}/> : (
           <>
             <nav className="channel-sections" aria-label={p.name + '’s pages'}>
-              {sections.map(t => <A key={t.id}
-                href={t.id === 'profile' ? base : t.id === 'store' ? '/s' + base : t.id === 'stats' ? '/c' + base : base + '/' + t.id}
-                data-keep-scroll={t.id === 'profile' ? undefined : ''}
-                onPointerEnter={() => warm(t.id)} onFocus={() => warm(t.id)}
-                aria-current={t.id === current ? 'page' : undefined}>{t.label}</A>)}
+              {sections.map(({ id, label, href, icon: Icon }) => <A key={id} href={href}
+                data-transition-cover={id === 'profile' ? '' : undefined}
+                data-keep-scroll={id === 'profile' ? undefined : ''}
+                onPointerEnter={() => warm(id)} onFocus={() => warm(id)}
+                aria-current={id === current ? 'page' : undefined}><Icon aria-hidden="true"/>{label}</A>)}
             </nav>
             <div className="channel-inner">
               <div className="channel-panel" inert={leaving}>
-                {panel === 'schedule' && p.schedule && <StreamAgenda schedule={p.schedule} channel={{name:p.name, url:base}}/>}
+                {panel === 'schedule' && p.schedule && <StreamAgenda schedule={p.schedule} channel={{name:p.name, url:sections[0].href}}/>}
                 {panel === 'store' && <Store login={p.login}/>}
                 {panel === 'stats' && <ChatStatsPage login={p.login}/>}
                 {panel === 'leaderboard' && <Leaderboard login={p.login} />}

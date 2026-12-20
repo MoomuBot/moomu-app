@@ -2,7 +2,7 @@
 // leaderboard with a lookup.
 import { useEffect } from 'react';
 import { Board } from './Leaderboard';
-import { Card, Empty, Failed, Missing, Waiting, num, ready } from './shared';
+import { Card, Failed, Missing, Waiting, num, ready } from './shared';
 import { usePage, usePages } from './pages';
 
 function every(m: number): string {
@@ -20,40 +20,38 @@ export function Store({ login }: { login: string }) {
   if (!ready(data)) return <Missing title="No points here" lead={`${login} doesn’t keep loyalty points on moomu, or the link has a typo.`}/>;
   const pts = data.pointsName || 'points';
   return (
-      <div className="flex flex-col gap-6">
-        <div className="max-w-2xl">
-          <p className="text-base leading-7 text-muted-foreground">
-            Use any account you’ve linked to Moomu to redeem {pts} in {data.channel}’s chat. Type <code className="font-mono text-foreground">!{pts.replace(/ /g, '')}</code> in chat to check your balance.
-          </p>
-        </div>
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <Card title="Rewards" lead={data.items.length ? <>Type <code className="font-mono text-foreground">!redeem</code> and the number in chat, like <code className="font-mono text-foreground">!redeem {data.items[0].number}</code>.</> : undefined}>
-            {data.items.length ? (
-              <ul className="flex flex-col divide-y divide-border">
-                {data.items.map((i) => (
-                  <li key={i.number} className={`grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-3 py-4 ${i.stock === 0 ? 'opacity-60' : ''}`}>
-                    <span className="text-right text-lg font-semibold tabular-nums leading-6 text-brand-ink">{i.number}</span>
-                    <div className="min-w-0">
-                      <p className="font-semibold">{i.name}</p>
-                      {i.description && <p className="mt-1 text-sm leading-6 text-muted-foreground">{i.description}</p>}
-                      {(i.stock != null || i.cooldown > 0 || i.input) && (
-                        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                          {[
-                            i.stock === 0 ? 'Sold out' : i.stock != null ? `${num(i.stock)} left` : null,
-                            i.cooldown ? `Once a ${every(i.cooldown)}` : null,
-                            i.tts ? 'Read your message aloud on stream · !tts your message' : i.input ? 'Add a message after the number' : null,
-                          ].filter(Boolean).join(' · ')}
-                        </p>
-                      )}
-                    </div>
-                    <span className="font-mono text-sm font-semibold tabular-nums">{num(i.cost)}<span className="sr-only"> {pts}</span></span>
-                  </li>
-                ))}
-              </ul>
-            ) : <Empty>{data.storeOn ? 'No rewards yet.' : 'The rewards are closed right now.'}</Empty>}
-          </Card>
-          <Board login={login} data={data} />
-        </div>
-      </div>
+    <div className="flex flex-col gap-6">
+      <Card title="Rewards" lead={<>
+        {data.items.length
+          ? <>Use any linked account to type <code className="font-mono text-foreground">!redeem</code> and the reward number in {data.channel}'s chat, like <code className="font-mono text-foreground">!redeem {data.items[0].number}</code>.</>
+          : data.storeOn ? 'No rewards yet.' : 'The rewards are closed right now.'}
+        {' '}Type <code className="font-mono text-foreground">!{pts.replace(/ /g, '')}</code> in chat to check your balance.
+      </>}>
+        {data.items.length > 0 && (
+          <ul className="flex flex-col divide-y divide-border">
+            {data.items.map((i) => (
+              <li key={i.number} className={`grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-3 py-4 ${i.stock === 0 ? 'opacity-60' : ''}`}>
+                <span className="text-right text-lg font-semibold tabular-nums leading-6 text-brand-ink">{i.number}</span>
+                <div className="min-w-0">
+                  <p className="font-semibold">{i.name}</p>
+                  {i.description && <p className="mt-1 text-sm leading-6 text-muted-foreground">{i.description}</p>}
+                  {(i.stock != null || i.cooldown > 0 || i.input) && (
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      {[
+                        i.stock === 0 ? 'Sold out' : i.stock != null ? `${num(i.stock)} left` : null,
+                        i.cooldown ? `Once a ${every(i.cooldown)}` : null,
+                        i.tts ? 'Read your message aloud on stream · !tts your message' : i.input ? 'Add a message after the number' : null,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <span className="text-sm font-semibold tabular-nums">{num(i.cost)}<span className="max-sm:sr-only"> {pts}</span></span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Board login={login} data={data} />
+    </div>
   );
 }

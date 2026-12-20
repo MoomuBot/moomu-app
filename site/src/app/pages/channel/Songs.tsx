@@ -47,9 +47,12 @@ function Playing({ s }: { s: Songs }) {
   return (
     <section className="flex flex-col gap-4 song-now rounded-xl bg-card p-(--panel-inset)">
       <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">{s.playing ? 'Playing now' : 'Paused'}</p>
-      <div className="min-w-0">
-        <a href={songLink(c)} target="_blank" rel="noreferrer" className="block text-2xl font-semibold tracking-tight hover:underline sm:text-3xl">{c.title}</a>
-        <p className="mt-1 text-muted-foreground">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
+      <div className="flex items-center gap-4">
+        <i className="vinyl" aria-hidden="true"/>
+        <div className="min-w-0">
+          <a href={songLink(c)} target="_blank" rel="noreferrer" className="block text-2xl font-semibold tracking-tight text-balance hover:underline sm:text-3xl">{c.title}</a>
+          <p className="mt-1 text-muted-foreground">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
+        </div>
       </div>
       <div className="flex items-center gap-4 font-mono text-sm tabular-nums">
         <span>{clock(shown / 1000)}</span>
