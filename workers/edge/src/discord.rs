@@ -195,6 +195,19 @@ async fn send(mut req: Request) -> Option<(u16, Value)> {
     Some((status, v))
 }
 
+// A timeout may mean Discord accepted the message. Only an explicit rejection
+// with a short retry_after (seconds) is safe to retry in the current alarm.
+fn video_retry_delay(reply: Option<&(u16, Value)>) -> Option<std::time::Duration> {
+    let (429, body) = reply? else { return None };
+    let seconds = body["retry_after"].as_f64()?;
+    if !(seconds > 0.0 && seconds <= 2.0) {
+        return None;
+    }
+    Some(std::time::Duration::from_millis(
+        (seconds * 1000.0).ceil() as u64
+    ))
+}
+
 fn json_request(method: Method, url: &str, body: Option<&Value>) -> Result<Request> {
     let headers = Headers::new();
     headers.set("Content-Type", "application/json")?;
@@ -555,7 +568,11 @@ impl ChannelDo {
         }
         let result = match self.delivery_request(&hook, body, edit)? {
             Some(req) => {
-                let reply = send(req).await;
+                let reply = if slot == Slot::Videos && !test && edit.is_none() {
+                    self.send_video_request(req, &hook, body).await?
+                } else {
+                    send(req).await
+                };
                 let status = reply.as_ref().map(|(status, _)| *status);
                 let code = reply.as_ref().and_then(|(_, v)| v["code"].as_u64());
                 let receipt = dc::post_result(reply, hook.id.starts_with("bot:"));
@@ -589,6 +606,35 @@ impl ChannelDo {
             }
         }
         Ok(result)
+    }
+
+    async fn send_video_request(
+        &self,
+        req: Request,
+        hook: &Webhook,
+        body: &Value,
+    ) -> Result<Option<(u16, Value)>> {
+        let route = self.video_route()?;
+        let settings = self.discord_settings()?;
+        let next_at = self.video_watch()?.next_at;
+        let reply = send(req).await;
+        let Some(delay) = video_retry_delay(reply.as_ref()) else {
+            return Ok(reply);
+        };
+        Delay::from(delay).await;
+        // The owner may have changed accounts, channels or mentions while we waited.
+        if route.is_none()
+            || self.video_route()? != route
+            || self.hook_in(Slot::Videos)?.as_ref() != Some(hook)
+            || self.discord_settings()? != settings
+            || self.video_watch()?.next_at != next_at
+        {
+            return Ok(reply);
+        }
+        match self.delivery_request(hook, body, None)? {
+            Some(req) => Ok(send(req).await),
+            None => Ok(reply),
+        }
     }
 
     fn delivery_request(
@@ -1026,6 +1072,11 @@ impl ChannelDo {
         watch.next_at = now + dc::VIDEO_CHECK_MS;
         self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
         let Some(feed) = self.youtube_feed(channel).await else {
+            if self.video_route()?.as_ref() != Some(&route)
+                || self.video_watch()?.next_at != watch.next_at
+            {
+                return Ok(());
+            }
             self.set_config(
                 K_VIDEO_CHECK_ERROR,
                 "Couldn’t read the YouTube feed. Moomu will check again in 15 minutes.",
@@ -1080,12 +1131,25 @@ impl ChannelDo {
             return Ok(());
         }
         let (_, who) = self.discord_live_of(Platform::Youtube, &Value::Null)?;
+        let mut failed = None;
         for v in new.iter().rev().take(3).rev() {
-            if self.video_route()?.as_ref() != Some(&route) {
+            if self.video_route()?.as_ref() != Some(&route)
+                || self.video_watch()?.next_at != watch.next_at
+            {
                 break;
             }
             let body = dc::video_post(&self.discord_settings()?, &who.name, &who.avatar, v);
-            let _ = self.send_in(*slot, &body, None, false).await?;
+            if let Err(reason) = self.send_in(*slot, &body, None, false).await? {
+                failed = Some(reason);
+            }
+        }
+        // A later success in this batch must not clear an earlier failure.
+        if let Some(reason) = failed {
+            if self.video_route()?.as_ref() == Some(&route)
+                && self.video_watch()?.next_at == watch.next_at
+            {
+                self.set_config(slot.error_key(), &reason)?;
+            }
         }
         Ok(())
     }
@@ -1588,8 +1652,26 @@ impl ChannelDo {
 
 #[cfg(test)]
 mod tests {
-    use super::{Slot, K_ERROR, K_RECAP_ERROR, K_VIDEO_ERROR};
+    use super::{video_retry_delay, Slot, K_ERROR, K_RECAP_ERROR, K_VIDEO_ERROR};
     use moomu_core::team::{allows, Role};
+
+    #[test]
+    fn only_short_explicit_video_rate_limits_allow_another_attempt() {
+        use serde_json::json;
+        use std::time::Duration;
+        let delay =
+            |status, seconds| video_retry_delay(Some(&(status, json!({"retry_after": seconds}))));
+        assert_eq!(delay(429, 0.0125), Some(Duration::from_millis(13)));
+        assert_eq!(delay(429, 2.0), Some(Duration::from_secs(2)));
+        for seconds in [-1.0, 0.0, 2.001, 60.0] {
+            assert_eq!(delay(429, seconds), None);
+        }
+        for status in [200, 401, 403, 404, 500, 502, 504] {
+            assert_eq!(delay(status, 0.1), None);
+        }
+        assert_eq!(video_retry_delay(Some(&(429, json!({})))), None);
+        assert_eq!(video_retry_delay(None), None);
+    }
 
     #[test]
     fn delivery_history_uses_each_destinations_own_error_key() {
