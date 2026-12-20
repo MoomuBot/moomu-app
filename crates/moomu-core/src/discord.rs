@@ -2,11 +2,8 @@
 //! the same post turned into an "ended" card when the stream is over, and a
 //! recap of the stream after it.
 //!
-//! Moomu posts through a Discord webhook, so it needs no bot in the server.
-//! The streamer gets the webhook one of two ways: the one button on the
-//! Discord page (Discord's own `webhook.incoming` sign in, where they pick
-//! the server and channel), or a webhook link they paste. Everything here is
-//! plain data: the worker sends what it builds.
+//! Each destination uses the bot or a webhook. Everything here is plain
+//! data. The worker sends the requests and stores results per destination.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -51,6 +48,75 @@ pub const LABEL_MAX: usize = 100;
 pub const HEADLINE_MAX: usize = 100;
 /// The longest custom ping.
 pub const CUSTOM_PING_MAX: usize = 200;
+
+/// Check Discord's computed member permissions, including channel overrides.
+/// Missing or malformed data must never look like a successful check.
+pub fn missing_permissions(response: &Value) -> Option<Vec<&'static str>> {
+    let bits: u64 = response["permissions"].as_str()?.parse().ok()?;
+    if bits & (1 << 3) != 0 {
+        return Some(vec![]); // Administrator
+    }
+    Some(
+        [
+            (10, "View Channel"),
+            (11, "Send Messages"),
+            (14, "Embed Links"),
+        ]
+        .into_iter()
+        .filter_map(|(bit, label)| (bits & (1 << bit) == 0).then_some(label))
+        .collect(),
+    )
+}
+
+/// Never send Discord's raw message, nested errors or request URL to a
+/// dashboard or logs. HTTP status and numeric API code are safe to report.
+pub fn refusal(status: u16, body: &Value, bot: bool) -> String {
+    let code = body["code"].as_u64();
+    let reason = match (status, code) {
+        (401, _) if bot => "Discord rejected Moomu's bot credentials. Contact Moomu support.",
+        (404, Some(10008)) => "The original post is gone. Moomu could not update it.",
+        (404, Some(10003)) => "Discord could not find this channel. Choose it again.",
+        (401 | 404, _) if !bot => "Reconnect this Discord webhook.",
+        (403, Some(50001)) => "Moomu lacks access. Check server membership and channel visibility.",
+        (403, Some(50013)) if bot => "Discord denied permission. Check View Channel, Send Messages and Embed Links for Moomu.",
+        (403, _) => "Discord refused this request. Check access to the selected destination.",
+        (400, Some(50035)) => "Discord rejected the post format. Check the message, links and mentions.",
+        (429, _) => "Discord rate-limited this request. Wait before trying again.",
+        (500..=599, _) => "Discord is temporarily unavailable. Check the channel before trying again.",
+        _ => "Discord could not complete this request.",
+    };
+    let detail = code.map(|c| format!(", code {c}")).unwrap_or_default();
+    format!("{reason} (HTTP {status}{detail})")
+}
+
+/// Both bot sends and webhooks with wait=true return the created message.
+/// A timeout can leave a delivered message behind. Never replay it blindly.
+pub fn post_result(response: Option<(u16, Value)>, bot: bool) -> Result<String, String> {
+    match response {
+        Some((200..=299, body)) => body["id"]
+            .as_str()
+            .filter(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                "Discord returned no post ID. Check the channel before trying again.".into()
+            }),
+        Some((status, body)) => Err(refusal(status, &body, bot)),
+        None => Err("No response from Discord. Check the channel before trying again.".into()),
+    }
+}
+
+/// Apply the limit after expanding placeholders and adding any ping.
+fn content(text: &str) -> &str {
+    let text = text.trim();
+    let mut len = 0;
+    for (index, ch) in text.char_indices() {
+        len += ch.len_utf16();
+        if len > 2_000 {
+            return text[..index].trim_end();
+        }
+    }
+    text
+}
 
 /// Who the go-live post pings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -467,7 +533,7 @@ pub fn headline(s: &DiscordSettings, live: &Live) -> Option<String> {
 pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
     let text = fill(&s.message, live);
     let (ping, allowed) = ping(s.mention, &s.mention_role, &s.mention_custom);
-    let content = format!("{ping} {text}");
+    let message = format!("{ping} {text}");
     let mut embed = json!({
         "author": author(live),
         "color": LIVE_COLOR,
@@ -490,7 +556,7 @@ pub fn live_post(s: &DiscordSettings, live: &Live) -> Value {
         embed["timestamp"] = json!(t);
     }
     json!({
-        "content": content.trim(),
+        "content": content(&message),
         "embeds": [embed],
         "allowed_mentions": allowed,
     })
@@ -524,7 +590,7 @@ pub fn ended_post(s: &DiscordSettings, live: &Live, ended_at: i64) -> Value {
         embed["timestamp"] = json!(t);
     }
     json!({
-        "content": fill_ended(&s.ended_message, live, &took),
+        "content": content(&fill_ended(&s.ended_message, live, &took)),
         "embeds": [embed],
         "allowed_mentions": { "parse": [] },
     })
@@ -694,7 +760,7 @@ pub fn recap_post(s: &DiscordSettings, live: &Live, ended_at: i64, r: &RecapNumb
     }
     let took = duration(ended_at - live.started_at);
     json!({
-        "content": fill_ended(&s.recap_message, live, &took),
+        "content": content(&fill_ended(&s.recap_message, live, &took)),
         "embeds": [embed],
         "allowed_mentions": { "parse": [] },
     })
@@ -898,7 +964,7 @@ pub fn video_post(s: &DiscordSettings, name: &str, avatar: &str, v: &Video) -> V
         embed["timestamp"] = json!(t);
     }
     json!({
-        "content": format!("{ping} {text}").trim(),
+        "content": content(&format!("{ping} {text}")),
         "embeds": [embed],
         "allowed_mentions": allowed,
     })
@@ -1070,6 +1136,78 @@ mod tests {
             category: "Valorant".into(),
             spots: vec![spot(Platform::Twitch), spot(Platform::Kick)],
             started_at: 1_700_000_000_000,
+        }
+    }
+
+    #[test]
+    fn delivery_results_distinguish_missing_access_and_unconfirmed_delivery() {
+        let fail = |status, code, bot| {
+            let body = json!({"code":code,"message":"private", "errors":{"token":"private"}});
+            let reason = post_result(Some((status, body)), bot).unwrap_err();
+            assert!(reason.contains(&format!("HTTP {status}, code {code}")));
+            assert!(!reason.contains("private"));
+            reason
+        };
+        assert!(fail(401, 0, true).contains("credentials"));
+        assert!(fail(401, 0, false).contains("webhook"));
+        assert!(fail(403, 50001, true).contains("lacks access"));
+        assert!(fail(403, 50013, true).contains("Send Messages"));
+        assert!(fail(404, 10003, true).contains("channel"));
+        assert!(fail(404, 10008, false).contains("original post"));
+        assert!(fail(400, 50035, true).contains("format"));
+        assert!(fail(429, 0, true).contains("rate-limited"));
+        assert!(fail(503, 0, true).contains("unavailable"));
+        assert!(post_result(None, true).unwrap_err().contains("No response"));
+        assert!(post_result(Some((200, Value::Null)), false).is_err());
+        assert_eq!(
+            post_result(Some((200, json!({"id":"42"}))), true).unwrap(),
+            "42"
+        );
+    }
+
+    #[test]
+    fn channel_access_requires_positive_evidence() {
+        let missing = |bits: &str| missing_permissions(&json!({"permissions":bits})).unwrap();
+        assert!(missing("19456").is_empty());
+        assert!(missing("8").is_empty());
+        assert_eq!(missing("3072"), ["Embed Links"]);
+        assert_eq!(missing("1024"), ["Send Messages", "Embed Links"]);
+        assert_eq!(
+            missing("0"),
+            ["View Channel", "Send Messages", "Embed Links"]
+        );
+        assert_eq!(missing_permissions(&json!({"permissions":"unknown"})), None);
+        assert_eq!(missing_permissions(&Value::Null), None);
+    }
+
+    #[test]
+    fn expanded_messages_fit_even_with_repeated_placeholders_and_pings() {
+        let message = "{title}".repeat(50);
+        let settings = DiscordSettings {
+            message: message.clone(),
+            ended_message: message.clone(),
+            recap_message: message.clone(),
+            video_message: message,
+            mention: Mention::Here,
+            ..Default::default()
+        };
+        let live = Live {
+            title: "🎮".repeat(90),
+            ..live()
+        };
+        let video = Video {
+            title: live.title.clone(),
+            published: 0,
+            id: "abc".into(),
+        };
+        for post in [
+            live_post(&settings, &live),
+            ended_post(&settings, &live, 0),
+            recap_post(&settings, &live, 0, &RecapNumbers::default()),
+            video_post(&settings, "Haru", "", &video),
+        ] {
+            let text = post["content"].as_str().unwrap();
+            assert!((1999..=2000).contains(&text.encode_utf16().count()));
         }
     }
 

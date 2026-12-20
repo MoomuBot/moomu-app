@@ -32,13 +32,25 @@ try {
       if (path === '/v1/me') {
         json.channels[0].profile = { handle: 'maplestream', name: 'Maple', about: '', revision: 1, renameAt: 0 };
       }
-      if (path.includes('/discord/')) {
-        const base = path.slice(0, path.indexOf('/discord/') + 8);
+      if (path.endsWith('/discord') || path.includes('/discord/')) {
+        const base = path.slice(0, path.indexOf('/discord') + 8);
         json = structuredClone(answer(base));
-        if (path.endsWith('/discord/settings')) json.settings = route.request().postDataJSON();
-        else {
-          discordRequests.push(path.slice(base.length));
+        Object.assign(json, {
+          bot: true, botServer: true, botReady: true, error: 'Live card rejected.',
+          recapHook: null, recapError: null, videoError: 'Upload post rate-limited.',
+          videoHook: { bot: true, name: '#uploads', channelUrl: 'https://discord.com/channels/1/3' },
+        });
+        const action = path.slice(base.length);
+        if (action === '/settings') json.settings = route.request().postDataJSON();
+        else if (action) {
+          discordRequests.push(action);
+          if (action.endsWith('/destination')) {
+            assert.deepEqual(route.request().postDataJSON(), { check: true });
+            return route.fulfill({ json: { missing: action === '/destination' ? ['Embed Links'] : [] } });
+          }
+          assert.equal(action, '/videos/test');
           json.settings.videos = true;
+          json.videoError = null;
           json.latestVideo = { id: 'example1234', title: 'Baking with Maple', published: Date.now() };
           json.videoCheckedAt = Date.now();
         }
@@ -294,14 +306,27 @@ try {
   assert.match(await card.innerText(), /Maple on Kick/);
   assert.match(await card.innerText(), /Cozy mornings/);
   assert.doesNotMatch(await card.innerText(), /Twitch|YouTube/);
+  await page.getByText(/Live card rejected/).waitFor();
+  await page.getByRole('button', { name: 'Check access' }).click();
+  await page.getByText(/Missing permissions.*Embed Links.*No message was sent/).waitFor();
+  await page.getByRole('tab', {name:'Recap'}).click();
+  await page.getByText(/Recaps are on hold/).waitFor();
+  assert.equal(await page.getByText(/Live card rejected|Upload post rate-limited/).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Check access' }).count(), 0);
   await page.getByRole('tab', {name:'YouTube videos'}).click();
+  await page.getByText(/Upload post rate-limited/).waitFor();
+  assert.equal(await page.getByText(/Live card rejected/).count(), 0);
+  await page.getByRole('button', { name: 'Check access' }).click();
+  await page.getByText(/Moomu has View Channel.*No message was sent/).waitFor();
+  assert.deepEqual(discordRequests, ['/destination', '/videos/destination']);
   assert.equal(await page.getByRole('button',{name:'Send live test'}).count(),0);
   await page.getByRole('switch',{name:'Post each new YouTube video'}).click();
   const testVideo = page.getByRole('button',{name:'Send a test video post'});
   assert.equal(await testVideo.isDisabled(),true);
   await testVideo.click();
   await page.getByRole('region',{name:'Notifications'}).getByText('Test post sent',{exact:true}).waitFor();
-  assert.deepEqual(discordRequests,['/videos/test']);
+  assert.deepEqual(discordRequests, ['/destination', '/videos/destination', '/videos/test']);
+  assert.equal(await page.getByText(/Upload post rate-limited/).count(), 0);
   assert.equal(await card.getByRole('link', {name:'Baking with Maple'}).getAttribute('href'), 'https://www.youtube.com/watch?v=example1234');
   await visit('/app/discord?discord=connected&tab=video');
   assert.equal(new URL(page.url()).search,'?tab=video');

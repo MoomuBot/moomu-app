@@ -36,15 +36,16 @@ interface DiscordSettings {
 }
 type Role = { id: string; name: string; color: number };
 interface DiscordView {
-  botReady:boolean; botServer:boolean; recapHook:DiscordView["videoHook"];
+  bot: boolean; botReady: boolean; botServer: boolean;
+  recapHook: DiscordView['videoHook']; recapError: string | null;
   ready: boolean; connected: boolean; name: string | null; channelUrl: string | null;
   settings: DiscordSettings; error: string | null;
   last: { kind: 'live' | 'recap' | 'test' | 'video'; at: number } | null;
   available: DP[];
   sources: { platform: DP; name: string; avatar: string; title: string; category: string; url: string }[];
   live: DP[]; messageMax: number; roles: Role[]; addBotUrl: string | null;
-  videoHook: { name: string | null; channelUrl: string | null } | null; videoRoles: Role[];
-  youtube: string | null; videoError: string | null;
+  videoHook: { bot: boolean; name: string | null; channelUrl: string | null } | null; videoRoles: Role[];
+  youtube: string | null; videoError: string | null; videoCheckError: string | null;
   latestVideo: { id: string; title: string; published: number } | null;
   videoCheckedAt: number | null;
 }
@@ -106,7 +107,8 @@ export function Discord() {
                 </Tabs>
                 <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
                   <div className="flex flex-col gap-8">
-                    {stage!=="ended" && <Destination key={stage} view={view} stage={stage} saving={saving} setView={v.set}/>}
+                    {stage!=="ended" && <Destination key={stage} view={view} stage={stage} saving={saving} setView={v.set}
+                      enabled={stage === 'recap' ? s.recap : stage === 'video' ? s.videos : s.live}/>}
                     {stage === 'live' && <Live view={view} s={s} set={set} />}
                     {stage === 'ended' && <Ended view={view} s={s} set={set} />}
                     {stage === 'recap' && <Recap view={view} s={s} set={set} />}
@@ -156,25 +158,40 @@ function useRun(setView: (v: DiscordView) => void) {
 function ServerDisconnect({setView,saving}:{setView:(v:DiscordView)=>void;saving:boolean}){
   const {can}=useChannel();
   const {busy,run}=useRun(setView);
-  return <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2"><Mark brand="discord" className="size-4"/> Discord bot connected</span>{can.own && <DeleteButton showLabel disabled={busy||saving} labels={{delete:"Disconnect bot",confirm:"Remove bot destinations?"}} onDelete={()=>void run("discord/server-disconnect","Bot destinations removed")}/>}</div>
+  return <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-2"><Mark brand="discord" className="size-4"/> Discord server linked</span>{can.own && <DeleteButton showLabel disabled={busy||saving} labels={{delete:"Disconnect bot",confirm:"Remove bot destinations?"}} onDelete={()=>void run("discord/server-disconnect","Bot destinations removed")}/>}</div>
 }
 
-function Destination({ view, stage, saving, setView }: { view: DiscordView; stage: Stage; saving: boolean; setView: (v: DiscordView) => void }) {
+function Destination({ view, stage, saving, setView, enabled }: { view: DiscordView; stage: Stage; saving: boolean; setView: (v: DiscordView) => void; enabled: boolean }) {
   const { can, api } = useChannel();
   const { busy, run, open } = useRun(setView);
   const [channels, list] = useState<{id:string; name:string; category:string}[]>();
   const [loading, load] = useState(false);
   const [error, fail] = useState('');
+  const [access, setAccess] = useState<{ url: string | null; missing: string[] }>();
   const [selected, select] = useState('');
   const path = stage === 'video' ? 'discord/videos' : stage === 'recap' ? 'discord/recap' : 'discord';
   const destination = stage === 'video' ? view.videoHook : stage === 'recap' ? view.recapHook : view.connected ? view : null;
+  const deliveryError = stage === 'video' ? view.videoError : stage === 'recap' ? view.recapError : view.error;
+  const missing = access && access.url === destination?.channelUrl ? access.missing : undefined;
   const locked = saving || busy || loading;
   const conflict = stage !== 'live' && destination?.channelUrl && destination.channelUrl === view.channelUrl;
   async function choose(){
-    load(true); fail(''); select('');
+    load(true); fail(''); select(''); setAccess(undefined);
     try { list(await api.post(path+'/destination',{})); }
     catch(e){ fail((e as Error).message); }
     finally { load(false); }
+  }
+  async function checkAccess() {
+    if (!destination?.bot) return;
+    load(true); fail(''); setAccess(undefined);
+    try {
+      const result = await api.post<{ missing: string[] }>(path + '/destination', { check: true });
+      setAccess({ url: destination.channelUrl, missing: result.missing });
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      load(false);
+    }
   }
   return <Section title="Post in" lead={stage==='live' ? 'Stream end updates this same message.' : 'Choose a channel separate from go-live alerts.'}>
     <div className="grid gap-3">
@@ -183,11 +200,20 @@ function Destination({ view, stage, saving, setView }: { view: DiscordView; stag
           {destination.name?.startsWith('#') ? destination.name : 'Open selected channel'} <ExternalLink size={14}/>
         </a>
         <div className="flex flex-wrap items-center gap-2">
+          {destination.bot && can.own && <Button variant="secondary" disabled={locked} onClick={() => void checkAccess()}>Check access</Button>}
           {stage==='live' && can.edit && <Button variant="secondary" disabled={locked || !view.settings.platforms.some(p=>view.available.includes(p))} onClick={()=>void run('discord/test','Test post sent')}>Send live test</Button>}
           {can.own && <DeleteButton disabled={locked} showLabel labels={{delete:'Remove',confirm:'Remove channel?'}} onDelete={()=>void run(path+'/disconnect','Channel removed')}/>}
         </div>
       </div>}
+      {destination?.bot && can.own && (missing
+        ? <Notice tone={missing.length ? 'error' : 'info'}>{missing.length
+          ? 'Missing permissions for Moomu in this channel — ' + missing.join(', ') + '. No message was sent.'
+          : 'Moomu has View Channel, Send Messages and Embed Links here. No message was sent.'}</Notice>
+        : <p className="text-sm text-muted-foreground">Check access reads channel permissions without sending a message.</p>)}
       {conflict && <Notice>Posts are paused until you choose a separate channel.</Notice>}
+      {!destination && can.own && enabled && <Notice>{stage === 'recap'
+        ? 'Recaps are on hold until you choose a recap channel.'
+        : stage === 'video' ? 'Choose a channel to start checking for new uploads.' : 'Choose a channel to start posting go-live alerts.'}</Notice>}
       {!destination && !can.own && <Notice>Ask the channel owner to choose a destination.</Notice>}
       {can.own && <div className="flex flex-wrap items-center gap-2">
         {view.botServer && channels && channels.length>0 && <>
@@ -203,7 +229,7 @@ function Destination({ view, stage, saving, setView }: { view: DiscordView; stag
         {!view.ready && !view.botServer && <Paste busy={locked} onUse={url=>void run(path+'/webhook','Channel saved',{url})}/>}
       </div>}
       {error && <Notice tone="error">{error}</Notice>}
-      {view.error && stage!=='video' && <Notice tone="error">{view.error}</Notice>}
+      {destination && deliveryError && <Notice tone="error">{deliveryError}</Notice>}
     </div>
   </Section>;
 }
@@ -388,7 +414,7 @@ function Videos({ view, s, set, setView, saving }: Part & { saving: boolean; set
           <Line label="Footer" value={s.videoFooter} placeholder="New on YouTube" disabled={!on} onChange={(videoFooter) => set({ videoFooter })} />
           <Button variant="secondary" className="self-start" disabled={busy || saving || !on || !canPost} onClick={() => void run('discord/videos/test', 'Test post sent')}>Send a test video post</Button>
           <p className="text-sm text-muted-foreground">A test sends your latest verified upload to the selected Discord channel without pinging anyone.</p>
-          {view.videoError && on && <Notice tone="error">{view.videoError}</Notice>}
+          {view.videoCheckError && on && <Notice tone="error">{view.videoCheckError}</Notice>}
         </Section>
       </fieldset>
     </>
