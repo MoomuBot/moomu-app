@@ -6,7 +6,7 @@ import {
   Activity, AudioLines, Bell, CalendarDays, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
   ListChecks, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState, useEffect } from 'react';
+import { type ReactNode, useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { channelAddress, signOut } from '@/app/api';
@@ -72,6 +72,18 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
   const [searching, setSearching] = useState(false);
   const [wide, setWide] = useState(() => localStorage.getItem('moomu.nav') !== 'hidden');
   const [drawer, showDrawer] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
+  const previousPage = useRef(path);
+  useLayoutEffect(() => {
+    // Palette commands and in-page buttons can also change routes. Keep
+    // tabs, search filters and inline editor actions at their current depth.
+    if (previousPage.current === path) return;
+    previousPage.current = path;
+    if (!location.hash) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      workspace.current?.querySelector('main')?.focus({ preventScroll: true });
+    }
+  }, [path]);
   const query = useQuery().toString();
   const channelPage = '/' + channelAddress(channel);
   const commands: CommandItem[] = useMemo(() => [
@@ -110,6 +122,12 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
       return next;
     });
   }, [path]);
+  useLayoutEffect(() => {
+    // Keep the current destination visible even when a deep link or search
+    // opens a group near the bottom of a short sidebar.
+    const active = workspace.current?.querySelector<HTMLElement>('aside .side nav a[aria-current]');
+    if (wide && active?.offsetHeight) active.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [path, closed, wide]);
   const navigation = (
     <div className="side">
       <div className="side-logo">
@@ -130,7 +148,7 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
     </div>
   );
   return (
-    <div className="workspace" data-page={path.split('/')[2] || 'home'} data-wide={wide}>
+    <div ref={workspace} className="workspace" data-page={path.split('/')[2] || 'home'} data-wide={wide}>
       <a href="#workspace-content" className="sr-only focus:not-sr-only">Skip to content</a>
       {wide && <aside>{navigation}</aside>}
       <Drawer side="left" open={drawer} onOpenChange={showDrawer} className="overflow-hidden" ariaLabel="Navigation">{navigation}</Drawer>
@@ -148,7 +166,7 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
           {channel.profile && path !== '/app' && <Tooltip content="Public channel page"><A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A></Tooltip>}
           <ThemeToggle className="size-9"/>
         </header>
-        <main id="workspace-content" tabIndex={-1} key={channel.key}>{children}</main>
+        <main id="workspace-content" aria-label={title} tabIndex={-1} key={channel.key}>{children}</main>
       </div>
       <CommandPalette items={commands} open={searching} onOpenChange={setSearching} placeholder="Find a page, tool or setting" recent="moomu.recent"/>
     </div>
