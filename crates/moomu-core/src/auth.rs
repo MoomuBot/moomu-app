@@ -115,8 +115,11 @@ pub const APP_SCOPES: &[(&str, &str)] = &[
         "Show channel point redemptions in Moomu Chat",
     ),
     ("channel:read:hype_train", "Show hype trains in Moomu Chat"),
-    ("channel:read:polls", "Show polls in Moomu Chat"),
-    ("channel:read:predictions", "Show predictions in Moomu Chat"),
+    ("channel:read:polls", "Show polls in Moomu Chat and Control"),
+    (
+        "channel:read:predictions",
+        "Show predictions in Moomu Chat and Control",
+    ),
     (
         "channel:read:subscriptions",
         "Show subs in Moomu Chat and Control",
