@@ -7,24 +7,41 @@ import { BRANDS, Named } from '@/app/brand/platforms';
 import { A, go, useQuery } from '@/app/router';
 import { Notice } from '@/app/ui/notice';
 import { Button, ButtonLink } from '@/components/motion/button/base';
+import { Checkbox } from '@/components/motion/checkbox';
 import { useChannel } from '../channel';
 import { setSetupComplete, setupComplete, type Checks } from '../checks';
 import type { BotTry } from '../commands/types';
 import { BrowserSteps, useView } from '../kit';
 import { Loading, Page } from '../page';
+import { services, type Service } from '../settings/importSources';
 import './setup.css';
 
 const platforms: Platform[] = ['kick', 'twitch', 'youtube'];
-const steps = [
+const allSteps = [
   { id: 'channels', label: 'Channels', title: 'Where do you stream?' },
+  { id: 'tools', label: 'Tools', title: 'Which tools do you already use?' },
   { id: 'chat', label: 'Chat', title: 'Try a command in private' },
   { id: 'alerts', label: 'Alerts', title: 'Add alerts to your scene' },
 ];
 const url = (id: string) => '/app/setup?step=' + id;
 
+function readTools(key: string): Service[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(saved) ? services.map(s => s.id).filter(id => saved.includes(id)) : [];
+  } catch { return []; }
+}
+
 export function Setup() {
   const { channel, can } = useChannel();
   const q = useQuery();
+  const steps = can.own ? allSteps : allSteps.filter(s => s.id !== 'tools');
+  const key = 'moomu.setup.tools.' + channel.key;
+  const [tools, setTools] = useState<Service[]>(() => can.own ? readTools(key) : []);
+  const choose = (next: Service[]) => {
+    setTools(next);
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Storage is optional. */ }
+  };
   const index = Math.max(0, steps.findIndex(s => s.id === q.get('step')));
   const step = steps[index];
   const checks = useView<Checks>('checks', 15_000);
@@ -44,7 +61,10 @@ export function Setup() {
         <section aria-labelledby="setup-heading">
           <h2 id="setup-heading" aria-live="polite">{step.title}</h2>
           {checks.error && <Notice tone="error">Couldn’t refresh these details. <Button variant="plain" className="underline" onClick={() => void checks.reload()}>Try again</Button></Notice>}
-          {step.id === 'channels' ? <Channels checks={data} /> : step.id === 'chat' ? <Chat checks={data} /> : <Alerts checks={data} />}
+          {step.id === 'channels' && <Channels checks={data} />}
+          {step.id === 'tools' && <Tools tools={tools} choose={choose} botEnabled={data.bot.enabled} />}
+          {step.id === 'chat' && <Chat checks={data} migrating={tools.length > 0} />}
+          {step.id === 'alerts' && <Alerts checks={data} tools={tools} />}
           <footer>
             {index > 0 && <ButtonLink variant="ghost" href={url(steps[index-1].id)}><ChevronLeft size={15}/> Back</ButtonLink>}
             {index + 1 < steps.length
@@ -55,6 +75,38 @@ export function Setup() {
       </div>}
     </Loading>
   </Page>;
+}
+
+function Tools({ tools, choose, botEnabled }: { tools: Service[]; choose: (next: Service[]) => void; botEnabled: boolean }) {
+  const selected = services.filter(s => tools.includes(s.id));
+  return <>
+    <p>Pick all that apply. Moomu only imports data after you review and confirm it.</p>
+    <div className="setup-tools" role="group" aria-label="Current tools">
+      {services.map(s => <Checkbox key={s.id} label={s.id === 'other' ? 'Another bot or file' : s.name}
+        checked={tools.includes(s.id)}
+        onCheckedChange={on => choose(on ? [...tools, s.id] : tools.filter(id => id !== s.id))}/>)}
+      <Button variant="plain" className="setup-link" onClick={() => { choose([]); go(url('chat')); }}>
+        Start fresh <ArrowRight/>
+      </Button>
+    </div>
+    {selected.length > 0 && <>
+      <p role="status">Review {selected.length === 1 ? 'your import' : 'one source at a time'}, then return here to adjust your settings. {botEnabled
+        ? 'Your bot is on. Enabled commands and timers can run immediately after import.'
+        : 'Leave the bot off until you’ve tested replies and disabled duplicates in your old bot.'}</p>
+      <ul className="setup-imports">
+        {selected.map(s => <li key={s.id}>
+          <h3>{s.name}</h3>
+          <p>{s.how}</p>
+          <A href={'/app/settings?section=import&from=' + s.id + '&return=tools'} className="setup-link text-brand-ink">
+            Review import from {s.name} <ArrowUpRight/>
+          </A>
+          <div className="setup-links">
+            {s.adjust.map(([label, href]) => <A key={href} className="setup-link" href={href}>{label} <ArrowUpRight/></A>)}
+          </div>
+        </li>)}
+      </ul>
+    </>}
+  </>;
 }
 
 function Channels({ checks }: { checks: Checks }) {
@@ -91,7 +143,7 @@ const skips = {
   cooldown: 'This command is on cooldown.',
 };
 
-function Chat({ checks }: { checks: Checks }) {
+function Chat({ checks, migrating }: { checks: Checks; migrating: boolean }) {
   const { api, can } = useChannel();
   const [platform, setPlatform] = useState(() => platforms.find(p => checks.connections.some(c => c.platform === p && c.state === 'connected')) ?? platforms[0]);
   const [message, setMessage] = useState('!commands');
@@ -109,7 +161,7 @@ function Chat({ checks }: { checks: Checks }) {
     finally { setBusy(false); }
   };
   return <>
-    <p>Preview a viewer’s reply without going live or posting to chat.</p>
+    <p>{migrating ? 'Enter a command you brought over to preview its reply without posting to chat. Check access levels and cooldowns in Commands.' : "Preview a viewer's reply without going live or posting to chat."}</p>
     {can.moderate ? <form className="setup-chat" onSubmit={e => { e.preventDefault(); void preview(); }}>
       <div role="group" aria-label="Preview platform">
         {platforms.map(p => <Button variant="plain" type="button" key={p} disabled={busy} aria-pressed={platform === p} onClick={() => { setPlatform(p); reset(); }}>
@@ -129,16 +181,18 @@ function Chat({ checks }: { checks: Checks }) {
     {!checks.bot.enabled && <p>Chat replies are off. {can.edit ? 'Turn on the bot in Commands when you’re ready.' : 'An editor or owner can turn on the bot.'}</p>}
     <div className="setup-links">
       <A href="/app/commands" className="setup-link">Open Commands <ArrowUpRight/></A>
-      {can.own && <A href="/app/settings?section=import&from=other&return=setup" className="setup-link">Import existing commands <ArrowUpRight/></A>}
+      {can.own && <A href={migrating ? url('tools') : '/app/settings?section=import&from=other&return=setup'} className="setup-link">Import existing commands <ArrowUpRight/></A>}
     </div>
   </>;
 }
 
-function Alerts({ checks }: { checks: Checks }) {
+function Alerts({ checks, tools }: { checks: Checks; tools: Service[] }) {
   const { can } = useChannel();
   const alerts = checks.alerts;
   return <>
     <p role="status">{alerts.connected > 0 ? 'An alert source is connected. You can reuse the same link in another scene.' : 'Open your scene in OBS or Meld Studio to connect the alert source.'}</p>
+    {tools.includes('streamelements') && <p>For a StreamElements alert widget, choose <strong>Import widget</strong> in <A className="underline" href="/app/alerts">Alerts</A> and preview the design before switching sources.</p>}
+    {tools.includes('streamlabs') && <p>Recreate Streamlabs alerts in <A className="underline" href="/app/alerts">Alerts</A>. Check the sound and timing, then disable the old source to avoid duplicate alerts.</p>}
     {can.edit ? <PrivateLink/> : <p>Ask an editor or the owner for the private browser source.</p>}
     <ol className="setup-browser"><BrowserSteps/></ol>
     {!alerts.enabled && <p>Choose which events trigger alerts before going live.</p>}

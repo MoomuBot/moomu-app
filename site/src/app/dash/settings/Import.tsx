@@ -17,20 +17,12 @@ import { Choice, useView } from '../kit';
 import { Section } from '../page';
 import type { PlatformView } from '../pages/Platforms';
 import { commandTemplate, readExports, type Found, type ImportedCommand, type Parsed, type Skipped } from './importFiles';
+import { services, type Service } from './importSources';
 import './import.css';
 
-type Service = 'streamelements' | 'streamlabs' | 'nightbot' | 'fossabot' | 'other';
 type Busy = { busy: boolean; setBusy: (busy: boolean) => void };
 interface OtherResult { commands: number; points: number; watchtime: number; tips: number; skipped: Skipped[]; prepared?: ImportedCommand[] }
 interface SeResult { counters: number; rewards: number; loyalty: boolean; chatMessages: number; commands: number; timers: number; points: number; watchtime: number; streams: number; activities: number; skipped: Skipped[] }
-
-const services: { id: Service; name: string; how: string }[] = [
-  { id: 'other', name: 'CSV or JSON file', how: 'Move commands from another bot. CSV files can also include points, watch time and past tips.' },
-  { id: 'streamelements', name: 'StreamElements', how: 'Connect once with a private token to import commands, timers, loyalty settings and stream history.' },
-  { id: 'streamlabs', name: 'Streamlabs', how: 'Use files from Streamlabs for tip history, points, watch time and commands. Recreate Cloudbot timers in Commands.' },
-  { id: 'nightbot', name: 'Nightbot', how: 'Review public commands by channel name. Timers, filters and song requests stay in Nightbot.' },
-  { id: 'fossabot', name: 'Fossabot', how: 'Review public commands by channel name. Cooldowns, timers and counters stay in Fossabot.' },
-];
 
 const plural = (n: number, one: string) => n.toLocaleString() + ' ' + one + (n === 1 ? '' : 's');
 const joined = (parts: string[]) => parts.length < 2 ? parts.join('') : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
@@ -42,13 +34,14 @@ const counts = ({ commands, points, watchtime, tips }: Pick<OtherResult, 'comman
 export function Import() {
   const query = useQuery();
   const from = query.get('from');
-  const setup = query.get('return') === 'setup';
+  const back = query.get('return');
+  const setup = back === 'tools' ? 'tools' : back === 'setup' ? 'chat' : undefined;
   const [busy, setBusy] = useState(false);
-  const service = services.find(s => s.id === from) ?? services[0];
+  const service = services.find(s => s.id === from) ?? services.find(s => s.id === 'other')!;
   return <div className="import-tool">
-    <Section title="Source" actions={setup && !busy && <A className="flex items-center gap-1 py-2 font-medium text-brand-ink" href="/app/setup?step=chat"><ArrowLeft size={15}/>Back to setup</A>}>
+    <Section title="Source" actions={setup && !busy && <A className="flex items-center gap-1 py-2 font-medium text-brand-ink" href={'/app/setup?step=' + setup}><ArrowLeft size={15}/>Back to setup</A>}>
       <Choice label="Import from" disabled={busy} value={service.id} className="w-full max-w-sm"
-        onChange={s => go('/app/settings?section=import&from=' + s + (setup ? '&return=setup' : ''), { replace: true })}
+        onChange={s => go('/app/settings?section=import&from=' + s + (setup ? '&return=' + back : ''), { replace: true })}
         options={services.map(s => ({ value: s.id, label: s.name }))}/>
       <p>{service.how}</p>
     </Section>
@@ -215,12 +208,14 @@ function Skips({ items }: {items: Skipped[]}) {
 
 function Done({ lines, note, skipped }: { lines: string[]; note?: string; skipped: Skipped[] }) {
   const text = joined(lines.filter(Boolean)) || 'Nothing new';
+  const guided = useQuery().get('return') === 'tools';
   return <ImportStep title="Import complete">
     <div role="status">
       <p className="font-medium">{text[0].toUpperCase() + text.slice(1)}.</p>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
     <Skips items={skipped}/>
+    {guided && <A className="flex items-center gap-1 text-sm font-semibold text-brand-ink" href="/app/setup?step=chat">Preview a reply in private <ArrowUpRight size={14}/></A>}
     <A className="flex items-center gap-1 text-sm font-semibold" href="/app/commands">Open Commands <ArrowUpRight size={14}/></A>
   </ImportStep>;
 }
