@@ -10,6 +10,7 @@ use worker::wasm_bindgen::JsCast;
 use worker::{Date, Request, Response, Result};
 
 const KEY: &str = "stream_schedule";
+const EVENTS_KEY: &str = "stream_schedule_events";
 const DAY: usize = 24 * 60;
 const WEEK: usize = 7 * DAY;
 const MAX_EVENTS: usize = 16;
@@ -62,6 +63,27 @@ fn known_zone(name: &str) -> Option<()> {
 }
 
 impl Schedule {
+    // Older workers reject any extra fields in stream_schedule. Keep the
+    // weekly shape intact so a rollback can still read the public profile.
+    fn storage_parts(&self) -> serde_json::Result<(String, String)> {
+        let weekly = json!({
+            "revision": self.revision,
+            "published": self.published,
+            "timeZone": self.time_zone,
+            "slots": self.slots,
+        });
+        let events = self.events.as_deref().unwrap_or_default();
+        Ok((weekly.to_string(), serde_json::to_string(events)?))
+    }
+
+    fn from_storage(weekly: &str, events: Option<&str>) -> serde_json::Result<Self> {
+        let mut schedule: Self = serde_json::from_str(weekly)?;
+        if let Some(data) = events {
+            schedule.events = Some(serde_json::from_str(data)?);
+        }
+        Ok(schedule)
+    }
+
     fn upcoming(mut self, now: i64) -> Self {
         self.events
             .get_or_insert_with(Vec::new)
@@ -155,7 +177,7 @@ impl Schedule {
 impl ChannelDo {
     fn stream_schedule(&self) -> Result<Schedule> {
         let schedule = match self.config(KEY)? {
-            Some(data) => serde_json::from_str(&data)?,
+            Some(data) => Schedule::from_storage(&data, self.config(EVENTS_KEY)?.as_deref())?,
             None => Schedule::default(),
         };
         Ok(schedule.upcoming(Date::now().as_millis() as i64))
@@ -193,7 +215,13 @@ impl ChannelDo {
             return Response::error(message, 400);
         }
         schedule.revision += 1;
-        self.set_config(KEY, &serde_json::to_string(&schedule)?)?;
+        // Both parts share one revision and must commit in the same statement.
+        let (weekly, events) = schedule.storage_parts()?;
+        self.sql.exec(
+            "INSERT INTO config (key, value) VALUES (?, ?), (?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            vec![KEY.into(), weekly.into(), EVENTS_KEY.into(), events.into()],
+        )?;
         schedule.reply()
     }
 }
@@ -218,6 +246,44 @@ mod tests {
     }
 
     #[test]
+    fn legacy_worker_can_read_and_edit_weekly_times_without_losing_events() {
+        let mut schedule = legacy();
+        schedule.events = Some(vec![special()]);
+        let (weekly, events) = schedule.storage_parts().unwrap();
+        // The pre-events reader uses deny_unknown_fields, even for empty arrays.
+        let mut old: Value = serde_json::from_str(&weekly).unwrap();
+        assert_eq!(
+            old,
+            json!({
+                "timeZone": "America/Los_Angeles", "revision": 7, "published": true,
+                "slots": [{"day": 6, "start": 1380, "end": 60, "around": true}]
+            })
+        );
+        let initial = Schedule::from_storage(&weekly, None).unwrap().upcoming(0);
+        assert_eq!(initial.public().unwrap()["events"], json!([]));
+
+        // A rolled-back worker only updates the original key.
+        old["revision"] = json!(8);
+        old["slots"][0]["start"] = json!(1365);
+        let restored = Schedule::from_storage(&old.to_string(), Some(&events)).unwrap();
+        assert_eq!(restored.revision, 8);
+        let view = restored.upcoming(0).public().unwrap();
+        assert_eq!(view["slots"][0]["start"], 1365);
+        assert_eq!(view["events"][0]["title"], "Community night");
+    }
+
+    #[test]
+    fn clearing_events_keeps_the_legacy_weekly_format() {
+        let mut schedule = legacy();
+        schedule.events = Some(vec![]);
+        let (weekly, events) = schedule.storage_parts().unwrap();
+        assert_eq!(events, "[]");
+        assert!(!weekly.contains("events"));
+        let restored = Schedule::from_storage(&weekly, Some(&events)).unwrap();
+        assert_eq!(restored.public().unwrap()["events"], json!([]));
+    }
+
+    #[test]
     fn weekly_edits_keep_one_offs_unless_explicitly_cleared() {
         let mut schedule = legacy();
         schedule.validate(Some(vec![special()]), 0).unwrap();
@@ -236,9 +302,9 @@ mod tests {
         let mut schedule = legacy();
         schedule.slots.clear();
         schedule.validate(Some(vec![special()]), 0).unwrap();
-        let stored = serde_json::to_string(&schedule).unwrap();
+        let (weekly, events) = schedule.storage_parts().unwrap();
         assert!(schedule.upcoming(0).public().is_some());
-        let reloaded: Schedule = serde_json::from_str(&stored).unwrap();
+        let reloaded = Schedule::from_storage(&weekly, Some(&events)).unwrap();
         assert!(reloaded.upcoming(120_000).public().is_none());
 
         let mut weekly = legacy();

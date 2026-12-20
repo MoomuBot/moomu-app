@@ -130,6 +130,15 @@ function Editor({ saved, run }: { saved: SavedSchedule; run: (request: Promise<S
   function editEvent(id: number, patch: Partial<EventRow>) {
     setEvents(old => old.map(event => event.id === id ? { ...event, ...patch } : event));
   }
+  const changeZone = useCallback((zone: string) => {
+    setZone(zone);
+    // Only retry skipped wall times. Valid events already have fixed instants.
+    setEvents(old => old.map(event => {
+      if (!event.invalidTime) return event;
+      const startsAt = eventInstant(event.invalidTime, zone);
+      return startsAt == null ? event : { ...event, startsAt, invalidTime: undefined };
+    }));
+  }, []);
 
   async function save() {
     setState('loading');
@@ -200,7 +209,7 @@ function Editor({ saved, run }: { saved: SavedSchedule; run: (request: Promise<S
     </Card>
     <Settings className="isolate">
       <Setting title="Time zone" desc="Weekly hours follow this zone when clocks change. Changing the zone won’t move existing events.">
-        <TimeZone zone={timeZone} select={setZone}/>
+        <TimeZone zone={timeZone} select={changeZone}/>
       </Setting>
       <ToggleSetting title="Show on your channel" on={published} onChange={setPublished}
         desc={published ? 'Anyone can see your weekly times, upcoming events and time zone.' : 'Only you can see your schedule.'}/>

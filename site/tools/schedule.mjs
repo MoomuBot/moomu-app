@@ -105,6 +105,25 @@ try {
   await page.getByLabel('Event title').fill('Finale');
   await save();
   assert.equal(schedule.events[0].title, 'Finale');
+
+  // A skipped hour can become valid in another zone. Existing instants stay fixed.
+  await button('Add event').click();
+  const second = page.getByRole('group', { name: 'Event 2', exact: true });
+  await second.getByLabel('Event title').fill('Early show');
+  await second.getByLabel('Date and time', { exact: true }).fill('2027-03-14T02:30');
+  const skipped = page.getByText(/time does not exist/);
+  await skipped.waitFor();
+  await page.getByRole('combobox', { name: 'Stream time zone' }).click();
+  await page.getByRole('option', { name: 'UTC', exact: true }).click();
+  await skipped.waitFor({ state: 'hidden' });
+  assert.equal(await when.first().inputValue(), '2027-07-06T03:30');
+  await save();
+  assert.equal(schedule.timeZone, 'UTC');
+  assert.deepEqual(schedule.events, [
+    { title: 'Finale', startsAt: Date.parse('2027-07-06T03:30Z') },
+    { title: 'Early show', startsAt: Date.parse('2027-03-14T02:30Z') },
+  ]);
+  await button('Remove event Early show').click();
   await button('Remove event Finale').click();
   await save();
   assert.deepEqual(schedule.events, []);
