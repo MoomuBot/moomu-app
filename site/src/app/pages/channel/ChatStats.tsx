@@ -112,7 +112,7 @@ export function ChatStatsPage({ login }: { login: string }) {
             <p className="text-3xl font-semibold tabular-nums">{rate(data.perSecond)}</p>
           </div>}
         </section>
-        <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
           <Card title="Top chatters">
             {data.chatters.length ? <Ranked unit="messages" rows={data.chatters.map((x, rank) => ({
               key: `${x.platform ?? 'import'}:${x.login}:${rank}`,
@@ -123,24 +123,22 @@ export function ChatStatsPage({ login }: { login: string }) {
               </span>, value: x.messages,
             }))} /> : <Empty>No chatters yet.</Empty>}
           </Card>
-          <div className="flex flex-col gap-6">
-            {emotes.map((e) => (
-              <Card key={e.id} title={e.label}>
-                <Ranked unit="uses" rows={(data.emotes[e.id] ?? []).map((x) => ({ key: x.id, label: x.name, value: x.uses, img: x.url }))} />
-              </Card>
-            ))}
-            {data.commands.length > 0 && (
-              <Card title="Commands">
-                <Ranked unit="uses" rows={data.commands.map((x) => ({ key: x.name, label: <code className="font-mono">!{x.name}</code>, value: x.uses }))} />
-              </Card>
-            )}
-            {data.hashtags.length > 0 && (
-              <Card title="Hashtags">
-                <Ranked unit="uses" rows={data.hashtags.map((x) => ({ key: x.name, label: `#${x.name}`, value: x.uses }))} />
-              </Card>
-            )}
-            {!emotes.length && !data.commands.length && !data.hashtags.length && <Empty>No emotes, commands or hashtags counted yet.</Empty>}
-          </div>
+          {emotes.map((e) => (
+            <Card key={e.id} title={e.label}>
+              <Ranked unit="uses" rows={(data.emotes[e.id] ?? []).map((x) => ({ key: x.id, label: x.name, value: x.uses, img: x.url }))} />
+            </Card>
+          ))}
+          {data.commands.length > 0 && (
+            <Card title="Commands">
+              <Ranked unit="uses" rows={data.commands.map((x) => ({ key: x.name, label: <code className="font-mono">!{x.name}</code>, value: x.uses }))} />
+            </Card>
+          )}
+          {data.hashtags.length > 0 && (
+            <Card title="Hashtags">
+              <Ranked unit="uses" rows={data.hashtags.map((x) => ({ key: x.name, label: `#${x.name}`, value: x.uses }))} />
+            </Card>
+          )}
+          {!emotes.length && !data.commands.length && !data.hashtags.length && <Empty>No emotes, commands or hashtags counted yet.</Empty>}
         </div>
       </div>
   );

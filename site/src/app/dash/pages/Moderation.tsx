@@ -268,7 +268,7 @@ function Row({ name, desc, on, onToggle, children, open, onOpen, ...tp }: TunePr
           {summary && !open && <p className="text-sm font-medium text-brand-ink">{summary}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="ghost" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
+          <Button variant="ghost" aria-label={open ? 'Done adjusting ' + name : 'Adjust ' + name} aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Done' : 'Adjust'}</Button>
           <Switch checked={on} disabled={tp.ro} ariaLabel={name} onCheckedChange={onToggle} />
         </div>
       </div>
@@ -286,7 +286,7 @@ function Filters({ s, ro, tune }: { s: ModSettings; ro: boolean; tune: (p: Parti
     <NumberBox label={label} value={value} min={min} max={max} disabled={ro} onCommit={onCommit} />
   );
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[1fr_22rem]">
+    <div className="min-w-0">
       <Section title="Filters" lead={s.preset === 'off' ? 'Pick a level above to turn the filters on.' : undefined}>
         <Settings>
           <Row name="Links" desc="Any site that isn’t on your allowed list." on={r.links} onToggle={(x) => rule('links', x)} {...props('links')} />

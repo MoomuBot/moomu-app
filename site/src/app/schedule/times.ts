@@ -9,6 +9,13 @@ export interface Slot {
 export interface WeeklySchedule {
   timeZone: string;
   slots: Slot[];
+  events?: StreamEvent[];
+}
+
+export interface StreamEvent {
+  title: string;
+  /** A one-off event is a fixed instant, in UTC milliseconds. */
+  startsAt: number;
 }
 
 const minute = 60_000;
@@ -35,19 +42,11 @@ function wallClock(timeZone: string) {
   };
 }
 
-export interface StreamTime { start: number; end: number; startOnly:boolean; around:boolean }
-
-/** Get the next occurrence of each weekly stream, including one in progress.
- * A timezone transition can change the offset between the start and end of
- * the same stream. Try offsets on both sides of the date. During a clock
- * change choose the earlier repeated hour and shift skipped times forward.
- */
-export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
-  const wall = wallClock(timeZone);
-  const midnight = Math.floor(wall(now) / day) * day;
-  const monday = midnight - ((new Date(midnight).getUTCDay() + 6) % 7) * day;
+// Try offsets on both sides of the date. A clock change can affect the
+// start and end differently. Pick the earlier occurrence of a repeated hour.
+function toInstant(wall: ReturnType<typeof wallClock>) {
   const offsets = new Map<number, number[]>();
-  const instant = (local: number) => {
+  return (local: number) => {
     const date = Math.floor(local / day) * day;
     let possible = offsets.get(date);
     if (!possible) {
@@ -57,6 +56,32 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
     const candidates = possible.map(offset => local + offset).sort((a, b) => a - b);
     return candidates.find(utc => wall(utc) >= local) ?? candidates[candidates.length - 1];
   };
+}
+
+/** A datetime-local field always refers to the selected channel zone, even
+ * if the creator's device is in a different zone. Reject skipped hours for
+ * one-off events instead of silently moving a specific appointment. */
+export function eventInstant(value: string, timeZone: string) {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) return null;
+  const local = Date.parse(value + 'Z');
+  if (!Number.isFinite(local)) return null;
+  const wall = wallClock(timeZone);
+  const utc = toInstant(wall)(local);
+  return wall(utc) === local && new Date(local).toISOString().slice(0, 16) === value ? utc : null;
+}
+
+export function eventField(utc: number, timeZone: string) {
+  return new Date(wallClock(timeZone)(utc)).toISOString().slice(0, 16);
+}
+
+export interface StreamTime { start: number; end: number; startOnly:boolean; around:boolean }
+
+/** Get the next occurrence of each weekly stream, including one in progress. */
+export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
+  const wall = wallClock(timeZone);
+  const midnight = Math.floor(wall(now) / day) * day;
+  const monday = midnight - ((new Date(midnight).getUTCDay() + 6) % 7) * day;
+  const instant = toInstant(wall);
   const results: StreamTime[] = [];
   for (const slot of slots) {
     const length = slot.end == null ? 0 : (slot.end - slot.start + 1440) % 1440 * minute;
@@ -75,4 +100,17 @@ export function upcoming({ timeZone, slots }: WeeklySchedule, now: number) {
     }
   }
   return results.sort((a, b) => a.start - b.start);
+}
+
+/** Resolve the next real offsets, then group by the displayed weekday.
+ * A late Sunday stream can be a Monday morning stream for a viewer. */
+export function weeklyPattern(schedule: WeeklySchedule, now: number, timeZone: string) {
+  const wall = wallClock(timeZone);
+  const groups: StreamTime[][] = Array.from({ length: 7 }, () => []);
+  for (const stream of upcoming(schedule, now)) {
+    const weekday = (new Date(wall(stream.start)).getUTCDay() + 6) % 7;
+    groups[weekday].push(stream);
+  }
+  return groups.filter(group => group.length).map(group =>
+    group.sort((a, b) => wall(a.start) % day - wall(b.start) % day));
 }

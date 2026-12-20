@@ -299,6 +299,36 @@ impl Default for TtsRules {
     }
 }
 
+/// Local fonts only. Older overlays can still render the original card.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RedeemFont {
+    Serif,
+    Mono,
+    #[default]
+    #[serde(other)]
+    Moomu,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RedeemCard {
+    pub background: String,
+    pub font: RedeemFont,
+    /// Sixteenths of an em, scaled with the rest of the card.
+    pub radius: u8,
+}
+
+impl Default for RedeemCard {
+    fn default() -> Self {
+        Self {
+            background: "#111214".into(),
+            font: RedeemFont::Moomu,
+            radius: 8,
+        }
+    }
+}
+
 /// How redemptions show on the redeems overlay.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -315,6 +345,7 @@ pub struct RedeemOverlay {
     pub show_cost: bool,
     /// The colour of the icon tile and the read-along, as #rrggbb.
     pub accent: String,
+    pub card: RedeemCard,
 }
 
 /// Moomu's royal blue, the redeems overlay's accent until the streamer
@@ -330,6 +361,7 @@ impl Default for RedeemOverlay {
             duration_ms: 6_000,
             show_cost: true,
             accent: ACCENT.into(),
+            card: RedeemCard::default(),
         }
     }
 }
@@ -388,6 +420,8 @@ pub struct RedeemView {
     pub icon_only: bool,
     /// The accent colour, as #rrggbb.
     pub accent: String,
+    #[serde(default)]
+    pub card: RedeemCard,
     pub duration_ms: u32,
     /// An uploaded sound (a media id), played as it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -540,6 +574,11 @@ impl RedeemSettings {
         if !is_hex_colour(&o.accent) {
             o.accent = ACCENT.into();
         }
+        o.card.background = o.card.background.trim().to_ascii_lowercase();
+        if !is_hex_colour(&o.card.background) {
+            o.card.background = RedeemCard::default().background;
+        }
+        o.card.radius = o.card.radius.min(24);
         if o.sound
             .as_deref()
             .is_some_and(|m| !crate::media::valid_id(m))
@@ -605,6 +644,7 @@ impl RedeemSettings {
             icon,
             icon_only,
             accent: o.accent.clone(),
+            card: o.card.clone(),
             duration_ms: o.duration_ms,
             sound: o.sound.clone(),
             volume: o.volume,
@@ -1055,6 +1095,43 @@ mod tests {
         let s: RedeemSettings = serde_json::from_str(r#"{"redeems":[],"tts":{}}"#).unwrap();
         assert!(s.overlay.enabled);
         assert_eq!(s.overlay.accent, ACCENT);
+        let old: RedeemOverlay = serde_json::from_str(r##"{"accent":"#ee6655"}"##).unwrap();
+        assert_eq!(old.accent, "#ee6655");
+        assert_eq!(old.card, RedeemCard::default());
+    }
+
+    #[test]
+    fn custom_card_round_trips_without_changing_playback() {
+        let kept = RedeemSettings::default();
+        let mut sent = kept.clone();
+        sent.overlay.card =
+            serde_json::from_str(r##"{"background":" #EFF0FF ","font":"mono","radius":30}"##)
+                .unwrap();
+        let saved = sent.validate(&kept).unwrap();
+        let saved: RedeemSettings =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let event = redemption(Platform::Kick, Some("go team"));
+        let speech = Speech {
+            id: "voice".into(),
+            ms: 7_000,
+            text: "Rowan says: go team".into(),
+        };
+        let mut view = saved.view(&event, None, Some(&speech));
+        assert_eq!(view.card.background, "#eff0ff");
+        assert_eq!(view.card.radius, 24);
+        assert_eq!(view.card.font, RedeemFont::Mono);
+        view.card = RedeemCard::default();
+        assert_eq!(view, kept.view(&event, None, Some(&speech)));
+    }
+
+    #[test]
+    fn invalid_card_options_fall_back_to_the_original_design() {
+        let sent: RedeemSettings = serde_json::from_str(
+            r#"{"overlay":{"card":{"background":"url(bad)","font":"unknown"}}}"#,
+        )
+        .unwrap();
+        let saved = sent.validate(&RedeemSettings::default()).unwrap();
+        assert_eq!(saved.overlay.card, RedeemCard::default());
     }
 
     #[test]

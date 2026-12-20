@@ -1,32 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarPlus } from 'lucide-react';
 import { Button } from '@/components/motion/button/base';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/motion/card';
-import { Tooltip } from '@/components/motion/tooltip';
-import { localZone, upcoming, zoneName, type StreamTime, type WeeklySchedule } from './times';
+import { localZone, weeklyPattern, zoneName, type WeeklySchedule } from './times';
 
 export type { WeeklySchedule };
-interface ChannelLink { name: string; url: string }
 
-// A single occurrence so a downloaded reminder never invents future streams.
-function downloadReminder(channel: ChannelLink, stream: StreamTime) {
-  const stamp = (utc: number) => new Date(utc).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  const title = channel.name.replace(/[\r\n]/g, ' ').replace(/[\\;,]/g, '\\$&');
-  const contents = [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Moomu//Stream schedule//EN',
-    'BEGIN:VEVENT', 'UID:' + channel.url.slice(1) + '-' + stamp(stream.start) + '@moomu.live',
-    'DTSTAMP:' + stamp(Date.now()), 'DTSTART:' + stamp(stream.start), ...(stream.startOnly ? [] : ['DTEND:' + stamp(stream.end)]),
-    'SUMMARY:' + title + ' stream' + (stream.around ? ' (approximate start)' : ''), 'URL:' + location.origin + channel.url,
-    'END:VEVENT', 'END:VCALENDAR', '',
-  ].join('\r\n');
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([contents], { type: 'text/calendar;charset=utf-8' }));
-  link.download = 'stream-' + stamp(stream.start) + '.ics';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-}
-
-export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; channel: ChannelLink }) {
+export function StreamAgenda({ schedule }: { schedule: WeeklySchedule }) {
   const [now, setNow] = useState(Date.now);
   const [creatorTime, showCreatorTime] = useState(false);
   useEffect(() => {
@@ -38,16 +17,19 @@ export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; 
       document.removeEventListener('visibilitychange', tick);
     };
   }, []);
-  const streams = useMemo(() => {
-    try { return upcoming(schedule, now); }
-    catch { return null; } // Some older browsers lack newer IANA zones.
-  }, [schedule, now]);
-  if (!streams?.length) return streams ? null : <p>Unable to read this schedule’s time zone on this device.</p>;
   const userZone = localZone();
   const timeZone = creatorTime ? schedule.timeZone : userZone;
-  const date = new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'short', month: 'short', day: 'numeric' });
+  const week = useMemo(() => {
+    try { return weeklyPattern(schedule, now, timeZone); }
+    catch { return null; } // Some older browsers lack newer IANA zones.
+  }, [schedule, now, timeZone]);
+  if (!week) return <p>Unable to read this schedule's time zone on this device.</p>;
+  const events = (schedule.events ?? []).filter(event => event.startsAt > now).sort((a, b) => a.startsAt - b.startsAt);
+  if (!week.length && !events.length) return <p>There are no upcoming events.</p>;
+  const day = new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long' });
   const time = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
-  return <Card className="min-w-0 gap-3 bg-card">
+  const date = new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+  return <Card className="min-w-0 gap-4 border-transparent bg-card">
     <CardHeader className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <CardTitle as="h2">Stream schedule</CardTitle>
@@ -60,28 +42,34 @@ export function StreamAgenda({ schedule, channel }: { schedule: WeeklySchedule; 
           {creatorTime ? 'Show my time' : 'Show channel time'}
         </Button>}
     </CardHeader>
-    <CardContent>
+    {!!events.length && <CardContent>
+      <h3 className="mb-1 text-sm font-medium text-muted-foreground">Upcoming events</h3>
       <ol className="divide-y divide-border">
-        {streams.map(({ start, end, startOnly, around }) => {
-          const label = date.format(start);
-          const nextDay = date.format(end) !== label;
-          return <li key={start + '-' + end} className="flex items-center gap-2 py-3 last:pb-0">
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 gap-y-1">
-              <span className="min-w-36 font-medium">{label}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {around && 'Around '}<time dateTime={new Date(start).toISOString()}>{time.format(start)}</time>
-                {!startOnly && <>{' – '}
-                <time dateTime={new Date(end).toISOString()}>{nextDay && date.format(end) + ', '}{time.format(end)}</time></>}
-              </span>
+        {events.map(({ title, startsAt }, i) => (
+          <li key={startsAt + '-' + i} className="flex flex-wrap items-baseline gap-x-8 gap-y-1 py-3 last:pb-0">
+            <span className="min-w-36 max-w-full font-medium [overflow-wrap:anywhere]">{title}</span>
+            <time className="tabular-nums text-muted-foreground" dateTime={new Date(startsAt).toISOString()}>{date.format(startsAt)}</time>
+          </li>
+        ))}
+      </ol>
+    </CardContent>}
+    {!!week.length && <CardContent>
+      <h3 className="mb-1 text-sm font-medium text-muted-foreground">Weekly schedule</h3>
+      <ol className="divide-y divide-border">
+        {week.map(streams => {
+          const label = day.format(streams[0].start);
+          return <li key={label} className="flex flex-wrap items-baseline gap-x-8 gap-y-1 py-3 last:pb-0">
+            <span className="min-w-36 font-medium">{label}</span>
+            <div className="grid gap-1 tabular-nums text-muted-foreground">
+              {streams.map(({ start, end, startOnly, around }, i) => (
+                <span key={start + '-' + i}>{around && 'Around '}{time.format(start)}
+                  {!startOnly && <>{' – '}{day.format(end) !== label && day.format(end) + ' '}{time.format(end)}</>}
+                </span>
+              ))}
             </div>
-            <Tooltip content="Download calendar event">
-              <Button variant="ghost" size="icon" className="size-10 shrink-0"
-                aria-label={'Add ' + label + ' at ' + time.format(start) + ' to calendar'}
-                onClick={() => downloadReminder(channel, { start, end, startOnly, around })}><CalendarPlus size={17}/></Button>
-            </Tooltip>
           </li>;
         })}
       </ol>
-    </CardContent>
+    </CardContent>}
   </Card>;
 }

@@ -43,7 +43,7 @@ export function Missing({ title, lead }: { title: string; lead: string }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl bg-card p-(--panel-inset) text-sm leading-6 text-muted-foreground">{children}</p>;
+  return <p className="channel-empty rounded-xl bg-card p-(--panel-inset) text-sm leading-6 text-muted-foreground">{children}</p>;
 }
 
 export interface RankRow { key: string; label: ReactNode; value: number; img?: string; mine?: boolean; rank?: number }
@@ -51,7 +51,7 @@ export interface RankRow { key: string; label: ReactNode; value: number; img?: s
 /** A ranked list: place, what, how many. */
 export function Ranked({ rows, unit, className }: { rows: RankRow[]; unit: string; className?: string }) {
   return (
-    <ol className={cn('flex flex-col', className)}>
+    <ol className={cn('channel-ranking flex flex-col', className)}>
       {rows.map((r, i) => {
         const place = r.rank ?? i + 1;
         return (

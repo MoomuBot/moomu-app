@@ -46,6 +46,7 @@ const K_SETTINGS: &str = "discord_settings";
 const K_SESSION: &str = "discord_session";
 const K_PENDING: &str = "discord_pending";
 const K_ERROR: &str = "discord_error";
+const K_RECAP_ERROR: &str = "discord_recap_error";
 const K_LAST: &str = "discord_last";
 
 #[derive(Serialize, Deserialize)]
@@ -62,8 +63,8 @@ struct Pending {
     bot: bool,
 }
 
-/// Which webhook: the go-live one, or the one for new videos.
-#[derive(Clone, Copy, PartialEq)]
+/// Independent destinations, including their delivery failures.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Slot {
     Live,
     Videos,
@@ -78,12 +79,21 @@ impl Slot {
             Slot::Recap => "discord_recap_hook",
         }
     }
+
+    fn error_key(self) -> &'static str {
+        match self {
+            Slot::Live => K_ERROR,
+            Slot::Videos => K_VIDEO_ERROR,
+            Slot::Recap => K_RECAP_ERROR,
+        }
+    }
 }
 
 /// A connected channel, as the dashboard sees it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HookView {
+    bot: bool,
     name: Option<String>,
     channel_url: Option<String>,
 }
@@ -91,6 +101,7 @@ struct HookView {
 impl HookView {
     fn of(h: &Webhook) -> Self {
         HookView {
+            bot: h.id.starts_with("bot:"),
             name: Some(h.name.clone()).filter(|n| !n.is_empty()),
             channel_url: (!h.guild_id.is_empty() && !h.channel_id.is_empty()).then(|| {
                 format!(
@@ -109,9 +120,11 @@ pub(crate) struct DiscordView {
     /// Moomu's Discord application is set up, so the button works.
     ready: bool,
     connected: bool,
+    bot: bool,
     bot_ready: bool,
     bot_server: bool,
     recap_hook: Option<HookView>,
+    recap_error: Option<String>,
     /// The webhook's name, as Discord shows it on posts.
     name: Option<String>,
     /// Opens the channel in Discord.
@@ -140,6 +153,7 @@ pub(crate) struct DiscordView {
     youtube: Option<String>,
     /// Why the last video post did not go, when it did not.
     video_error: Option<String>,
+    video_check_error: Option<String>,
     latest_video: Option<Video>,
     video_checked_at: Option<i64>,
 }
@@ -162,12 +176,36 @@ fn form(pairs: &[(&str, &str)]) -> String {
     u.query().unwrap_or("").to_string()
 }
 
-async fn send(req: Request) -> Option<(u16, Value)> {
+async fn send(mut req: Request) -> Option<(u16, Value)> {
+    req.headers_mut()
+        .ok()?
+        .set(
+            "User-Agent",
+            concat!(
+                "DiscordBot (https://moomu.live, ",
+                env!("CARGO_PKG_VERSION"),
+                ")"
+            ),
+        )
+        .ok()?;
     let signal = AbortSignal::from(web_sys::AbortSignal::timeout_with_u32(TIMEOUT_MS));
     let mut res = Fetch::Request(req).send_with_signal(&signal).await.ok()?;
     let status = res.status_code();
     let v = res.json().await.unwrap_or(Value::Null);
     Some((status, v))
+}
+
+// A timeout may mean Discord accepted the message. Only an explicit rejection
+// with a short retry_after (seconds) is safe to retry in the current alarm.
+fn video_retry_delay(reply: Option<&(u16, Value)>) -> Option<std::time::Duration> {
+    let (429, body) = reply? else { return None };
+    let seconds = body["retry_after"].as_f64()?;
+    if !(seconds > 0.0 && seconds <= 2.0) {
+        return None;
+    }
+    Some(std::time::Duration::from_millis(
+        (seconds * 1000.0).ceil() as u64
+    ))
 }
 
 fn json_request(method: Method, url: &str, body: Option<&Value>) -> Result<Request> {
@@ -179,23 +217,6 @@ fn json_request(method: Method, url: &str, body: Option<&Value>) -> Result<Reque
         init.with_body(Some(serde_json::to_string(b)?.into()));
     }
     Request::new_with_init(url, &init)
-}
-
-/// The words for a Discord refusal.
-fn refusal(status: u16, v: &Value) -> String {
-    match status {
-        401 | 404 => "Discord says the webhook is gone. Connect Discord again.".into(),
-        403 => "Discord did not let Moomu post in that channel. Connect Discord again.".into(),
-        429 => "Discord asked Moomu to slow down. The next post will try again.".into(),
-        _ => {
-            let m = v["message"].as_str().unwrap_or("");
-            if m.is_empty() {
-                format!("Discord answered {status}.")
-            } else {
-                format!("Discord answered {status}: {m}")
-            }
-        }
-    }
 }
 
 impl ChannelDo {
@@ -211,26 +232,66 @@ impl ChannelDo {
         self.env
             .secret("DISCORD_BOT_TOKEN")
             .ok()
-            .map(|s| s.to_string())
+            .map(|s| s.to_string().trim().to_owned())
             .filter(|s| !s.is_empty())
+    }
+
+    async fn bot_get(&self, path: &str) -> Result<std::result::Result<Value, String>> {
+        let Some(token) = self.discord_bot_token() else {
+            return Ok(Err("The Discord bot is unavailable.".into()));
+        };
+        let mut req = json_request(Method::Get, &format!("{}{path}", self.discord_api()), None)?;
+        req.headers_mut()?
+            .set("Authorization", &format!("Bot {token}"))?;
+        Ok(match send(req).await {
+            Some((200, body)) => Ok(body),
+            Some((status, body)) => Err(dc::refusal(status, &body, true)),
+            None => Err("No response from Discord. Try again later.".into()),
+        })
+    }
+
+    /// Resolve the bot itself and ask Discord for effective permissions.
+    /// Only use the selected, sealed destination. No client-supplied IDs,
+    /// message requests or changes to last delivery/error state.
+    async fn check_bot_access(&self, slot: Slot) -> Result<Response> {
+        let Some(hook) = self.hook_in(slot)?.filter(|h| {
+            h.id.starts_with("bot:")
+                && !h.channel_id.is_empty()
+                && h.channel_id.bytes().all(|b| b.is_ascii_digit())
+        }) else {
+            return Response::error("Choose a bot channel first.", 400);
+        };
+        let me = match self.bot_get("/users/@me").await? {
+            Ok(me) => me,
+            Err(reason) => return Response::error(reason, 502),
+        };
+        let Some(id) = me["id"]
+            .as_str()
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            return Response::error("Discord did not identify the bot.", 502);
+        };
+        let path = format!("/channels/{}/permissions/member/{id}", hook.channel_id);
+        let permissions = self.bot_get(&path).await?;
+        if self.hook_in(slot)?.as_ref() != Some(&hook) {
+            return Response::error("The destination changed. Check again.", 409);
+        }
+        match permissions {
+            Ok(v) => match dc::missing_permissions(&v) {
+                Some(missing) => Response::from_json(&json!({ "missing": missing })),
+                None => Response::error("Discord did not return channel permissions.", 502),
+            },
+            Err(reason) => Response::error(reason, 502),
+        }
     }
 
     /// The server's roles, highest first, or None when the bot cannot see
     /// the server.
     async fn discord_roles(&self, guild: &str) -> Result<Option<Vec<Role>>> {
-        let Some(token) = self.discord_bot_token() else {
-            return Ok(None);
-        };
         if guild.is_empty() || !guild.bytes().all(|b| b.is_ascii_digit()) {
             return Ok(None);
         }
-        let url = format!("{}/guilds/{guild}/roles", self.discord_api());
-        let headers = Headers::new();
-        headers.set("Authorization", &format!("Bot {token}"))?;
-        let mut init = RequestInit::new();
-        init.with_method(Method::Get).with_headers(headers);
-        let req = Request::new_with_init(&url, &init)?;
-        let Some((200, Value::Array(list))) = send(req).await else {
+        let Ok(Value::Array(list)) = self.bot_get(&format!("/guilds/{guild}/roles")).await? else {
             return Ok(None);
         };
         let mut roles: Vec<(i64, Role)> = list
@@ -278,6 +339,7 @@ impl ChannelDo {
     fn save_hook(&self, slot: Slot, h: &Webhook) -> Result<()> {
         if slot == Slot::Videos {
             self.set_config(K_VIDEOS, "")?;
+            self.set_config(K_VIDEO_CHECK_ERROR, "")?;
         }
         let sealed =
             crate::util::SealKeys::from_env(&self.env)?.seal(&serde_json::to_string(h)?)?;
@@ -285,33 +347,19 @@ impl ChannelDo {
             self.set_config(K_SESSION, "")?;
         }
         self.set_config(slot.key(), &sealed)?;
-        self.set_config(
-            match slot {
-                Slot::Live | Slot::Recap => K_ERROR,
-                Slot::Videos => K_VIDEO_ERROR,
-            },
-            "",
-        )
+        self.set_config(slot.error_key(), "")
     }
 
     // Trust only the server returned by Discord's code exchange. A dashboard
     // client must never be able to select a channel in another bot installation.
-    async fn bot_channels(&self, guild: &str) -> Result<Option<Vec<Value>>> {
-        let Some(token) = self.discord_bot_token() else {
-            return Ok(None);
-        };
+    async fn bot_channels(&self, guild: &str) -> Result<std::result::Result<Vec<Value>, String>> {
         if guild.is_empty() || !guild.bytes().all(|b| b.is_ascii_digit()) {
-            return Ok(None);
+            return Ok(Err("Reconnect the Discord server.".into()));
         }
-        let mut req = json_request(
-            Method::Get,
-            &format!("{}/guilds/{guild}/channels", self.discord_api()),
-            None,
-        )?;
-        req.headers_mut()?
-            .set("Authorization", &format!("Bot {token}"))?;
-        let Some((200, Value::Array(rows))) = send(req).await else {
-            return Ok(None);
+        let rows = match self.bot_get(&format!("/guilds/{guild}/channels")).await? {
+            Ok(Value::Array(rows)) => rows,
+            Ok(_) => return Ok(Err("Discord did not return a channel list.".into())),
+            Err(reason) => return Ok(Err(reason)),
         };
         let mut channels = Vec::new();
         for c in &rows {
@@ -331,7 +379,7 @@ impl ChannelDo {
                 .unwrap_or("");
             channels.push(json!({"id":id,"name":c["name"],"category":category}));
         }
-        Ok(Some(channels))
+        Ok(Ok(channels))
     }
 
     fn conflicts(&self, slot: Slot, channel: &str) -> Result<bool> {
@@ -370,14 +418,21 @@ impl ChannelDo {
         self.set_config(K_SESSION, &serde_json::to_string(s)?)
     }
 
-    fn note_post(&self, what: &str, result: &std::result::Result<(), String>) -> Result<()> {
-        match result {
-            Ok(()) => {
-                self.set_config(K_ERROR, "")?;
-                self.set_config(K_LAST, &json!({ "kind": what, "at": now() }).to_string())
-            }
-            Err(e) => self.set_config(K_ERROR, e),
-        }
+    fn post_error(&self, slot: Slot) -> Result<Option<String>> {
+        // Older versions stored the same advice for every bot failure,
+        // including unrelated video tests and recaps. The cause is unknown.
+        const LEGACY: &str =
+            "Check that the bot can view this channel, send messages and embed links.";
+        Ok(self
+            .config(slot.error_key())?
+            .filter(|e| !e.is_empty())
+            .map(|e| {
+                if e == LEGACY {
+                    "An earlier Discord request failed. Its cause wasn't recorded.".into()
+                } else {
+                    e
+                }
+            }))
     }
 
     pub(crate) async fn discord_view(&self) -> Result<DiscordView> {
@@ -451,20 +506,20 @@ impl ChannelDo {
                 .linked(Platform::Youtube)?
                 .filter(|a| !a.needs_relink)
                 .map(|a| if a.name.is_empty() { a.id } else { a.name }),
-            video_error: self
-                .config(K_VIDEO_ERROR)?
-                .filter(|e| !e.is_empty())
-                .or(self.config(K_VIDEO_CHECK_ERROR)?.filter(|e| !e.is_empty())),
+            video_error: self.post_error(Slot::Videos)?,
+            video_check_error: self.config(K_VIDEO_CHECK_ERROR)?.filter(|e| !e.is_empty()),
             roles,
             add_bot_url,
             ready: self.discord_ready(),
             connected: hook.is_some(),
+            bot: hook.as_ref().is_some_and(|h| h.id.starts_with("bot:")),
             bot_ready: self.discord_bot_token().is_some(),
             bot_server: self.discord_bot_token().is_some()
                 && self
                     .config("discord_bot_guild")?
                     .is_some_and(|g| !g.is_empty()),
             recap_hook: self.hook_in(Slot::Recap)?.as_ref().map(HookView::of),
+            recap_error: self.post_error(Slot::Recap)?,
             name: hook
                 .as_ref()
                 .map(|h| h.name.clone())
@@ -479,7 +534,7 @@ impl ChannelDo {
                     )
                 }),
             settings,
-            error: self.config(K_ERROR)?.filter(|e| !e.is_empty()),
+            error: self.post_error(Slot::Live)?,
             last: self
                 .config(K_LAST)?
                 .and_then(|v| serde_json::from_str(&v).ok()),
@@ -490,20 +545,14 @@ impl ChannelDo {
         })
     }
 
-    /// Post, or with `edit` change a post. Returns the post's id.
-    async fn discord_send(
-        &self,
-        body: &Value,
-        edit: Option<&str>,
-    ) -> Result<std::result::Result<String, String>> {
-        self.send_in(Slot::Live, body, edit).await
-    }
-
+    /// Post or edit. Attribute failures to the actual destination, including
+    /// tests. A success on another channel must not hide a failed delivery.
     async fn send_in(
         &self,
         slot: Slot,
         body: &Value,
         edit: Option<&str>,
+        test: bool,
     ) -> Result<std::result::Result<String, String>> {
         let Some(hook) = self.hook_in(slot)? else {
             return Ok(Err(match slot {
@@ -517,9 +566,86 @@ impl ChannelDo {
                 "Choose a channel separate from go-live announcements.".into()
             ));
         }
+        let result = match self.delivery_request(&hook, body, edit)? {
+            Some(req) => {
+                let reply = if slot == Slot::Videos && !test && edit.is_none() {
+                    self.send_video_request(req, &hook, body).await?
+                } else {
+                    send(req).await
+                };
+                let status = reply.as_ref().map(|(status, _)| *status);
+                let code = reply.as_ref().and_then(|(_, v)| v["code"].as_u64());
+                let receipt = dc::post_result(reply, hook.id.starts_with("bot:"));
+                if receipt.is_err() {
+                    let action = if test {
+                        "test"
+                    } else if edit.is_some() {
+                        "edit"
+                    } else {
+                        "post"
+                    };
+                    console_warn!("Discord delivery issue slot={slot:?} action={action} status={status:?} code={code:?}");
+                }
+                receipt
+            }
+            None => Err("The Discord bot is unavailable.".into()),
+        };
+        if self.hook_in(slot)?.as_ref() == Some(&hook) {
+            match &result {
+                Ok(_) => {
+                    let kind = match slot {
+                        _ if test => "test",
+                        Slot::Live => "live",
+                        Slot::Recap => "recap",
+                        Slot::Videos => "video",
+                    };
+                    self.set_config(slot.error_key(), "")?;
+                    self.set_config(K_LAST, &json!({ "kind": kind, "at": now() }).to_string())?;
+                }
+                Err(e) => self.set_config(slot.error_key(), e)?,
+            }
+        }
+        Ok(result)
+    }
+
+    async fn send_video_request(
+        &self,
+        req: Request,
+        hook: &Webhook,
+        body: &Value,
+    ) -> Result<Option<(u16, Value)>> {
+        let route = self.video_route()?;
+        let settings = self.discord_settings()?;
+        let next_at = self.video_watch()?.next_at;
+        let reply = send(req).await;
+        let Some(delay) = video_retry_delay(reply.as_ref()) else {
+            return Ok(reply);
+        };
+        Delay::from(delay).await;
+        // The owner may have changed accounts, channels or mentions while we waited.
+        if route.is_none()
+            || self.video_route()? != route
+            || self.hook_in(Slot::Videos)?.as_ref() != Some(hook)
+            || self.discord_settings()? != settings
+            || self.video_watch()?.next_at != next_at
+        {
+            return Ok(reply);
+        }
+        match self.delivery_request(hook, body, None)? {
+            Some(req) => Ok(send(req).await),
+            None => Ok(reply),
+        }
+    }
+
+    fn delivery_request(
+        &self,
+        hook: &Webhook,
+        body: &Value,
+        edit: Option<&str>,
+    ) -> Result<Option<Request>> {
         if hook.id.starts_with("bot:") {
             let Some(token) = self.discord_bot_token() else {
-                return Ok(Err("The Discord bot is unavailable.".into()));
+                return Ok(None);
             };
             let base = format!(
                 "{}/channels/{}/messages",
@@ -537,30 +663,14 @@ impl ChannelDo {
             };
             req.headers_mut()?
                 .set("Authorization", &format!("Bot {token}"))?;
-            return Ok(match send(req).await {
-                Some((200..=299, v)) => v["id"]
-                    .as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| "Discord returned no post ID.".into()),
-                _ => Err(
-                    "Check that the bot can view this channel, send messages and embed links."
-                        .into(),
-                ),
-            });
+            return Ok(Some(req));
         }
         let base = hook.url(&self.discord_api());
         let req = match edit {
             Some(id) => json_request(Method::Patch, &format!("{base}/messages/{id}"), Some(body))?,
             None => json_request(Method::Post, &format!("{base}?wait=true"), Some(body))?,
         };
-        Ok(match send(req).await {
-            Some((200..=299, v)) => Ok(v["id"].as_str().unwrap_or_default().to_string()),
-            Some((status, v)) => {
-                console_error!("Discord refused a post ({status}): {v}");
-                Err(refusal(status, &v))
-            }
-            None => Err("Discord did not answer. The next post will try again.".into()),
-        })
+        Ok(Some(req))
     }
 
     /// Only a linked, enabled account can contribute to an announcement.
@@ -826,13 +936,12 @@ impl ChannelDo {
                 dc::live_post(&settings, &shown)
             };
             let r = self
-                .discord_send(&body, session.message_id.as_deref())
+                .send_in(Slot::Live, &body, session.message_id.as_deref(), false)
                 .await?;
             if !self.discord_hook()?.is_some_and(|h| h.id == hook.id) {
                 return Ok(());
             }
             let mut latest = self.discord_session()?;
-            self.note_post("live", &r.as_ref().map(|_| ()).map_err(Clone::clone))?;
             let Ok(id) = r else { return Ok(()) };
             if latest.live.started_at == session.live.started_at {
                 if session.message_id.is_none() {
@@ -963,6 +1072,11 @@ impl ChannelDo {
         watch.next_at = now + dc::VIDEO_CHECK_MS;
         self.set_config(K_VIDEOS, &serde_json::to_string(&watch)?)?;
         let Some(feed) = self.youtube_feed(channel).await else {
+            if self.video_route()?.as_ref() != Some(&route)
+                || self.video_watch()?.next_at != watch.next_at
+            {
+                return Ok(());
+            }
             self.set_config(
                 K_VIDEO_CHECK_ERROR,
                 "Couldn’t read the YouTube feed. Moomu will check again in 15 minutes.",
@@ -1017,25 +1131,27 @@ impl ChannelDo {
             return Ok(());
         }
         let (_, who) = self.discord_live_of(Platform::Youtube, &Value::Null)?;
+        let mut failed = None;
         for v in new.iter().rev().take(3).rev() {
-            if self.video_route()?.as_ref() != Some(&route) {
+            if self.video_route()?.as_ref() != Some(&route)
+                || self.video_watch()?.next_at != watch.next_at
+            {
                 break;
             }
             let body = dc::video_post(&self.discord_settings()?, &who.name, &who.avatar, v);
-            let r = self.send_in(*slot, &body, None).await?.map(|_| ());
-            self.note_video(&r)?;
+            if let Err(reason) = self.send_in(*slot, &body, None, false).await? {
+                failed = Some(reason);
+            }
+        }
+        // A later success in this batch must not clear an earlier failure.
+        if let Some(reason) = failed {
+            if self.video_route()?.as_ref() == Some(&route)
+                && self.video_watch()?.next_at == watch.next_at
+            {
+                self.set_config(slot.error_key(), &reason)?;
+            }
         }
         Ok(())
-    }
-
-    fn note_video(&self, result: &std::result::Result<(), String>) -> Result<()> {
-        match result {
-            Ok(()) => {
-                self.set_config(K_VIDEO_ERROR, "")?;
-                self.set_config(K_LAST, &json!({ "kind": "video", "at": now() }).to_string())
-            }
-            Err(e) => self.set_config(K_VIDEO_ERROR, e),
-        }
     }
 
     /// A test video post, with the channel's newest video when there is one.
@@ -1077,9 +1193,10 @@ impl ChannelDo {
         };
         let mut body = dc::video_post(&quiet, &who.name, &who.avatar, &video);
         body["embeds"][0]["footer"] = json!({ "text": "A test post from Moomu" });
-        let r = self.send_in(Slot::Videos, &body, None).await?.map(|_| ());
-        self.note_post("test", &r)?;
-        Ok(r)
+        Ok(self
+            .send_in(Slot::Videos, &body, None, true)
+            .await?
+            .map(|_| ()))
     }
 
     /// Post the end of a stream once its grace has passed. Called from the alarm.
@@ -1106,27 +1223,27 @@ impl ChannelDo {
             return Ok(());
         };
         if let Some(id) = session.message_id.as_ref().filter(|_| settings.ended) {
-            let r = self
-                .discord_send(&dc::ended_post(&settings, &live, ended_at), Some(id))
-                .await?
-                .map(|_| ());
-            if r.is_err() {
-                self.note_post("live", &r)?;
-            }
+            let _ = self
+                .send_in(
+                    Slot::Live,
+                    &dc::ended_post(&settings, &live, ended_at),
+                    Some(id),
+                    false,
+                )
+                .await?;
         }
         let long_enough = ended_at - live.started_at >= settings.recap_min_minutes as i64 * 60_000;
         if settings.recap && long_enough && self.hook_in(Slot::Recap)?.is_some() {
             let platforms: Vec<_> = live.spots.iter().map(|spot| spot.platform).collect();
             let numbers = self.discord_numbers(live.started_at, ended_at, &platforms)?;
-            let r = self
+            let _ = self
                 .send_in(
                     Slot::Recap,
                     &dc::recap_post(&settings, &live, ended_at, &numbers),
                     None,
+                    false,
                 )
-                .await?
-                .map(|_| ());
-            self.note_post("recap", &r)?;
+                .await?;
         }
         Ok(())
     }
@@ -1203,9 +1320,10 @@ impl ChannelDo {
         live.started_at = now();
         let mut body = dc::live_edit(&settings, &live);
         body["embeds"][0]["footer"] = json!({ "text": "A test post from Moomu" });
-        let r = self.discord_send(&body, None).await?.map(|_| ());
-        self.note_post("test", &r)?;
-        Ok(r)
+        Ok(self
+            .send_in(Slot::Live, &body, None, true)
+            .await?
+            .map(|_| ()))
     }
 
     /// Start the one-button connect: the Discord page to send the streamer to.
@@ -1365,7 +1483,7 @@ impl ChannelDo {
             Some((401 | 404, _)) => Ok(Err(
                 "Discord does not know that webhook. Copy the link again from Discord.".into(),
             )),
-            Some((status, v)) => Ok(Err(refusal(status, &v))),
+            Some((status, v)) => Ok(Err(dc::refusal(status, &v, false))),
             None => Ok(Err("Discord did not answer. Try again.".into())),
         }
     }
@@ -1380,7 +1498,7 @@ impl ChannelDo {
                 K_VIDEO_CHECK_ERROR,
                 K_PENDING,
             ],
-            Slot::Recap => &["discord_recap_hook", K_PENDING, K_ERROR],
+            Slot::Recap => &["discord_recap_hook", K_PENDING, K_RECAP_ERROR],
         };
         for k in keys {
             self.set_config(k, "")?;
@@ -1462,17 +1580,20 @@ impl ChannelDo {
                 #[derive(Deserialize)]
                 struct Pick {
                     channel: Option<String>,
+                    #[serde(default)]
+                    check: bool,
                 }
                 let pick: Pick = req.json().await?;
+                if pick.check {
+                    return self.check_bot_access(slot).await;
+                }
                 let Some(guild) = self.config("discord_bot_guild")?.filter(|g| !g.is_empty())
                 else {
                     return Response::error("Connect a Discord server first.", 400);
                 };
-                let Some(channels) = self.bot_channels(&guild).await? else {
-                    return Response::error(
-                        "Reconnect the bot and check View Channels in Discord.",
-                        400,
-                    );
+                let channels = match self.bot_channels(&guild).await? {
+                    Ok(channels) => channels,
+                    Err(reason) => return Response::error(reason, 502),
                 };
                 if self.config("discord_bot_guild")?.as_ref() != Some(&guild) {
                     return Response::error("The server changed. Refresh and choose again.", 409);
@@ -1526,5 +1647,52 @@ impl ChannelDo {
             _ => return Response::error("Not found", 404),
         }
         Response::from_json(&self.discord_view().await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{video_retry_delay, Slot, K_ERROR, K_RECAP_ERROR, K_VIDEO_ERROR};
+    use moomu_core::team::{allows, Role};
+
+    #[test]
+    fn only_short_explicit_video_rate_limits_allow_another_attempt() {
+        use serde_json::json;
+        use std::time::Duration;
+        let delay =
+            |status, seconds| video_retry_delay(Some(&(status, json!({"retry_after": seconds}))));
+        assert_eq!(delay(429, 0.0125), Some(Duration::from_millis(13)));
+        assert_eq!(delay(429, 2.0), Some(Duration::from_secs(2)));
+        for seconds in [-1.0, 0.0, 2.001, 60.0] {
+            assert_eq!(delay(429, seconds), None);
+        }
+        for status in [200, 401, 403, 404, 500, 502, 504] {
+            assert_eq!(delay(status, 0.1), None);
+        }
+        assert_eq!(video_retry_delay(Some(&(429, json!({})))), None);
+        assert_eq!(video_retry_delay(None), None);
+    }
+
+    #[test]
+    fn delivery_history_uses_each_destinations_own_error_key() {
+        assert_eq!(Slot::Live.error_key(), K_ERROR);
+        assert_eq!(Slot::Videos.error_key(), K_VIDEO_ERROR);
+        assert_eq!(Slot::Recap.error_key(), K_RECAP_ERROR);
+        let keys = [Slot::Live, Slot::Videos, Slot::Recap].map(Slot::error_key);
+        assert_eq!(std::collections::HashSet::from(keys).len(), 3);
+    }
+
+    #[test]
+    fn only_the_owner_can_check_or_change_destinations() {
+        for route in [
+            &["discord", "destination"][..],
+            &["discord", "videos", "destination"],
+            &["discord", "recap", "destination"],
+        ] {
+            assert!(allows(Role::Owner, true, route));
+            for role in [Role::Editor, Role::Moderator, Role::Viewer] {
+                assert!(!allows(role, true, route));
+            }
+        }
     }
 }

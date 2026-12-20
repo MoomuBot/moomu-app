@@ -44,6 +44,20 @@
 .setup-link { display:inline-flex; align-items:center; gap:5px; min-height:36px; font-weight:550 }
 .setup-link svg { width:14px; height:14px; flex-shrink:0; color:var(--muted-foreground) }
 .setup-link:hover, .setup-link:hover svg { color:var(--brand-ink) }
+.setup-tools {
+  display:grid;
+  grid-template-columns:repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  width:100%;
+  gap:4px 16px;
+}
+.setup-tools label, .setup-tools button.setup-link { min-height:var(--control-height) }
+.setup-tools button.setup-link { justify-self:start; color:var(--brand-ink) }
+.setup-imports li { display:grid; justify-items:start; gap:4px; border-top:1px solid var(--border); padding:16px 0 }
+.setup-imports li:last-child { padding-bottom:0 }
+.setup-imports h3 { font-size:16px; font-weight:600 }
+.setup-imports p { color:var(--muted-foreground); max-width:62ch }
+.setup-imports .setup-links { gap:0 18px; font-size:13px }
+.setup-imports .setup-link { min-height:var(--control-height) }
 .setup-chat { display:grid; gap:14px; min-width:0 }
 .setup-chat>div { display:flex; gap:8px; align-items:center }
 .setup-chat [role=group] { flex-wrap:wrap; gap:4px }
@@ -78,7 +92,7 @@
   .setup-guide footer { gap:4px }
   .setup-guide footer>* { padding-inline:9px; min-height:42px }
 }
-@media(max-width:390px) {
+@media(max-width:450px) {
   .setup-guide nav a span { display:none }
 }
 @media(max-width:355px) {

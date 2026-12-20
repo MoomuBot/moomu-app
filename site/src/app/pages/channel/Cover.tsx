@@ -1,7 +1,7 @@
 import { Tooltip } from '@/components/motion/tooltip';
 import { Button } from '@/components/motion/button/base';
 import { useState, useEffect, useRef } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Play, ChartNoAxesColumn, Check, Copy, Dices, Heart, Link2, Music2, Terminal, Trophy } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Play, ChartNoAxesColumn, Check, Copy, Dices, Gift, Heart, House, Link2, Music2, Terminal, Trophy } from 'lucide-react';
 import { Wordmark } from '@/app/brand/logo';
 import { Mark, isBrand } from '@/app/brand/platforms';
 import { A } from '@/app/router';
@@ -53,10 +53,10 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
             <div className="channel-byline">
               {(p.avatar.startsWith('https://') || p.avatar.startsWith('/media/')) &&
                 <img key={p.avatar} src={p.avatar} alt="" onError={e => {e.currentTarget.hidden = true;}}/>}
-              <A href={base}>@{p.login.replace(/^@/, '')}</A>
+              <A href={base} data-transition-cover={compact ? '' : undefined}>@{p.login.replace(/^@/, '')}</A>
               {live && <span>Live now</span>}
             </div>
-            <h1 data-long={p.name.length > 12}><A href={base}>{p.name || p.login}</A></h1>
+            <h1 data-long={p.name.length > 12}><A href={base} data-transition-cover={compact ? '' : undefined}>{p.name || p.login}</A></h1>
             {!compact && p.description.trim() && <p>{p.description.trim()}</p>}
             <div className="channel-actions">
               <Destinations links={links}/>
@@ -112,7 +112,7 @@ function Soundtrack({ login }: { login: string }) {
   const [songs] = usePage(usePages().songs, 10_000);
   if (!ready(songs) || !songs.enabled || !songs.playing || !songs.current) return null;
   return (
-    <A className="channel-track" href={'/' + enc(login) + '/songs'}>
+    <A className="channel-track" href={'/' + enc(login) + '/songs'} data-transition-cover="">
       <i className="vinyl" aria-hidden="true"/>
       <div>
         <small>Now playing</small>
@@ -124,23 +124,31 @@ function Soundtrack({ login }: { login: string }) {
   );
 }
 
-export function Community({ profile: p, warm }: { profile: Profile; warm: (tab: ChannelTab) => void }) {
+export function channelSections(p: Profile, tab: ChannelTab) {
   const base = '/' + enc(p.login);
-  const destinations = ([
-    { id: 'schedule', show: !!p.schedule?.slots.length, icon: CalendarDays, label: 'Stream schedule' },
-    { id: 'commands', show: p.bot, icon: Terminal, label: 'Chat commands' },
-    { id: 'songs', show: p.bot, icon: Music2, label: 'Song requests' },
-    { id: 'games', show: p.games, icon: Dices, label: 'Games' },
-    { id: 'leaderboard', show: p.points, icon: Trophy, label: 'Leaderboard' },
-    { id: 'stats', show: true, icon: ChartNoAxesColumn, label: 'Chat stats' },
+  return ([
+    { id: 'profile', show: true, icon: House, label: 'Channel', href: base },
+    { id: 'schedule', show: !!(p.schedule?.slots.length || p.schedule?.events?.length), icon: CalendarDays, label: 'Schedule', href: base + '/schedule' },
+    { id: 'commands', show: p.bot, icon: Terminal, label: 'Chat commands', href: base + '/commands' },
+    { id: 'songs', show: p.bot, icon: Music2, label: 'Song requests', href: base + '/songs' },
+    { id: 'games', show: p.games, icon: Dices, label: 'Games', href: base + '/games' },
+    { id: 'leaderboard', show: p.points, icon: Trophy, label: 'Leaderboard', href: base + '/leaderboard' },
+    { id: 'store', show: p.points || tab === 'store', icon: Gift, label: 'Rewards', href: '/s' + base },
+    { id: 'stats', show: true, icon: ChartNoAxesColumn, label: 'Chat stats', href: '/c' + base },
   ] as const).filter(d => d.show);
+}
+
+export function Community({ profile: p, sections, warm }: {
+  profile: Profile; sections: ReturnType<typeof channelSections>; warm: (tab: ChannelTab) => void;
+}) {
+  const destinations = sections.filter(d => d.id !== 'profile' && d.id !== 'store');
   return (
     <div className="community" data-points={p.points}>
       <nav aria-label="Community">
         {destinations.length > 1 && <h2>Community</h2>}
-        {destinations.map(({ id, icon: Icon, label }) => (
-          <A key={id} href={id === 'stats' ? '/c' + base : base + '/' + id}
-            onPointerEnter={() => warm(id)} onFocus={() => warm(id)}><Icon/>{label}<ArrowRight/></A>
+        {destinations.map(({ id, icon: Icon, label, href }) => (
+          <A key={id} href={href} data-transition-cover=""
+            onPointerEnter={() => warm(id)} onFocus={() => warm(id)}><Icon/>{id === 'schedule' ? 'Stream schedule' : label}<ArrowRight/></A>
         ))}
       </nav>
       {p.points && <Rewards login={p.login}/>}
@@ -152,7 +160,7 @@ function Rewards({ login }: { login: string }) {
   const [data] = usePage(usePages().store);
   const toast = useToast();
   const href = '/s/' + enc(login);
-  if (!ready(data)) return data === 'failed' ? <A href={href}>View rewards →</A> : null;
+  if (!ready(data)) return data === 'failed' ? <A href={href} data-transition-cover="">View rewards →</A> : null;
   const items = data.items.filter(i => i.stock !== 0).slice(0, 3);
   if (!data.storeOn || !items.length) return null;
   const unit = data.pointsName || 'points';
@@ -167,7 +175,7 @@ function Rewards({ login }: { login: string }) {
   }
   return (
     <section className="channel-rewards">
-      <div className="channel-heading"><h2>Channel rewards</h2><A href={href}>View all <ArrowRight/></A></div>
+      <div className="channel-heading"><h2>Channel rewards</h2><A href={href} data-transition-cover="">View all <ArrowRight/></A></div>
       <ul>
         {items.map(item => (
           <li key={item.number}>

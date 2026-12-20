@@ -47,8 +47,8 @@
     return Promise.race([Promise.all(loads), new Promise(function (ok) { setTimeout(ok, 2500); })]);
   })();
 
-  // Colours from the streamer's accent: the icon on it stays readable, and
-  // the reading line is light enough to see on the dark card.
+  // Only accept solid colours. Pick readable text automatically and leave
+  // the original palette intact for channels using the default background.
   var rgb = function (hex) {
     var n = parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -57,14 +57,42 @@
     var f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
   };
-  var paint = function (accent) {
-    var hex = /^#[0-9a-f]{6}$/i.test(accent || '') ? accent : '#3a5fd9';
+  var paint = function (view) {
+    var style = view.card || {};
+    var hex = /^#[0-9a-f]{6}$/i.test(view.accent) ? view.accent : '#3a5fd9';
+    var bg = /^#[0-9a-f]{6}$/i.test(style.background) ? style.background.toLowerCase() : '#111214';
+    var radius = Number.isFinite(style.radius) ? Math.max(0, Math.min(24, style.radius)) : 8;
     var c = rgb(hex);
     var root = document.documentElement.style;
+    card.dataset.font = style.font === 'serif' || style.font === 'mono' ? style.font : 'moomu';
+    root.setProperty('--radius', radius / 16 + 'em');
+    root.setProperty('--plate', bg);
     root.setProperty('--accent', hex);
     root.setProperty('--on-accent', lum(c) > 0.35 ? '#0b0b0c' : '#ffffff');
     var mix = lum(c) > 0.35 ? c : c.map(function (v) { return Math.round(v + (255 - v) * 0.4); });
     root.setProperty('--read', 'rgb(' + mix.join(',') + ')');
+    ['--ink', '--muted', '--dim', '--line'].forEach(function (key) { root.removeProperty(key); });
+    if (bg === '#111214') return;
+
+    var plate = rgb(bg);
+    var surface = lum(plate) + 0.05;
+    var light = surface > 0.229;
+    var ink = light ? 0 : 255;
+    // Blend toward black or white until secondary text and the progress
+    // line are legible, even with a mid-tone card or matching accent.
+    var tone = function (base, start, ratio) {
+      for (var percent = start; percent < 100; percent += 5) {
+        var result = base.map(function (v) { return Math.round(v + (ink - v) * percent / 100); });
+        var value = lum(result) + 0.05;
+        if (Math.max(surface, value) / Math.min(surface, value) >= ratio) return 'rgb(' + result.join(',') + ')';
+      }
+      return 'var(--ink)';
+    };
+    root.setProperty('--ink', light ? '#000000' : '#ffffff');
+    root.setProperty('--muted', tone(plate, 65, 4.5));
+    root.setProperty('--dim', tone(plate, 50, 4.5));
+    root.setProperty('--line', light ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.16)');
+    root.setProperty('--read', tone(c, 0, 3));
   };
 
   // Grow the card to fill the canvas, then make a long message smaller
@@ -154,7 +182,7 @@
     current = cur;
     fontsReady.then(function () {
       if (current !== cur) return;
-      paint(v.accent);
+      paint(v);
       glyph.innerHTML = v.iconSvg || '';
       nameEl.textContent = v.name || 'Someone';
       rewardEl.textContent = v.reward || 'Channel points';
@@ -185,6 +213,15 @@
   };
 
   api.on('alert', function (a) { show(a.id, a.view); });
+  // A dashboard preview can be restyled without interrupting its voice
+  // clock or restarting the entrance. Live alerts arrive fully styled.
+  api.on('fields', function (fields) {
+    if (!current) return;
+    current.view.accent = fields.accent;
+    current.view.card = fields.card;
+    paint(current.view);
+    fit();
+  });
   api.on('speaking', function (s) { if (current && current.id === s.id) readAlong(current); });
   api.on('stop', function (s) { if (current && current.id === s.id) leave(current, true); });
 })();

@@ -13,6 +13,7 @@
   --headline: 'Moomu Headline', 'Segoe UI', sans-serif;
   --text: 'Moomu Text', 'Segoe UI', sans-serif;
   --mono: 'Moomu Mono', 'Cascadia Mono', monospace;
+  --radius: 0.5em;
   --msg: 1;
   --in: 560ms;
   --out: 300ms;
@@ -49,13 +50,15 @@ html, body {
   grid-template-areas: 'tile head' 'body body';
   background: var(--plate);
   border: 1px solid var(--line);
-  border-radius: 0.5em;
+  border-radius: var(--radius);
   overflow: hidden;
   box-shadow: 0 0.5em 1.5em rgba(0, 0, 0, 0.45);
   visibility: hidden;
 }
 .card.in,
 .card.out { visibility: visible; }
+.card[data-font="serif"] { --headline: Georgia, 'Times New Roman', serif; --text: var(--headline); }
+.card[data-font="mono"] { --headline: var(--mono); --text: var(--mono); }
 
 .tile {
   grid-area: tile;
@@ -174,7 +177,7 @@ html, body {
 .card.solo .meta { flex-wrap: wrap; justify-content: center; max-width: 100%; }
 .card.solo .body { display: none; }
 
-/* The one entrance: the tile lands, then the card opens out of it. */
+/* Match the crop to the corners throughout the reveal. */
 .card.in {
   animation: open var(--in) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -186,12 +189,12 @@ html, body {
   animation: leave var(--out) ease-in both;
 }
 @keyframes open {
-  from { clip-path: inset(0 calc(100% - 5em) 0 0 round 0.5em); }
-  to { clip-path: inset(0 0 0 0 round 0.5em); }
+  from { clip-path: inset(0 calc(100% - 5em) 0 0 round var(--radius)); }
+  to { clip-path: inset(0 0 0 0 round var(--radius)); }
 }
 @keyframes open-down {
-  from { clip-path: inset(0 0 calc(100% - 7em) 0 round 0.5em); }
-  to { clip-path: inset(0 0 0 0 round 0.5em); }
+  from { clip-path: inset(0 0 calc(100% - 7em) 0 round var(--radius)); }
+  to { clip-path: inset(0 0 0 0 round var(--radius)); }
 }
 @keyframes land {
   from { transform: scale(0.6); opacity: 0; }

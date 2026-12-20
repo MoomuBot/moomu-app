@@ -91,8 +91,16 @@ export function interceptLinks() {
     if (SERVER_PATHS.test(a.pathname)) return;
     if (a.hash && a.pathname === location.pathname && a.search === location.search) return;
     e.preventDefault();
-    if (go(a.pathname + a.search + a.hash) === false) return;
-    if (a.hash) requestAnimationFrame(() => document.getElementById(a.hash.slice(1))?.scrollIntoView());
-    else if (!a.hasAttribute('data-keep-scroll')) scrollTo(0, 0);
+    const visit = () => {
+      if (go(a.pathname + a.search + a.hash) === false) return;
+      if (a.hash) requestAnimationFrame(() => document.getElementById(a.hash.slice(1))?.scrollIntoView());
+      else if (!a.hasAttribute('data-keep-scroll')) scrollTo(0, 0);
+    };
+    // Include the scroll reset in the crossfade when a full channel cover
+    // switches to its shorter version, even from deep down the community list.
+    if (a.hasAttribute('data-transition-cover') && document.startViewTransition
+        && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(visit);
+    } else visit();
   });
 }
