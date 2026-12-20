@@ -52,7 +52,9 @@ interface PointRedeem {
   icon: string;
   iconOnly: boolean;
 }
-interface RedeemOverlay { enabled: boolean; sound: string | null; volume: number; durationMs: number; showCost: boolean; accent: string }
+interface RedeemCard { background: string; font: 'moomu' | 'serif' | 'mono'; radius: number }
+const DEFAULT_CARD: RedeemCard = { background: '#111214', font: 'moomu', radius: 8 };
+interface RedeemOverlay { enabled: boolean; sound: string | null; volume: number; durationMs: number; showCost: boolean; accent: string; card?: RedeemCard }
 interface RedeemSettings { redeems: PointRedeem[]; overlay: RedeemOverlay }
 interface RedeemIcon { id: string; name: string; svg: string }
 interface RedeemsView {
@@ -356,13 +358,31 @@ function RedeemPanel({ redeem, isNew, view, ro, canTry, onSave, onClose, onDelet
 
 const SAMPLE_TTS = 'that clutch was unreal, how did you even pull that off in ranked';
 
+function CardColour({ label, value, disabled, onChange }: {
+  label: string; value: string; disabled: boolean; onChange: (colour: string) => void;
+}) {
+  return (
+    <ColorPicker value={value} alpha={false} disabled={disabled} onValueChange={(c) => onChange(c.toLowerCase())}>
+      <ColorPickerTrigger className="min-h-11" aria-label={label} disabled={disabled} />
+      <ColorPickerContent>
+        <ColorPickerArea label={`${label} shade`} />
+        <ColorPickerHue label={`${label} hue`} />
+        <ColorPickerHexInput aria-label={`${label} hex`} />
+      </ColorPickerContent>
+    </ColorPicker>
+  );
+}
+
 function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: (s: RedeemSettings) => void }) {
   const { can } = useChannel();
   const { queue, setQueue } = useLive();
   const media = useMedia();
   const stage = useRef<StageHandle>(null);
   const timer = useRef<number | undefined>(undefined);
+  const sample = useRef(true);
+  const finished = useRef(false);
   const o = s.overlay;
+  const card = o.card ?? DEFAULT_CARD;
   const ro = !can.edit;
   const put = (p: Partial<RedeemOverlay>) => set({ ...s, overlay: { ...o, ...p } });
   const tts = s.redeems.find((r) => r.kind === 'tts');
@@ -371,6 +391,8 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
   latest.current = { o, tts, plain, view };
 
   const play = useCallback((speak: boolean) => {
+    sample.current = speak;
+    finished.current = false;
     const { o: ov, tts: t, plain: p, view: current } = latest.current;
     const { icons } = current;
     const r = speak ? t : p;
@@ -382,6 +404,7 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
       name: 'Willow', reward: r?.title || 'Hydrate', cost: ov.showCost && r ? num(r.cost) : undefined,
       platform: menus.length === 1 ? menus[0] : 'moomu', message,
       icon, iconSvg: icons.find((i) => i.id === icon)?.svg ?? '', iconOnly: !!r?.iconOnly, accent: ov.accent,
+      card: ov.card ?? DEFAULT_CARD,
       durationMs: Math.min(30_000, speak ? Math.max(ov.durationMs, reading + 1900) : Math.max(ov.durationMs, (message?.length ?? 0) * 65 + 2000)),
       volume: ov.volume, tts: speak ? 'preview' : undefined, ttsDelayMs: 0, ttsMs: reading, ttsLead: 0,
     });
@@ -389,34 +412,52 @@ function Overlay({ view, s, set }: { view: RedeemsView; s: RedeemSettings; set: 
     if (speak && id !== undefined) timer.current = window.setTimeout(() => stage.current?.post({ type: 'speaking', id }), 900);
   }, []);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Stage recolours the current sample in place. Replay privately only if
+  // the last sample has already left, never through the live test endpoint.
+  useEffect(() => {
+    if (finished.current) play(sample.current);
+  }, [play, o.accent, card.background, card.font, card.radius]);
 
   const open = queue?.redeemOverlaysConnected;
   return (
     <div className="flex flex-col gap-8">
       {queue && (queue.muted || queue.paused) && <Held queue={queue} setQueue={setQueue} />}
-      <section aria-label="Preview" className="flex flex-col gap-4">
-        <Stage ref={stage} code={REDEEMS} values={{}} title="Redeems overlay preview" onLoaded={() => play(true)} />
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => play(true)}><Play className="size-4" aria-hidden />TTS animation</Button>
-          <Button variant="secondary" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
+      <Section title="Appearance" lead="Preview changes here. New rewards use the saved design on stream."
+        actions={!ro && <Button variant="secondary" onClick={() => put({ accent: '#3a5fd9', card: DEFAULT_CARD })}>Reset appearance</Button>}>
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <section aria-label="Preview" className="flex flex-col gap-4">
+            <Stage ref={stage} code={REDEEMS} values={{ accent: o.accent, card }} title="Redeems overlay preview"
+              onLoaded={() => play(true)} onDone={() => { finished.current = true; }} />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => play(true)}><Play className="size-4" aria-hidden />TTS animation</Button>
+              <Button variant="secondary" onClick={() => play(false)}><Play className="size-4" aria-hidden />{plain ? plain.title : 'A redeem'}</Button>
+            </div>
+          </section>
+          <Settings>
+            <Setting title="Accent" desc="Icon tile and reading progress">
+              <CardColour label="Redeems colour" value={o.accent} disabled={ro} onChange={accent => put({ accent })} />
+            </Setting>
+            <Setting title="Card background" desc="Text colour adjusts automatically.">
+              <CardColour label="Card background" value={card.background} disabled={ro} onChange={background => put({ card: { ...card, background } })} />
+            </Setting>
+            <Setting title="Typeface">
+              <Choice<RedeemCard['font']> label="Typeface" value={card.font} disabled={ro} className="w-44"
+                options={[{ value: 'moomu', label: 'Moomu' }, { value: 'serif', label: 'Serif' }, { value: 'mono', label: 'Monospace' }]}
+                onChange={font => put({ card: { ...card, font } })} />
+            </Setting>
+            <Setting title="Corner radius">
+              <Slide label="Corner radius" value={card.radius} min={0} max={24} disabled={ro} className="sm:w-44"
+                onCommit={radius => put({ card: { ...card, radius } })} />
+            </Setting>
+          </Settings>
         </div>
-      </section>
+      </Section>
       <BrowserLink widget="redeems" title="Add the redeems overlay to OBS or Meld Studio" open={open === 0}
         steps={<li>Put it above your game. It stays empty until someone redeems.</li>} />
       <Section title="On stream" lead={open === undefined ? undefined : open === 0 ? 'Waiting for the overlay to connect.' : `Connected ${open === 1 ? 'in one place' : `in ${open} places`}.`}>
         <Settings>
           <ToggleSetting title="Show on stream" desc={<>Turning this off also silences spoken rewards unless you use a <a className="underline underline-offset-4" href="/app/tts">separate TTS source</a>.</>}
             on={o.enabled} disabled={ro} onChange={(enabled) => put({ enabled })} />
-          <Setting title="Colour" desc="The icon tile, and the words as they’re read.">
-            <ColorPicker value={o.accent} onValueChange={(c) => put({ accent: c.toLowerCase() })}>
-              <ColorPickerTrigger className="min-h-11" aria-label="Redeems colour" disabled={ro} />
-              <ColorPickerContent>
-                <ColorPickerArea label="Redeems colour: shade" />
-                <ColorPickerHue label="Redeems colour: hue" />
-                <ColorPickerHexInput aria-label="Redeems colour: hex" />
-              </ColorPickerContent>
-            </ColorPicker>
-          </Setting>
           <ToggleSetting title="Show what it cost" on={o.showCost} disabled={ro} onChange={(showCost) => put({ showCost })} />
           <Setting title="Time on screen" desc="For a redemption with no message. Messages stay up while they’re read, up to 30 seconds.">
             <Slide label="Time on screen" value={Math.round(o.durationMs / 1000)} min={3} max={15} unit=" s" disabled={ro} onCommit={(n) => put({ durationMs: n * 1000 })} />
