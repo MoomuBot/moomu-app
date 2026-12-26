@@ -136,7 +136,8 @@ try {
   await overflow();
   await page.evaluate(()=>window.chooseMethod('ideal'));
   await delayNote.waitFor({state:'hidden'});
-  await button('Send test tip').click();
+  assert.ok(await button('Send test tip').isDisabled());
+  await page.locator('form').evaluate(form => form.requestSubmit());
   assert.equal(orders.length,0);
   await page.getByRole('checkbox').check();
   challenge=true;

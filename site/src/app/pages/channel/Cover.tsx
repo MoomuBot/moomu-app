@@ -2,7 +2,7 @@ import { Tooltip } from '@/components/motion/tooltip';
 import { Button } from '@/components/motion/button/base';
 import { useState, useEffect, useRef } from 'react';
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, Play, ChartNoAxesColumn, Check, Copy, Dices, Gift, Heart, House, Link2, Music2, Terminal, Trophy } from 'lucide-react';
-import { Wordmark } from '@/app/brand/logo';
+import { SiteHeader } from '@/app/ui/site';
 import { Mark, isBrand } from '@/app/brand/platforms';
 import { A } from '@/app/router';
 import { useToast } from '@/app/toasts';
@@ -24,7 +24,7 @@ function Share() {
       toast({ title: 'Copy the link from your address bar', status: 'error' });
     }
   }
-  return <Button variant="plain" type="button" onClick={copy} aria-live="polite">{copied ? <Check/> : <Link2/>}{copied ? 'Copied' : 'Share'}</Button>;
+  return <Button variant="plain" type="button" onClick={copy} className="channel-share" aria-live="polite">{copied ? <Check/> : <Link2/>}<span>{copied ? 'Copied' : 'Share'}</span></Button>;
 }
 
 export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profile; signedIn: boolean; compact: boolean }) {
@@ -38,16 +38,17 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
     : !p.cover || p.cover === 'auto' ? automatic : '';
   const base = '/' + enc(p.login);
   return (
-    <header className="channel-cover" data-compact={compact} data-custom={!!banner}>
+    <>
       <a href="#channel-content" className="sr-only focus:not-sr-only">Skip to content</a>
-      {p.cover !== 'plain' && <img className="channel-landscape" alt="" src={banner || '/assets/dusk.webp'} fetchPriority="high"
-        onError={() => setBroken(true)} referrerPolicy="no-referrer"/>}
-      <div className="channel-wrap">
-        <div className="channel-top">
-          <A href="/" aria-label="Moomu home"><Wordmark/></A>
-          <Share/>
-          <A href={signedIn ? '/viewer?channel='+enc(p.login)+'&back='+enc(location.pathname) : '/signin?next=' + enc(location.pathname)}>{signedIn ? 'My points' : 'Sign in'} <ArrowUpRight/></A>
-        </div>
+      <SiteHeader>
+        <Share/>
+        <A className="channel-account" href={signedIn ? '/viewer?channel='+enc(p.login)+'&back='+enc(location.pathname) : '/signin?next=' + enc(location.pathname)}>
+          {signedIn ? 'My points' : 'Sign in'} <ArrowUpRight/>
+        </A>
+      </SiteHeader>
+      <div className="channel-cover channel-wrap" data-compact={compact} data-custom={!!banner}>
+        {p.cover !== 'plain' && <img className="channel-landscape" alt="" src={banner || '/assets/dusk.webp'} fetchPriority="high"
+          onError={() => setBroken(true)} referrerPolicy="no-referrer"/>}
         <div className="channel-scene">
           <div className="channel-title">
             <div className="channel-byline">
@@ -66,7 +67,7 @@ export function ChannelCover({ profile: p, signedIn, compact }: { profile: Profi
           {!compact && p.bot && <Soundtrack login={p.login}/>}
         </div>
       </div>
-    </header>
+    </>
   );
 }
 
@@ -143,7 +144,7 @@ export function Community({ profile: p, sections, warm }: {
 }) {
   const destinations = sections.filter(d => d.id !== 'profile' && d.id !== 'store');
   return (
-    <div className="community" data-points={p.points}>
+    <div className="community">
       <nav aria-label="Community">
         {destinations.length > 1 && <h2>Community</h2>}
         {destinations.map(({ id, icon: Icon, label, href }) => (

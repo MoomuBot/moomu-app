@@ -1,4 +1,4 @@
-.studio { --line:var(--border-strong); font-size:14px }
+.studio { --line:var(--border); font-size:14px }
 .design-links,.design-actions,.design-edit,.studio-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
 .design-room { display:grid; grid-template-columns:minmax(0,1fr) minmax(238px,25%); gap:clamp(24px,4%,48px); align-items:start }
 .design-stage,.design-tools,.obs-source { display:flex; flex-direction:column; min-width:0; gap:16px }
@@ -9,13 +9,13 @@
 .design-edit { flex-wrap:nowrap }
 .design-tools>h2 { line-height:var(--control-height) }
 .design-tools nav { max-height:46vh; overflow-y:auto; scrollbar-width:thin }
-.design-tools nav button { border-radius:8px; font-size:14px; gap:4px; padding:12px }
+.design-tools nav button { border-radius:4px; font-size:14px; gap:4px; padding:12px }
 .design-tools nav button>span+span { font-size:13px; line-height:1.5; overflow-wrap:anywhere }
 .obs-source { margin-top:8px; border-top:1px solid var(--border); padding-top:20px; gap:12px }
 .obs-source p,.obs-source li,.obs-source summary { color:var(--muted-foreground); font-size:14px; line-height:1.55 }
 .obs-source summary { cursor:pointer; margin:0; color:var(--foreground) }
 .design-preview { display:grid; grid-template-columns:minmax(0,1fr); gap:16px }
-.design-preview>div:first-child,.studio-screen>div { border-radius:12px }
+.design-preview>div:first-child,.studio-screen>div { border-radius:8px }
 
 /* The active platform count and event name change on each cycle. Size
    tracks independently of their labels to keep controls under the pointer. */
@@ -60,19 +60,19 @@
     radial-gradient(ellipse 125% 135% at -18% -50%, #20234b 35%, #595cc3 60%, #9eb8ff 65%, #394ec3 65.4%, #1c265d 71%, #101327 91%);
 }
 body:has(dialog.starter[open]) { overflow:hidden }
-dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:none; max-height:92dvh; padding:0; background:var(--card); color:var(--foreground); border-radius:12px; box-shadow:0 22px 100px #0005 }
+dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:none; max-height:92dvh; padding:0; background:var(--card); color:var(--foreground); border-radius:8px; box-shadow:0 22px 100px #0005 }
 .starter::backdrop { background:#050610b8 }
 .starter>div { padding:var(--panel-inset) }
 .starter :is(header,footer,.starter-caption) { display:flex; align-items:center; justify-content:space-between; gap:12px }
 .starter header { margin-bottom:16px }
-.starter h2 { font-size:20px; letter-spacing:-.035em; font-weight:600 }
+.starter h2 { font-size:18px; letter-spacing:-.01em; font-weight:600 }
 .starter svg { width:16px; height:16px }
 .starter-body { display:grid; grid-template-columns:minmax(0,1fr) 27%; gap:20px }
 .starter-caption,.starter footer p { color:var(--muted-foreground); font-size:13px; line-height:1.45 }
 .starter-caption { margin-top:5px }
 .starter footer { margin-top:16px; padding-top:18px; border-top:1px solid var(--line) }
 .starter-list { display:flex; flex-direction:column; gap:4px }
-.starter-list button,.event-picker button { display:grid; grid-template-columns:1fr auto; align-content:center; gap:4px; padding:12px; text-align:left; font-size:14px; border-radius:8px; font-weight:550; line-height:1.35; cursor:pointer }
+.starter-list button,.event-picker button { display:grid; grid-template-columns:1fr auto; align-content:center; gap:4px; padding:12px; text-align:left; font-size:14px; border-radius:4px; font-weight:550; line-height:1.35; cursor:pointer }
 .starter-list button:hover,.event-picker button { background:var(--muted) }
 .starter-list :is(span,small),.event-picker small { grid-column:1/-1; font-weight:400; font-size:13px; color:var(--muted-foreground) }
 .starter-list button[aria-pressed=true],.event-picker button[aria-pressed=true] { background:color-mix(in srgb,var(--brand-ink) 14%,transparent); color:var(--brand-ink) }
@@ -89,7 +89,7 @@ dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:non
 .studio-body .page-tabs { position:sticky; z-index:11; top:0; padding-top:8px; background:var(--card); max-width:100%; overflow-x:auto; scrollbar-width:thin; flex-shrink:0 }
 .studio-body .page-tabs [role=tablist] { display:flex; justify-content:space-between }
 .studio-body .page-tabs [role=tab] { padding-inline:8px; font-size:14px }
-.studio-body :is(input,button).rounded-xl { border-radius:8px }
+.studio-body :is(input,button).rounded-xl { border-radius:4px }
 .event-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
 .event-picker button { padding:10px 12px; font-size:13px; grid-template-columns:1fr; min-height:58px }
 .event-picker button:hover { box-shadow:inset 0 0 0 1px var(--brand-ink) }

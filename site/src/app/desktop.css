@@ -5,10 +5,5 @@
 .get-desktop a { color:var(--brand-ink); text-decoration:none }
 .get-desktop a:hover { text-decoration:underline; text-underline-offset:4px }
 .get-desktop a.desktop-release { font-size:12px; font-weight:450; color:var(--muted-foreground); font-variant-numeric:tabular-nums }
-.marketing .get-desktop { margin-top:20px; font-size:15px; color-scheme:dark; gap:10px 16px }
-.marketing .get-desktop a { color:white }
-.marketing .get-desktop .desktop-release { color:var(--ink) }
-.marketing .desktop-copy small a { text-decoration:underline; text-underline-offset:3px }
-
 .get-desktop .desktop-pending { min-width:min(15.5rem,100%) }
 .get-desktop .page-loader[data-size=inline] { min-height:var(--control-height) }

@@ -85,7 +85,7 @@ function ChannelLayout({ p, tab, signedIn }: Omit<ChannelProps, 'login'> & { p: 
     else void pages[id].load();
   }
   return (
-    <div className="channel-page dark" key={p.login}>
+    <div className="channel-page" key={p.login}>
       <ChannelCover profile={p} signedIn={signedIn} compact={!home}/>
       <main className="channel-wrap" id="channel-content">
         {home ? <Community profile={p} sections={sections} warm={warm}/> : (

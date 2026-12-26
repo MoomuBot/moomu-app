@@ -1,45 +1,56 @@
-# Moomu web design
+# Moomu web design and rollout plan
 
-Moomu helps creators run a show while paying attention to their audience. A viewer following a link from chat should land in the creator’s world. A streamer during a live show should be able to act quickly. Those are different design jobs.
+Moomu has three main audiences. A visitor needs to see what the tools do before connecting a channel. A creator needs to spot a missed alert or a pending reward during a live show. A viewer arriving from chat needs to recognize the right channel before spending points or sending a tip.
 
-## Public site
+## Design direction
 
-The home page has one statement, the existing wordmark, a cobalt-glass interpretation of the antenna mascot and a sky primary action. Use large type, generous space and a clear reading order. The next section shows Chat and Control at actual desktop proportions. Use real release captures. Keep the app switch and enlargement functional. Put prerequisites, destinations and migration limits near their actions.
+Use [Radicle’s web explorer](https://github.com/radicle-dev/radicle-gui/tree/4b1b4b043a7089aac1fe08bc88142228fb48b7e9/explorer) as the visual reference for the website. The [marketing pages](https://github.com/radicle-dev/radicle-gui/tree/4b1b4b043a7089aac1fe08bc88142228fb48b7e9/explorer/src/marketing) inform the centered layout, compact header, left navigation and two-tone headline. The [shared UI](https://github.com/radicle-dev/radicle-gui/tree/4b1b4b043a7089aac1fe08bc88142228fb48b7e9/shared/ui/public) informs the palette, typography scale and geometry.
 
-The references informed four decisions.
+The explorer’s [README](https://github.com/radicle-dev/radicle-gui/blob/4b1b4b043a7089aac1fe08bc88142228fb48b7e9/explorer/README.md#L249) identifies its UI as GPLv3. Moomu declares itself unlicensed in Cargo.toml. This implementation uses Moomu’s own React components, existing beUI primitives, wordmark and licensed fonts. No upstream component files, brand assets or Booton fonts are bundled. A direct code import would need a separate decision on distribution terms and a license check for each asset.
 
-- [Linear](https://linear.app/) gives product imagery room to tell the story. Use short headings and real interface detail.
-- [Vercel](https://vercel.com/) gives type, alignment and negative space much of the work. Use one clear starting action.
-- [Framer](https://www.framer.com/) uses creative work as evidence. Show the output a creator can actually use.
-- [Raycast](https://www.raycast.com/) makes a desktop product tangible. Use real windows and show what a shortcut or action does.
+## Implementation
 
-## Channel pages
+| Area | What changed | What to check |
+| --- | --- | --- |
+| Shared controls | Light and dark surfaces, fine borders, compact buttons, input and picker sizes, button feedback with reduced motion | Read labels on both themes. Tab through a form and save twice in quick succession. |
+| [Home](../docs/site/landing.png) and [mobile home](../docs/site/landing-mobile.png) | Search, section navigation, a two-line introduction and an interactive product tour | Try keyboard search and the mobile menu. Change the tool screenshot, open it, close it and check the import handoff. |
+| [Sign-in](../docs/site/signin.png) and viewer pages | A common public header, account forms and clear routes back to the channel | Follow a device link, switch authentication methods and verify the return path. |
+| [Dashboard](../docs/site/overview.png) | Persistent toolbar, searchable tools, compact channel identity and activity rows, separate playback and reward controls | Switch channels and roles, replay a sample alert and review queued rewards. |
+| [Analytics](../docs/site/analytics.png) | Paired daily bars, a peak readout and exact values for each day | Hide a comparison, switch metrics, tap a column and move through the range with the arrow keys. |
+| Public channels and payments | Shared navigation and typography, creator cover controls, themed checkout fields | Verify offline, one live destination, multiple destinations, a failed banner and an intentionally blank cover. Use simulated payments for checkout tests. |
+| Marketplace and Seller Studio | Shared header, catalog cards and gallery controls | Open a listing, change the preview, test a failed save and return to the library. |
 
-The name, bio, destination and support action belong together. Keep the creator visible across rewards, songs, games, leaderboards, commands and chat stats. The channel uses a dark canvas with warm highlights. The illustrated mountain cover is shared fallback art. The existing API's banner can contain offline messaging. Show it only while offline and fall back when the image fails. Owners can override it in Settings → Channel cover. A custom upload stays in place while live and offline.
+The homepage uses Moomu’s [original blue glass mark](public/assets/moomu-glass.webp) centered in the wide panel below the headline, before the sign-up and product links. The panel is 480px tall on desktop and scales to a 3∶2 frame on phones. The mark stays still when the viewer prefers reduced motion or when WebGL is unavailable. Keep the tour and installer images as real product captures with sample data. The native Chat and Control apps, OBS output and user-uploaded artwork have independent visual designs.
 
-Show a direct watch link for one destination. If there are several, list live destinations first and alphabetize within each group. Only show a song during playback. A reward shortcut copies the actual command and explains any message it requires. The store handles detailed limits and balance lookup. Hide unavailable features and never fill an empty channel with sample data.
+## Reading Analytics
 
-## Shared controls
+The [weekly view](../docs/site/analytics-week.png) prints counts above the bars when there’s room. A solid blue bar shows the current day’s count and the striped bar beside it shows the corresponding day in the preceding period. Each pair starts at zero. Pick either legend label to hide or restore its series. The report omits the comparison for All time and when the previous period was empty.
 
-Use the Sky on Neutral tokens in `site/src/styles.css`. The page uses `--background`, grouped settings use `--card`, and editable fields sit on `--background` with a `--border-strong` edge. Use `--brand-ink` for links and `--primary` with `--primary-foreground` for filled actions. Keep platform colors on platform identifiers.
+The [phone view](../docs/site/analytics-phone.png) fits a month across the screen. Longer histories keep a fixed vertical scale while the viewer scrolls or pages to earlier days. Focus the chart and use the arrow keys to inspect one day at a time. Home and End reach the first and last days. The chart includes a data table for screen readers. Each day uses the same time offset as the server and activity calendar. A person who chats on two days still counts just once in the unique chatter total for the period.
 
-- Use the default button, input and picker sizes together. `--control-height` is 40px, and `--control-compact` is 36px. Both become 44px on touch or narrow screens. Keep 8px between adjacent actions and between an icon and its label.
-- Pair 8px control corners with 12px panels. The panel owns its outer inset through `--panel-inset`, 20px on desktop and 16px on phones. Keep both insets on single-row groups.
-- Use `StatefulButton` for actions with a progress state. Keep the visible and measured copies of rich labels aligned. Verify the toolbar with its longest label, an icon-only action, disabled controls and an open menu.
-- Use `Settings` and `Setting` for grouped preferences. Let a control wrap below its description when space runs out. Keep all controls and text reachable at 320px.
+## Shared rules
 
-## Dashboard
+- Theme values live in [styles.css](src/styles.css). The browser follows the device theme until the user picks one. Keep the pre-paint colors in [index.html](index.html) aligned.
+- Use Inter for the interface and Geist Mono for commands and shortcuts. A dashboard heading uses 22/28, a section heading 16/20, ordinary dashboard text 14/20 and metadata 12/16. The landing headline uses 48/52 on desktop and scales down on phones.
+- Use 4px corners for controls and 8px for panels. Desktop controls are 36px high by default and 32px in compact groups. Allow 44px touch targets on narrow screens. Let fields wrap below their descriptions when needed.
+- Pair editable fields with a strong border. Use `StatefulButton` for actions with progress and `Settings` and `Setting` for grouped preferences. Keep controls reachable at 320px. Check keyboard focus, disabled controls and long translated labels.
+- On public channels, show a single watch destination directly. For multiple destinations, put live ones first. Keep an offline platform banner off the live page and honor creator cover choices during and after a stream. Show a song only while it plays.
+- Keep the current channel visible while navigating the dashboard. Respect existing permissions, unsaved work and channel-specific settings. Show live status only when a platform reports it. A connected browser source does not confirm that its scene is visible.
+- Keep identifiers and units intact. Bits, Kicks and Jewels use separate units. Viewer loyalty balances are specific to the creator. Hide unavailable actions and use sample data only in tests and product captures.
 
-Use Inter for the interface and Geist Mono for commands, values that benefit from alignment, and keyboard shortcuts. Keep light and dark backgrounds neutral. Blue marks selected navigation and primary actions. Group related controls with space, headings and subtle changes in tone. Keep visible focus styles. Reserve borders for meaningful boundaries such as text inputs and dense rows.
+| Purpose | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Page | `--background` | #f8f9fa | #00060f |
+| Panel | `--card` | #ffffff | #0a1018 |
+| Text | `--foreground` | #0b0d12 | #ffffff |
+| Secondary text | `--muted-foreground` | #5a5f6b | #8f9296 |
+| Separator | `--border` | #e9ebef | #1f242c |
+| Primary action | `--primary` | #165fcc | #165fcc |
+| Link | `--brand-ink` | #165fcc | #4d94ff |
 
-Home is for recent events, channels in use, setup shortcuts and faults a person can resolve. Activity owns history and replay. Analytics owns comparisons. The editor distinguishes local preview, testing in OBS and making a design active. The command palette follows the navigation vocabulary and includes deep links. On phones use a dismissible drawer and keep account and channel context visible.
+## Release plan
 
-## Before adding anything
-
-1. Who needs it, when, and what will they do differently?
-2. What data proves the statement? Show a queued event as queued. A browser source connection cannot confirm the scene is visible.
-3. Can they act? Keep setup and recovery next to the feature, scoped to the selected channel and the person’s role. A healthy subscription needs no status grid.
-4. Is the unit valid? Never sum Bits, Kicks and Jewels into one currency or rank. Compare like periods only. Avoid empty charts and fabricated adoption claims.
-5. Test Kick, Twitch and YouTube independently, plus multiple linked channels and a mismatched sign-in identity. Preserve real platform constraints and avoid global defaults based on the account that signed in first.
-
-Run `npm run build:site` and `node site/tools/platforms.mjs` with playwright-core and a local Chromium installation to exercise the main paths with fixtures.
+1. **Build and verify locally.** Run `npm run build:site`. With Playwright Core and Chromium available, run `node site/tools/signin.mjs`, `node site/tools/dashboard-flow.mjs`, `node site/tools/analytics.mjs` and `node site/tools/platforms.mjs`. Check both themes, keyboard navigation, reduced motion and narrow layouts down to 320px. The fixtures use simulated accounts.
+2. **Check the packaged site.** Run `worker-build --release` from `workers/edge`. The Worker embeds the website and separately serves the Inter and Geist Mono files. Run `MARKET_GALLERY_BROWSER=1 node tools/market-orders.mjs` from the project root for the gallery and order fixtures. Use `node tools/analytics.mjs` for the Worker’s range comparisons.
+3. **Review before release.** Compare the linked desktop and [phone](../docs/site/phone.png) screenshots, then check sign-in, the dashboard, a channel page and checkout in the release candidate. Keep all real payment and broadcast controls idle during visual review.
+4. **Release through the existing pipeline.** A successful CI push on main triggers production deployment. After release, check that the site, fonts and tour images load, sign-in returns to the requested route and a saved theme survives refresh. Roll back to the preceding Worker version if essential navigation or authentication fails. This UI change requires no data migration.

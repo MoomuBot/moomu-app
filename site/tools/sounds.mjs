@@ -80,8 +80,9 @@ try {
   await page.getByRole('button',{name:/^Raid/}).click();
   assert.equal(writes.length,0);
   await page.getByLabel('Sound',{exact:true}).click();
+  const saved = page.waitForResponse(r => r.url().endsWith('/overlays') && r.request().method() === 'POST');
   await page.getByRole('option',{name:'chime.mp3'}).click();
-  await page.getByText(/Saved now/).waitFor();
+  assert.ok((await saved).ok());
   assert.deepEqual(writes.at(-1).find(o => o.id === overlay.id).sounds.map(r => [r.on,r.media]),[['follow','chime.mp3'],['raid','chime.mp3']]);
   await page.getByLabel('Sound',{exact:true}).click();
   await page.getByRole('option',{name:'Widget default'}).click();

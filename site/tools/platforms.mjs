@@ -355,11 +355,17 @@ try {
   await page.getByRole('heading', { name: 'Analytics', exact: true }).waitFor();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   const glass = page.locator('.glass-mark');
   const art = glass.locator('img');
   const rendered = glass.locator('canvas[data-ready]');
   await art.evaluate(img => img.decode());
   await art.waitFor();
+  const banner = await page.locator('.glass-banner').boundingBox();
+  const headline = await page.locator('.intro h1').boundingBox();
+  const actions = await page.locator('.hero-actions').boundingBox();
+  assert.equal(banner.width, headline.width);
+  assert.ok(banner.y >= headline.y + headline.height && banner.y + banner.height <= actions.y);
   assert.equal(await rendered.count(), 0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) {
@@ -374,6 +380,15 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await art.waitFor();
   assert.equal(await rendered.count(), 0);
+  await page.getByRole('button', { name: 'Search Moomu' }).click();
+  await page.getByRole('dialog').getByRole('combobox').fill('download');
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/#desktop');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Search Moomu…').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.getByText('Meld Studio', { exact: true }).first().waitFor();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('link', { name: 'Product', exact: true }).click();

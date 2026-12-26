@@ -133,7 +133,7 @@ function Timeline() {
           type="search"
           value={typed}
           onChange={setTyped}
-          placeholder="Search names and messages"
+          placeholder="Find names or messages"
           aria-label="Search activity"
           leftIcon={<Search className="size-4" />}
         />
@@ -187,7 +187,7 @@ function Timeline() {
           {loading && <div className="absolute inset-x-0 top-0 z-10"><PageLoader size="inline" label="Searching activity" /></div>}
           <div inert={loading} aria-busy={loading} className="flex flex-col gap-6 motion-safe:transition-opacity aria-busy:opacity-25">
             {days.map((d) => (
-              <section key={d.name} aria-label={d.name}>
+              <section className="event-group" key={d.name} aria-label={d.name}>
                 <h2 className="event-day">{d.name}</h2>
                 <ol>
                   {d.events.map((e) => (

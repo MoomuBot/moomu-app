@@ -2,7 +2,7 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { PLATFORM, type Platform } from '@/app/api';
 import { Mark, Named } from '@/app/brand/platforms';
-import { LineChart } from '@/components/charts/line-chart';
+import { DailyChart } from './DailyChart';
 import { Button } from '@/components/motion/button/base';
 import { PageLoader } from '@/app/ui/PageLoader';
 import { Notice } from '@/app/ui/notice';
@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/motion/ta
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
 import { Page, Section } from '../page';
-import { duration, longDate, shortDate, time } from '../format';
+import { duration, longDate, time } from '../format';
 
 interface Totals {
   follows: number; subs: number; gifted: number; bits: number; raids: number; raiders: number;
@@ -162,7 +162,6 @@ function OnAir({ recap }: { recap: Recap }) {
 
 const Body = memo(function Body({ s, compare, tz }: { s: Stats; compare: boolean; tz: number }) {
   const [metric, select] = useState('Chat messages');
-  const categories = useMemo(() => s.series.map((d) => shortDate(d.start + 43_200_000)), [s.series]);
   const numbers = useMemo(() => [
     { label: 'Chat messages', read: (d: Totals) => d.chat },
     { label: 'Chatters', read: (d: Totals) => d.chatters },
@@ -188,10 +187,6 @@ const Body = memo(function Body({ s, compare, tz }: { s: Stats; compare: boolean
 
   const breakdown = active ? (s.byPlatform ?? []).filter(p => active.read(p) > 0) : [];
   const other = active ? active.now - breakdown.reduce((sum, p) => sum + active.read(p), 0) : 0;
-  const series = !active ? [] : [
-    { id: 'now', name: active.label, color: 'var(--color-brand-ink)', values: s.series.map(active.read) },
-    ...(compare && active.was > 0 ? [{ id: 'before', name: 'Previous period', color: 'var(--color-muted-foreground)', values: s.previousSeries.map(active.read) }] : []),
-  ];
 
   return (
     <>
@@ -213,7 +208,11 @@ const Body = memo(function Body({ s, compare, tz }: { s: Stats; compare: boolean
             </li>)}
             {other > 0 && <li>Unattributed <strong>{other.toLocaleString()}</strong></li>}
           </ul>}
-          {s.series.length > 1 && <LineChart key={active.label} series={series} categories={categories} variant="area" label={active.label + ' per day'} formatValue={(v) => Math.round(v).toLocaleString()} />}
+          {s.series.length > 0 && <DailyChart
+            key={`${active.label}:${s.from}:${s.series.length}`}
+            label={active.label + ' per day'} tz={tz} read={active.read}
+            days={s.series} previous={compare && active.was > 0 ? s.previousSeries : undefined}
+          />}
         </Section>
       )}
 

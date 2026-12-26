@@ -224,7 +224,8 @@ try {
     fields:'{"accent":{"label":"Color","type":"colorpicker","value":"#ffffff"}}',
   };
   await click('Add Alerts');
-  await page.getByLabel('Widget format').selectOption('streamelements');
+  await click('Widget format');
+  await page.getByRole('option',{name:'StreamElements',exact:true}).click();
   await page.getByLabel('HTML source').fill(source.html);
   await click('CSS');
   await page.getByLabel('CSS source').fill(source.css);

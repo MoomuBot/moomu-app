@@ -6,7 +6,8 @@ import { StatefulButton } from '@/components/motion/button/stateful';
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Bookmark, Check, Download, RotateCcw, Search, X } from 'lucide-react';
-import { Wordmark } from '@/app/brand/logo';
+import { SiteHeader } from '@/app/ui/site';
+import { Footer } from '@/app/ui/footer';
 import { FileDrop } from '@/app/ui/FileDrop';
 import { A, go, useQuery } from '@/app/router';
 import { useChannel } from '../channel';
@@ -39,13 +40,19 @@ export function Marketplace() {
 
 export function PublicMarketplace({signedIn,standalone}: {signedIn:boolean;standalone?:boolean}) {
   useEffect(() => { document.title = 'Stream alerts and overlays · Moomu Marketplace'; }, []);
-  return <main className="public-market">
-    <header><A href="/" aria-label="Moomu home"><Wordmark/></A>
-      <A href={standalone?'/app/marketplace/sell':'/app/marketplace'}>{standalone?'Seller studio':signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight/></A>
-    </header>
-    <h1>Marketplace</h1>
-    <Catalog signedIn={signedIn} standalone={standalone}/>
-  </main>;
+  return <div className="flex min-h-dvh flex-col">
+    <SiteHeader>
+      <A href={standalone ? '/app/marketplace/sell' : '/app/marketplace'}
+        className="inline-flex min-h-(--control-compact) items-center gap-2 rounded-md border border-border-strong bg-card px-3 font-medium hover:bg-muted">
+        {standalone ? 'Seller studio' : signedIn ? 'Dashboard' : 'Sign in'} <ArrowUpRight className="size-4"/>
+      </A>
+    </SiteHeader>
+    <main className="mx-auto w-full max-w-[86rem] flex-1 px-4 pb-16 min-[720px]:px-8">
+      <h1 className="my-6 text-[28px] font-semibold tracking-tight sm:my-8 sm:text-[32px]">Marketplace</h1>
+      <Catalog signedIn={signedIn} standalone={standalone}/>
+    </main>
+    <Footer/>
+  </div>;
 }
 
 function Catalog({library,signedIn,standalone}: {library?:Library; signedIn?:boolean;standalone?:boolean}) {

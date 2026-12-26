@@ -1,29 +1,29 @@
 .arcade {
-  --ice:#e9eaed; --quiet:#b4b5b8; --panel:#202124; --field:#141517;
   font-size:14px; font-variant-numeric:tabular-nums; line-height:1.45; min-width:0
 }
 .arcade :is(button,a,select,summary) { cursor:pointer }
 .arcade :is(button,input,select):disabled { cursor:default }
-.arcade :is(button,a,select,summary):focus-visible { outline:2px solid white; outline-offset:3px }
+.arcade :is(button,a,select,summary):focus-visible { outline:2px solid var(--ring); outline-offset:3px }
 .arcade-bar, .game-list, .game-wallet, .game-list button,.arcade-audio,.game-primary,.game-projection,.bet-head,.arcade-meta,.mine-status,.flight-styles { display:flex; align-items:center }
 .arcade-bar { justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px }
 .arcade-bar>div:first-child { width:auto; max-width:100%; flex:0 1 auto }
 .game-list { gap:2px; border:none }
-.game-list button { min-height:44px; gap:8px; padding:0 14px; margin:0; color:var(--quiet); font-weight:540; border-radius:8px; transition:color .16s, background-color .16s }
-.game-list button[aria-selected=true] { color:#fff }
+.game-list button { min-height:44px; gap:8px; padding:0 14px; margin:0; color:var(--sub); font-weight:500; border-radius:4px; transition:color .16s, background-color .16s }
+.game-list button[aria-selected=true] { color:var(--paper) }
 .game-list button[aria-selected=false]:disabled { opacity:.55 }
-.game-list button small {font-size:11px; color:var(--ice)}
+.game-list button small {font-size:11px; color:var(--brand-ink)}
 .game-wallet { gap:12px; font-size:14px; max-width:100%; flex-wrap:wrap }
 .game-wallet>span { display:flex; gap:7px }
 .game-wallet strong { font-weight:600; overflow-wrap:anywhere }
-.game-wallet a { color:var(--ice); font-size:13px; text-decoration:underline; text-underline-offset:4px; text-decoration-color:#ffffff40 }
+.game-wallet a { color:var(--brand-ink); font-size:13px; text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--rule) }
 .game-wallet a:hover { text-decoration-color:currentColor }
-.game-list button:enabled:hover { background-color:#ffffff08; color:white }
+.game-list button:enabled:hover { background-color:var(--muted); color:var(--paper) }
 .arcade-console {
-  --hue:#f4f5f6; --base:#121315; --glow:#303134;
+  --hue:var(--foreground); --base:var(--background); --glow:var(--muted);
+  --panel:var(--card); --field:var(--background); --quiet:#a2a7af;
   --stage:clamp(496px,43vw,524px);
   display:grid; grid-template-columns:minmax(0,1fr) clamp(316px,31vw,366px);
-  border-radius:12px; overflow:hidden; background:var(--base); color:#fafafa
+  border-radius:8px; overflow:hidden; background:var(--base); color:var(--foreground); box-shadow:0 0 0 1px var(--border)
 }
 /* Only the viewport sizes the playing field. A changing payout, extra
    autoplay controls, or two lines of feedback must not resize the board. */
@@ -32,14 +32,14 @@
 .arcade-audio { position:absolute; top:12px; right:12px; width:var(--control-height); height:var(--control-height); justify-content:center; z-index:2; color:#ffffffa8; border-radius:50%; background:#0002 }
 .arcade-audio:hover,.arcade-audio[aria-pressed=true] { color:white; background:#ffffff12 }
 .game-controls { background:var(--panel); padding:var(--panel-inset); display:flex; flex-direction:column; min-width:0; gap:16px }
-.game-controls h2 { font-size:24px; font-weight:620; letter-spacing:-.045em; line-height:1.18; margin:0 0 8px }
+.game-controls h2 { font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.18; margin:0 0 8px }
 .game-controls p { color:var(--quiet); text-wrap:pretty; line-height:1.55 }
 .game-option { display:grid; gap:7px; font-size:13px; font-weight:530 }
 .plinko-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:6px }
 .plinko-settings>div { display:grid; gap:7px; min-width:0 }
 .arcade-console[data-game=plinko] .game-controls { gap:13px }
 .arcade-console[data-game=plinko] .game-primary { touch-action:manipulation; user-select:none }
-.game-input,.row-picker { padding:4px; display:flex; align-items:center; min-height:calc(var(--control-compact) + 8px); gap:4px; background:var(--field); border-radius:10px }
+.game-input,.row-picker { padding:4px; display:flex; align-items:center; min-height:calc(var(--control-compact) + 8px); gap:4px; background:var(--field); border-radius:4px; box-shadow:inset 0 0 0 1px var(--border-strong) }
 .game-input:focus-within { box-shadow:0 0 0 1px var(--hue) }
 .arcade .game-input input { width:100%; min-width:0; height:var(--control-compact); background:none; border:none; outline:none!important; font-size:16px; padding:0 9px; font-weight:550 }
 .game-input>span { font-size:16px; color:var(--quiet); margin:0 9px 0 0 }
@@ -47,18 +47,18 @@
 .game-input:has(.pick-field) { padding-block:2px }
 .game-input .pick-field>[aria-haspopup=listbox] { border:0; padding-inline:9px; background:transparent; color:inherit }
 .game-input>svg { flex:none; margin-left:9px; color:var(--hue) }
-.game-input>button,.row-picker button { min-height:var(--control-compact); min-width:var(--control-height); white-space:nowrap; text-align:center; padding-inline:10px; border-radius:7px; color:var(--quiet); font-size:13px; background:#ffffff0b }
+.game-input>button,.row-picker button { min-height:var(--control-compact); min-width:var(--control-height); white-space:nowrap; text-align:center; padding-inline:10px; border-radius:4px; color:var(--quiet); font-size:13px; background:#ffffff0b }
 .game-input>button:enabled:hover,.row-picker button:enabled:hover { color:white; background:#ffffff20 }
 .row-picker button { flex:1; background:none }
-.game-input>button[aria-pressed=true],.row-picker button[aria-pressed=true] { background:#393a3e; color:white }
+.game-input>button[aria-pressed=true],.row-picker button[aria-pressed=true] { background:var(--border-strong); color:var(--foreground) }
 .game-input :disabled,.row-picker button:disabled { opacity:.76 }
 .game-projection,.bet-head span { color:var(--quiet); font-size:12px; font-weight:430; gap:6px }
 .game-projection svg { color:var(--hue) }
 .bet-head { justify-content:space-between; align-items:baseline; gap:10px }
 .play-area { margin-top:auto; display:grid; gap:10px }
-.arcade .play-area .game-primary,.arcade-failure button { background:var(--hue,var(--ice,#f0f1f2)); color:#121315; padding:12px; justify-content:center; border-radius:8px; width:100%; min-height:48px; font-size:15px; font-weight:650; letter-spacing:-.015em; gap:10px; transition:filter .15s,transform .15s }
+.arcade .play-area .game-primary,.arcade-failure button { background:var(--primary); color:var(--primary-foreground); padding:12px; justify-content:center; border-radius:4px; width:100%; min-height:48px; font-size:15px; font-weight:650; letter-spacing:-.015em; gap:10px; transition:filter .15s,transform .15s }
 .game-primary:is(a,:enabled):hover { filter:brightness(1.08) }
-.game-primary:is(a,:enabled):active { background-color:#dcdde1 }
+.game-primary:is(a,:enabled):active { filter:brightness(.92) }
 .game-primary:disabled { filter:saturate(.7); opacity:.68 }
 .play-note { min-height:38px; text-align:center; font-size:13px; font-weight:520; color:#d4d3da }
 .play-note>span { display:block; color:#eac29c }
@@ -69,7 +69,7 @@
 .arcade-meta summary { text-align:right; color:var(--paper); white-space:nowrap }
 .arcade-meta ol { min-width:225px; margin-top:9px }
 .arcade-meta li { display:flex; justify-content:space-between; gap:12px; padding:4px 0; font-size:12px }
-.arcade-meta b { font-weight:560; color:white }
+.arcade-meta b { font-weight:560; color:var(--paper) }
 .arcade-failure { display:flex; flex-direction:column; gap:20px; align-items:start }
 .arcade-failure button { width:auto; display:flex; align-items:center }
 .flight-area { width:100%; height:100%; position:relative; overflow:hidden; background:radial-gradient(ellipse 61% 68% at 67% 22%,#ffffff08,transparent); color:#f2f3f5 }

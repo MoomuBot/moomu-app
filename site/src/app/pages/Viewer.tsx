@@ -8,7 +8,7 @@ import { PageLoader } from '@/app/ui/PageLoader';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Gamepad2, Gift, LogOut, Search, X } from 'lucide-react';
 import { call, PLATFORM, Problem, signOut, type Identity, type Me, type Platform } from '@/app/api';
-import { Wordmark } from '@/app/brand/logo';
+import { SiteHeader } from '@/app/ui/site';
 import { Mark } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { Footer } from '@/app/ui/footer';
@@ -51,23 +51,21 @@ export function ViewerShell({ me, children }: { me: Me; children: ReactNode }) {
     }
   }
 
-  return <div className="viewer-page dark">
+  return <div className="viewer-page">
     <a className="viewer-skip sr-only focus:not-sr-only" href="#viewer-content">Skip to content</a>
-    <header className="viewer-bar">
-      <div className="viewer-wrap">
-        <A className="viewer-brand" href="/" aria-label="Moomu home"><Wordmark /></A>
-        <nav aria-label="Viewer account">
-          <A href="/viewer" aria-current={path === '/viewer' ? 'page' : undefined}>My points</A>
-          <A href="/viewer/security" aria-current={path === '/viewer/security' ? 'page' : undefined}>Security</A>
-        </nav>
-        <div className="viewer-user">
-          {me.channels.length > 0 && <A href="/app">Dashboard <ArrowUpRight size={15} /></A>}
-          <StatefulButton variant="plain" state={leaving ? 'loading' : 'idle'} loadingText={'Signing out…'} type="button" disabled={leaving} onClick={leave}>
-            <LogOut size={15} />{'Sign out'}
-          </StatefulButton>
-        </div>
+    <SiteHeader nav={
+      <nav className="viewer-nav" aria-label="Viewer account">
+        <A href="/viewer" aria-current={path === '/viewer' ? 'page' : undefined}>My points</A>
+        <A href="/viewer/security" aria-current={path === '/viewer/security' ? 'page' : undefined}>Security</A>
+      </nav>
+    }>
+      <div className="viewer-user">
+        {me.channels.length > 0 && <A href="/app">Dashboard <ArrowUpRight size={15} /></A>}
+        <StatefulButton variant="plain" state={leaving ? 'loading' : 'idle'} loadingText="Signing out…" type="button" disabled={leaving} onClick={leave}>
+          <LogOut size={15} />Sign out
+        </StatefulButton>
       </div>
-    </header>
+    </SiteHeader>
     <main className="viewer-wrap" id="viewer-content">
       {failed && <p className="viewer-message" role="alert">Couldn’t sign out. Check your connection and try again.</p>}
       {children}
@@ -407,7 +405,6 @@ export function Viewer({ me }: { me: Me }) {
         back.endsWith('/schedule') ? 'the schedule' : back.endsWith('/leaderboard') ? 'the leaderboard' : 'the channel'}
     </A>}
     <div className="viewer-intro">
-      <img src="/assets/moomu-glass.webp" width="224" height="224" alt="" />
       <h1>Your points</h1>
       <p>{providers.every(provider => me.identities.some(i => i.platform === provider)) ?
         'Your linked accounts share one balance per channel.' :
@@ -427,7 +424,6 @@ export function CreatorStart({ me }: { me: Me }) {
     <A href="/viewer" className="viewer-return"><ArrowLeft size={16} />Back to my points</A>
     <div className="viewer-activation">
       <div className="viewer-intro">
-        <img src="/assets/moomu-glass.webp" width="240" height="240" alt="" />
         <h1>{owner ? 'Your channel is ready' : 'Set up a channel'}</h1>
         <p>{owner ? 'Manage your stream from your creator dashboard.' :
           'Choose a linked account to start streaming with Moomu. Your points in other channels stay with you.'}</p>

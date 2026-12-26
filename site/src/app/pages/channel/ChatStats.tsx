@@ -47,9 +47,9 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
   return (
     <SiteFrame signedIn={signedIn} wide>
       <div className="flex flex-col gap-6">
-        <div className="flex max-w-2xl flex-col gap-2 py-8">
-          <h1 className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Chat stats</h1>
-          <p className="text-lg leading-8 text-muted-foreground">Messages, top chatters, emotes and commands for every channel on moomu.</p>
+        <div className="flex max-w-2xl flex-col gap-2 pt-8 sm:pt-12">
+          <h1 className="text-[2rem] font-semibold leading-9 tracking-tight">Chat stats</h1>
+          <p className="text-sm text-muted-foreground">Messages, top chatters, emotes and commands for every channel on moomu.</p>
         </div>
         <form onSubmit={find} className="flex max-w-xl flex-col gap-2 sm:flex-row sm:items-end">
           <Input label="Find a channel" value={q} onChange={setQ} placeholder="@username" autoComplete="off" className="sm:flex-1" />
@@ -93,8 +93,8 @@ export function ChatStatsPage({ login }: { login: string }) {
       <div className="flex flex-col gap-10">
         <section className="flex flex-wrap gap-6 justify-between items-end">
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Messages</p>
-            <p className="text-5xl font-semibold tabular-nums tracking-[-0.04em] sm:text-7xl">{num(data.total)}</p>
+            <p className="text-sm font-medium text-muted-foreground">Messages</p>
+            <p className="text-3xl font-semibold tabular-nums tracking-tight sm:text-4xl">{num(data.total)}</p>
             {!!data.sources?.length && <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Messages counted by Moomu">
               {data.sources.map(({ platform, messages }) => <div key={platform} className="flex items-center gap-2">
                 <dt className="text-muted-foreground"><Named brand={platform}/></dt>

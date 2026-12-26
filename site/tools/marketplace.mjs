@@ -214,19 +214,23 @@ try {
   console.log('Offline screen, unmodified seller files and adapted StreamElements events passed');
 
   const previewPart=name=>modal.getByRole('button',{name,exact:true}).click();
+  const previewEvent=async name=>{
+    await modal.getByRole('button',{name:'Preview event',exact:true}).click();
+    await modal.getByRole('option',{name,exact:true}).click();
+  };
   await previewPart('Stream screen');
   await widget.getByText('Starting soon').waitFor();
   await previewPart('Chat');
   await widget.locator('article').first().waitFor();
   await modal.getByLabel('Include Chat').uncheck();
   await previewPart('Alerts');
-  await modal.getByLabel('Preview event').selectOption('raid');
+  await previewEvent('Raids');
   await widget.getByText('Comet').waitFor();
   const image=await page.screenshot();
   await modal.getByLabel('Scene screenshot').setInputFiles({name:'scene.png',mimeType:'image/png',buffer:image});
   await modal.locator('.market-stage>img').waitFor();
   await previewPart('Latest supporter');
-  await modal.getByLabel('Preview event').selectOption('tip');
+  await previewEvent('Tips & Super Chats');
   await widget.getByText('Marlo').waitFor();
   const pack=await download();
   assert.deepEqual(Object.keys(pack).sort(),Object.keys(files).filter(k=>!k.includes('Signal Pack Chat/')).sort());
@@ -266,7 +270,7 @@ try {
   await visit('/app/marketplace?set='+second.id);
   fail=true;
   await click('Add 4 designs to library');
-  await click('Reload library');
+  await modal.getByRole('alert').getByRole('button',{name:'Check library',exact:true}).click();
   await modal.getByRole('button',{name:'Add 4 designs to library'}).waitFor();
   assert.equal(list.length,initial.length+4);
   fail=false;

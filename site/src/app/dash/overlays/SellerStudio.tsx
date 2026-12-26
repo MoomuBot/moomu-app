@@ -6,7 +6,7 @@ import { Table, type TableColumn } from '@/components/motion/table';
 import { Tooltip } from '@/components/motion/tooltip';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Plus, RotateCcw } from 'lucide-react';
-import { Wordmark } from '@/app/brand/logo';
+import { SiteHeader } from '@/app/ui/site';
 import { A, go } from '@/app/router';
 import { Demo } from './Marketplace';
 import { SellerCode, sourceIssue, emptySource } from './SellerCode';
@@ -28,13 +28,16 @@ type Tab = 'Designs'|'Sales'|'Review';
 
 function Shell({children,leave}: {children:ReactNode;leave?:()=>boolean}) {
   useEffect(()=>{ document.title='Seller studio · Moomu Marketplace'; },[]);
-  return <main className="seller">
-    <header onClick={e=>{ if ((e.target as Element).closest('a') && leave && !leave()) e.preventDefault(); }}>
-      <A href="/" aria-label="Moomu home"><Wordmark/></A>
-      <A href="/marketplace"><ArrowLeft/> Marketplace</A>
-    </header>
-    {children}
-  </main>;
+  return <>
+    <div onClick={e=>{ if ((e.target as Element).closest('a') && leave && !leave()) e.preventDefault(); }}>
+      <SiteHeader>
+        <A href="/marketplace" className="inline-flex min-h-(--control-compact) items-center gap-2 rounded-md border border-border-strong bg-card px-3 font-medium hover:bg-muted">
+          <ArrowLeft className="size-4"/> Marketplace
+        </A>
+      </SiteHeader>
+    </div>
+    <main className="seller">{children}</main>
+  </>;
 }
 
 // Convert from the decimal input without rounding a floating point price.

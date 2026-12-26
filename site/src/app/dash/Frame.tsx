@@ -10,7 +10,7 @@ import { type ReactNode, useMemo, useState, useEffect, useLayoutEffect, useRef }
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
 import { ThemeToggle } from '@/components/motion/theme-toggle';
 import { channelAddress, signOut } from '@/app/api';
-import { Wordmark } from '@/app/brand/logo';
+import { Symbol, Wordmark } from '@/app/brand/logo';
 import { A, go, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
 import { Avatar } from '@/app/ui/avatar';
@@ -149,25 +149,37 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
   );
   return (
     <div ref={workspace} className="workspace" data-page={path.split('/')[2] || 'home'} data-wide={wide}>
-      <a href="#workspace-content" className="sr-only focus:not-sr-only">Skip to content</a>
-      {wide && <aside>{navigation}</aside>}
-      <Drawer side="left" open={drawer} onOpenChange={showDrawer} className="overflow-hidden" ariaLabel="Navigation">{navigation}</Drawer>
-      <div className="work-area">
-        <header className="workspace-bar">
+      <a href="#workspace-content" className="skip-workspace sr-only focus:not-sr-only">Skip to content</a>
+      <header className="workspace-bar">
+        <div className="workspace-trail">
           <Button variant="plain" className="big-screen" aria-label="Toggle sidebar" aria-expanded={wide} onClick={()=>{
             localStorage.setItem('moomu.nav',wide?'hidden':'visible'); setWide(!wide);
           }}><PanelLeft/></Button>
           <Button variant="plain" className="small-screen" aria-label="Open navigation" onClick={()=>showDrawer(true)}><Menu/></Button>
-          <Avatar src={channel.avatar} name={channel.name || channel.login} size={24}/>
-          {me.channels.length>1 ? <Picker className="max-w-[35%]" label="Current channel" value={channel.key} onChange={switchTo}
-            options={me.channels.map(c=>({value:c.key,label:c.profile?.name || c.name || c.login}))}/> : <span className="truncate font-semibold">{channel.name || channel.login}</span>}
-          <span className="crumb">{title}</span>
-          <Button variant="plain" className="finder" onClick={()=>setSearching(true)} aria-label="Search tools"><Search/><span>Search tools</span><kbd>Ctrl K</kbd></Button>
-          {channel.profile && path !== '/app' && <Tooltip content="Public channel page"><A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page"><ExternalLink/><span className="big-screen">View channel</span></A></Tooltip>}
+          <A href="/" aria-label="Moomu home" className="workspace-logo">
+            <Wordmark className="big-screen" /><Symbol className="small-screen" />
+          </A>
+          <Avatar src={channel.avatar} name={channel.name || channel.login} size={20} className="rounded-sm"/>
+          {me.channels.length>1 ? <Picker label="Current channel" value={channel.key} onChange={switchTo}
+            options={me.channels.map(c=>({value:c.key,label:c.profile?.name || c.name || c.login}))}/>
+            : <span className="truncate font-medium">{channel.name || channel.login}</span>}
+          <span className="crumb truncate">{title}</span>
+        </div>
+        <Button variant="plain" className="finder" onClick={()=>setSearching(true)} aria-label="Search tools">
+          <Search/><span>Search tools</span><kbd>Ctrl K</kbd>
+        </Button>
+        <div className="workspace-actions">
+          {channel.profile && <Tooltip content="Public channel page">
+            <A className="channel-link" href={channelPage} target="_blank" rel="noreferrer" aria-label="Public channel page">
+              <span className="big-screen">View channel</span><ExternalLink/>
+            </A>
+          </Tooltip>}
           <ThemeToggle className="size-9"/>
-        </header>
-        <main id="workspace-content" aria-label={title} tabIndex={-1} key={channel.key}>{children}</main>
-      </div>
+        </div>
+      </header>
+      {wide && <aside>{navigation}</aside>}
+      <Drawer side="left" open={drawer} onOpenChange={showDrawer} className="overflow-hidden" ariaLabel="Navigation">{navigation}</Drawer>
+      <main id="workspace-content" aria-label={title} tabIndex={-1} key={channel.key}>{children}</main>
       <CommandPalette items={commands} open={searching} onOpenChange={setSearching} placeholder="Find a page, tool or setting" recent="moomu.recent"/>
     </div>
   );

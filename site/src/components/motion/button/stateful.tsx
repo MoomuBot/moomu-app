@@ -86,15 +86,16 @@ const ICON_VARIANTS: Variants = {
 };
 
 function IconSlot({ keyId, children }: { keyId: string; children: ReactNode }) {
-  const reduce = useReducedMotion();
+  if (useReducedMotion()) {
+    return <span className="inline-grid w-6 shrink-0 place-items-center">{children}</span>;
+  }
   return (
     <motion.span
       key={keyId}
       variants={ICON_VARIANTS}
-      initial={reduce ? { opacity: 0 } : "initial"}
-      animate={reduce ? { opacity: 1 } : "animate"}
-      exit={reduce ? { opacity: 0 } : "exit"}
-      transition={reduce ? { duration: 0.15 } : undefined}
+      initial="initial"
+      animate="animate"
+      exit="exit"
       className="inline-grid w-6 shrink-0 place-items-center overflow-hidden"
     >
       {children}
@@ -113,7 +114,7 @@ function TextSlot({
   const measureRef = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState<number>();
   const label = typeof children === "string" ? children : null;
-  const cascade = label !== null && !reduce;
+  const cascade = label !== null;
 
   // Measure strings with the same per-letter layout as the cascade. Measuring
   // the whole string preserves kerning, which can make it narrower than the
@@ -129,13 +130,17 @@ function TextSlot({
     const observer = new ResizeObserver(measure);
     observer.observe(label);
     return () => observer.disconnect();
-  }, []);
+  }, [reduce]);
+
+  // Render a single current label. Even a short fade can leave several
+  // button names exposed together during a fast save and edit.
+  if (reduce) return <span className="ui-action-label">{children}</span>;
 
   return (
     <motion.span
       initial={false}
       animate={{ width }}
-      transition={reduce ? { duration: 0 } : SPRING_SWAP}
+      transition={SPRING_SWAP}
       className="relative inline-flex overflow-hidden whitespace-nowrap align-middle"
     >
       <span
@@ -191,10 +196,10 @@ function TextSlot({
         <AnimatePresence initial={false}>
           <motion.span
             key={`text-${value}`}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14, filter: ROLL_BLUR }}
-            animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -14, filter: ROLL_BLUR }}
-            transition={reduce ? { duration: 0.15 } : SPRING_SWAP}
+            initial={{ opacity: 0, y: 14, filter: ROLL_BLUR }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -14, filter: ROLL_BLUR }}
+            transition={SPRING_SWAP}
             className="ui-action-label absolute left-0 top-0 will-change-[opacity,filter,transform]"
           >
             {children}

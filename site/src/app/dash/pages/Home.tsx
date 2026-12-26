@@ -1,7 +1,7 @@
 import { Tooltip } from '@/components/motion/tooltip';
 import { PageLoader } from '@/app/ui/PageLoader';
 import { useEffect, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Bell, ListChecks, Layers, MessageSquare, Pencil, Radio, Settings2 } from 'lucide-react';
+import { ArrowRight, Bell, ListChecks, Layers, MessageSquare, Pencil, Radio, Settings2 } from 'lucide-react';
 import { call, channelAddress, PLATFORM } from '@/app/api';
 import { A } from '@/app/router';
 import { Mark, ViewerPlatform } from '@/app/brand/platforms';
@@ -66,28 +66,36 @@ export function Home() {
 
   return (
     <div className="work-page desk">
-      <div className="desk-cover">
-        {profile && cover !== 'plain' && <img key={image} src={image} alt="" onError={e => { e.currentTarget.hidden = true; }}/>}
-        <div>
-          {live && <p className="on-air">Live now</p>}
-          <h1>{name}</h1>
-          {channel.profile ? <A href={url} target="_blank" rel="noreferrer">View channel <ArrowUpRight/></A>
-            : can.own && <A href="/app/settings?section=profile">Check public address <ArrowRight/></A>}
+      <header className="desk-profile">
+        <div className="desk-identity">
+          {profile && cover !== 'plain' && <div className="desk-cover">
+            <img key={image} src={image} alt="" onError={e => { e.currentTarget.hidden = true; }}/>
+          </div>}
+          <div>
+            <div className="desk-title">
+              <h1>{name}</h1>
+              {live && <span className="on-air">Live now</span>}
+            </div>
+            {channel.profile ? <A href={url} target="_blank" rel="noreferrer">moomu.live{url}</A>
+              : can.own && <A href="/app/settings?section=profile">Check public address <ArrowRight/></A>}
+          </div>
         </div>
         <div className="desk-links">
-          {linked?.map(p => <Tooltip key={p.platform} content={PLATFORM[p.platform] + ' · ' + (p.login || p.name)}><A href={'/app/platforms?connect=' + p.platform}>
-            <Mark brand={p.platform}/>{PLATFORM[p.platform]}
-          </A></Tooltip>)}
+          {linked?.map(p => <Tooltip key={p.platform} content={PLATFORM[p.platform] + ' · ' + (p.login || p.name)}>
+            <A href={'/app/platforms?connect=' + p.platform}>
+              <Mark brand={p.platform}/><span>{PLATFORM[p.platform]}</span>
+            </A>
+          </Tooltip>)}
           <Tooltip content="Manage connections"><A href="/app/platforms" aria-label="Manage connections">
             <Settings2/>{(linked?.length === 0 || (!linked && checks.error)) && 'Connections'}
           </A></Tooltip>
           {can.own && <Tooltip content="Edit channel cover"><A href="/app/settings?section=cover" aria-label="Edit channel cover"><Pencil/></A></Tooltip>}
         </div>
-      </div>
+      </header>
       {issue && <A className="desk-issue" href={issue.url}><strong>{issue.title}</strong>{issue.detail}<ArrowRight/></A>}
       <div className="desk-layout">
-        <section>
-          <div className="desk-heading min-h-7"><h2>{setup ? 'Set up your stream' : 'Recent activity'}</h2>
+        <section className="desk-feed">
+          <div className="desk-heading"><h2>{setup ? 'Set up your stream' : 'Recent activity'}</h2>
             {!setup && <A href="/app/activity">View all <ArrowRight/></A>}
           </div>
           <LiveStatus />
@@ -96,7 +104,7 @@ export function Home() {
             <A href="/app/setup?step=alerts"><Bell/><div>Connect alerts<p>Add the alert source to OBS or Meld Studio.</p></div><ArrowRight/></A>
             <A href="/app/setup?step=chat"><MessageSquare/><div>Try a chat command<p>Test a reply without sending anything to viewers.</p></div><ArrowRight/></A>
           </div> : !events.length ? <p>New stream events will appear here.</p> : [...days].map(([day, rows]) => (
-            <div key={day}>
+            <div className="event-group" key={day}>
               <h3 className="event-day">{day}</h3>
               <ol>{rows.map(e => <EventRow key={e.seq} e={e} fresh={e.seq > freshFrom} onReplay={can.moderate ? replay : undefined}/>)}</ol>
             </div>
@@ -105,7 +113,7 @@ export function Home() {
         <aside>
           {(!issue || queue?.paused || queue?.muted || !!queue?.overlaysConnected) && <Playback compact/>}
           {!!waiting.length && <section>
-            <div className="desk-heading"><h2>Reward queue</h2><A href="/app/activity?tab=rewards">Review {waiting.length === 200 ? '200+' : waiting.length} <ArrowRight/></A></div>
+            <div className="desk-heading"><h2>Reward queue</h2><A href="/app/activity?tab=rewards">Review <span className="desk-count">{waiting.length === 200 ? '200+' : waiting.length}</span> <ArrowRight/></A></div>
             {waiting.slice(0, 3).map(r => <A className="desk-reward" key={r.id} href="/app/activity?tab=rewards">
               <strong>{r.itemName}</strong><span><ViewerPlatform id={r.userId} /> {r.name || r.login}</span>
             </A>)}

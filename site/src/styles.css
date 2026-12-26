@@ -41,68 +41,73 @@
   --mist: #eef2ee;
   --mist-deep: #d7e8dd;
 
-  /* beUI · Sky on Neutral */
-  --background: oklch(99% 0 0);
-  --foreground: oklch(15% 0 0);
-  --card: oklch(97% 0 0);
-  --muted: oklch(94% 0 0);
-  --muted-foreground: oklch(50% 0 0);
-  --border: oklch(15% 0 0 / 0.06);
-  --border-strong: oklch(15% 0 0 / 0.12);
-  --accent-fg: oklch(99% 0 0);
-  --neon: var(--lime);
+  /* Surface, text and interaction colors shared across all routes. */
+  --background: #f8f9fa;
+  --card: #fff;
+  --foreground: #0b0d12;
+  --muted: #f1f3f5;
+  --muted-foreground: #5a5f6b;
+  --border: #e9ebef;
+  --border-strong: #c9cdd4;
+  --primary: #165fcc;
+  --primary-foreground: #fff;
+  --brand-ink: var(--primary);
+  --ring: #165fcc;
   --danger: #bf3028;
   --success: #087350;
   --warning: #935600;
   --glass-bg: #ffffffed;
-  --glass-border: var(--border);
-  --glass-strong-bg: var(--card);
-  --glass-thin-bg: var(--glass-bg);
-  --card-foreground: var(--foreground);
-  --popover: var(--card);
-  --popover-foreground: var(--foreground);
-  --primary: oklch(62% 0.15 235);
-  --primary-foreground: oklch(99% 0 0);
-  --secondary: var(--card);
-  --secondary-foreground: var(--foreground);
-  --accent: oklch(62% 0.15 235);
-  --accent-foreground: var(--accent-fg);
-  --brand-ink: oklch(47% 0.12 235);
-  --destructive: var(--danger);
-  --input: var(--border-strong);
-  --ring: oklch(62% 0.15 235 / 0.5);
-  --control-height: 40px;
-  --control-compact: 36px;
+  --neon: var(--lime);
+  --control-height: 36px;
+  --control-compact: 32px;
   --panel-inset: 20px;
   color-scheme: light;
 }
+
 .dark {
-  --background: #151515;
-  --card: #1c1c1c;
-  --foreground: oklch(96% 0 0);
-  --muted: #262626;
-  --muted-foreground: oklch(62% 0 0);
-  --border: rgb(255 255 255 / 0.05);
-  --border-strong: rgb(255 255 255 / 0.1);
+  --background: #00060f;
+  --card: #0a1018;
+  --foreground: #fff;
+  --muted: #141a22;
+  --muted-foreground: #8f9296;
+  --border: #1f242c;
+  --border-strong: #3d4248;
+  --brand-ink: #4d94ff;
+  --ring: #4d94ff;
   --danger: #ff867c;
   --success: #69ddb7;
   --warning: #f3bb70;
-  --glass-bg: #1c1c1cf5;
-  --primary: oklch(74% 0.13 235);
-  --primary-foreground: oklch(18% 0.02 235);
-  --accent: oklch(74% 0.13 235);
-  --accent-fg: oklch(18% 0.02 235);
-  --ring: oklch(74% 0.13 235 / 0.5);
-  --brand-ink: var(--primary);
+  --glass-bg: #0a1018f5;
   color-scheme: dark;
 }
-:root,.dark { --card-foreground:var(--foreground); --popover:var(--card); --popover-foreground:var(--foreground); --secondary:var(--card); --secondary-foreground:var(--foreground); --accent-foreground:var(--accent-fg); --destructive:var(--danger); --input:var(--border-strong) }
+
+/* Resolve aliases on nested theme boundaries as well as the document. */
+:root, .dark {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--card);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--primary);
+  --accent-fg: var(--primary-foreground);
+  --accent-foreground: var(--accent-fg);
+  --destructive: var(--danger);
+  --input: var(--border-strong);
+  --glass-border: var(--border);
+  --glass-strong-bg: var(--card);
+  --glass-thin-bg: var(--glass-bg);
+}
+
 @theme inline {
   --font-sans: Inter, "Plus Jakarta Sans", ui-sans-serif, sans-serif;
   --font-mono: "Geist Mono", monospace;
-  --radius-2xl: 10px;
-  --radius-3xl: 12px;
-  --radius-4xl: 14px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+  --radius-4xl: 8px;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -227,19 +232,6 @@
   to { opacity: 1; transform: none; }
 }
 
-.identity { min-height:100dvh; display:grid; grid-template-columns:1fr minmax(480px,46%); background:var(--card) }
-.identity aside { background:black; color:white; position:relative; display:grid; place-items:center }
-.identity aside img { width:min(78%,75vh) }
-.identity aside a { position:absolute; top:32px; left:6%; width:125px }
-.identity main { display:flex; flex-direction:column; justify-content:center; gap:20px; width:min(86%,360px); margin:48px auto }
-.identity h1 { font-size:30px; letter-spacing:-.05em; font-weight:600; margin-bottom:8px }
-@media(max-width:800px) {
-  .identity { display:block }
-  .identity aside { height:88px }
-  .identity aside img { display:none }
-  .identity aside a { width:110px }
-}
-
 /* An animated action uses the same layout to measure and paint its label.
    Both copies must also agree when the label includes an SVG or a mark. */
 .ui-action-label { display:inline-flex; flex:none; align-items:center; justify-content:center; gap:8px; width:max-content; white-space:nowrap }
@@ -257,7 +249,7 @@
   span:has(>.ui-switch) { min-height:44px }
   button.ui-switch::after { content:''; position:absolute; inset:-8px 0 }
   .ui-switch+label { display:flex; align-items:center; min-height:44px }
-  .marketing footer a,.identity aside>a { display:inline-flex; min-height:44px; align-items:center }
+  .marketing footer a { display:inline-flex; min-height:44px; align-items:center }
 }
 @media(prefers-reduced-motion:reduce) {
   :is(button,a,summary,input,select,textarea),.marketing :is(button,a,summary) { transition:none }

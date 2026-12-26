@@ -83,15 +83,22 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
     loadStripe().then(create=>{
       if(!form.current || !current) return;
       const stripe=create(publishableKey,{stripeAccount:order.account});
+      // Stripe renders in its own document. Resolve our theme tokens before passing them in.
+      const styles = getComputedStyle(form.current);
+      const color = (name: string) => styles.getPropertyValue('--' + name).trim();
       // Leave eligibility and ordering to Stripe for this creator, viewer and currency.
       const elements=stripe.elements({
         mode:'payment', amount:minor, currency:order.currency.toLowerCase(),
         excludedPaymentMethodTypes:excluded,
         appearance:{ theme:dark?'night':'stripe',variables:{
-          colorPrimary:dark?'#57b9f1':'#068dcc',colorBackground:dark?'#262626':'#f3f3f3',
-          colorText:dark?'#fafafa':'#17181a',borderRadius:'8px',fontSizeBase:'16px',
-          fontFamily:'system-ui, sans-serif',
-        },rules:{'.Input':{boxShadow:'none',border:'1px solid transparent'},'.Label':{fontWeight:'500'}}},
+          colorPrimary:color('brand-ink'),colorBackground:color('background'),
+          colorText:color('foreground'),colorDanger:color('danger'),
+          borderRadius:'4px',fontSizeBase:'16px',fontFamily:'system-ui, sans-serif',
+        },rules:{
+          '.Input':{boxShadow:'none',border:'1px solid '+color('border-strong')},
+          '.Input:focus':{borderColor:color('ring')},
+          '.Label':{fontWeight:'500'},
+        }},
       });
       session.current={stripe,elements};
       element=elements.create('payment',{

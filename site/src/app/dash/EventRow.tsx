@@ -17,7 +17,7 @@ export function EventRow({ e, fresh, onReplay }: { e: StreamEvent; fresh?: boole
   return (
     <li className="event-line" data-fresh={fresh || undefined}>
       <Tooltip content={source}><span className="event-source" data-multi={sources.length > 1 || undefined}>
-        {sources.map(p => p === 'stripe' ? <Coins key={p}/> : isBrand(p) ? <Mark key={p} brand={p}/> : <Radio key={p}/>)}
+        {sources.map(p => p === 'stripe' ? <Coins key={p} className="text-success"/> : isBrand(p) ? <Mark key={p} brand={p}/> : <Radio key={p}/>)}
         <span className="sr-only">{source}</span>
       </span></Tooltip>
       <div className="event-copy">

@@ -154,7 +154,7 @@ function Room({p, initial, preferred, signedIn, refresh}: {
         {platforms.length<3 && <A href={'/viewer?channel='+encodeURIComponent(p.login)+'&back='+encodeURIComponent(location.pathname)}>Link accounts</A>}
       </div>}
     </header>
-    <div className="arcade-console" data-game={game} role="tabpanel" id="active-game" aria-label={labels[game]}>
+    <div className="arcade-console dark" data-game={game} role="tabpanel" id="active-game" aria-label={labels[game]}>
       <div className="game-stage">
         <Tooltip content={table.sound?'Mute game sounds':'Enable game sounds'}><Button variant="plain" className="arcade-audio" type="button" onClick={table.toggleSound} aria-pressed={table.sound}
           aria-label="Game sounds">

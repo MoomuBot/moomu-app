@@ -74,11 +74,17 @@ try {
     return route.fulfill({json:{view,result}});
   });
   const drop=page.locator('.game-primary');
+  // The animated button also renders hidden copies of its label for sizing.
+  const expectDrop=name=>drop.and(page.getByRole('button',{name,exact:true})).waitFor();
+  const pick=async (trigger,name)=>{
+    await page.locator(trigger).click();
+    await page.getByRole('option',{name,exact:true}).click();
+  };
   const tap=count=>drop.evaluate((button,n)=>{for(let i=0;i<n;i++) button.click();},count);
   const ready=async()=>{
     await page.reload();
     await page.locator('[data-name=plinko]').click();
-    await page.getByRole('button',{name:'Drop ball',exact:true}).waitFor();
+    await expectDrop('Drop ball');
   };
   const balls=page.locator('.drop-stage [data-ball]');
   await ready();
@@ -86,7 +92,7 @@ try {
   block=new Promise(resolve=>{release=resolve;});
   await tap(6);
   await balls.nth(5).waitFor({state:'attached'});
-  assert.equal(await drop.textContent(),'Drop ball');
+  await expectDrop('Drop ball');
   assert.ok(await drop.isEnabled());
   await page.waitForTimeout(250);
   assert.deepEqual(moves,[1],'Only one request before the first reply');
@@ -99,11 +105,11 @@ try {
   assert.equal(state.me.balance,200);
   assert.equal(await page.locator('.drop-stage circle[fill="url(#ball-sheen)"]').count(),0);
   assert.ok(await drop.isEnabled());
-  await page.locator('#ball-count').selectOption('2');
+  await pick('#ball-count','2');
   await drop.click();
   await page.waitForTimeout(350);
   await drop.click();
-  assert.equal(await drop.textContent(),'Drop 2 balls');
+  await expectDrop('Drop 2 balls');
   assert.equal(await balls.count(),4);
   const time=()=>balls.first().evaluate(node=>node.getAnimations()[0].currentTime);
   assert.ok(await time()>250,'Later taps must not restart balls already in motion');
@@ -118,9 +124,9 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.setViewportSize({width:390,height:850});
   await ready();
-  await page.locator('#repeat-count').selectOption('3');
+  await pick('#repeat-count','3 drops');
   await drop.click();
-  await page.getByRole('button',{name:'Drop ball',exact:true}).waitFor();
+  await expectDrop('Drop ball');
   await page.waitForFunction(()=>document.querySelector('.game-wallet strong').textContent.includes('25'));
   assert.equal(state.me.balance,25);
   fail=true;

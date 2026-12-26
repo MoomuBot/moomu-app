@@ -12,24 +12,24 @@ function Legal({ signedIn, title, updated, lead, parts }: { signedIn: boolean; t
   useEffect(() => { document.title = `${title} · moomu`; }, [title]);
   return (
     <SiteFrame signedIn={signedIn} wide>
-      <div className="grid gap-8 pt-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16 lg:pt-16">
+      <div className="grid gap-8 pt-8 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16 lg:pt-12">
         <nav aria-label="On this page" className="hidden lg:block">
-          <ol className="sticky top-8 flex flex-col gap-1 text-sm">
+          <ol className="sticky top-8 flex flex-col text-sm">
             {parts.map((p) => (
               <li key={p.id}>
-                <a href={`#${p.id}`} className="flex min-h-(--control-height) items-center rounded-lg px-3 text-muted-foreground hover:bg-muted hover:text-foreground">{p.title}</a>
+                <a href={`#${p.id}`} className="flex min-h-(--control-height) items-center rounded-md px-3 text-muted-foreground hover:bg-muted hover:text-foreground">{p.title}</a>
               </li>
             ))}
           </ol>
         </nav>
         <article className="max-w-[68ch]">
-          <h1 className="text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">{title}</h1>
-          <p className="mt-4 text-lg leading-8">{lead}</p>
-          <p className="mt-2 text-sm text-muted-foreground">Last changed {updated}.</p>
+          <h1 className="text-[2rem] font-semibold leading-9 tracking-tight">{title}</h1>
+          <p className="mt-4 text-base leading-6">{lead}</p>
+          <p className="mt-3 text-xs text-muted-foreground">Last changed {updated}.</p>
           {parts.map((p) => (
             <section key={p.id} id={p.id} className="scroll-mt-8 border-t border-border pt-8 mt-8">
-              <h2 className="text-2xl font-bold tracking-tight">{p.title}</h2>
-              <div className="mt-4 flex flex-col gap-4 text-base leading-7 [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-sm [&_a]:font-semibold [&_a]:underline [&_a]:underline-offset-4">{p.body}</div>
+              <h2 className="text-[1.375rem] font-semibold leading-7 tracking-tight">{p.title}</h2>
+              <div className="mt-4 flex flex-col gap-4 text-base leading-7 [&_code]:rounded-md [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-sm [&_a]:text-brand-ink [&_a]:underline [&_a]:underline-offset-4">{p.body}</div>
             </section>
           ))}
         </article>

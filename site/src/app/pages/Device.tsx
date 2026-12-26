@@ -17,21 +17,21 @@ export function Device({ me }: { me: Session }) {
   const code = useQuery().get('code')?.trim().toUpperCase() ?? '';
   const back = '/device' + (code ? '?code=' + encodeURIComponent(code) : '');
   useEffect(() => { document.title = 'Connect an app · Moomu'; }, []);
-  return <SiteFrame signedIn={!!me}>
-    <section className="mx-auto flex max-w-[29rem] flex-col gap-6 py-9 sm:py-16" aria-label="Connect an app">
+  return <SiteFrame signedIn={me ? true : undefined}>
+    <div className="my-auto py-6 sm:py-12"><section className="mx-auto flex w-full max-w-[29rem] flex-col gap-5 rounded-xl border border-border bg-card p-4 text-sm sm:p-8" aria-label="Connect an app">
       {me === undefined ? <PageLoader label="Checking your sign-in" /> : me === null ?
         <>
           <Intro title="Connect an app" description="Sign in with the account you want to use on your desktop. You’ll review the request before anything connects."/>
           <ButtonLink href={'/signin?next=' + encodeURIComponent(back)} size="lg">Sign in <ArrowRight size={16}/></ButtonLink>
         </> : <Approval key={me.accountId + ':' + code} me={me} initial={code}/>}
-    </section>
+    </section></div>
   </SiteFrame>;
 }
 
 function Intro({title,description}:{title:string;description:string}) {
   return <div className="space-y-3">
-    <h1 className="break-words text-[2rem] font-semibold leading-[1.12] tracking-[-.04em]">{title}</h1>
-    <p className="text-[15px] leading-6 text-muted-foreground">{description}</p>
+    <h1 className="break-words text-[1.75rem] font-semibold leading-8 tracking-tight">{title}</h1>
+    <p className="text-sm leading-5 text-muted-foreground">{description}</p>
   </div>;
 }
 

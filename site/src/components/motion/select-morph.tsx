@@ -42,8 +42,8 @@ const MORPH_CLOSE = { type: "spring", duration: 0.35, bounce: 0 } as const;
 const INSTANT = { duration: 0 } as const;
 // Trigger and panel header share this row so the morph stays seamless.
 const ROW = "flex h-(--control-height) w-full items-center justify-between gap-2 px-3.5 text-sm";
-const TRIGGER_RADIUS = 8;
-const PANEL_RADIUS = 12;
+const TRIGGER_RADIUS = 4;
+const PANEL_RADIUS = 8;
 
 const LIST: Variants = {
   hidden: {},

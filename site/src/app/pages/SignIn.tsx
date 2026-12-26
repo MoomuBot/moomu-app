@@ -8,7 +8,8 @@ import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Input } from '@/components/motion/input';
 import { OTPInput } from '@/components/motion/otp-input';
 import { PasswordReveal } from '@/components/motion/password-reveal';
-import { Wordmark } from '@/app/brand/logo';
+import { KeyRound } from 'lucide-react';
+import { SiteFrame } from '@/app/ui/site';
 import { login, PLATFORM, type Platform, type SignInStep } from '@/app/api';
 import { answerWithPasskey, canSuggestPasskeys, canUsePasskeys, passkeyTrouble } from '@/app/passkeys';
 import { A } from '@/app/router';
@@ -157,8 +158,8 @@ export function SignIn({ me }: { me: Session }) {
 
   if (step === 'link') {
     return (
-      <Frame title="finish signing in">
-        <p className="text-base leading-7 text-muted-foreground">
+      <Frame title="Finish signing in">
+        <p className="text-sm text-muted-foreground">
           This link from your email signs you in on this device. It works once.
         </p>
         {trouble && <Notice tone="error">{trouble}</Notice>}
@@ -172,8 +173,8 @@ export function SignIn({ me }: { me: Session }) {
 
   if (step === 'twofactor') {
     return (
-      <Frame title="one more step">
-        <p className="text-base leading-7 text-muted-foreground">
+      <Frame title="One more step">
+        <p className="text-sm text-muted-foreground">
           {recovery
             ? 'Enter one of the recovery codes you saved when you set up two-factor. Each code works once.'
             : 'Enter the 6-digit code your authenticator app shows for moomu.'}
@@ -200,7 +201,7 @@ export function SignIn({ me }: { me: Session }) {
         <Button variant="ghost" className="w-full" onClick={() => { setRecovery(!recovery); setCode(''); setTrouble(null); }}>
           {recovery ? 'Use my authenticator app' : 'Use a recovery code'}
         </Button>
-        <p className="text-sm leading-6 text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Lost both? A passkey skips this step. <A href="/signin" className="font-semibold text-foreground underline underline-offset-4">Start over</A>
         </p>
       </Frame>
@@ -209,8 +210,8 @@ export function SignIn({ me }: { me: Session }) {
 
   if (step === 'code') {
     return (
-      <Frame title="check your email">
-        <p className="text-base leading-7 text-muted-foreground">
+      <Frame title="Check your email">
+        <p className="text-sm text-muted-foreground">
           If <span className="font-semibold text-foreground">{email.trim()}</span> belongs to a moomu account, a link and a
           6-digit code are on the way. Open the link on this device or enter the code.
         </p>
@@ -235,8 +236,8 @@ export function SignIn({ me }: { me: Session }) {
 
   if (step === 'email') {
     return (
-      <Frame title="sign in by email">
-        <p className="text-base leading-7 text-muted-foreground">We'll send a link and a code to the address on your account.</p>
+      <Frame title="Sign in by email">
+        <p className="text-sm text-muted-foreground">We'll send a link and a code to the address on your account.</p>
         {trouble && <Notice tone="error">{trouble}</Notice>}
         <form className="flex flex-col gap-4" onSubmit={sendLink}>
           <Input label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" autoFocus required />
@@ -254,15 +255,17 @@ export function SignIn({ me }: { me: Session }) {
   if (!ways || me === undefined) return <PageLoader label="Loading sign-in options" size="screen"/>;
   const platforms = ways.platforms.filter((p): p is Platform => p in PLATFORM).sort();
 
+  const passkeys = canUsePasskeys();
+  const alternatives = platforms.length > 0 || passkeys;
   return (
-    <Frame title={again ? 'sign in once more' : isViewer ? 'sign in as a viewer' : 'sign in to moomu'}>
-      {!again && <p className="text-sm leading-6 text-muted-foreground">
+    <Frame wide={alternatives} title={again ? 'Sign in once more' : isViewer ? 'Sign in as a viewer' : 'Sign in to Moomu'}>
+      {!again && <p className="text-sm text-pretty text-muted-foreground">
         {next.startsWith('/viewer/start') ? 'First, sign in with the account you stream from. You’ll choose whether to turn on creator tools next.' :
           'Use the account you watch with. No Moomu channel required.'}
         {platforms.includes('youtube') && ' YouTube asks for read access to identify your chat profile.'}
       </p>}
       {again && (
-        <p className="text-base leading-7 text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Changing how you sign in needs a fresh sign-in first, to be sure it's you.
         </p>
       )}
@@ -273,61 +276,70 @@ export function SignIn({ me }: { me: Session }) {
       )}
       {trouble && <Notice tone="error">{trouble}</Notice>}
 
-      <div className="flex flex-col gap-2">
-        {platforms.map((p) => (
-          <ButtonLink
-            key={p}
-            href={`/auth/viewer/${p}/start?next=${encodeURIComponent(next)}`}
-            variant="secondary"
-            size="lg"
-            className="w-full justify-center font-semibold"
-          >
-            <Mark brand={p} chip className="size-5" />
-            Continue with {PLATFORM[p]}
-          </ButtonLink>
-        ))}
-        {canUsePasskeys() && (
-          <Button
-            variant="secondary"
-            size="lg"
-            className="w-full font-semibold"
-            disabled={busy}
-            onClick={() => { suggesting.current?.abort(); void attempt(() => passkey()); }}
-          >
-            Use a passkey
-          </Button>
-        )}
+      <div className={alternatives ? 'grid gap-5 md:grid-cols-[1fr_auto_1fr] md:gap-7' : ''}>
+        {alternatives && <>
+          <div className="flex flex-col gap-2">
+            {platforms.map(p => (
+              <ButtonLink
+                key={p}
+                href={`/auth/viewer/${p}/start?next=${encodeURIComponent(next)}`}
+                variant="secondary"
+                size="lg"
+                className="w-full justify-start gap-3 px-4"
+              >
+                <Mark brand={p} className="size-4" />
+                Continue with {PLATFORM[p]}
+              </ButtonLink>
+            ))}
+            {passkeys && (
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-full justify-start gap-3 px-4"
+                disabled={busy}
+                onClick={() => { suggesting.current?.abort(); void attempt(() => passkey()); }}
+              >
+                <KeyRound size={16} aria-hidden />
+                Use a passkey
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground md:flex-col">
+            <span className="h-px flex-1 bg-border md:w-px" />
+            or
+            <span className="h-px flex-1 bg-border md:w-px" />
+          </div>
+        </>}
+        <form className="flex min-w-0 flex-col gap-3" onSubmit={withPassword}>
+          <Input
+            label="Username or email"
+            value={name}
+            onChange={setName}
+            autoComplete="username webauthn"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={passwordId} className="px-1 text-sm font-medium">Password</label>
+            <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" />
+          </div>
+          <StatefulButton state={busy ? 'loading' : 'idle'} loadingText="Signing in" type="submit" size="lg" className="w-full font-semibold" disabled={busy}>
+            Sign in
+          </StatefulButton>
+          {ways.email && (
+            <Button variant="plain" className="min-h-11 text-sm font-medium text-brand-ink hover:underline md:min-h-6"
+              onClick={() => { setEmail(name.includes('@') ? name : ''); setStep('email'); setTrouble(null); }}>
+              Email me a link instead
+            </Button>
+          )}
+        </form>
       </div>
 
-      <Divider>or with a password</Divider>
-
-      <form className="flex flex-col gap-4" onSubmit={withPassword}>
-        <Input
-          label="Username or email"
-          value={name}
-          onChange={setName}
-          autoComplete="username webauthn"
-          autoCapitalize="none"
-          spellCheck={false}
-        />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={passwordId} className="px-1 text-sm font-medium">Password</label>
-          <PasswordReveal id={passwordId} value={password} onValueChange={setPassword} autoComplete="current-password" />
-        </div>
-        <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Signing in'} type="submit" size="lg" className="w-full font-semibold" disabled={busy}>
-          {'Sign in'}
-        </StatefulButton>
-      </form>
-
-      {ways.email && (
-        <Button variant="ghost" className="w-full" onClick={() => { setEmail(name.includes('@') ? name : ''); setStep('email'); setTrouble(null); }}>
-          Email me a link instead
-        </Button>
+      {platforms.length > 0 && (
+        <p className="border-t border-border pt-4 text-xs leading-5 text-pretty text-muted-foreground">
+          New here? Choose a platform to create your account. To add more profiles, open My points after signing in.
+        </p>
       )}
-
-      <p className="text-sm leading-6 text-muted-foreground">
-        New here? Choosing a platform creates your Moomu account. Already signed in elsewhere? Link your other profiles from My points.
-      </p>
     </Frame>
   );
 }
@@ -340,28 +352,15 @@ function Back() {
   );
 }
 
-function Divider({ children }: { children: ReactNode }) {
+function Frame({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
-      {children}
-      <span className="h-px flex-1 bg-border" />
-    </div>
-  );
-}
-
-
-function Frame({title,children}: {title:string;children:ReactNode}) {
-  return (
-    <div className="identity">
-      <aside>
-        <A href="/" aria-label="Moomu home"><Wordmark/></A>
-        <img src="/assets/moomu-glass.webp" alt=""/>
-      </aside>
-      <main>
-        <h1>{title.charAt(0).toUpperCase() + title.slice(1).replace('moomu','Moomu')}</h1>
-        {children}
-      </main>
-    </div>
+    <SiteFrame>
+      <div className={`mx-auto my-auto w-full py-6 sm:py-12 ${wide ? 'max-w-md md:max-w-3xl' : 'max-w-md'}`}>
+        <section className="flex flex-col gap-5 rounded-xl border border-border bg-card p-4 text-sm sm:p-8">
+          <h1 className="text-[1.75rem] font-semibold leading-8 tracking-tight">{title}</h1>
+          {children}
+        </section>
+      </div>
+    </SiteFrame>
   );
 }

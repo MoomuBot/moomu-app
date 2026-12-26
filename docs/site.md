@@ -6,7 +6,7 @@ Moomu’s public site and creator dashboard share one Worker and one origin. The
 
 ## The landing page, `/`
 
-The landing page introduces the dashboard, Chat and Control. Sign in opens a choice of accounts. Signed-in viewers go to My points. Creators and team members can open the dashboard.
+Search Moomu with Ctrl K or Cmd K to jump to a section, a download or a dashboard tool. The product tour shows Home, Alerts, Chat bot and Analytics with sample data. Sign in opens a choice of accounts. Signed-in viewers go to My points. Creators and team members can open the dashboard.
 
 ## Other public pages
 
@@ -59,7 +59,7 @@ Use the sidebar or the tool search (Ctrl K or Cmd K) to navigate. Switching chan
 | Page | Path | What it is for |
 | --- | --- | --- |
 | Home | `/app` | Check connections, recent activity and pending rewards. Replay alerts, follow setup links or open the public channel page. |
-| Analytics | `/app/analytics` | Compare 7, 30 or 90 days with the preceding period or choose All time. Pick a metric for the daily chart and per-platform totals. Community leaders show the originating chat. The latest eight streams include the current one while live. |
+| Analytics | `/app/analytics` | Compare 7, 30 or 90 days with the preceding period or choose All time. Pick a metric for the [daily bar chart](site/analytics.png) and per-platform totals. Tap a day or use the arrow keys to inspect the counts. Community leaders show the originating chat. The latest eight streams include the current one while live. |
 | Activity | `/app/activity` | Every event, newest first, with filters by kind, search by name or message, and Show older. Search runs on the server, so it covers all history. |
 | Alerts | `/app/alerts` | Mute, pause and skip; alert types (on or off, minimum amount, time on screen, label and message, with a live preview); a test alert for each kind; Replay on recent alerts. |
 | Overlays | `/app/overlay` | Every overlay as a card with a live preview, Copy link and Edit. Each overlay is one element that fills its own OBS Browser Source; size and place it in OBS. Alerts (pill alerts) and Chat are built in and always there; New overlay adds a copy of either or your own code. Editing an overlay shows it at 1920 by 1080 with Try it buttons, its settings as a form grouped like the widget's fields, sounds (play an uploaded sound on every alert, a follow, a sub, a chat message and so on), and the code for your own overlays. Saved as you go. Each overlay has its own Resolution choice in its editor (720p, 1080p, 1440p, 4K), for the OBS canvas it goes on, and its card names it when it is not 1080p: at anything but 1080p the overlay page lays the overlay out at 1920 by 1080, as the preview shows it, and scales it to the Browser Source, so a 2560 by 1440 source draws it sharp instead of OBS stretching a 1080p picture. 1080p, the default, fills the source as before. Links: the plain overlay link is Alerts, `&widget=chat` is Chat, `&overlay=<id>` any other; links made earlier, including `&scene`, keep working. |
@@ -73,26 +73,22 @@ Use the sidebar or the tool search (Ctrl K or Cmd K) to navigate. Switching chan
 | Settings | `/app/settings` | Manage the account, team, theme, sign-in methods and connected apps. Connection settings for each streaming account are under `/app/platforms`. |
 
 ![Overview](site/overview.png)
+![Weekly analytics](site/analytics-week.png)
 ![Activity](site/activity.png)
 ![Alerts](site/alerts.png)
-![Alert types](site/alert-types.png)
 ![Overlay](site/overlay.png)
 ![Settings in the light theme](site/settings-light.png)
 ![Overview on a phone](site/phone.png)
 
 ## Design
 
-The look matches Moomu Control: a near-black page with a warm glow at the top, translucent softly rounded card modules without hard borders, white pill buttons for the main action, grouped pill controls, and one color per kind of event used everywhere that kind appears. Inter with tabular numbers; numbers on the Stats tiles animate with NumberFlow, and page search uses cmdk. Dark is the default. The light theme uses the same tokens with lighter values, and the choice is applied before the page paints, so it never flashes.
+The [design and release plan](../site/DESIGN.md) explains the visual choices and how to check them. The website uses a compact header, a left navigation rail, fine separators and blue controls. Light and dark themes follow the device until the user chooses a preference. The [web design guide and release plan](../site/DESIGN.md) covers the Radicle reference, shared controls, route checks and deployment.
 
-## How it was checked
+![Sign-in options](site/signin.png)
 
-* Accessibility: axe finds no WCAG 2.1 AA issues on 96 page states (every page in both themes, the alert editor, the overlay editor with each menu open and a widget selected, the chat bot with a command open, a new command, the test chat, a timer open and a new timer, a new counter and a new quote, moderation with unsaved changes and a tried message, and moderation off, loyalty with unsaved changes and a viewer open, the store with a new reward open and its history, giveaways running, starting and with a past seed shown, a moderator's view of eight pages, the public points page and its not found page, search, device approval, the phone drawer, privacy and the delete form). Text contrast is at least 4.5 to 1. The phone drawer moves focus in and back out and makes the page behind it inert.
-* Security headers: the website sends a Content-Security-Policy with its one inline script allowed by hash, `X-Frame-Options: DENY`, `Referrer-Policy` and `Permissions-Policy`. `app.js` and `index.css` are linked with a content hash and cached for a year.
+## Browser checks
 
-* Every page driven in Chromium with Playwright at 1440 px and at 390 px (phone), in both themes: sign in through the fake Twitch, live events, search, theme change, the phone drawer, and sign out. No page scrolls sideways on a phone.
-* `npm run test:e2e` adds a check for history search: names and messages match regardless of case, and `%` and `_` are taken literally.
-* It checks the chat bot against the fake Twitch: off by default, levels, cooldowns, moderators skipping them, aliases, counts a save cannot change, echoes ignored, the test chat sending nothing, moderation (permission missing, allowing it, refreshing an expired token, keeping it after a plain sign in, delete then timeout, who is skipped, spaced notices, lifting a timeout, and refusing to undo a removed message), counters and quotes (only moderators change them, values a save cannot reset, numbers never reused, Undo restoring a quote's number, the test chat changing nothing, quotes turned off), and timers (refused variables, waiting for chat lines and for going live, going live restarting them, Send now, the bot's own posts not counting as chat, and Send now refused while the bot is off), and loyalty points (one follow bonus however often someone follows, subs, gifts and cheers, watch and chat points paid only while live, viewers who only watch paid once the chat list is allowed, the streamer never paid, `!points`, `!top`, `!give` with too few points, `!addpoints` for moderators only and for viewers Moomu has not seen yet, balances stopping at zero, the dashboard's search, changes and history, and turning points off), and the points store (names chat would misread refused, `!store` with the public link, a reward that needs a message, the wait between buys, sold out, too few points, an unknown reward, done, not done and refund with the points and stock given back, the public page and its viewer lookup, the test chat, and closing the store), and giveaways (chat words Moomu already uses refused, one entry per viewer, the streamer kept out, subscriber luck, an entry cost with too few points said once, a draw anyone can repeat from the seed, no one winning twice, closing entries, and cancelling with the costs given back), and team roles (unknown names, the owner and the owner role refused, someone added before they sign in, an editor changing settings but not the team or the overlay link, a moderator limited to the live parts, a viewer only looking, role changes applying at once, removal taking the channel away even after signing in again, and teammates losing a deleted owner's channel). When a timer is due is covered by unit tests.
-* It also checks the overlay editor (bad layouts are refused, drafts are tidied, publishing pushes the layout to overlays on screen, versions and restore work) and top labels (cheers add up per viewer and reach widgets live).
+Run `npm run build:site` from the project root. The [browser tests](../site/tools/) exercise the compiled site with local fixtures. They cover account flows, role and channel switching, theme changes, the mobile menu, alert previews, the product tour, imports, public pages, scheduling, the marketplace and simulated payments. The Worker embeds the site and serves the two shared interface fonts.
 
 ## Alert types
 

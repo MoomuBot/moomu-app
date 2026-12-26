@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 
 export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL});
-  const errors=[], requests=[];
+  const errors=[];
   const studio=base+'/app/marketplace/sell';
   let page;
   const shot=async name=>{
@@ -14,6 +14,8 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
   };
   const open=async (url,cookie)=>{
     await page?.close();
+    // Keep any late review responses out of the next visitor's media checks.
+    const requests=[];
     page=await browser.newPage({viewport:{width:1440,height:950},colorScheme:'dark'});
     page.setDefaultTimeout(8000);
     if(cookie) {
@@ -29,6 +31,7 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
       }
     });
     await page.goto(url);
+    return requests;
   };
   const button=name=>page.getByRole('button',{name,exact:true});
   const click=name=>button(name).click();
@@ -55,7 +58,7 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
     return {name,mimeType,buffer:Buffer.from(data,'base64')};
   };
   try {
-    await open(studio,seller);
+    const sellerRequests=await open(studio,seller);
     await click('New set');
     await click('Add Alerts');
     await page.getByLabel('HTML source').fill('<main style="color:white">Review test</main>');
@@ -86,7 +89,7 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
     const video='Video 3 of '+(n-1);
     await click(cover);
     await loadImage('.gallery-frame img');
-    assert.equal(requests.filter(r=>r.pathname.endsWith('upload')).length,0);
+    assert.equal(sellerRequests.filter(r=>r.pathname.endsWith('upload')).length,0);
     await page.evaluate(()=>window.scrollTo(0,0));
     await shot('editor');
     for(const w of [320,390,768,940,1440]) {
@@ -95,7 +98,7 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
     }
     await click('Save draft');
     await button('Edit set').waitFor();
-    assert.equal(requests.filter(r=>r.pathname.endsWith('upload')).length,n-1);
+    assert.equal(sellerRequests.filter(r=>r.pathname.endsWith('upload')).length,n-1);
     await loadImage('.listing-cover img');
     await click('Edit set');
     await loadImage('.gallery-frame img');
@@ -103,7 +106,7 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
     await page.getByLabel(/I have the rights/).check();
     await click('Submit for review');
     await button('View submission').waitFor();
-    assert.equal(requests.filter(r=>r.pathname.endsWith('upload')).length,n-1);
+    assert.equal(sellerRequests.filter(r=>r.pathname.endsWith('upload')).length,n-1);
     await open(studio,reviewer);
     await click('Review');
     await click('Review set');
@@ -116,11 +119,12 @@ export async function checkGalleryBrowser({base,seller,reviewer,webm}) {
     await click('Approve set');
     await page.getByText('Set approved.').waitFor();
 
-    requests.length=0;
-    await open(base+'/marketplace');
+    const publicRequests=await open(base+'/marketplace');
     await loadImage('.listing-cover img');
     assert.equal(await page.locator('video,iframe').count(),0);
-    assert.ok(requests.filter(r=>r.pathname.endsWith('media')).every(r=>r.searchParams.get('preview')==='1' && !r.searchParams.has('studio')));
+    const covers=publicRequests.filter(r=>r.pathname.endsWith('media'));
+    assert.ok(covers.length>0);
+    assert.ok(covers.every(r=>r.searchParams.get('preview')==='1' && !r.searchParams.has('studio')));
     await shot('browse');
     for(const w of [320,390,480,768,1440]) await fit(w);
     await click('Preview Gallery Check');

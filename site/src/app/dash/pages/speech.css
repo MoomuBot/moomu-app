@@ -16,7 +16,7 @@
 .tts-input {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 8px;
   margin: 16px 0 10px;
   padding: var(--panel-inset);
 }
@@ -35,7 +35,7 @@
 .tts-routes strong, .tts-destinations strong { font-weight: 550; color: var(--foreground) }
 .tts-routes svg, .tts-destinations svg { width: 15px; height: 15px; flex-shrink: 0 }
 .tts-destinations > a { gap: 12px; padding: 16px 0 }
-.tts-destinations { background: var(--card); border:1px solid var(--border); border-radius:12px; padding-inline:var(--panel-inset) }
+.tts-destinations { background: var(--card); border:1px solid var(--border); border-radius:8px; padding-inline:var(--panel-inset) }
 .tts-destinations > a + a { border-top: 1px solid var(--line) }
 .tts-destinations > a span:first-child { flex: 1 }
 .tts-destinations > a span:last-of-type, .tts-destinations svg { color: var(--muted-foreground); font-size: 14px }

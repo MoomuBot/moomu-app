@@ -1,0 +1,57 @@
+.daily-chart {
+  --plot-height: clamp(190px, 23vw, 268px);
+  --axis: 44px;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.daily-body { --headroom:12px; position:relative }
+.daily-body[data-wide=true] { --headroom:28px }
+.daily-body[data-wide=true] .daily-bar { gap:8px }
+.daily-pages { display:flex; justify-content:center; align-items:center; text-align:center; gap:4px }
+.daily-pages button { display:grid; place-items:center; flex:0 0 44px; height:44px; border-radius:4px; color:var(--foreground) }
+.daily-pages svg { width:16px; height:16px }
+.daily-pages button:enabled:hover { background:var(--muted) }
+.daily-pages button:disabled { opacity:.4 }
+.daily-grid { position:absolute; inset:var(--headroom) 0 auto var(--axis); height:var(--plot-height) }
+.daily-grid div { position:absolute; width:100%; border-top:1px dashed var(--border) }
+.daily-grid div:first-child { border-top:1px solid var(--border-strong) }
+.daily-grid span { position:absolute; right:calc(100% + 10px); transform:translateY(-50%) }
+.daily-date,.daily-grid span { font:12px/16px var(--font-mono); white-space:nowrap }
+.daily-scroll { position:relative; margin-left:var(--axis); overflow-x:auto; scrollbar-width:thin; overscroll-behavior-x:contain }
+.daily-scroll:focus-visible { outline:2px solid var(--ring); outline-offset:2px; border-radius:4px }
+.daily-columns { position:relative; display:flex; height:var(--plot-height); margin-block:var(--headroom) 36px; cursor:crosshair; user-select:none }
+.daily-columns * { pointer-events:none }
+.daily-date { position:absolute; top:calc(100% + 10px); transform:translateX(-50%) }
+.daily-bar { position:relative; flex:1; display:flex; align-items:end; justify-content:center; gap:clamp(1px,.16cqw,3px) }
+.daily-bar i { position:relative; width:32%; max-width:42px; border-radius:2px 2px 0 0 }
+.daily-bar i span { position:absolute; left:50%; bottom:calc(100% + 4px); transform:translateX(-50%); font:12px/16px var(--font-mono); color:var(--foreground) }
+.daily-bar i:only-child { width:70%; max-width:68px }
+.daily-current { background:var(--brand-ink) }
+.daily-bar .daily-current {
+  background:linear-gradient(var(--brand-ink),color-mix(in srgb,var(--brand-ink) 78%,var(--background)));
+  box-shadow:inset 0 2px color-mix(in srgb,var(--brand-ink) 80%,white);
+}
+.daily-prior {
+  background:repeating-linear-gradient(135deg, var(--muted-foreground) 0 1px, transparent 1px 4px),
+    color-mix(in srgb,var(--muted-foreground) 26%,var(--background));
+}
+.daily-cursor { position:absolute; inset-block:0; background:color-mix(in srgb,var(--brand-ink) 14%,transparent); border-top:2px solid var(--brand-ink) }
+.daily-footer,.daily-legend,.daily-legend button,.daily-values,.daily-values span { display:flex; align-items:center }
+.daily-footer { min-height:36px; justify-content:space-between; gap:4px 16px; flex-wrap:wrap; margin-top:8px }
+.daily-legend,.daily-values { gap:4px 20px; flex-wrap:wrap }
+.daily-legend button,.daily-values span { gap:7px }
+.daily-legend button { min-height:32px; border-radius:4px; cursor:pointer }
+.daily-legend button:disabled { cursor:default }
+.daily-legend button:enabled:hover { color:var(--foreground) }
+.daily-values strong { color:var(--foreground); font-weight:500 }
+.daily-legend [aria-pressed=false] { text-decoration:line-through }
+.daily-legend [aria-pressed=false] i { background:transparent; border:1px solid currentColor }
+.daily-footer i { width:11px; height:11px; border-radius:2px }
+.daily-values b { color:var(--brand-ink); font-weight:600 }
+@container (max-width:660px) {
+  .daily-legend button { min-height:44px }
+  .daily-values { width:100%; min-height:36px; gap:4px 14px }
+}

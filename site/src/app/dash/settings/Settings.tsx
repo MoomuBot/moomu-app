@@ -190,7 +190,7 @@ function Appearance() {
               <Button variant="plain" key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
                 className={cn('flex min-h-11 items-center gap-4 rounded-3xl p-4 text-left font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   on ? 'bg-primary/10 text-brand-ink ring-1 ring-inset ring-primary' : 'bg-card hover:bg-muted')}>
-                <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#151515] text-white' : t.id === 'light' ? 'bg-[#fcfcfc] text-black' : 'bg-[linear-gradient(135deg,#fcfcfc_50%,#151515_50%)] text-primary')}>{t.icon}</span>
+                <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#00060f] text-white' : t.id === 'light' ? 'bg-[#f8f9fa] text-black' : 'bg-[linear-gradient(135deg,#f8f9fa_50%,#00060f_50%)] text-primary')}>{t.icon}</span>
                 {t.label}
               </Button>
             );

@@ -59,7 +59,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   // A custom control (menu row, scene tile, or artwork) supplies its own
   // geometry while retaining the same interaction and reduced-motion rules.
   plain: "",
-  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
+  primary: "bg-primary text-primary-foreground hover:bg-[#1355b8]",
   secondary: "border border-border-strong bg-card text-foreground hover:bg-muted",
   ghost: "text-foreground/80 hover:text-foreground hover:bg-muted",
   outline:
@@ -67,7 +67,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "min-h-(--control-compact) py-1.5 px-3 text-[13px] gap-2 rounded-lg",
+  sm: "min-h-(--control-compact) py-1 px-3 text-[13px] gap-2 rounded-lg",
   md: "min-h-(--control-height) py-1.5 px-3.5 text-sm gap-2 rounded-lg",
   lg: "min-h-11 py-2 px-5 text-sm gap-2 rounded-lg",
   icon: "size-(--control-height) rounded-lg",
