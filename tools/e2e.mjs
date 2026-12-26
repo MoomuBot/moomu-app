@@ -4,7 +4,7 @@
 // Run `npm run dev:test` in one terminal and `npm run test:e2e` in another.
 // dev:test points the Worker at a fake Twitch that this script starts on
 // :8788, so the sign in checks run too. Against plain `npm run dev` they are
-// skipped. Set SKIP_SLOW=1 to skip the 30 second alarm test.
+// skipped. Set SKIP_SLOW=1 to skip the 40 second alarm test.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { ADMIN, BASE, admin, chat, chatLine, Client, follow, getJson, randomChannelId, sendEventSub, sleep } from './lib.mjs';
@@ -3103,12 +3103,14 @@ if (!fake || !usesFake) {
 await fake?.close();
 
 if (!process.env.SKIP_SLOW) {
-  await check('an alert nobody acks times out after 30 s via the alarm', async () => {
+  await check('the alarm advances past an unacknowledged alert after 40 s', async () => {
     const overlay = new Client(key, 'overlay');
     await overlay.opened;
     const stuck = await overlay.next((f) => f.type === 'play'); // the raid test event
     await sendEventSub(follow(id, 8));
-    const next = await overlay.next((f) => f.type === 'play' && f.alertId !== stuck.alertId, 40000);
+    // The Worker deliberately waits 40 seconds. Allow the alarm to run and its
+    // socket frame to arrive before the test deadline, including on a busy runner.
+    const next = await overlay.next((f) => f.type === 'play' && f.alertId !== stuck.alertId, 50_000);
     assert.equal(next.event.actor.displayName, 'Viewer8');
     overlay.ack(next.alertId);
     await overlay.close();
