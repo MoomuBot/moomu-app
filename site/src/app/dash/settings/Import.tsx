@@ -25,6 +25,7 @@ interface OtherResult { commands: number; points: number; watchtime: number; tip
 interface SeResult { counters: number; rewards: number; loyalty: boolean; chatMessages: number; commands: number; timers: number; points: number; watchtime: number; streams: number; activities: number; skipped: Skipped[] }
 
 const plural = (n: number, one: string) => n.toLocaleString() + ' ' + one + (n === 1 ? '' : 's');
+const pointsPolicy = 'Moomu adds these points to each viewer’s current balance. Later imports from the same source add only the increase over that viewer’s highest previous import. Spent points stay spent.';
 const joined = (parts: string[]) => parts.length < 2 ? parts.join('') : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
 const counts = ({ commands, points, watchtime, tips }: Pick<OtherResult, 'commands' | 'points' | 'watchtime' | 'tips'>) => [
   commands ? plural(commands, 'command') : '', points ? 'points for ' + plural(points, 'viewer') : '',
@@ -58,10 +59,10 @@ const SE_PARTS = {
   timers: ['Timers', 'Messages posted on a schedule'],
   counters: ['Counters', 'Adds new counters at their current values'],
   loyalty: ['Points settings', 'Replaces the name, earning rate and bonuses'],
-  points: ['Points balances', 'Matches up to 1,000 Twitch logins and keeps the higher balance'],
+  points: ['Points balances', 'Matches up to 1,000 Twitch logins. ' + pointsPolicy],
   watchtime: ['Watch time', 'Matches up to 1,000 Twitch logins and keeps the longer time'],
   store: ['Store items', 'Adds rewards with their costs, stock and cooldowns'],
-  chatstats: ['Chat stats', 'Replaces the channel’s chat totals'],
+  chatstats: ['Chat stats', 'Adds historical chat totals and keeps the messages Moomu has already counted'],
   history: ['Past streams', 'Adds past streams and activity to this channel'],
 } as const;
 type SePart = keyof typeof SE_PARTS;
@@ -356,7 +357,9 @@ function FromOther({ service, busy, setBusy }: { service: Exclude<Service, 'stre
       </fieldset>}
       {hasHistory && <div>
         <b>{totals(0)}</b>
-        {hasViewers && platform && <p>For <Named brand={platform} /> viewers, Moomu keeps the higher balance and the longer watch time.</p>}
+        {hasViewers && platform && <p>Viewer platform · <Named brand={platform} /></p>}
+        {!!history.points.length && <p>{pointsPolicy}</p>}
+        {!!history.watchtime.length && <p>Moomu keeps each viewer’s longer watch time.</p>}
         {!!history.tips.length && <p>Only unique tips before your first moomu event will be added.</p>}
       </div>}
       <Skips items={[...(files?.skipped ?? []), ...preview.skipped]}/>

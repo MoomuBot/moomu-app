@@ -23,7 +23,17 @@ try {
       if (path.endsWith('/profile')) json.schedule = {
         timeZone: 'America/Los_Angeles', slots: [{ day: 0, start: 1080, end: 1200 }],
       };
-      if (path === '/v1/public/maplestream' && closed) Object.assign(json, { storeOn: false, items: [] });
+      if (path === '/v1/public/maplestream') {
+        Object.assign(json.top[0], { id: 'se:fixture-1', imported: true });
+        if (closed) Object.assign(json, { storeOn: false, items: [] });
+      }
+      if (path.endsWith('/chatstats')) {
+        // Also exercise older responses containing a separate source summary.
+        json.since = null;
+        json.imported = { messages: 820_000, chatters: 6400 };
+        Object.assign(json.chatters[0], { platform: null, login: 'se:fixture-2', imported: true });
+        json.chatters[1].platform = 'twitch';
+      }
       return route.fulfill({ json });
     }
     for (const dir of ['site/dist', 'workers/edge/static']) {
@@ -75,11 +85,14 @@ try {
     await panel.getByText('Hydrate').waitFor();
     assert.match(await panel.innerText(), /Sold out/);
     await stacked('Rewards', 'Most moos');
+    await panel.getByText('mossy_moss', { exact: true }).waitFor();
+    assert.doesNotMatch(await panel.ariaSnapshot(), /Imported|se:fixture/i);
     await noOverflow();
     await open('Chat stats');
     await panel.getByText('Top chatters').waitFor();
     await stacked('Top chatters', 'Twitch emotes');
-    for (const item of ['mapleTea', 'catJAM', '!lurk', '#cozy']) assert.ok((await panel.innerText()).includes(item));
+    for (const item of ['mossy_moss', 'quietfox', 'mapleTea', 'catJAM', '!lurk', '#cozy']) assert.ok((await panel.innerText()).includes(item));
+    assert.doesNotMatch(await panel.ariaSnapshot(), /Imported|se:fixture|counted before|starts counting|counted since/i);
     await noOverflow();
     closed = true;
     await page.goto(origin + '/s/maplestream');

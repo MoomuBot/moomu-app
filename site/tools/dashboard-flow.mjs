@@ -20,6 +20,8 @@ try {
     if (url.origin !== origin || req.method() !== 'GET') return route.abort();
     if (path.startsWith('/v1/')) {
       const json = answer(path + url.search);
+      if (json?.topChatters?.length) Object.assign(json.topChatters[0], { id: 'se:fixture-1', imported: true, platform: null });
+      if (path.endsWith('/loyalty/viewers')) Object.assign(json.viewers[0], { id: 'se:fixture-2', imported: true });
       if (path.endsWith('/stats') && url.searchParams.get('days') === '7') {
         // Monday through Sunday, in the same fixed offset used by the API.
         const offset = Number(url.searchParams.get('tz')) * 60000;
@@ -45,6 +47,8 @@ try {
   const main = page.locator('#workspace-content');
   await page.goto(origin + '/app/analytics');
   await summary.waitFor();
+  await main.getByText('quietfox', { exact: true }).waitFor();
+  assert.doesNotMatch(await main.ariaSnapshot(), /Imported|se:fixture/i);
   await tab('7 days').click();
   await summary.getByText('Full range · 7 days').waitFor();
   assert.deepEqual(await summary.locator('dd').allTextContents(), ['28', '4', 'Sat, Dec 19, 2026 · 12']);
@@ -89,6 +93,9 @@ try {
   await page.getByRole('button', { name: 'Done adjusting Links' }).click();
   await tab('Log').click();
   await preset.waitFor({ state: 'detached' });
+  await page.goto(origin + '/app/points?tab=viewers');
+  await main.getByText('hazelnut', { exact: true }).waitFor();
+  assert.doesNotMatch(await main.ariaSnapshot(), /Imported|se:fixture/i);
   assert.deepEqual(errors, []);
   console.log('Calendar totals, row selection, range reset, navigation and filter layout passed');
 } finally {

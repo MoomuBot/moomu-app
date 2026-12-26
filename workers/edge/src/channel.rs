@@ -202,6 +202,13 @@ CREATE TABLE IF NOT EXISTS points (
 CREATE INDEX IF NOT EXISTS points_balance ON points(balance DESC);
 CREATE INDEX IF NOT EXISTS points_login ON points(login);
 CREATE INDEX IF NOT EXISTS points_name ON points(name COLLATE NOCASE);
+CREATE TABLE IF NOT EXISTS points_imports (
+    user_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    highest INTEGER NOT NULL DEFAULT 0,
+    applied_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, source)
+);
 CREATE TABLE IF NOT EXISTS points_links (
     user_id    TEXT PRIMARY KEY,
     wallet     TEXT NOT NULL,
@@ -513,6 +520,7 @@ impl DurableObject for ChannelDo {
         {
             sql.exec(stmt, None).expect("schema");
         }
+        crate::loyalty::seed_previous_credits(&sql).expect("migrate point receipts");
         crate::tips::migrate(&sql);
         crate::games::refund_legacy_hands(&sql, Date::now().as_millis() as i64)
             .expect("settle old hands");
@@ -1523,6 +1531,7 @@ impl DurableObject for ChannelDo {
                     "points",
                     "points_links",
                     "points_ledger",
+                    "points_imports",
                     "points_active",
                     "watch_time",
                     "raffle_entries",

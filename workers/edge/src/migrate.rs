@@ -19,7 +19,6 @@ use serde_json::Value;
 use worker::*;
 
 use crate::channel::ChannelDo;
-use crate::twitch_api::App;
 
 #[derive(Deserialize)]
 pub(crate) struct MigrateRequest {
@@ -278,23 +277,13 @@ impl ChannelDo {
             return Ok(Ok(out));
         }
         if !r.points.is_empty() {
-            let now = Date::now().as_millis() as i64;
-            let reason = format!("Imported from {label}");
             let users = self.import_viewers(platform, &r.points).await?;
-            let ids: Vec<_> = users.iter().map(|(who, _)| who.id.clone()).collect();
-            self.sync_wallets(&ids).await?;
-            for (who, points) in users {
-                let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
-                if points > have {
-                    self.credit(&who, points - have, &reason, now)?;
-                    out.points += 1;
-                }
-            }
+            out.points = self.merge_points(&label, users).await?;
             let missing = r.points.len().saturating_sub(out.points);
             if missing > 0 {
                 out.skipped.push(Skipped {
                     what: format!("Points for {}", plural(missing, "viewer")),
-                    why: "Duplicate, unknown viewer or already as many points in Moomu".into(),
+                    why: "Duplicate, unknown viewer or no new points to add".into(),
                 });
             }
         }
@@ -376,7 +365,7 @@ impl ChannelDo {
                 .filter_map(|(r, n)| Some((clean_login(&r.login)?, n)))
                 .filter(|(l, _)| seen.insert(l.clone()))
                 .collect();
-            return self.viewers_by_login(&logins).await;
+            return self.twitch_users(&logins).await;
         }
         Ok(sorted
             .into_iter()
@@ -392,37 +381,5 @@ impl ChannelDo {
                 )
             })
             .collect())
-    }
-
-    /// The Twitch viewer behind each login, with its number.
-    async fn viewers_by_login(&self, rows: &[(String, i64)]) -> Result<Vec<(Actor, i64)>> {
-        let app = App::new(&self.env).await?;
-        let mut out = Vec::new();
-        for chunk in rows.chunks(100) {
-            let q: Vec<String> = chunk.iter().map(|(l, _)| format!("login={l}")).collect();
-            let (status, v) = app
-                .helix(Method::Get, &format!("/users?{}", q.join("&")), None)
-                .await?;
-            if status != 200 {
-                continue;
-            }
-            for u in v["data"].as_array().into_iter().flatten() {
-                let (Some(id), Some(login)) = (u["id"].as_str(), u["login"].as_str()) else {
-                    continue;
-                };
-                let Some((_, n)) = chunk.iter().find(|(l, _)| l == login) else {
-                    continue;
-                };
-                out.push((
-                    Actor {
-                        id: id.into(),
-                        login: login.into(),
-                        display_name: u["display_name"].as_str().unwrap_or(login).into(),
-                    },
-                    *n,
-                ));
-            }
-        }
-        Ok(out)
     }
 }

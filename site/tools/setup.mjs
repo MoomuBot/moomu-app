@@ -17,6 +17,7 @@ try {
     if (url.origin !== origin) return route.abort();
     if (path === '/v1/channels/demo/import/other' && req.method() === 'POST') {
       imports.push(req.postDataJSON());
+      if (imports.at(-1).points?.length) return route.fulfill({ json: { points: 1, watchtime: 1, prepared: [], skipped: [] } });
       return route.fulfill({ json: { commands: 1, skipped: [], prepared: [
         { name: 'tea', reply: 'Jasmine', level: 'everyone', aliases: [], enabled: true, cooldown: 0, userCooldown: 0 },
       ] } });
@@ -62,6 +63,10 @@ try {
     await review(name).click();
     await page.getByText(expected, { exact: true }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('from'), id);
+    if (id === 'streamelements') {
+      await page.getByText(/Spent points stay spent/).waitFor();
+      await page.getByText(/keeps the messages Moomu has already counted/).waitFor();
+    }
     await page.getByRole('link', { name: 'Back to setup' }).click();
     await review(name).waitFor();
   }
@@ -78,6 +83,29 @@ try {
   assert.equal(imports[1].commands[0].name, 'tea');
   await step('Tools').click();
   await review('Nightbot').waitFor();
+  for (const [source, label] of [['Streamlabs', 'Streamlabs'], ['CSV or JSON file', 'file']]) {
+    await review(source).click();
+    await page.locator('.import-tool input[type=file]').setInputFiles({
+      name: 'points.csv', mimeType: 'text/csv', buffer: Buffer.from('login,points,minutes\nmira,75,25'),
+    });
+    await page.locator('#import-platform').click();
+    await page.getByRole('option', { name: /Twitch/ }).click();
+    await page.getByRole('button', { name: 'Review import' }).click();
+    const preview = page.getByRole('group', { name: 'Review import' });
+    await preview.getByText(/Spent points stay spent/).waitFor();
+    assert.match(await preview.innerText(), /adds these points to each viewer’s current balance/);
+    assert.match(await preview.innerText(), /increase over that viewer’s highest previous import/);
+    assert.match(await preview.innerText(), /longer watch time/);
+    assert.equal(imports.at(-1).source, 'preview');
+    await preview.getByRole('button', { name: 'Confirm import' }).click();
+    await page.getByRole('heading', { name: 'Import complete' }).waitFor();
+    const sent = imports.at(-1);
+    assert.equal(sent.source, 'apply');
+    assert.equal(sent.label, label);
+    assert.equal(sent.viewerPlatform, 'twitch');
+    assert.equal(sent.points[0].n, 75);
+    await page.getByRole('link', { name: 'Back to setup' }).click();
+  }
   await page.setViewportSize({ width: 320, height: 750 });
   assert.ok(await guide.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await step('Alerts').click();

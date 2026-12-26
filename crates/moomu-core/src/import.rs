@@ -519,6 +519,9 @@ pub struct SeChatStats {
     pub unique: i64,
     /// (login, messages)
     pub chatters: Vec<(String, i64)>,
+    /// Resolved at transfer time. Older snapshots stored only Twitch logins.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub twitch_ids: std::collections::BTreeMap<String, String>,
     /// (provider, id, name, uses), provider as Moomu names it.
     pub emotes: Vec<(String, String, String, i64)>,
     /// (command without `!`, uses)
@@ -564,6 +567,7 @@ pub fn se_chat_stats(v: &Value) -> SeChatStats {
     SeChatStats {
         total: num(&v["totalMessages"]),
         unique: num(&v["uniqueChatters"]),
+        twitch_ids: Default::default(),
         chatters: list("chatters", "name")
             .into_iter()
             .map(|(n, a)| (n.to_lowercase(), a))

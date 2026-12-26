@@ -139,7 +139,6 @@ export function answer(path) {
       emotes: { twitch: em('t', ['mapleHi', 'mapleTea', 'mapleLove', 'LUL', 'Kappa']), '7tv': em('s', ['catJAM', 'peepoHappy', 'OMEGALUL']), bttv: [], ffz: [] },
       commands: [{ name: 'lurk', uses: 4120 }, { name: 'moos', uses: 2380 }, { name: 'discord', uses: 610 }],
       hashtags: [{ name: 'cozy', uses: 210 }, { name: 'teatime', uses: 88 }],
-      imported: { messages: 820_000, chatters: 6400 },
     };
   }
   if (p === '/v1/apps') return [

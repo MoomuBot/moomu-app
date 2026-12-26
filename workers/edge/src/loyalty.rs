@@ -23,7 +23,9 @@ use crate::community::Ask;
 use crate::grants::{Permission, Token};
 use crate::twitch_api::App;
 
+mod transfers;
 mod wallet;
+pub(crate) use transfers::seed_previous_credits;
 
 const PURPOSE: &str = "loyalty";
 /// Kick and YouTube share no list of who is watching, so their viewers
@@ -855,7 +857,11 @@ impl ChannelDo {
             .map(|r| LedgerEntry {
                 id: r.id as i64,
                 delta: r.delta as i64,
-                reason: r.reason,
+                reason: if r.reason.starts_with("Imported from ") {
+                    "Starting points".into()
+                } else {
+                    r.reason
+                },
                 at: r.at as i64,
             })
             .collect())

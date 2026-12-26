@@ -264,7 +264,7 @@ fn reason(raw: &str) -> &str {
         s if s.starts_with("Gift from ") => "Gift received",
         s if s.starts_with("Lost a duel") => "Duel lost",
         s if s.starts_with("Won a duel") => "Duel won",
-        s if s.starts_with("Imported from ") => "Imported points",
+        "Starting points" => "Starting points",
         _ => "Channel adjustment",
     }
 }

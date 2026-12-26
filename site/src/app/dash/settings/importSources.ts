@@ -2,7 +2,7 @@
 export const services = [
   {
     id: 'streamelements', name: 'StreamElements',
-    how: 'Use a private token to review commands, timers and counters. You can also bring over rewards and stream history. Selecting points settings or chat totals replaces those values in Moomu on confirmation.',
+    how: 'Use a private token to review commands, timers and counters. You can also bring over rewards, chat stats and stream history. If you select points settings, they replace your current settings when you confirm.',
     adjust: [['Check timers', '/app/commands?tab=timers'], ['Check points and rewards', '/app/points']],
   },
   {

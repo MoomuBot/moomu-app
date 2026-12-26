@@ -329,12 +329,16 @@ impl ChannelDo {
                 )));
             }
             let rows = point_rows(&page);
-            out.points = self.import_points(&rows).await?;
+            let users = self.twitch_users(&rows).await?;
+            out.points = self.merge_points("StreamElements", users).await?;
             let missing = rows.len() - out.points;
             if missing > 0 {
                 out.skipped.push(Skipped {
-                    what: format!("Points for {missing} viewer{}", if missing == 1 { "" } else { "s" }),
-                    why: "Their Twitch name no longer exists, or they already have more points in Moomu".into(),
+                    what: format!(
+                        "Points for {missing} viewer{}",
+                        if missing == 1 { "" } else { "s" }
+                    ),
+                    why: "Duplicate, unknown Twitch viewer or no new points to add".into(),
                 });
             }
         }
@@ -413,7 +417,12 @@ impl ChannelDo {
                     "StreamElements did not send your chat stats ({status})."
                 )));
             }
-            let stats = moomu_core::import::se_chat_stats(&v);
+            let mut stats = moomu_core::import::se_chat_stats(&v);
+            // Twitch IDs survive renames. Retain the historical name if a
+            // lookup is unavailable rather than associating it cross-service.
+            if let Ok(chatters) = self.twitch_users(&stats.chatters).await {
+                stats.twitch_ids = chatters.into_iter().map(|(a, _)| (a.login, a.id)).collect();
+            }
             out.chat_messages = stats.total;
             self.import_chat_stats(&stats).await?;
         }
@@ -685,8 +694,20 @@ impl ChannelDo {
         Ok(r)
     }
 
-    /// The Twitch viewer behind each StreamElements login, with its number.
-    async fn twitch_users(&self, rows: &[(String, i64)]) -> Result<Vec<(Actor, i64)>> {
+    /// Resolve canonical Twitch logins in batches. Collapse duplicate exports
+    /// before lookup, including duplicates that would straddle two batches.
+    pub(crate) async fn twitch_users(&self, rows: &[(String, i64)]) -> Result<Vec<(Actor, i64)>> {
+        let mut unique = std::collections::BTreeMap::<String, i64>::new();
+        for (login, n) in rows {
+            if let Some(login) = moomu_core::migrate::clean_login(login) {
+                let amount = unique.entry(login).or_default();
+                *amount = (*amount).max(*n);
+            }
+        }
+        if unique.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<_> = unique.into_iter().collect();
         let app = App::new(&self.env).await?;
         let mut out = Vec::new();
         for chunk in rows.chunks(100) {
@@ -701,6 +722,9 @@ impl ChannelDo {
                 let (Some(id), Some(login)) = (u["id"].as_str(), u["login"].as_str()) else {
                     continue;
                 };
+                if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
                 let Some((_, n)) = chunk.iter().find(|(l, _)| l == login) else {
                     continue;
                 };
@@ -715,24 +739,5 @@ impl ChannelDo {
             }
         }
         Ok(out)
-    }
-
-    /// Give each viewer their StreamElements points, when that is more than
-    /// they have in Moomu, so running the import twice changes nothing.
-    async fn import_points(&self, rows: &[(String, i64)]) -> Result<usize> {
-        let now = Date::now().as_millis() as i64;
-        let mut done = 0;
-        let users = self.twitch_users(rows).await?;
-        let ids: Vec<_> = users.iter().map(|(who, _)| who.id.clone()).collect();
-        self.sync_wallets(&ids).await?;
-        for (who, points) in users {
-            let have = self.viewer(&who.id)?.map_or(0, |v| v.balance);
-            if points <= have {
-                continue;
-            }
-            self.credit(&who, points - have, "Imported from StreamElements", now)?;
-            done += 1;
-        }
-        Ok(done)
     }
 }

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS chat_users (
     messages INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS chat_users_top ON chat_users(messages);
+CREATE INDEX IF NOT EXISTS chat_users_twitch_login ON chat_users(login COLLATE NOCASE)
+    WHERE instr(user_id, ':') = 0;
 CREATE TABLE IF NOT EXISTS chat_emotes (
     provider TEXT NOT NULL,
     id       TEXT NOT NULL,
@@ -434,9 +436,8 @@ impl ChannelDo {
             .and_then(|r| serde_json::from_str(&r.body).ok()))
     }
 
-    /// StreamElements' all time stats become the starting point. What Moomu
-    /// counted before is dropped, because StreamElements counted the same
-    /// chat over that time.
+    /// Replace just the historical snapshot. Replaying an export never
+    /// removes a live row, resets a session or adds the same baseline twice.
     pub(crate) async fn import_chat_stats(
         &self,
         se: &moomu_core::import::SeChatStats,
@@ -445,21 +446,6 @@ impl ChannelDo {
         self.sql.exec(
             "INSERT OR REPLACE INTO chat_se (id, at, body) VALUES (1, ?, ?)",
             vec![now.into(), serde_json::to_string(se)?.into()],
-        )?;
-        for t in [
-            "chat_users",
-            "chat_emotes",
-            "chat_commands",
-            "chat_hashtags",
-            "chat_meta",
-        ] {
-            self.sql.exec(&format!("DELETE FROM {t}"), None)?;
-        }
-        self.chat_sources.set(None);
-        let live = self.uptime_ms()?.is_some().then_some(now);
-        self.sql.exec(
-            "INSERT INTO chat_meta (id, since, live_started) VALUES (1, ?, ?)",
-            vec![now.into(), live.into()],
         )?;
         self.report_chat_total().await
     }
@@ -531,33 +517,72 @@ impl ChannelDo {
         let now = Date::now().as_millis() as f64;
         let meta = self.chat_meta()?;
         let se = self.se_snapshot()?.unwrap_or_default();
-        let imported = se.total > 0;
-
-        // User IDs are platform-scoped. Two viewers with the same login
-        // are distinct, even when their display names also match. Imported
-        // records have no reliable platform or user ID, so label them.
-        let mut chatters: Vec<(String, String, f64, Option<Platform>)> = se
-            .chatters
-            .iter()
-            .map(|(login, n)| (login.clone(), login.clone(), *n as f64, None))
-            .collect();
-        for r in self
-            .sql
-            .exec(
-                "SELECT user_id, login, name, messages FROM chat_users ORDER BY messages DESC LIMIT 100",
-                None,
-            )?
-            .to_array::<UserRow>()?
-        {
-            chatters.push((
+        // Match historical Twitch counts before ranking. Fetch candidates
+        // outside the native top 100 too, since a small live count plus its
+        // history may qualify. Names are never used to link wallets.
+        let mut history = HashMap::<String, i64>::new();
+        for (login, n) in &se.chatters {
+            let key = login.trim().trim_start_matches('@').to_ascii_lowercase();
+            if !key.is_empty() && *n > 0 {
+                let value = history.entry(key).or_default();
+                *value = (*value).max(*n);
+            }
+        }
+        let top =
+            "SELECT user_id,login,name,messages FROM chat_users ORDER BY messages DESC LIMIT 100";
+        let rows = if history.is_empty() {
+            self.sql.exec(top, None)?
+        } else {
+            self.sql.exec(&format!(
+                "WITH candidates AS ({top})
+                 SELECT * FROM candidates
+                 UNION SELECT user_id,login,name,messages FROM chat_users
+                    WHERE user_id IN (SELECT value FROM json_each(?1))
+                 UNION SELECT user_id,login,name,messages FROM chat_users
+                    WHERE instr(user_id, ':') = 0 AND login COLLATE NOCASE IN (SELECT value FROM json_each(?2))"
+            ),vec![serde_json::to_string(&se.twitch_ids)?.into(),
+                    serde_json::to_string(&history.keys().collect::<Vec<_>>())?.into()])?
+        };
+        let mut users = HashMap::new();
+        let mut aliases = HashMap::<String, Option<String>>::new();
+        for row in rows.to_array::<UserRow>()? {
+            if Platform::of_user_id(&row.user_id) == Platform::Twitch {
+                aliases
+                    .entry(row.login.to_ascii_lowercase())
+                    .and_modify(|id| *id = None)
+                    .or_insert_with(|| Some(row.user_id.clone()));
+            }
+            users.insert(row.user_id.clone(), row);
+        }
+        let mut chatters = Vec::new();
+        for (login, messages) in history {
+            // On older snapshots only an unambiguous Twitch login is eligible.
+            // Never assign a known ID to a subsequent owner of the login.
+            let id = se
+                .twitch_ids
+                .get(&login)
+                .or_else(|| aliases.get(&login)?.as_ref());
+            if let Some(row) = id.and_then(|id| users.get_mut(id)) {
+                row.messages += messages as f64;
+            } else {
+                chatters.push((login.clone(), login, messages as f64, Platform::Twitch));
+            }
+        }
+        chatters.extend(users.into_values().map(|r| {
+            (
                 r.login,
                 r.name,
                 r.messages,
-                Some(Platform::of_user_id(&r.user_id)),
-            ));
-        }
+                Platform::of_user_id(&r.user_id),
+            )
+        }));
         chatters.retain(|(l, _, _, _)| !BOTS.contains(&l.to_ascii_lowercase().as_str()));
-        chatters.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.cmp(&b.1)));
+        chatters.sort_by(|a, b| {
+            b.2.total_cmp(&a.2)
+                .then(a.1.cmp(&b.1))
+                .then(a.3.as_str().cmp(b.3.as_str()))
+                .then(a.0.cmp(&b.0))
+        });
         chatters.truncate(TOP_CHATTERS as usize);
 
         // Read historical counts in one pass when a channel first receives
@@ -581,7 +606,7 @@ impl ChannelDo {
         };
         let sources: Vec<Value> = [
             (Platform::Kick, counts.kick),
-            (Platform::Twitch, counts.twitch),
+            (Platform::Twitch, counts.twitch + se.total as f64),
             (Platform::Youtube, counts.youtube),
         ]
         .into_iter()
@@ -664,9 +689,8 @@ impl ChannelDo {
             None => (None, 0.0, None),
         };
         Ok(json!({
-            "since": since,
+            "since": since.filter(|_| se.total == 0),
             "total": total + se.total as f64,
-            "imported": imported.then_some(json!({ "messages": se.total, "chatters": se.unique })),
             "perSecond": per_second,
             "live": meta.as_ref().is_some_and(|m| m.live_started.is_some()),
             "sources": sources,

@@ -21,7 +21,6 @@ export interface Stats {
   emotes: Partial<Record<Platform | '7tv' | 'bttv' | 'ffz', Emote[]>>;
   commands: { name: string; uses: number }[];
   hashtags: { name: string; uses: number }[];
-  imported: { messages: number; chatters: number } | null;
 }
 interface Top { login: string; name: string; avatar?: string; total: number }
 
@@ -101,11 +100,9 @@ export function ChatStatsPage({ login }: { login: string }) {
                 <dd className="font-semibold tabular-nums">{num(messages)}</dd>
               </div>)}
             </dl>}
-            <p className="mt-2 max-w-[56ch] text-sm leading-6 text-muted-foreground">
-              {data.imported
-                ? `Includes ${num(data.imported.messages)} messages from ${num(data.imported.chatters)} chatters counted before moomu${since ? `, then moomu’s count since ${since}` : ''}.`
-                : since ? `Counted since ${since}.` : 'moomu starts counting with the next message.'}
-            </p>
+            {(since || !data.total) && <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {since ? `Counted since ${since}.` : 'Moomu starts counting with the next message.'}
+            </p>}
           </div>
           {data.live && data.perSecond != null && <div className="sm:text-right">
             <p className="text-sm text-muted-foreground">Messages per second</p>
@@ -115,11 +112,10 @@ export function ChatStatsPage({ login }: { login: string }) {
         <div className="flex flex-col gap-6">
           <Card title="Top chatters">
             {data.chatters.length ? <Ranked unit="messages" rows={data.chatters.map((x, rank) => ({
-              key: `${x.platform ?? 'import'}:${x.login}:${rank}`,
+              key: `${x.platform ?? ''}:${x.login}:${rank}`,
               label: <span className="flex min-w-0 items-center gap-2">
                 {x.platform && <Mark brand={x.platform} title={PLATFORM[x.platform]} className="size-4 shrink-0"/>}
                 <span className="truncate">{x.name || x.login}</span>
-                {x.platform === null && <span className="text-xs font-normal text-muted-foreground">Imported</span>}
               </span>, value: x.messages,
             }))} /> : <Empty>No chatters yet.</Empty>}
           </Card>
