@@ -48,7 +48,7 @@
 .workspace-bar .pick-field { max-width:min(55%,15rem); margin-left:-6px; font-weight:500 }
 .workspace-bar .pick-field>:is(div[aria-hidden],button) { gap:4px; padding-inline:6px; background:transparent; border-color:transparent; min-height:32px; color:var(--foreground) }
 .workspace-bar .pick-field button:hover { background:var(--muted) }
-.workspace-bar .crumb { color:var(--muted-foreground); flex-shrink:0; max-width:25% }
+.workspace-bar .crumb { color:var(--muted-foreground); flex-shrink:0; max-width:clamp(13ch,100% - 290px,24ch) }
 .workspace-bar .crumb::before { content:'/'; margin-right:10px; opacity:.65 }
 .workspace-bar .finder { justify-content:start; padding:0 8px; background:var(--card); border:1px solid var(--border-strong) }
 .workspace-bar .finder:hover { background:var(--card); border-color:var(--muted-foreground) }
@@ -126,8 +126,10 @@
  .side nav h2 { padding-top:4px }
  .side h2 button { min-height:24px }
 }
-@media(max-width:1080px){
+@media(max-width:1200px){
  .workspace-bar { grid-template-columns:minmax(0,1fr) 224px auto }
+}
+@media(max-width:1080px){
  .workspace main { width:calc(100% - 40px) }
 }
 @media(max-width:900px){

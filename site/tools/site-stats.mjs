@@ -78,8 +78,14 @@ try {
   await main.getByRole('heading', { level: 2, name: 'Total accounts', exact: true }).waitFor();
   await main.getByText('1,234,567', { exact: true }).waitFor();
   assert.equal(await sidebar.getAttribute('aria-current'), 'page');
-  for (const width of [1420, 390, 320]) {
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1420, 1280, 1200, 1024, 901, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
+    if (width > 900) {
+      const fits = await page.locator('.workspace-bar .crumb').evaluate(c =>
+        c.scrollWidth <= c.clientWidth && c.getBoundingClientRect().right <= document.querySelector('.finder').getBoundingClientRect().left);
+      assert.ok(fits, 'Site stats breadcrumb should fit beside search at ' + width);
+    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Overflow at ' + width);
   }
 
