@@ -20,9 +20,9 @@ The explorer’s [README](https://github.com/radicle-dev/radicle-gui/blob/4b1b4b
 | Public channels and payments | Shared navigation and typography, creator cover controls, themed checkout fields | Verify offline, one live destination, multiple destinations, a failed banner and an intentionally blank cover. Use simulated payments for checkout tests. |
 | Marketplace and Seller Studio | Shared header, catalog cards and gallery controls | Open a listing, change the preview, test a failed save and return to the library. |
 
-The homepage uses a [lime glass render of Moomu’s original mark](public/assets/moomu-glass.webp) centered in the wide panel below the headline, before the sign-up and product links. The panel is 480px tall on desktop and scales to a 3∶2 frame on phones. The mark stays still when the viewer prefers reduced motion or when WebGL is unavailable. Keep the tour and installer images as real product captures with sample data. The native Chat and Control apps, OBS output and user-uploaded artwork have independent visual designs.
+The homepage uses a [static lime cut-glass render of Moomu’s original mark](public/assets/moomu-glass.webp) centered in the wide panel below the headline, before the sign-up and product links. The panel is 480px tall on desktop and scales to a 3∶2 frame on phones. Show the image on solid black without animation, glow or filters. Keep the tour and installer images as real product captures with sample data. The native Chat and Control apps, OBS output and user-uploaded artwork have independent visual designs.
 
-The [Open Graph card](public/assets/moomu-share.jpg) uses the same glass render, wordmark and Inter font. After changing the assets, run `node site/tools/share-card.mjs` from the repository root with Playwright Chromium installed, then rebuild the site. Check the image at 1200 × 630 and at thumbnail size.
+The [Open Graph card](public/assets/moomu-share.jpg) shows the same picture centered on black. Page titles and descriptions live in the metadata. When replacing the render, update the image versions in Landing.tsx and index.html, run `node site/tools/share-card.mjs` from the repository root with Playwright Chromium installed, then rebuild the site. Check the image at 1200 × 630 and at thumbnail size.
 
 ## Reading Analytics
 

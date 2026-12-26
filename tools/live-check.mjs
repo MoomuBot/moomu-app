@@ -67,19 +67,22 @@ async function once() {
     }
   }
   // Check the raw HTML seen by link previews, without running client scripts.
-  const share = '/assets/moomu-share.jpg';
+  const share = '/assets/moomu-share.jpg?v=cut-glass-1';
+  const hero = '/assets/moomu-glass.webp?v=cut-glass-1';
   const head = page.split('</head>')[0];
   const social = Object.fromEntries([...head.matchAll(/<meta\s+(?:name|property)="((?:og|twitter):[^"]+)"\s+content="([^"]*)"/gi)]
     .map(([, name, content]) => [name, content]));
   if (!social['og:title'] || !social['og:description'] || social['og:url'] !== site + '/' ||
-      social['og:image'] !== site + share || social['twitter:image'] !== site + share ||
+      social['og:image'] !== site + share || social['og:image:secure_url'] !== site + share ||
+      social['twitter:image'] !== site + share ||
       social['twitter:card'] !== 'summary_large_image') problems.push('Homepage social preview is missing or stale');
-  const [statsPage, stats, inter, mono, image] = await Promise.all([
+  const [statsPage, stats, inter, mono, image, glass] = await Promise.all([
     fetch(site + '/app/site-stats'),
     fetch(site + '/v1/operator/stats'),
     fetch(site + '/fonts/inter-latin-wght.woff2'),
     fetch(site + '/fonts/jetbrains-mono-wght.woff2'),
     fetch(site + share),
+    fetch(site + hero),
   ]);
   if (!statsPage.ok || !(await statsPage.text()).includes('/assets/chunks/' + version)) problems.push('Site stats route is missing the current build');
   if (stats.status !== 401 || !stats.headers.get('cache-control')?.includes('no-store')) problems.push('Site stats must reject anonymous access without caching');
@@ -90,6 +93,10 @@ async function once() {
   if (!image.ok || !image.headers.get('content-type')?.includes('image/jpeg') ||
       !Buffer.from(await image.arrayBuffer()).equals(readFileSync(new URL('../site/dist' + share, import.meta.url)))) {
     problems.push('Social preview image does not match this release');
+  }
+  if (!glass.ok || !glass.headers.get('content-type')?.includes('image/webp') ||
+      !Buffer.from(await glass.arrayBuffer()).equals(readFileSync(new URL('../site/dist' + hero, import.meta.url)))) {
+    problems.push('Homepage glass image does not match this release');
   }
   const names = ['crash', 'mines', 'plinko', 'slide'];
   const games = await get(`/v1/public/${login}/games`);
@@ -118,7 +125,7 @@ const deadline = Date.now() + 6 * 60_000;
 for (let i = 0; ; i++) {
   const last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: site script ${version} matched, checked ${last.boards} rankings, Site stats route and access checks passed, social preview verified, Inter and JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: site script ${version} matched, checked ${last.boards} rankings, Site stats route and access checks passed, homepage glass and social preview verified, Inter and JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);

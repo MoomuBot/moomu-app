@@ -62,7 +62,7 @@ await check('the website sends its security headers and versioned files', async 
 
 // Link unfurlers read the initial response without executing JavaScript.
 const publicOrigin = 'https://moomu.live';
-const shareImage = '/assets/moomu-share.jpg';
+const shareImage = '/assets/moomu-share.jpg?v=cut-glass-1';
 async function shareHead(path) {
   const url = BASE + path + '?token=privatePreviewMarker&next=https%3A%2F%2Fexample.invalid';
   const res = await fetch(url, { redirect: 'manual' });
@@ -95,6 +95,8 @@ await check('social previews arrive in the public HTML with clean canonical link
       assert.ok(tags[key]?.trim(), `Missing ${key} on ${path}`);
     }
     assert.equal(tags['og:image'], publicOrigin + shareImage);
+    assert.equal(tags['og:image:secure_url'], tags['og:image']);
+    assert.equal(tags['twitter:image:alt'], tags['og:image:alt']);
     assert.equal(tags['og:image:width'], '1200');
     assert.equal(tags['og:image:height'], '630');
     assert.equal(tags['twitter:card'], 'summary_large_image');

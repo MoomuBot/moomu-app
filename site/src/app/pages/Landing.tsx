@@ -8,7 +8,6 @@ import { Footer } from '../ui/footer';
 import { apps, Installer } from '../desktop';
 import { Mark } from '../brand/platforms';
 import { A, go } from '../router';
-import { createGlass } from './glass';
 import './landing.css';
 
 const views = [
@@ -162,99 +161,6 @@ function SiteSearch() {
   );
 }
 
-function GlassMark() {
-  const picture = useRef<HTMLImageElement>(null);
-  const surface = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const image = picture.current!;
-    const canvas = surface.current!;
-    const stage = canvas.parentElement!;
-    const hero = stage.parentElement!;
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    let renderer: ReturnType<typeof createGlass>;
-    let visible = false, ready = false, stopped = false;
-    let frame = 0, last = 0, angle = 0;
-    let x = 0, y = 0, targetX = 0, targetY = 0;
-    const draw = (now: number) => {
-      if (!renderer) return;
-      const delta = last ? Math.min(48, now - last) : 0;
-      last = now;
-      angle = (angle + delta * Math.PI / 2700) % (2 * Math.PI);
-      const amount = 1 - Math.exp(-delta / 115);
-      x += (targetX - x) * amount;
-      y += (targetY - y) * amount;
-      renderer.draw(angle, x, y);
-      if (!canvas.hasAttribute('data-ready')) canvas.setAttribute('data-ready', '');
-      frame = requestAnimationFrame(draw);
-    };
-    const pause = () => {
-      cancelAnimationFrame(frame);
-      frame = last = 0;
-    };
-    const sync = () => {
-      if (!visible || document.hidden || motion.matches || !ready) {
-        pause();
-        if (motion.matches) canvas.removeAttribute('data-ready');
-        return;
-      }
-      if (!renderer) {
-        renderer = createGlass(canvas, image);
-        if (!renderer) return;
-        renderer.resize(stage.clientWidth);
-      }
-      if (!frame) frame = requestAnimationFrame(draw);
-    };
-    const loaded = () => {
-      if (stopped) return;
-      ready = true;
-      sync();
-    };
-    const lost = (e: Event) => {
-      e.preventDefault();
-      pause();
-      renderer = undefined;
-      ready = false;
-      canvas.removeAttribute('data-ready');
-    };
-    const move = (e: PointerEvent) => {
-      if (!frame || e.pointerType !== 'mouse') return;
-      targetX = 2 * e.clientX / window.innerWidth - 1;
-      targetY = 2 * e.clientY / window.innerHeight - 1;
-    };
-    const reset = () => { targetX = targetY = 0; };
-    const visibility = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); });
-    const size = new ResizeObserver(([entry]) => renderer?.resize(entry.contentRect.width));
-    visibility.observe(stage);
-    size.observe(stage);
-    image.decode().then(loaded, () => {});
-    canvas.addEventListener('webglcontextlost', lost);
-    canvas.addEventListener('webglcontextrestored', loaded);
-    hero.addEventListener('pointermove', move);
-    hero.addEventListener('pointerleave', reset);
-    document.addEventListener('visibilitychange', sync);
-    motion.addEventListener('change', sync);
-    return () => {
-      stopped = true;
-      pause();
-      visibility.disconnect();
-      size.disconnect();
-      renderer?.dispose();
-      canvas.removeEventListener('webglcontextlost', lost);
-      canvas.removeEventListener('webglcontextrestored', loaded);
-      hero.removeEventListener('pointermove', move);
-      hero.removeEventListener('pointerleave', reset);
-      document.removeEventListener('visibilitychange', sync);
-      motion.removeEventListener('change', sync);
-    };
-  }, []);
-  return (
-    <div className="glass-mark" aria-hidden="true">
-      <img ref={picture} src="/assets/moomu-glass.webp?v=lime-1" width="1254" height="1254" alt="" fetchPriority="high" />
-      <canvas ref={surface} />
-    </div>
-  );
-}
-
 export function Landing({ signedIn, creator }: { signedIn: boolean; creator: boolean }) {
   const [menu, setMenu] = useState(false);
   const [active, setActive] = useState(sections[0].id);
@@ -311,7 +217,9 @@ export function Landing({ signedIn, creator }: { signedIn: boolean; creator: boo
         <main id="main">
           <section className="intro" id="overview">
             <h1>Chat, alerts and overlays. <span>For Twitch, Kick and YouTube.</span></h1>
-            <div className="glass-banner"><GlassMark/></div>
+            <div className="glass-banner">
+              <img className="glass-mark" src="/assets/moomu-glass.webp?v=cut-glass-1" width="1800" height="1800" alt="" fetchPriority="high" />
+            </div>
             <div className="intro-links">
               <div className="hero-actions">
                 <A className="start" href={start}>{action} <ArrowRight size={16}/></A>

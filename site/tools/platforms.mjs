@@ -356,9 +356,7 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await visit('/');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-  const glass = page.locator('.glass-mark');
-  const art = glass.locator('img');
-  const rendered = glass.locator('canvas[data-ready]');
+  const art = page.locator('.glass-banner > img');
   await art.evaluate(img => img.decode());
   await art.waitFor();
   const banner = await page.locator('.glass-banner').boundingBox();
@@ -366,20 +364,13 @@ try {
   const actions = await page.locator('.hero-actions').boundingBox();
   assert.equal(banner.width, headline.width);
   assert.ok(banner.y >= headline.y + headline.height && banner.y + banner.height <= actions.y);
-  assert.equal(await rendered.count(), 0);
+  const panel = page.locator('.glass-banner');
+  const still = await panel.screenshot();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  if (await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))) {
-    await rendered.waitFor();
-    await page.mouse.move(190, 200);
-    const frames = await Promise.all([0, 500].map(async delay => {
-      await page.waitForTimeout(delay);
-      return glass.screenshot();
-    }));
-    assert.ok(!frames[0].equals(frames[1]), 'Glass should move');
-  }
+  await page.mouse.move(banner.x + banner.width * .8, banner.y + banner.height / 2);
+  assert.equal(await panel.locator('canvas').count(), 0);
+  assert.deepEqual(await panel.screenshot(), still, 'The glass should stay still with motion enabled');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await art.waitFor();
-  assert.equal(await rendered.count(), 0);
   await page.getByRole('button', { name: 'Search Moomu' }).click();
   await page.getByRole('dialog').getByRole('combobox').fill('download');
   await page.keyboard.press('Enter');

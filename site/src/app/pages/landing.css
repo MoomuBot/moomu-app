@@ -57,15 +57,10 @@
 .marketing-body main > section.intro { scroll-margin-top:calc(var(--bar) + var(--spacer)) }
 .glass-banner {
   display:flex; align-items:center; justify-content:center;
-  margin-top:4rem; width:100%; height:480px; overflow:hidden; isolation:isolate;
-  border-radius:4px; background:radial-gradient(ellipse 52% 74% at 50% 53%,#22231d,transparent 94%),#0b0b0b;
+  margin-top:4rem; width:100%; height:480px;
+  border-radius:4px; background:#000;
 }
-.dark .glass-banner { box-shadow:inset 0 0 0 1px var(--border) }
-.glass-mark { position:relative; flex:none; height:88%; aspect-ratio:1; pointer-events:none }
-.glass-mark img { width:100%; height:auto; display:block }
-.glass-mark canvas { position:absolute; inset:0; width:100%; height:114%; opacity:0 }
-.glass-mark canvas[data-ready] { opacity:1 }
-.glass-mark:has(canvas[data-ready]) img { visibility:hidden }
+.glass-mark { display:block; height:88%; width:auto; max-width:100%; object-fit:contain }
 .intro-links { display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap; margin-top:2rem }
 .hero-actions, .platform-line, .tour-head, .tour-head>div, .tour-caption, .app-options, .marketing summary, .closing {
   display:flex; align-items:center; gap:24px;
@@ -177,8 +172,4 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .hero-actions .start { padding-inline:10px }
   .hero-actions .text-link { font-size:13px }
   .hero-actions .text-link svg { display:none }
-}
-@media(prefers-reduced-motion:no-preference) {
-  .marketing .intro { animation:arrive .45s ease-out both }
-  @keyframes arrive { from { transform:translateY(12px); opacity:0 } }
 }
