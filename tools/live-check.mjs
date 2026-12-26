@@ -45,6 +45,14 @@ async function once() {
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');
+  const [statsPage, stats, font] = await Promise.all([
+    fetch(site + '/app/site-stats'),
+    fetch(site + '/v1/operator/stats'),
+    fetch(site + '/fonts/jetbrains-mono-wght.woff2'),
+  ]);
+  if (!statsPage.ok || !(await statsPage.text()).includes('/assets/chunks/' + version)) problems.push('Site stats route is missing the current build');
+  if (stats.status !== 401 || !stats.headers.get('cache-control')?.includes('no-store')) problems.push('Site stats must reject anonymous access without caching');
+  if (!font.ok || !font.headers.get('content-type')?.includes('font/woff2') || Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4) !== 'wOF2') problems.push('JetBrains Mono failed to load');
   const names = ['crash', 'mines', 'plinko', 'slide'];
   const games = await get(`/v1/public/${login}/games`);
   if (games.status !== 200 || !games.json) problems.push(`games page answered ${games.status}: ${games.text}`);
@@ -72,7 +80,7 @@ const deadline = Date.now() + 6 * 60_000;
 for (let i = 0; ; i++) {
   const last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: site script ${version} matched, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: site script ${version} matched, Site stats route and access checks passed, JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);

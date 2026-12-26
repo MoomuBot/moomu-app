@@ -196,7 +196,7 @@ function PrivateBrowserLink({ widget, title, steps, open }: BrowserLinkProps) {
         {steps}
       </ol>
       <div className="flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>
+        <code className="min-w-0 flex-1 truncate rounded-xl bg-muted px-4 py-2 text-sm">
           {url.replace(/token=[^&]+/, 'token=…')}
         </code>
         <CopyButton value={url} showLabel labels={{ copy: 'Copy link', copied: 'Copied' }} />

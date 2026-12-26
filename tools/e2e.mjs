@@ -52,6 +52,10 @@ await check('the website sends its security headers and versioned files', async 
   assert.match(asset.headers.get('content-type'), /javascript/);
   assert.equal((await fetch(BASE + '/assets/chunks/missing.js')).status, 404);
   assert.equal((await fetch(BASE + '/assets/index.css')).headers.get('cache-control'), 'public, max-age=60');
+  const face = await fetch(BASE + '/fonts/jetbrains-mono-wght.woff2');
+  assert.equal(face.status, 200);
+  assert.match(face.headers.get('content-type'), /font\/woff2/);
+  assert.equal(Buffer.from(await face.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
 });
 
 await check('a bad signature is rejected with 403', async () => {
@@ -171,11 +175,15 @@ await check('skip stops the alert on screen and moves on', async () => {
   await sendEventSub(follow(id, 6));
   await sendEventSub(follow(id, 7));
   const first = await overlay.next((f) => f.type === 'play');
-  await admin(`/v1/channels/${key}/alerts/skip`);
+  const skip = `/v1/channels/${key}/alerts/skip`;
+  await admin(skip, { expectedSeq: first.alertId });
   const stop = await overlay.next((f) => f.type === 'stop');
   assert.equal(stop.alertId, first.alertId);
   const second = await overlay.next((f) => f.type === 'play' && f.alertId !== first.alertId);
   assert.equal(second.event.actor.displayName, 'Viewer7');
+  await assert.rejects(admin(skip, { expectedSeq: first.alertId }), /409/);
+  await assert.rejects(admin(skip, { expectedSeq: null }), /400/);
+  assert.equal((await getJson(`/v1/channels/${key}/state`)).playing, second.alertId);
   overlay.ack(second.alertId);
   await overlay.next((f) => f.type === 'state' && f.playing === null);
   await overlay.close();
@@ -2123,7 +2131,9 @@ if (!fake || !usesFake) {
     assert.equal(shown.view.iconOnly, true);
     assert.equal(shown.view.platform, 'moomu');
     assert.equal(shown.muted, false);
-    redeems.ack(shown.alertId);
+    assert.equal((await post(`${base}/alerts/skip-redeem`, { expectedSeq: first.alertId })).status, 409);
+    assert.equal((await getJson(`${base}/state`)).redeemPlaying, shown.alertId);
+    assert.equal((await post(`${base}/alerts/skip-redeem`, { expectedSeq: shown.alertId })).status, 200);
     await redeems.next((f) => f.type === 'state' && f.redeemPlaying == null, 5000, false);
 
     // Muting alerts silences redemptions too, and the dashboard can see it.

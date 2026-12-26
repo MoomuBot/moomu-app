@@ -1625,8 +1625,24 @@ impl DurableObject for ChannelDo {
                 let action: AlertAction =
                     serde_json::from_value(serde_json::Value::String(action.to_string()))
                         .map_err(|_| Error::RustError("unknown action".into()))?;
-                self.control(action).await?;
-                Response::from_json(&self.alert_state()?)
+                let expected = if matches!(action, AlertAction::Skip | AlertAction::SkipRedeem) {
+                    let bytes = req.bytes().await?;
+                    if bytes.is_empty() {
+                        None
+                    } else {
+                        // Older clients send no payload or an empty object.
+                        match serde_json::from_slice::<serde_json::Value>(&bytes) {
+                            Ok(serde_json::Value::Object(body)) if body.is_empty() => None,
+                            Ok(body) if body["expectedSeq"].is_u64() => {
+                                body["expectedSeq"].as_u64()
+                            }
+                            _ => return Response::error("Invalid alert ID", 400),
+                        }
+                    }
+                } else {
+                    None
+                };
+                self.control(action, expected).await
             }
             _ => Response::error("Not found", 404),
         }
@@ -3418,7 +3434,7 @@ impl ChannelDo {
         Ok(())
     }
 
-    async fn control(&self, action: AlertAction) -> Result<()> {
+    async fn control(&self, action: AlertAction, expected: Option<u64>) -> Result<Response> {
         match action {
             AlertAction::Pause => self.set_setting("paused", true)?,
             AlertAction::Resume => self.set_setting("paused", false)?,
@@ -3454,7 +3470,13 @@ impl ChannelDo {
                 } else {
                     LANE_ALERT
                 };
-                if let Some(p) = self.playing_in(lane)? {
+                // No await between checking the observed playback and stopping it.
+                // A replay of the same event has a different playback ID.
+                let current = self.playing_in(lane)?;
+                if expected.is_some() && current.as_ref().map(|p| p.id as u64) != expected {
+                    return Response::error("The alert changed. Nothing was skipped.", 409);
+                }
+                if let Some(p) = current {
                     self.finish(&p, "skipped")?;
                 }
             }
@@ -3462,7 +3484,7 @@ impl ChannelDo {
         if self.dispatch().await?.is_none() {
             self.broadcast_state()?;
         }
-        Ok(())
+        Response::from_json(&self.alert_state()?)
     }
 }
 

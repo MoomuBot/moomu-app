@@ -37,7 +37,8 @@ export function Playback({ compact = false }: { compact?: boolean }) {
   const act = async (what: 'pause' | 'resume' | 'mute' | 'unmute' | 'skip', done: string) => {
     setBusy(what);
     try {
-      setQueue(await api.post<AlertQueue>(`alerts/${what}`));
+      const guard = what === 'skip' ? { expectedSeq: queue.playing } : undefined;
+      setQueue(await api.post<AlertQueue>(`alerts/${what}`, guard));
       showToast({ title: done });
     } catch (x) {
       showToast({ title: 'That didn’t go through', description: (x as Error).message, status: 'error' });
@@ -72,7 +73,7 @@ export function Playback({ compact = false }: { compact?: boolean }) {
           </Tooltip>
           <StatefulButton state={busy === "skip" ? "loading" : "idle"} loadingText="Skip" variant="secondary" disabled={!!busy || queue.playing === null}
             onClick={() => act('skip', 'Skipped current alert')}>
-            <SkipForward className="size-4" aria-hidden /> Skip
+            <SkipForward className="size-4" aria-hidden /> Skip alert
           </StatefulButton>
         </div>
       )}

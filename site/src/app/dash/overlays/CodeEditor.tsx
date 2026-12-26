@@ -53,7 +53,7 @@ export function CodeEditor({ code, onChange, readOnly }: { code: Code; onChange:
         autoCorrect="off"
         aria-label={`${PARTS.find((p) => p.id === part)!.label} code`}
         className="min-h-[24rem] w-full flex-1 resize-y rounded-xl bg-muted p-4 text-[13px] leading-6 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', tabSize: 2 }}
+        style={{ tabSize: 2 }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { leaving.current = true; return; }
           const leave = leaving.current;

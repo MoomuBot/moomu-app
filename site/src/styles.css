@@ -4,14 +4,15 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: Inter;
-  src: url('/fonts/inter-latin-wght.woff2') format('woff2');
-  font-weight:100 900;
+  font-family: "JetBrains Mono";
+  src: url('/fonts/jetbrains-mono-wght.woff2') format('woff2');
+  font-weight:100 800;
   font-display:swap;
+  font-feature-settings: "liga" 0, "calt" 0;
 }
 @font-face {
-  font-family: 'Geist Mono';
-  src: url('/fonts/geist-mono-wght.woff2') format('woff2');
+  font-family: Inter;
+  src: url('/fonts/inter-latin-wght.woff2') format('woff2');
   font-weight:100 900;
   font-display:swap;
 }
@@ -35,6 +36,7 @@
 }
 
 :root {
+  --interface-font: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   /* Brand */
   --blue: #1129d3;
   --lime: #bbf714;
@@ -63,6 +65,9 @@
   --panel-inset: 20px;
   color-scheme: light;
 }
+
+:root[data-font="inter"] { --interface-font: Inter, system-ui, sans-serif }
+:root[data-font="system"] { --interface-font: system-ui, sans-serif }
 
 .dark {
   --background: #00060f;
@@ -99,8 +104,8 @@
 }
 
 @theme inline {
-  --font-sans: Inter, "Plus Jakarta Sans", ui-sans-serif, sans-serif;
-  --font-mono: "Geist Mono", monospace;
+  --font-sans: var(--interface-font);
+  --font-mono: var(--interface-font);
   --radius-sm: 2px;
   --radius-md: 4px;
   --radius-lg: 4px;
@@ -164,13 +169,20 @@
 
 @layer base {
   html {
+    font-family: var(--interface-font);
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
   button:enabled, summary { cursor:pointer; }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-feature-settings: "ss01";
+  }
+  button, input, select, textarea, optgroup, option, ::file-selector-button, code, kbd, samp, pre {
+    font-family: inherit;
+    font-variant-ligatures: none;
+    font-feature-settings: inherit;
   }
   :focus-visible {
     outline: 2px solid var(--ring);

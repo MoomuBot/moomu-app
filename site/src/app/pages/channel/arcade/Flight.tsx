@@ -60,6 +60,7 @@ export function Crash({ flight, clock, target, reduce, mode, choose }:{
     const panel = canvas.current!;
     const ctx = panel.getContext('2d');
     if (!ctx) return;
+    const family = getComputedStyle(panel).fontFamily;
     const received = performance.now();
     const limit = Math.min(timeAt(goal/100), (flight?.elapsed ?? 0)/1000 + .42);
     const draw = mode==='Plane' ? plane : mode==='Tower' ? tower : balloon;
@@ -89,7 +90,7 @@ export function Crash({ flight, clock, target, reduce, mode, choose }:{
       ctx.save();
       ctx.setTransform(scale,0,0,scale,(width-W*scale)/2,(height-H*scale)/2);
       const font = Math.max(16,Math.min(22,10*Math.min(devicePixelRatio,2)/scale));
-      ctx.font='500 '+font+'px system-ui, sans-serif';
+      ctx.font='500 '+font+'px '+family;
       ctx.lineJoin=ctx.lineCap='round';
       draw(ctx,{time,impact:t-end,target:goal,paid,reduce});
       ctx.restore();

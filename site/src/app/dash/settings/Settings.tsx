@@ -12,6 +12,7 @@ import { call, type Me } from '@/app/api';
 import { BRANDS, Mark, type Brand } from '@/app/brand/platforms';
 import { A, go, usePath, useQuery } from '@/app/router';
 import { useToast } from '@/app/toasts';
+import { applyFont, currentFont, type InterfaceFont } from '@/app/typography';
 import { Avatar } from '@/app/ui/avatar';
 import { cn } from '@/lib/utils';
 import { useChannel } from '../channel';
@@ -27,7 +28,7 @@ const SECTIONS = [
   { id: 'account', icon: CircleUserRound, label: 'Account', group: 'You', lead: '' },
   { id: 'security', icon: ShieldCheck, label: 'Sign-in & security', group: 'You', lead: 'Manage sign-in methods, two-factor authentication and sessions.' },
   { id: 'apps', icon: PanelsTopLeft, label: 'Connected apps', group: 'You', lead: 'Use your Moomu account on the desktop and manage access from any device.' },
-  { id: 'appearance', icon: SunMoon, label: 'Appearance', group: 'You', lead: 'How the dashboard looks on this device.' },
+  { id: 'appearance', icon: SunMoon, label: 'Appearance', group: 'You', lead: 'Choose how Moomu looks in this browser.' },
   { id: 'profile', icon: AtSign, label: 'Public profile', group: 'Channel', lead: 'Choose how viewers find you across Moomu.', owner: true },
   { id: 'cover', icon: Image, label: 'Channel cover', group: 'Channel', lead: 'Choose the background for your public channel, community pages and dashboard Home.', owner: true },
   { id: 'team', icon: Users, label: 'Team', group: 'Channel', lead: 'People who help run your channel, and what each may change.', owner: true },
@@ -174,6 +175,8 @@ export function DeleteAccount({ me }: { me:Me }) {
 
 function Appearance() {
   const { theme, setTheme } = useTheme();
+  const [font, setFont] = useState(currentFont);
+  const chooseFont = (value: InterfaceFont) => { applyFont(value); setFont(value); };
   const [clock, setClock] = useState<'12' | '24'>(() => { try { return localStorage.getItem('moomu.clock') === '24' ? '24' : '12'; } catch { return '12'; } });
   const THEMES: { id: string; label: string; icon: ReactNode }[] = [
     { id: 'light', label: 'Light', icon: <Sun className="size-5" aria-hidden /> },
@@ -188,14 +191,29 @@ function Appearance() {
             const on = (theme ?? 'system') === t.id;
             return (
               <Button variant="plain" key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
-                className={cn('flex min-h-11 items-center gap-4 rounded-3xl p-4 text-left font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                className={cn('flex min-h-11 items-center gap-3 rounded-3xl p-3 text-left font-semibold whitespace-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                   on ? 'bg-primary/10 text-brand-ink ring-1 ring-inset ring-primary' : 'bg-card hover:bg-muted')}>
-                <span className={cn('grid size-11 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#00060f] text-white' : t.id === 'light' ? 'bg-[#f8f9fa] text-black' : 'bg-[linear-gradient(135deg,#f8f9fa_50%,#00060f_50%)] text-primary')}>{t.icon}</span>
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#00060f] text-white' : t.id === 'light' ? 'bg-[#f8f9fa] text-black' : 'bg-[linear-gradient(135deg,#f8f9fa_50%,#00060f_50%)] text-primary')}>{t.icon}</span>
                 {t.label}
               </Button>
             );
           })}
         </div>
+      </Section>
+      <Section title="Typography" actions={
+        <Button variant="secondary" disabled={font === 'jetbrains'} onClick={() => chooseFont('jetbrains')}>Reset typography</Button>
+      }>
+        <Rows>
+          <Setting title="Interface font" desc="Applies to this site. Stream overlays stay the same.">
+            <Choice<InterfaceFont> label="Interface font" value={font} className="w-48" onChange={chooseFont}
+              options={[{ value: 'jetbrains', label: 'JetBrains Mono' }, { value: 'inter', label: 'Inter' }, { value: 'system', label: 'System sans' }]} />
+          </Setting>
+          <figure className="flex flex-col gap-2 py-4">
+            <figcaption className="text-xs text-muted-foreground">Preview</figcaption>
+            <p><span className="text-muted-foreground">12:48</span> <strong className="font-semibold text-brand-ink">Mira</strong> !uptime</p>
+            <p><span className="text-muted-foreground">12:48</span> <strong className="font-semibold">Moomu</strong> Live for 1h 02m.</p>
+          </figure>
+        </Rows>
       </Section>
       <Section title="Time">
         <Rows>

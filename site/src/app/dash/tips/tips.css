@@ -23,7 +23,7 @@
 .tips-url a { overflow:hidden }
 .tips-url a span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .tips-empty { padding-top:16px; border-top:1px solid var(--line); max-width:none }
-.tips-settings .field-row code,.tips-reference code,.tips-summary code { font:12px var(--font-mono); min-width:0 }
+.tips-settings .field-row code,.tips-reference code,.tips-summary code { font-size:12px; min-width:0 }
 .tips-needs { list-style:disc; padding-left:18px }
 .tips-country { display:grid; grid-template-columns:minmax(0,1fr); width:min(100%,340px); font-size:13px; font-weight:550; gap:6px }
 .tips-country input,.tips-currency input { font-weight:450; text-overflow:ellipsis }

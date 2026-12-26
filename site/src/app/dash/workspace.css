@@ -52,7 +52,7 @@
 .workspace-bar .crumb::before { content:'/'; margin-right:10px; opacity:.65 }
 .workspace-bar .finder { justify-content:start; padding:0 8px; background:var(--card); border:1px solid var(--border-strong) }
 .workspace-bar .finder:hover { background:var(--card); border-color:var(--muted-foreground) }
-.workspace-bar kbd { margin-left:auto; background:var(--muted); font:12px/16px var(--font-mono); padding:2px 5px; border-radius:2px }
+.workspace-bar kbd { margin-left:auto; background:var(--muted); font-size:12px; line-height:16px; padding:2px 5px; border-radius:2px }
 .workspace-bar .channel-link { border:1px solid var(--border-strong); padding:0 12px; color:var(--foreground); font-weight:500 }
 .workspace-bar .channel-link svg { width:14px }
 .workspace .small-screen { display:none }

@@ -19,7 +19,7 @@
 .daily-grid div { position:absolute; width:100%; border-top:1px dashed var(--border) }
 .daily-grid div:first-child { border-top:1px solid var(--border-strong) }
 .daily-grid span { position:absolute; right:calc(100% + 10px); transform:translateY(-50%) }
-.daily-date,.daily-grid span { font:12px/16px var(--font-mono); white-space:nowrap }
+.daily-date,.daily-grid span { font-size:12px; line-height:16px; white-space:nowrap }
 .daily-scroll { position:relative; margin-left:var(--axis); overflow-x:auto; scrollbar-width:thin; overscroll-behavior-x:contain }
 .daily-scroll:focus-visible { outline:2px solid var(--ring); outline-offset:2px; border-radius:4px }
 .daily-columns { position:relative; display:flex; height:var(--plot-height); margin-block:var(--headroom) 36px; cursor:crosshair; user-select:none }
@@ -27,7 +27,7 @@
 .daily-date { position:absolute; top:calc(100% + 10px); transform:translateX(-50%) }
 .daily-bar { position:relative; flex:1; display:flex; align-items:end; justify-content:center; gap:clamp(1px,.16cqw,3px) }
 .daily-bar i { position:relative; width:32%; max-width:42px; border-radius:2px 2px 0 0 }
-.daily-bar i span { position:absolute; left:50%; bottom:calc(100% + 4px); transform:translateX(-50%); font:12px/16px var(--font-mono); color:var(--foreground) }
+.daily-bar i span { position:absolute; left:50%; bottom:calc(100% + 4px); transform:translateX(-50%); font-size:12px; line-height:16px; color:var(--foreground) }
 .daily-bar i:only-child { width:70%; max-width:68px }
 .daily-current { background:var(--brand-ink) }
 .daily-bar .daily-current {

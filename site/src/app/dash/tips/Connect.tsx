@@ -6,6 +6,7 @@ import { loadConnectAndInitialize, type AppearanceOptions, type StripeConnectIns
 import { Button, ButtonLink } from '@/components/motion/button/base';
 import { Card } from '@/components/motion/card';
 import { Problem, registerConnectLogout } from '@/app/api';
+import { stripeFonts } from '@/app/typography';
 import { useChannel } from '../channel';
 import type { StripeAccount } from './types';
 
@@ -48,7 +49,7 @@ function appearance(host: HTMLElement): AppearanceOptions {
   return {
     overlays: 'drawer',
     variables: {
-      fontFamily: 'Inter, system-ui, sans-serif', fontSizeBase: '14px', borderRadius: '8px',
+      fontFamily: css.fontFamily, fontSizeBase: '14px', borderRadius: '8px',
       colorBackground: token('card'), colorText: foreground,
       colorPrimary: token('brand-ink'), colorSecondaryText: token('muted-foreground'),
       colorDanger: token('danger'), colorBorder: border,
@@ -100,6 +101,7 @@ export function Connect({ account, surface, payment, fallback, close }: {
       const key = first.publishableKey;
       const instance = loadConnectAndInitialize({
         publishableKey: key,
+        fonts: stripeFonts(),
         appearance: appearance(node),
         fetchClientSecret: async () => {
           if (disposed) throw new Error('Closed');

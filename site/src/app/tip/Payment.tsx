@@ -4,6 +4,7 @@ import { StatefulButton } from '@/components/motion/button/stateful';
 import { Button } from '@/components/motion/button/base';
 import {useEffect, useRef, useState} from 'react';
 import {useTheme} from 'next-themes';
+import {stripeFonts} from '@/app/typography';
 import {ArrowLeft, LockKeyhole} from 'lucide-react';
 import {call, Problem} from '@/app/api';
 import {short} from './TipCard';
@@ -90,10 +91,11 @@ export function Payment({order,recipient,endpoint,publishableKey,minor,excluded,
       const elements=stripe.elements({
         mode:'payment', amount:minor, currency:order.currency.toLowerCase(),
         excludedPaymentMethodTypes:excluded,
+        fonts:stripeFonts(),
         appearance:{ theme:dark?'night':'stripe',variables:{
           colorPrimary:color('brand-ink'),colorBackground:color('background'),
           colorText:color('foreground'),colorDanger:color('danger'),
-          borderRadius:'4px',fontSizeBase:'16px',fontFamily:'system-ui, sans-serif',
+          borderRadius:'4px',fontSizeBase:'16px',fontFamily:styles.fontFamily,
         },rules:{
           '.Input':{boxShadow:'none',border:'1px solid '+color('border-strong')},
           '.Input:focus':{borderColor:color('ring')},

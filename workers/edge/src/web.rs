@@ -193,6 +193,16 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "text/plain; charset=utf-8",
             "public, max-age=86400",
         ),
+        "/fonts/jetbrains-mono-wght.woff2" => (
+            web_file!("fonts/jetbrains-mono-wght.woff2"),
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+        ),
+        "/fonts/LICENSE-JetBrainsMono.txt" => (
+            web_file!("fonts/LICENSE-JetBrainsMono.txt"),
+            "text/plain; charset=utf-8",
+            "public, max-age=86400",
+        ),
         "/fonts/inter-latin-wght.woff2" => (
             web_file!("fonts/inter-latin-wght.woff2"),
             "font/woff2",

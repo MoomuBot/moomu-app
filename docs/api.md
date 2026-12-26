@@ -51,7 +51,7 @@ An API token can't read or change how the streamer signs in: `/v1/account/sign-i
 | `GET /v1/channels/{key}/stats?view=overview&days=30&end=0&tz=0` | Daily activity, comparison period, per-platform counts and rankings, and up to eight recent streams. `days=0` selects all time. `tz` is the browser’s `getTimezoneOffset()` in minutes. Omit `view` for the detailed report including monetary totals, heatmap, commands and viewer samples. |
 | `GET` / `POST /v1/channels/{key}/chat-alerts` | Each alert definition has a `platform`. Keep all saved rules when editing a single chat. The bot posts only in the chat that generated the event. |
 | `GET /v1/channels/{key}/state` | The alert queue: `paused`, `muted`, `playing`, `queued`, `overlaysConnected`. |
-| `POST /v1/channels/{key}/alerts/{pause,resume,mute,unmute,skip}` | Control the alert queue. Returns the new state. |
+| `POST /v1/channels/{key}/alerts/{pause,resume,mute,unmute,skip}` | Control the alert queue. Returns the new state. For `skip` and `skip-redeem`, send `{ expectedSeq }` with the current playback ID from `playing` or `redeemPlaying`, never the event sequence. A stale ID returns 409 without advancing the queue. An invalid ID returns 400. Empty requests from older clients still skip the current item. |
 | `POST /v1/channels/{key}/alerts/replay/{seq}` | Play an old event's alert next. |
 | `POST /v1/channels/{key}/alerts/reload` | Every overlay of the channel loads its page again (as OBS's Refresh would). Returns the state. |
 | `POST /v1/channels/{key}/test-event` | `{"kind": "follow", "name": "Maple", "amount": 5, "message": "..."}`. The reply says whether it went into the alert queue (`alert`). |

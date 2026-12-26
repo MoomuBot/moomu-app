@@ -108,8 +108,8 @@ button.viewer-profile:active:enabled { background-color:var(--background) }
 .viewer-initial { display:grid; place-items:center; background:var(--muted); color:var(--viewer-accent); font-size:16px; font-weight:600 }
 .viewer-creator .viewer-handle strong { font-size:14px }
 .viewer-balance { display:grid; gap:3px; justify-items:end; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
-.viewer-balance strong { font:500 14px/20px var(--font-mono) }
-.viewer-balance strong bdi { font:400 13px/20px var(--font-sans) }
+.viewer-balance strong { font-size:14px; line-height:20px; font-weight:500 }
+.viewer-balance strong bdi { font-size:13px; line-height:20px; font-weight:400 }
 .viewer-balance a { font-size:13px; color:var(--viewer-sub) }
 .viewer-creator:hover strong,.viewer-balance a:hover { color:var(--viewer-accent) }
 .viewer-actions { flex-wrap:wrap; gap:8px 22px; justify-content:flex-end }

@@ -12,7 +12,8 @@
 .marketing :is(a,button,summary) { transition:color .15s, background-color .15s, border-color .15s }
 .marketing p { color:var(--muted-foreground); text-wrap:pretty }
 .marketing h1, .marketing h2 { font-weight:600; text-wrap:balance; letter-spacing:-.035em }
-.marketing h1 { font-size:48px; line-height:52px }
+.marketing .intro { container-type:inline-size }
+.marketing h1 { font-size:clamp(2rem,6cqi,3rem); line-height:1.1 }
 .marketing h1 span { display:block; color:var(--muted-foreground) }
 .marketing h2 { font-size:32px; line-height:40px }
 .marketing .text-link, .marketing .start, .marketing .account, .header-start {
@@ -126,7 +127,6 @@ html:has(.marketing dialog[open]) { overflow:hidden }
 }
 @media(max-width:64rem) {
   .marketing { --gutter:1.5rem }
-  .marketing h1 { font-size:clamp(36px,4.5vw,44px); line-height:1.1 }
 }
 @media(max-width:56rem) {
   .glass-banner { height:auto; max-height:480px; aspect-ratio:3 / 2 }
@@ -144,7 +144,6 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   #explore .section-nav a { min-height:44px }
   .site-search { width:30vw; left:43% }
   .site-search kbd { display:none }
-  .marketing h1 { font-size:40px; line-height:44px }
 }
 @media(max-width:49rem) {
   .marketing { --spacer:4rem }
@@ -154,7 +153,7 @@ html:has(.marketing dialog[open]) { overflow:hidden }
   .site-search span, .header-start[data-creator=false] { display:none }
   .header-start { padding-inline:8px; font-size:13px; min-height:36px }
   .marketing .account { min-height:44px; padding-inline:6px }
-  .marketing h1 { font-size:clamp(32px,10vw,40px); line-height:1.1 }
+  .marketing h1 { font-size:clamp(1.75rem,10cqi,2.5rem) }
   .marketing h2 { font-size:28px; line-height:34px }
   .tour-head, .hero-actions { gap:12px 16px }
   .tour-head>div { column-gap:18px }

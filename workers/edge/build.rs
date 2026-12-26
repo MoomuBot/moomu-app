@@ -29,6 +29,8 @@ const FILES: &[&str] = &[
     "favicon.svg",
     "favicon.ico",
     "apple-touch-icon.png",
+    "fonts/jetbrains-mono-wght.woff2",
+    "fonts/LICENSE-JetBrainsMono.txt",
     "fonts/plus-jakarta-sans-latin-wght.woff2",
     "fonts/plus-jakarta-sans-latin-ext-wght.woff2",
     "fonts/LICENSE-PlusJakartaSans.txt",
