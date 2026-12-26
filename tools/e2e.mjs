@@ -2133,8 +2133,13 @@ if (!fake || !usesFake) {
     assert.equal(shown.muted, false);
     assert.equal((await post(`${base}/alerts/skip-redeem`, { expectedSeq: first.alertId })).status, 409);
     assert.equal((await getJson(`${base}/state`)).redeemPlaying, shown.alertId);
-    assert.equal((await post(`${base}/alerts/skip-redeem`, { expectedSeq: shown.alertId })).status, 200);
-    await redeems.next((f) => f.type === 'state' && f.redeemPlaying == null, 5000, false);
+    // The socket can receive the new state before the POST returns.
+    const [, skipped] = await Promise.all([
+      redeems.next((f) => f.type === 'state' && f.redeemPlaying == null, 5000, false),
+      post(`${base}/alerts/skip-redeem`, { expectedSeq: shown.alertId }),
+    ]);
+    assert.equal(skipped.status, 200);
+    assert.equal((await skipped.json()).redeemPlaying, null);
 
     // Muting alerts silences redemptions too, and the dashboard can see it.
     assert.equal((await post(`${base}/alerts/mute`)).status, 200);
