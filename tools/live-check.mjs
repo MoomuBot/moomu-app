@@ -25,6 +25,15 @@ async function get(path, init) {
   return { status: res.status, json, text: text.slice(0, 300) };
 }
 
+// Check each board against its own metric without logging viewer details.
+function ranked(rows, metric) {
+  return Array.isArray(rows) && rows.every((row, i) =>
+    ['twitch', 'kick', 'youtube'].includes(row?.platform) &&
+    !Object.hasOwn(row, 'imported') &&
+    Number.isSafeInteger(row[metric]) && row[metric] >= 0 &&
+    (!i || rows[i - 1][metric] >= row[metric]));
+}
+
 async function once() {
   const problems = [];
   const home = await fetch(site + '/', { headers: { 'User-Agent': 'moomu-live-check' } });
@@ -45,6 +54,18 @@ async function once() {
   const profile = await get(`/v1/public/${login}/profile`);
   if (profile.status !== 200 || !profile.json) problems.push(`profile answered ${profile.status}: ${profile.text}`);
   else if (typeof profile.json.games !== 'boolean') problems.push('profile has no games flag, so the channel code is not the new one yet');
+  const chat = await get(`/v1/public/${login}/chatstats`);
+  if (chat.status !== 200 || !ranked(chat.json?.chatters, 'messages') || Object.hasOwn(chat.json, 'imported')) {
+    problems.push(`Chat leaderboard failed the platform and message order check (HTTP ${chat.status})`);
+  }
+  if (profile.json?.points) {
+    const points = await get(`/v1/public/${login}`);
+    const top = points.json?.top;
+    if (points.status !== 200 || !ranked(top, 'balance') ||
+        top.some(row => row.rank !== 1 + top.findIndex(other => other.balance === row.balance))) {
+      problems.push(`Points leaderboard failed the platform, balance and rank check (HTTP ${points.status})`);
+    }
+  }
   const [statsPage, stats, font] = await Promise.all([
     fetch(site + '/app/site-stats'),
     fetch(site + '/v1/operator/stats'),
@@ -69,7 +90,7 @@ async function once() {
     });
     if (play.status !== 401) problems.push(`a signed out play answered ${play.status}, not 401: ${play.text}`);
   }
-  return { problems, games: games.json && { on: games.json.on, ...Object.fromEntries(names.map(name => [name, games.json[name]?.on])), pointsName: games.json.pointsName }, profileGames: profile.json?.games };
+  return { problems, boards: profile.json?.points ? 'chat and points' : 'chat (points disabled)', games: games.json && { on: games.json.on, ...Object.fromEntries(names.map(name => [name, games.json[name]?.on])), pointsName: games.json.pointsName }, profileGames: profile.json?.games };
 }
 
 // An active channel's Durable Object can keep the previous version for five
@@ -80,7 +101,7 @@ const deadline = Date.now() + 6 * 60_000;
 for (let i = 0; ; i++) {
   const last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: site script ${version} matched, Site stats route and access checks passed, JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: site script ${version} matched, checked ${last.boards} rankings, Site stats route and access checks passed, JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);
