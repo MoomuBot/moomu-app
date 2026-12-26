@@ -4,7 +4,7 @@ import { Button } from '@/components/motion/button/base';
 import { Drawer } from '@/components/motion/drawer';
 import {
   Activity, AudioLines, Bell, CalendarDays, ChevronDown, ChartNoAxesCombined, Gift, Home, LayoutTemplate, Link2, LogOut, Megaphone, MessageSquareText, Music, PanelLeft,
-  ListChecks, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
+  ListChecks, Globe, Route, Search, Settings, ShieldCheck, Sparkles, Store, Ticket, Video, Wallet, X, ExternalLink, Menu, type LucideIcon,
 } from 'lucide-react';
 import { type ReactNode, useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { CommandPalette, type CommandItem } from '@/components/motion/command-palette';
@@ -30,6 +30,7 @@ export interface NavPage {
   /** Extra words the search box should match. */
   keywords?: string[];
   ownerOnly?: boolean;
+  operatorOnly?: boolean;
 }
 
 export const NAV: NavPage[] = [
@@ -53,6 +54,7 @@ export const NAV: NavPage[] = [
   { path: '/app/tips', label: 'Tips', icon: Wallet, group: 'Community', ownerOnly: true, keywords: ['stripe', 'donations', 'payments', 'refund', 'dispute', 'fraud', 'chargeback'] },
   { path: '/app/setup', label: 'Setup guide', icon: Route, group: 'Manage', keywords: ['start', 'import', 'connect', 'onboarding'] },
   { path: '/app/platforms', label: 'Connections', icon: Link2, group: 'Manage', keywords: ['twitch', 'kick', 'youtube', 'link'] },
+  { path: '/app/site-stats', label: 'Site stats', icon: Globe, group: 'Manage', operatorOnly: true, keywords: ['accounts', 'signups', 'website', 'statistics'] },
   { path: '/app/discord', label: 'Discord', icon: DiscordIcon, group: 'Manage', keywords: ['go live', 'recap', 'webhook'] },
 ];
 
@@ -86,14 +88,17 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
   }, [path]);
   const query = useQuery().toString();
   const channelPage = '/' + channelAddress(channel);
+  const pages = useMemo(() => NAV.filter(p =>
+    (can.own || !p.ownerOnly) && (me.operator === true || !p.operatorOnly)
+  ), [can.own, me.operator]);
   const commands: CommandItem[] = useMemo(() => [
-    ...NAV.filter(p=>can.own || !p.ownerOnly).map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
+    ...pages.map(p => ({id:p.path, label:p.label, group:'Pages', icon:p.icon, keywords:p.keywords, onSelect:()=>go(p.path)})),
     ...(can.own ? [{id:'tip-payouts',label:'Balance & payouts',icon:Wallet,group:'Tools',keywords:['stripe','withdraw','bank','schedule'],onSelect:()=>go('/app/tips?tab=payouts')}] : []),
     ...[...shortcuts, ...(can.own ? [['Channel cover','/app/settings?section=cover'],['Import from another bot','/app/settings?section=import'],['Team','/app/settings?section=team']] : [])]
       .map(([label,url])=>({id:url,label,group:'Tools',onSelect:()=>go(url)})),
     {id:'settings',label:'Settings',icon:Settings,group:'Pages',onSelect:()=>go('/app/settings')},
     ...(channelPage === '/' ? [] : [{id:'site',label:'Your channel page',icon:ExternalLink,group:'Pages',onSelect:()=>go(channelPage)}]),
-  ], [can.own, channelPage]);
+  ], [pages, can.own, channelPage]);
   useEffect(() => {
     showDrawer(false);
     setSearching(false);
@@ -137,7 +142,7 @@ export function Frame({ path, title, warm, children }: { warm: (path: string) =>
       <nav aria-label="Dashboard" onClick={e=>{if ((e.target as Element).closest('a')) showDrawer(false);}}>
         {groups.map(group=><div key={group}>
           {group && <h2><Button variant="plain" type="button" onClick={()=>toggle(group)} aria-expanded={!closed.has(group)}>{group}<ChevronDown/></Button></h2>}
-          {!closed.has(group) && NAV.filter(p=>p.group===group && (can.own || !p.ownerOnly)).map(({path:url,label,icon:Icon})=>
+          {!closed.has(group) && pages.filter(p=>p.group===group).map(({path:url,label,icon:Icon})=>
             <A key={url} href={url} onPointerEnter={()=>warm(url)} onFocus={()=>warm(url)} aria-current={url===path?'page':undefined}><Icon/>{label}</A>)}
         </div>)}
       </nav>

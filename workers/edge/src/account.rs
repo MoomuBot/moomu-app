@@ -246,6 +246,16 @@ impl Me {
     }
 }
 
+/// Internal session check. A viewer sign-in can belong to a creator, so the
+/// account's channel roles alone cannot establish how this browser signed in.
+#[derive(Serialize, Deserialize)]
+pub struct CheckedSession {
+    #[serde(flatten)]
+    pub me: Me,
+    #[serde(default)]
+    pub creator_browser: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRequest {
@@ -540,14 +550,20 @@ impl DurableObject for AccountDo {
                 let live = self
                     .sql
                     .exec(
-                        "SELECT hash AS value FROM sessions WHERE hash = ? AND expires_at > ?",
+                        "SELECT COALESCE(viewer, '') AS value FROM sessions WHERE hash = ? AND expires_at > ?",
                         vec![s.hash.into(), now_ms().into()],
                     )?
                     .to_array::<TextRow>()?;
-                if live.is_empty() {
+                let Some(session) = live.first() else {
                     return Response::error("No session", 401);
-                }
-                Response::from_json(&self.me()?)
+                };
+                let me = self.me()?;
+                let creator_browser = session.value.is_empty()
+                    && me.channels.iter().any(|channel| channel.role == "owner");
+                Response::from_json(&CheckedSession {
+                    me,
+                    creator_browser,
+                })
             }
             (Method::Post, "/tokens") => {
                 let t: TokenCreate = req.json().await?;
@@ -1146,6 +1162,24 @@ impl DurableObject for DirectoryDo {
                 .await;
         }
         match req.path().as_str() {
+            "/operator/stats" => {
+                // One registration can have several sign-in methods. The
+                // account ID format matches SessionToken::parse, excluding
+                // internal objects such as the shared bot.
+                #[derive(Deserialize)]
+                struct Count {
+                    total: f64,
+                }
+                let count = self
+                    .sql
+                    .exec(
+                        "SELECT COUNT(DISTINCT account_id) AS total FROM identities
+                         WHERE length(account_id) = 32 AND account_id NOT GLOB '*[^0-9a-f]*'",
+                        None,
+                    )?
+                    .one::<Count>()?;
+                Response::from_json(&serde_json::json!({ "totalAccounts": count.total as u64 }))
+            }
             "/points/activity" => crate::viewer_points::record(&self.sql, req.json().await?),
             "/points/channels" => crate::viewer_points::channels(&self.sql, req.json().await?),
             "/viewer/claim" => self.claim_viewer(req.json().await?),

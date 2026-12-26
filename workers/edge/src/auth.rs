@@ -51,6 +51,8 @@ use crate::util::{random_bytes, random_hex};
 pub struct Session {
     pub token: SessionToken,
     pub me: Me,
+    /// The browser signed in as a creator, independently of the selected channel.
+    pub creator_browser: bool,
     /// True when the request used an API token rather than the browser cookie.
     pub via_token: bool,
     /// Public app id returned by the account after verification, never from a request header.
@@ -165,10 +167,11 @@ pub async fn session(req: &Request, env: &Env) -> Result<Option<Session>> {
     if res.status_code() != 200 {
         return Ok(None);
     }
-    let me: Me = res.json().await?;
+    let checked: crate::account::CheckedSession = res.json().await?;
     Ok(Some(Session {
         token,
-        me,
+        me: checked.me,
+        creator_browser: checked.creator_browser,
         via_token: false,
         app_id: None,
     }))
@@ -209,6 +212,7 @@ pub async fn caller(req: &Request, env: &Env) -> Result<Option<Session>> {
     Ok(Some(Session {
         token,
         me,
+        creator_browser: false,
         via_token: true,
         app_id: Some(app_id),
     }))

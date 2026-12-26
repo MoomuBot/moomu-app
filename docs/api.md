@@ -129,6 +129,16 @@ A live response includes `ownerId`, `chatId`, `items`, `activePollItem`, `snapsh
 
 Only send while `state` is `live`. Other states are `waiting`, `offline`, `disabled`, `unavailable`, `rate` and `daily`. They carry no messages or send target. Honor `retryAfterMs` and keep the last live cursor during temporary pauses. Avoid starting another Google reader during recovery.
 
+## Site stats for operators
+
+A creator signed into the website who owns a channel and has a linked Twitch identity in `MOOMU_OPERATOR_IDS` receives `operator: true` from `GET /v1/me`. This enables **Manage → Site stats** at `/app/site-stats`. The selected channel has no effect on this permission.
+
+`GET /v1/operator/stats` checks the browser session again. It returns only `{ "totalAccounts": number }`, with `Cache-Control: no-store`. A missing session or a bearer token gives 401, a viewer session or account without operator access gives 403, and unavailable statistics give 503. The dashboard clears the previous number on refresh.
+
+The total counts distinct current registered account IDs in the directory, including viewers and creators. Linked sign-in methods count once. Deleted accounts and internal service records are excluded. There is no historical signup series.
+
+After building the site and Worker, run `node tools/operator-stats.mjs` with the local fixtures. With Playwright Core and Chromium available, run `node site/tools/site-stats.mjs` for navigation, access changes, refresh and layout.
+
 ## Public addresses
 
 For browser sessions, `GET /v1/me` can include a `profile` on each channel with `handle`, `name`, `about`, `revision` and `renameAt` (Unix ms). Share `/@{handle}`, `/tip/@{handle}`, `/c/@{handle}` and `/s/@{handle}`. These resolve through the Moomu directory. A provider login alone cannot establish who owns a URL. Older bare addresses keep their existing resolution order.

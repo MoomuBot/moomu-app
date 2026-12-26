@@ -1277,6 +1277,10 @@ pub async fn settings(mut req: Request, env: &Env, rest: &[&str]) -> Result<Resp
     }
 }
 
+pub(crate) fn can_view_stats(env: &Env, session: &Session) -> bool {
+    session.creator_browser && is_operator(env, session)
+}
+
 fn is_operator(env: &Env, session: &Session) -> bool {
     session
         .me

@@ -32,6 +32,7 @@
 //!   and hands each event to the channel the Kick account is linked to.
 //! * `GET  /overlay/{key}?token=` serves the alert overlay for OBS.
 //! * `/admin/twitch/*` sets up the Twitch conduit (see `twitch_admin`).
+//! * `GET /v1/operator/stats` counts current accounts for site operators.
 //! * `GET  /v1/status/twitch` says whether Twitch is delivering events (the
 //!   cron keeps it so, see `twitch_admin::keep_conduit`).
 //!
@@ -250,14 +251,21 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
             login::settings(req, &env, &rest).await
         }
         (Method::Post, ["v1", "account", "profile"]) => no_store(profiles::edit(req, &env).await?),
+        (_, ["v1", "operator", "stats"]) => no_store(match operator_stats(&req, &env).await {
+            Ok(res) if res.status_code() < 500 => res,
+            _ => Response::error("Account statistics are unavailable.", 503)?,
+        }),
         (Method::Get, ["v1", "me"]) => match auth::caller(&req, &env).await? {
             Some(s) => {
-                let view = profiles::session_view(&env, &s.me)
+                let mut view = profiles::session_view(&env, &s.me)
                     .await
                     .unwrap_or_else(|_| json!(s.me));
+                if login::can_view_stats(&env, &s) {
+                    view["operator"] = true.into();
+                }
                 no_store(Response::from_json(&view)?)
             }
-            None => Response::error("Not signed in", 401),
+            None => no_store(Response::error("Not signed in", 401)?),
         },
         (Method::Post, ["v1", "device", "code"]) => apps::device_code(req, &env).await,
         (Method::Post, ["v1", "device", "token"]) => apps::device_token(req, &env).await,
@@ -777,6 +785,23 @@ pub(crate) async fn own_grant_states(
         return Ok(None);
     }
     Ok(Some(res.json().await?))
+}
+
+async fn operator_stats(req: &Request, env: &Env) -> Result<Response> {
+    if req.method() != Method::Get {
+        return Response::error("Not found", 404);
+    }
+    if req.headers().get("Authorization")?.is_some() {
+        return Response::error("Sign in to Moomu first", 401);
+    }
+    let Some(session) = auth::session(req, env).await? else {
+        return Response::error("Sign in to Moomu first", 401);
+    };
+    if !login::can_view_stats(env, &session) {
+        return Response::error("Forbidden", 403);
+    }
+    let dir = env.durable_object("DIRECTORY")?.get_by_name("directory")?;
+    auth::post(&dir, "/operator/stats", &()).await
 }
 
 fn no_store(res: Response) -> Result<Response> {

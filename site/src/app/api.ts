@@ -71,7 +71,7 @@ export interface PublicProfile { handle: string; name: string; about: string; re
 export type ProfileUpdate = (key: string, profile: PublicProfile) => void;
 export const channelAddress = (channel: ChannelRef) => channel.profile ? '@' + channel.profile.handle : '';
 
-export interface Me { accountId: string; identities: Identity[]; channels: ChannelRef[] }
+export interface Me { accountId: string; operator?: boolean; identities: Identity[]; channels: ChannelRef[] }
 
 export interface SignInStep {
   next?: string;

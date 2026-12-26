@@ -63,6 +63,8 @@ jobs:
         run: node tools/timer-platforms.mjs
       - name: Verify channel analytics and range comparisons
         run: node tools/analytics.mjs
+      - name: Verify private site stats and account totals
+        run: node tools/operator-stats.mjs
       - name: Verify team access across streaming identities
         run: node tools/team-platforms.mjs
       - name: Verify chat reports across streaming identities

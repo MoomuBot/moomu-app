@@ -20,6 +20,7 @@ function route(load: () => Promise<{ default: ComponentType }>) {
 
 const Overview = route(() => import('./pages/Overview').then(m => ({ default: m.Overview })));
 
+const SiteStats = route(() => import('./pages/SiteStats').then(m => ({ default: m.SiteStats })));
 const Checks = route(() => import('./pages/Checks').then(m => ({ default: m.StreamCheck })));
 const Setup = route(() => import('./pages/Setup').then(m => ({ default: m.Setup })));
 const Activity = route(() => import('./pages/Activity').then(m => ({ default: m.Activity })));
@@ -47,6 +48,7 @@ const Settings = route(() => import('./settings/Settings').then(m => ({ default:
 const PAGES: Record<string, ComponentType & { warm?: () => void }> = {
   '/app': Home,
   '/app/checks': Checks,
+  '/app/site-stats': SiteStats,
   '/app/setup': Setup,
   '/app/analytics': Overview,
   '/app/activity': Activity,
@@ -113,7 +115,8 @@ export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefin
   if (me.channels.length === 0) return <PageLoader label="Opening your account" size="screen"/>;
 
   const nav = NAV.find((p) => p.path === path);
-  const View = oldSpeech ? Speech : PAGES[path];
+  const hidden = nav?.operatorOnly && me.operator !== true;
+  const View = hidden ? undefined : oldSpeech ? Speech : PAGES[path];
   // One alert or overlay opens full window, outside the frame.
   const editing = path.match(/^\/app\/(alerts|overlays)\/([A-Za-z0-9-]{1,40})$/);
   return (
@@ -123,7 +126,7 @@ export function Dashboard({ me, path, updateProfile }: { me: Me | null | undefin
           {editing ? (
             <Editor id={editing[2]} alerts={editing[1] === 'alerts'} />
           ) : (
-            <Frame warm={warm} path={path} title={nav?.label ?? (path === '/app/settings' ? 'Settings' : 'Dashboard')}>
+            <Frame warm={warm} path={path} title={hidden ? 'Dashboard' : nav?.label ?? (path === '/app/settings' ? 'Settings' : 'Dashboard')}>
               <Suspense fallback={<div className="grid min-h-48 place-items-center"><PageLoader label="Loading page" /></div>}>
                 {View ? <View /> : <NotFoundGlitch title="Page not found" homeHref="/app" homeLabel="Open dashboard" browseHref="/app/settings" browseLabel="Settings" />}
               </Suspense>
