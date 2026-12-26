@@ -63,7 +63,7 @@ button.viewer-profile:active:enabled { background-color:var(--background) }
   background:var(--card); color:var(--foreground); border-radius:8px; border:1px solid var(--border); box-shadow:0 0 24px #0002;
   overflow-wrap:anywhere;
 }
-.viewer-unlink::backdrop { background:#00060f99 }
+.viewer-unlink::backdrop { background:#12121299 }
 .viewer-unlink>div { padding:var(--panel-inset) }
 .viewer-unlink h2 { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.02em }
 .viewer-unlink-profile { display:flex; align-items:center; gap:14px; margin-block:22px; padding-bottom:20px; border-bottom:1px solid var(--viewer-rule) }
@@ -74,7 +74,7 @@ button.viewer-profile:active:enabled { background-color:var(--background) }
 .viewer-unlink p+p { margin-top:12px }
 .viewer-unlink-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; margin-top:20px; flex-wrap:wrap }
 .viewer-unlink-actions>* { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:var(--control-height); padding-inline:16px; font-size:14px; font-weight:550; border-radius:4px }
-.viewer-unlink-actions>*:last-child { background:var(--primary); color:var(--primary-foreground) }
+.viewer-unlink-actions>*:last-child { background:var(--primary); color:var(--primary-foreground); box-shadow:inset 0 0 0 1px var(--primary-edge) }
 .viewer-unlink-actions>.viewer-confirm { background:var(--danger); color:var(--background) }
 .viewer-unlink-actions>*:first-child:hover:enabled { background:var(--muted) }
 .viewer-unlink-actions>*:last-child:hover { filter:brightness(1.08) }
@@ -124,7 +124,7 @@ button.viewer-profile:active:enabled { background-color:var(--background) }
 .viewer-history li { border-top:1px solid var(--viewer-rule); padding-block:12px; display:grid; grid-template-columns:1fr 190px minmax(84px,auto); align-items:center; gap:18px }
 .viewer-history li:last-child { padding-bottom:0 }
 .viewer-history time,.viewer-history p { color:var(--viewer-sub); font-size:13px }
-.viewer-history strong { font-family:var(--font-mono); font-weight:550; text-align:right }
+.viewer-history strong { font-variant-numeric:tabular-nums; font-weight:550; text-align:right }
 .viewer-history [data-credit=true] { color:var(--success) }
 .viewer-start { margin-top:48px }
 .viewer-activation { margin:30px auto 0; max-width:700px }

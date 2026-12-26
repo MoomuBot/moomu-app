@@ -114,7 +114,7 @@ export function CopyButton({
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           "disabled:pointer-events-none disabled:opacity-50",
           copied
-            ? "border-primary/30 bg-primary/10 text-primary"
+            ? "border-brand-ink/30 bg-primary/10 text-brand-ink"
             : "border-border-strong bg-card text-foreground hover:bg-muted",
           className,
         )}

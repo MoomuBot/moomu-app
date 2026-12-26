@@ -1,3 +1,4 @@
+import { useTheme } from 'next-themes';
 import { Button } from '@/components/motion/button/base';
 import { PageLoader } from '@/app/ui/PageLoader';
 import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
@@ -57,6 +58,11 @@ const initialSession = fetchMe().catch(() => null);
 
 export function App() {
   const path = usePath();
+  const { resolvedTheme } = useTheme();
+  useEffect(() => {
+    const background = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+    if (background) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background);
+  }, [resolvedTheme]);
   const [me, setMe] = useState<Session>(undefined);
   const updateProfile = useCallback<ProfileUpdate>((key, profile) => setMe(value => value && ({
     ...value, channels: value.channels.map(c => c.key === key ? { ...c, profile } : c),

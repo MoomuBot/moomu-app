@@ -15,7 +15,7 @@ export function PreviewPlatforms({ kind, preferred, choose }: {
     {sources.map(source => {
       const label = source === 'stripe' ? 'Moomu tips' : BRANDS[source].name;
       return <Tooltip key={source} content={label}><Button variant="ghost" size="icon" type="button" aria-label={`Preview ${label}`}
-        className="aria-pressed:bg-primary/10 aria-pressed:text-brand-ink aria-pressed:inset-ring aria-pressed:inset-ring-primary/35"
+        className="aria-pressed:bg-primary/10 aria-pressed:text-brand-ink aria-pressed:inset-ring aria-pressed:inset-ring-brand-ink"
         aria-pressed={source === selected} onClick={() => choose(source)}>
         {source === 'stripe' ? <Coins aria-hidden className="size-4" /> : <Mark brand={source} />}
       </Button></Tooltip>;

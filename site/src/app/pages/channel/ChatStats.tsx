@@ -65,7 +65,7 @@ export function ChatTop({ signedIn }: { signedIn: boolean }) {
                     <A href={`/c/${encodeURIComponent(r.login).replace('%40', '@')}`} className="grid min-h-11 grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-2 hover:bg-muted">
                       <span className={`text-right font-semibold tabular-nums ${i < 3 ? 'text-lg text-brand-ink' : 'text-sm text-muted-foreground'}`}>{i + 1}</span>
                       <span className="flex min-w-0 items-center gap-2"><Avatar src={r.avatar} name={r.name} size={32} /><span className="truncate font-semibold">{r.name}</span></span>
-                      <span className="font-mono text-sm tabular-nums">{num(r.total)}<span className="sr-only"> messages</span></span>
+                      <span className="text-sm tabular-nums">{num(r.total)}<span className="sr-only"> messages</span></span>
                     </A>
                   </li>
                 ))}

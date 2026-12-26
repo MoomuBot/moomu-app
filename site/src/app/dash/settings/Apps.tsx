@@ -46,7 +46,7 @@ function AppSession({ token, remove }: {token:AppToken;remove:()=>void}) {
   }
   return <li className="app-grant" onKeyDown={e=>{if (e.key === 'Escape' && !busy) setConfirm(false);}}>
     <div className="grant-summary">
-      {app ? <img width={32} height={32} src={'/assets/' + app.id + '-icon.webp'} alt=""/> :
+      {app ? <img width={32} height={32} src={'/assets/' + app.id + '-icon.webp?v=lime-1'} alt=""/> :
         /stream ?deck/i.test(token.name) ? <Mark brand="elgato" chip className="size-8"/> : <Monitor size={25}/>}
       <div>
         <strong>{token.name}</strong>
@@ -116,7 +116,7 @@ export function Apps() {
       <h3>Desktop apps</h3>
       <p>{channel.role === 'owner' ? 'Manage commands, alerts and connections here. The apps use your linked channels and permissions.' : 'Your team role determines what you can do on this channel. Only the owner can connect streaming accounts.'}</p>
       {apps.map(app=><article key={app.id}>
-        <img src={'/assets/' + app.id + '-icon.webp'} width={52} height={52} alt=""/>
+        <img src={'/assets/' + app.id + '-icon.webp?v=lime-1'} width={52} height={52} alt=""/>
         <div><h4>Moomu {app.name}</h4><p>{app.text}</p><Installer app={app}/></div>
       </article>)}
     </section>

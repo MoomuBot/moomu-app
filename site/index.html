@@ -1,15 +1,35 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="same-origin" />
-  <title>moomu</title>
+  <!-- page-preview -->
+  <title>Moomu — Chat, alerts and overlays for your stream</title>
   <meta name="description" content="Manage alerts, chat, tips and channel points for Kick, Twitch and YouTube in one free workspace." />
-  <link rel="icon" href="/favicon.ico" sizes="any" />
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <style>html{background:#f8f9fa}html.dark{background:#00060f}</style>
+  <link rel="canonical" href="https://moomu.live/" />
+  <meta property="og:url" content="https://moomu.live/" />
+  <meta property="og:title" content="Moomu — Chat, alerts and overlays for your stream" />
+  <meta property="og:description" content="Manage alerts, chat, tips and channel points for Kick, Twitch and YouTube in one free workspace." />
+  <meta name="twitter:title" content="Moomu — Chat, alerts and overlays for your stream" />
+  <meta name="twitter:description" content="Manage alerts, chat, tips and channel points for Kick, Twitch and YouTube in one free workspace." />
+  <!-- /page-preview -->
+  <meta property="og:site_name" content="Moomu" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:image" content="https://moomu.live/assets/moomu-share.jpg" />
+  <meta property="og:image:secure_url" content="https://moomu.live/assets/moomu-share.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Moomu’s lime-green glass logo beside the words Chat, alerts and overlays for Twitch, Kick and YouTube." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://moomu.live/assets/moomu-share.jpg" />
+  <meta name="twitter:image:alt" content="Moomu’s lime-green glass logo beside the words Chat, alerts and overlays for Twitch, Kick and YouTube." />
+  <link rel="icon" href="/favicon.ico?v=lime-1" sizes="any" />
+  <link rel="icon" href="/favicon.svg?v=lime-1" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=lime-1" />
+  <style>html{background:#f8f9fa}html.dark{background:#121212}</style>
   <meta name="theme-color" content="#f8f9fa" />
   <script>
     (() => {
@@ -20,16 +40,16 @@
       } catch {}
       if (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
         document.documentElement.classList.add('dark');
-        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#00060f');
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121212');
       }
-      document.documentElement.dataset.font = font === 'inter' || font === 'system' ? font : 'jetbrains';
+      document.documentElement.dataset.font = font === 'jetbrains' || font === 'system' ? font : 'inter';
       if (font === 'system') return;
       const link = document.createElement('link');
       link.rel = 'preload';
       link.as = 'font';
       link.type = 'font/woff2';
       link.crossOrigin = 'anonymous';
-      link.href = font === 'inter' ? '/fonts/inter-latin-wght.woff2' : '/fonts/jetbrains-mono-wght.woff2';
+      link.href = font === 'jetbrains' ? '/fonts/jetbrains-mono-wght.woff2' : '/fonts/inter-latin-wght.woff2';
       document.head.append(link);
     })();
   </script>

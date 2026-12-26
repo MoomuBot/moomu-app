@@ -59,7 +59,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   // A custom control (menu row, scene tile, or artwork) supplies its own
   // geometry while retaining the same interaction and reduced-motion rules.
   plain: "",
-  primary: "bg-primary text-primary-foreground hover:bg-[#1355b8]",
+  primary: "bg-primary text-primary-foreground inset-ring inset-ring-primary-edge hover:bg-primary-hover",
   secondary: "border border-border-strong bg-card text-foreground hover:bg-muted",
   ghost: "text-foreground/80 hover:text-foreground hover:bg-muted",
   outline:

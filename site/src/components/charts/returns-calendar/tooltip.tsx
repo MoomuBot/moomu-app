@@ -44,7 +44,7 @@ export function ReturnsCalendarTooltip({
               <>
                 <span className="text-muted-foreground">{tipLabel}</span>
                 <span
-                  className="inline-flex items-center font-mono tabular-nums"
+                  className="inline-flex items-center tabular-nums"
                   style={{ color: "var(--foreground)" }}
                 >
                   <NumberTicker

@@ -18,9 +18,9 @@ uniform vec2 look;
 
 float sq(float x) { return x*x; }
 float heightAt(vec2 uv) {
-  // Filter out the etched lines before estimating the bevel. The blue channel
-  // distinguishes the dark cobalt face from the background and eye openings.
-  return smoothstep(.02, .19, textureLod(artwork, uv, 4.5).b);
+  // The ray-traced silhouette includes the two eye openings. A blurred
+  // alpha contour keeps the bevel independent of the brightest reflections.
+  return textureLod(artwork, uv, 4.5).a;
 }
 float strip(float x, float width) {
   return 1.0 / (1.0 + sq(x/width));
@@ -38,10 +38,10 @@ void main() {
   p /= 1.0 + .47*dot(p,tilt);
   vec2 uv = p + .5;
   uv += tilt * (.024*(1.0-heightAt(uv)));
-  vec3 base = texture(artwork, uv).rgb;
-  vec3 ink = vec3(3.,4.,7.)/255.;
-  vec3 scene = ink + vec3(.025,.054,.24)*exp(-16.*dot(p,p));
-  float glass = smoothstep(.02,.21,base.b);
+  vec4 source = texture(artwork, uv);
+  vec3 base = source.rgb;
+  vec3 scene = vec3(0.);
+  float glass = source.a;
 
   if (glass > 0.) {
     vec2 d = vec2(.008,0.);
@@ -54,13 +54,13 @@ void main() {
     float a = r.y - .59*r.x + .22*sq(r.x) - .47*sin(phase-.9);
     float b = r.y - .88*r.x + .45 + .35*cos(phase);
     float edge = min(1.,length(slope)*1.4);
-    vec3 spec = vec3(.23,.47,1.) * (.29*strip(a,.105) + .17*strip(b,.055));
-    spec += vec3(.83,.94,1.) * (.33*strip(a-.051,.018)+.14*strip(b+.024,.009));
-    spec += edge*vec3(.19,.33,.56)*(strip(a,.22)+.62*strip(b,.16));
-    vec3 lit = base + spec * glass * (1.-.6*base);
-    scene = 1. - (1.-scene)*(1.-lit);
+    vec3 spec = vec3(.8,1.,.26) * (.15*strip(a,.105) + .13*strip(b,.055));
+    spec += vec3(1.,1.,.92) * (.31*strip(a-.051,.014)+.16*strip(b+.024,.009));
+    spec += edge*vec3(.41,.5,.21)*(strip(a,.22)+.62*strip(b,.16));
+    scene = base + spec * (1.-.72*base);
   }
 
+  float floorAlpha = 0.;
   if (position.y > .86) {
     // The reflected rim travels away from the object as it rises. Higher
     // mip levels spread its light over a wider patch of the floor.
@@ -72,15 +72,14 @@ void main() {
     vec2 mirror = vec2(.5 + x/spread, .845 - 3.8*(y-roll*x));
     vec3 reflected = textureLod(artwork,mirror,4.9+1.65*lift+abs(y)*19.).rgb;
     float contact = exp(-sq(x/(.28-.06*lift))-sq((y+.013)/.014));
-    vec3 floorLight = vec3(.055,.145,.72)*pool + vec3(.12,.22,.57)*core;
-    floorLight += reflected * exp(-sq(y/.058)-sq(x/.39));
-    floorLight *= (1.-.58*contact)*(.56-.32*lift);
-    scene += floorLight*smoothstep(.86,.918,position.y);
+    floorAlpha = (.35*pool+.19*core+.1*exp(-sq(y/.058)-sq(x/.39)))
+               * (1.-.58*contact)*(.58-.31*lift)*smoothstep(.86,.918,position.y);
+    scene = mix(vec3(.51,.69,.09)+.35*reflected,scene,glass);
   }
   // Fade the outermost pixels into the existing header background.
   float fade = smoothstep(0.,.038,min(position.x,1.-position.x)) *
                smoothstep(0.,.055,min(position.y,1.14-position.y));
-  color = vec4(scene,fade*(1.-smoothstep(.96,1.12,position.y)));
+  color = vec4(scene,max(glass,floorAlpha)*fade*(1.-smoothstep(.96,1.12,position.y)));
 }`;
 
 // Leave the original image visible whenever GPU rendering is unavailable.

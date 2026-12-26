@@ -56,7 +56,7 @@
 .game-projection svg { color:var(--hue) }
 .bet-head { justify-content:space-between; align-items:baseline; gap:10px }
 .play-area { margin-top:auto; display:grid; gap:10px }
-.arcade .play-area .game-primary,.arcade-failure button { background:var(--primary); color:var(--primary-foreground); padding:12px; justify-content:center; border-radius:4px; width:100%; min-height:48px; font-size:15px; font-weight:650; letter-spacing:-.015em; gap:10px; transition:filter .15s,transform .15s }
+.arcade .play-area .game-primary,.arcade-failure button { background:var(--primary); color:var(--primary-foreground); box-shadow:inset 0 0 0 1px var(--primary-edge); padding:12px; justify-content:center; border-radius:4px; width:100%; min-height:48px; font-size:15px; font-weight:650; letter-spacing:-.015em; gap:10px; transition:filter .15s,transform .15s }
 .game-primary:is(a,:enabled):hover { filter:brightness(1.08) }
 .game-primary:is(a,:enabled):active { filter:brightness(.92) }
 .game-primary:disabled { filter:saturate(.7); opacity:.68 }

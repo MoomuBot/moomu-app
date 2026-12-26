@@ -15,7 +15,7 @@ dialog.market-details.market-payment:where(:not([data-gallery=true])) { width:mi
 .market-save,.market-details header button { flex:none }
 .market-demo { width:100%; aspect-ratio:16/9; pointer-events:none }
 .market-demo>div { border-radius:0 }
-.market-stage>img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#090a10 }
+.market-stage>img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#101010 }
 .market-fit { display:flex; flex-wrap:wrap; gap:0 18px; margin-top:8px }
 .market-fit button { font-size:13px; color:var(--brand-ink); min-height:40px; font-weight:550 }
 .market-fit button:hover { text-decoration:underline }
@@ -36,7 +36,7 @@ dialog.market-details.market-payment:where(:not([data-gallery=true])) { width:mi
 .market-empty button { margin-top:12px; min-height:42px; color:var(--brand-ink); font-weight:550 }
 body:has(.market-details[open]) { overflow:hidden }
 dialog.market-details { margin:auto; width:min(1080px,94vw); max-height:94dvh; border:0; border-radius:8px; background:var(--card); color:var(--foreground); overscroll-behavior:contain }
-.market-details::backdrop { background:#03040db8 }
+.market-details::backdrop { background:#0a0a0ab8 }
 .market-details>div { padding:var(--panel-inset) }
 .market-details header { justify-content:space-between; padding-bottom:20px }
 .market .market-details h2 { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.02em }

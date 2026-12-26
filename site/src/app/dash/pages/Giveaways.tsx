@@ -273,7 +273,7 @@ function Proof({ g }: { g: Giveaway }) {
     <div className="flex flex-col gap-4 pb-2 text-sm leading-6">
       <dl className="flex flex-col gap-2">
         <div><dt className="font-semibold">Seed hash, fixed when it opened</dt><dd className="break-all font-mono text-muted-foreground">{g.seedHash}</dd></div>
-        <div><dt className="font-semibold">Seed</dt><dd className="break-all font-mono text-muted-foreground">{g.seed ?? 'Shown after the first draw.'}</dd></div>
+        <div><dt className="font-semibold">Seed</dt><dd className="break-all text-muted-foreground">{g.seed ? <code>{g.seed}</code> : 'Shown after the first draw.'}</dd></div>
       </dl>
       <p className="max-w-[72ch] text-muted-foreground">
         Hash the seed with SHA-256 and it matches the hash above. Winner number N comes from hashing “seed:N”, reading the first 8 bytes as a number, and counting that many tickets (modulo the total) through the entries in the order they came in, skipping earlier winners.

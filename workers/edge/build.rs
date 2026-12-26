@@ -21,6 +21,7 @@ const FILES: &[&str] = &[
     "assets/tour-commands.webp",
     "assets/tour-analytics.webp",
     "assets/moomu-glass.webp",
+    "assets/moomu-share.jpg",
     "assets/chat.webp",
     "assets/control.webp",
     "assets/chat-icon.webp",

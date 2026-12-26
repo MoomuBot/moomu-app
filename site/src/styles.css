@@ -36,9 +36,9 @@
 }
 
 :root {
-  --interface-font: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --interface-font: Inter, "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+  --fixed-font: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   /* Brand */
-  --blue: #1129d3;
   --lime: #bbf714;
   --mist: #eef2ee;
   --mist-deep: #d7e8dd;
@@ -51,10 +51,14 @@
   --muted-foreground: #5a5f6b;
   --border: #e9ebef;
   --border-strong: #c9cdd4;
-  --primary: #165fcc;
-  --primary-foreground: #fff;
-  --brand-ink: var(--primary);
-  --ring: #165fcc;
+  /* Use lime for filled controls and darker green for ink against white. */
+  --primary: var(--lime);
+  --primary-hover: #a9df12;
+  --primary-foreground: #121212;
+  --brand-ink: #426000;
+  --primary-edge: var(--brand-ink);
+  /* The calendar prints counts on tinted cells, even at peak intensity. */
+  --activity-fill: color-mix(in srgb, var(--lime) 46%, var(--primary-foreground));
   --danger: #bf3028;
   --success: #087350;
   --warning: #935600;
@@ -66,28 +70,29 @@
   color-scheme: light;
 }
 
-:root[data-font="inter"] { --interface-font: Inter, system-ui, sans-serif }
+:root[data-font="jetbrains"] { --interface-font: var(--fixed-font) }
 :root[data-font="system"] { --interface-font: system-ui, sans-serif }
 
 .dark {
-  --background: #00060f;
-  --card: #0a1018;
-  --foreground: #fff;
-  --muted: #141a22;
-  --muted-foreground: #8f9296;
-  --border: #1f242c;
-  --border-strong: #3d4248;
-  --brand-ink: #4d94ff;
-  --ring: #4d94ff;
+  --background: #121212;
+  --card: #1c1c1c;
+  --foreground: #f5f5f5;
+  --muted: #252525;
+  --muted-foreground: #a3a3a3;
+  --border: #323232;
+  --border-strong: #484848;
+  --brand-ink: var(--lime);
+  --primary-edge: transparent;
   --danger: #ff867c;
   --success: #69ddb7;
   --warning: #f3bb70;
-  --glass-bg: #0a1018f5;
+  --glass-bg: #1c1c1cf5;
   color-scheme: dark;
 }
 
 /* Resolve aliases on nested theme boundaries as well as the document. */
 :root, .dark {
+  --ring: var(--brand-ink);
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
@@ -105,7 +110,7 @@
 
 @theme inline {
   --font-sans: var(--interface-font);
-  --font-mono: var(--interface-font);
+  --font-mono: var(--fixed-font);
   --radius-sm: 2px;
   --radius-md: 4px;
   --radius-lg: 4px;
@@ -117,7 +122,6 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --color-blue: var(--blue);
   --color-lime: var(--lime);
   --color-mist: var(--mist);
   --color-mist-deep: var(--mist-deep);
@@ -135,6 +139,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-edge: var(--primary-edge);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -170,8 +176,6 @@
 @layer base {
   html {
     font-family: var(--interface-font);
-    font-variant-ligatures: none;
-    font-feature-settings: "liga" 0, "calt" 0;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
@@ -179,11 +183,21 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-  button, input, select, textarea, optgroup, option, ::file-selector-button, code, kbd, samp, pre {
+  :root[data-font="inter"] body {
+    font-feature-settings: "ss01";
+  }
+  button, input, select, textarea, optgroup, option, ::file-selector-button {
     font-family: inherit;
-    font-variant-ligatures: none;
     font-feature-settings: inherit;
   }
+  code, kbd, samp, pre {
+    font-family: var(--fixed-font);
+  }
+  code, kbd, samp, pre, .font-mono, :root[data-font="jetbrains"] {
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
+  input, progress { accent-color: var(--brand-ink); }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;

@@ -64,7 +64,7 @@
 .setup-chat [role=group] button { color:var(--muted-foreground); min-height:var(--control-height); font-size:14px; padding:0 12px; border-radius:4px }
 .setup-chat [role=group] button:is(:hover, [aria-pressed=true]) { color:var(--foreground); background:var(--muted) }
 .setup-chat [role=group] button[aria-pressed=true] { font-weight:600 }
-.setup-chat input { font-family:var(--font-mono) }
+.setup-chat input { font-family:var(--fixed-font) }
 .setup-chat [aria-live]:empty { display:none }
 .setup-chat [aria-live] p { border-left:2px solid var(--brand-ink); padding:5px 0 5px 14px; white-space:pre-wrap }
 .setup-chat strong { font-weight:600; color:var(--brand-ink); margin-right:6px }

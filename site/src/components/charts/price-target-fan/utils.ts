@@ -11,7 +11,7 @@ export const fmtScrubDate = (date: string, locale?: string) =>
 
 export const UP = "var(--foreground)";
 
-export const MID = "var(--primary)";
+export const MID = "var(--brand-ink)";
 
 export const LOW = "var(--muted-foreground)";
 

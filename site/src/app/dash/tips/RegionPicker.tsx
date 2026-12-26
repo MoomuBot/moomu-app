@@ -43,7 +43,7 @@ export function RegionPicker({ kind, codes, value, onChange, disabled }: {
             <ComboboxItem key={code} value={code} keywords={keywords} className="min-h-(--control-compact)"
               textValue={country || code === name ? name : code + ' · ' + name}>
               <span className="flex items-center gap-3">
-                <span className="w-8 shrink-0 font-mono text-xs font-medium">{code}</span>
+                <span className="w-8 shrink-0 text-xs font-medium">{code}</span>
                 {name !== code && <span>{name}</span>}
               </span>
             </ComboboxItem>

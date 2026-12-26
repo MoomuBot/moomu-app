@@ -132,7 +132,7 @@ export function Security() {
 
           {showEmail && (
             <Row icon={<Tile><Mail className="size-5" /></Tile>} title={'Email'}
-              desc={st.email ? <><span className="font-mono">{st.email}</span>. A link or code signs you in.</> : 'Get a sign-in link or code by email.'}>
+              desc={st.email ? <>{st.email}. A link or code signs you in.</> : 'Get a sign-in link or code by email.'}>
               {form !== 'email' && (
                 <>
                   <Button variant="secondary" disabled={busy} onClick={() => open('email')}>{st.email ? 'Change' : 'Add email'}</Button>
@@ -241,7 +241,7 @@ function Remove({ last, busy, what, onRemove }: { last: boolean; busy: boolean; 
 
 function passwordDesc(st: Overview): ReactNode {
   if (!st.password) return 'A username and password, for a computer where you don’t have your phone.';
-  return <>{st.username ? <>Sign in with <span className="font-mono font-semibold">{st.username}</span>{st.email ? ' or your email' : ''}</> : 'Sign in with your email'}. Set {date(st.passwordUpdatedAt)}.</>;
+  return <>{st.username ? <>Sign in with <span className="font-semibold">{st.username}</span>{st.email ? ' or your email' : ''}</> : 'Sign in with your email'}. Set {date(st.passwordUpdatedAt)}.</>;
 }
 
 function Actions({ children }: { children: ReactNode }) {
@@ -361,7 +361,7 @@ function PasswordForm({ st, busy, error, onSave, onCancel }: {
     <Panel label={changing ? 'Change password' : 'Set a password'} onSubmit={() => { if (ready) onSave(username.trim(), password, others && signOutOthers && !!password); }}>
       <div>
         <Input label="Username" value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} required autoFocus={!st.username}
-          error={username && !nameOk ? '3 to 30 letters, numbers, dots, dashes or underscores. Start and end with a letter or number.' : undefined} classNames={{ input: 'font-mono' }} />
+          error={username && !nameOk ? '3 to 30 letters, numbers, dots, dashes or underscores. Start and end with a letter or number.' : undefined} />
         {(!username || nameOk) && <p className="mt-2 text-sm leading-6 text-muted-foreground">You type this with your password. Nobody else sees it.</p>}
       </div>
       <div>

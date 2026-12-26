@@ -61,7 +61,7 @@ export function Ranked({ rows, unit, className }: { rows: RankRow[]; unit: strin
               {r.img && <img src={r.img} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-7 shrink-0 object-contain" />}
               <span className="truncate font-semibold">{r.label}</span>
             </span>
-            <span className="text-right font-mono text-sm tabular-nums">{num(r.value)}<span className="sr-only"> {unit}</span></span>
+            <span className="text-right text-sm tabular-nums">{num(r.value)}<span className="sr-only"> {unit}</span></span>
           </li>
         );
       })}

@@ -79,7 +79,7 @@
 .seller-code-files { gap:2px }
 .seller-code-files button { padding:0 12px; border-radius:4px; min-height:var(--control-compact); font-size:13px; font-weight:500; color:var(--muted-foreground) }
 .seller-code-files button[aria-pressed=true] { color:var(--foreground); background:var(--muted) }
-.seller-fields .seller-code textarea[aria-label] { height:330px; min-height:164px; margin:0; background:var(--muted); border:0; color:var(--foreground); font-size:13px; line-height:1.7; tab-size:2; padding:16px; caret-color:var(--primary); scrollbar-color:var(--muted-foreground) var(--muted); overflow-wrap:normal; white-space:pre }
+.seller-fields .seller-code textarea[aria-label] { height:330px; min-height:164px; margin:0; background:var(--muted); border:0; color:var(--foreground); font-family:var(--fixed-font); font-size:13px; line-height:1.7; tab-size:2; padding:16px; caret-color:var(--brand-ink); scrollbar-color:var(--muted-foreground) var(--muted); overflow-wrap:normal; white-space:pre }
 .seller-code textarea::placeholder { color:var(--muted-foreground) }
 .seller-code details { font-size:13px }
 .seller-code summary { cursor:pointer; min-height:32px; font-weight:550 }

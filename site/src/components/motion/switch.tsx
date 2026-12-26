@@ -59,14 +59,14 @@ export function Switch({
           "ui-switch relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center px-1 rounded-full outline-none transition-colors duration-150",
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-60",
-          checked ? "bg-primary" : "bg-muted-foreground/70",
+          checked ? "bg-primary inset-ring inset-ring-primary-edge" : "bg-muted-foreground/70",
         )}
       >
         <motion.div
           initial={false}
           animate={{ x: checked ? "100%" : "0%" }}
           transition={reduce ? { duration: 0 } : THUMB_TRANSITION}
-          className="pointer-events-none block size-5 rounded-full bg-white shadow-sm"
+          className={cn("pointer-events-none block size-5 rounded-full shadow-sm", checked ? "bg-primary-foreground" : "bg-white")}
         />
       </motion.button>
       {label ? (

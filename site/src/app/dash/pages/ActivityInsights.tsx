@@ -115,7 +115,7 @@ function MessageSummary({ monthly }: { monthly: boolean }) {
           <div key={day} className="flex items-center gap-3">
             <span className="w-8 text-muted-foreground">{day}</span>
             <div aria-hidden className="h-2 flex-1 overflow-hidden rounded-sm bg-muted">
-              <div className="h-full rounded-sm bg-primary/60" style={{ width: ((mean ?? 0) / peak * 100) + '%' }} />
+              <div className="h-full rounded-sm bg-brand-ink/80" style={{ width: ((mean ?? 0) / peak * 100) + '%' }} />
             </div>
             <span className="min-w-14 text-right">{mean === null ? '–' : mean.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span>
           </div>
@@ -146,7 +146,7 @@ export function ActivityInsights<T extends { start: number }>({
     <span>0</span>
     {[0, 20, 35, 50, 65].map(level => (
       <span aria-hidden key={level} className="size-3 rounded-[3px]" style={{
-        background: level ? `color-mix(in srgb,var(--primary) ${level}%,transparent)` : 'var(--muted)',
+        background: level ? `color-mix(in srgb,var(--activity-fill) ${level}%,transparent)` : 'var(--muted)',
       }}/>
     ))}
     <span>{board.peak.toLocaleString()}</span>

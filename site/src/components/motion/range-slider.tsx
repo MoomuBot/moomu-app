@@ -92,7 +92,7 @@ export function RangeSlider({ showTicks = true, className, ...options }: RangeSl
         {...sliderProps}
         animate={reduce ? undefined : { scaleY: dragging ? 1.14 : 1 }}
         transition={{ duration: 0.1 }}
-        className="absolute left-0 top-1/2 h-6 w-1 rounded-full bg-primary outline-none ring-inset ring-primary/30 focus-visible:ring-4"
+        className="absolute left-0 top-1/2 h-6 w-1 rounded-full bg-brand-ink outline-none ring-inset ring-ring/30 focus-visible:ring-4"
         style={{ x: thumbX, y: "-50%" }}
       />
     </div>

@@ -52,10 +52,106 @@ await check('the website sends its security headers and versioned files', async 
   assert.match(asset.headers.get('content-type'), /javascript/);
   assert.equal((await fetch(BASE + '/assets/chunks/missing.js')).status, 404);
   assert.equal((await fetch(BASE + '/assets/index.css')).headers.get('cache-control'), 'public, max-age=60');
-  const face = await fetch(BASE + '/fonts/jetbrains-mono-wght.woff2');
-  assert.equal(face.status, 200);
-  assert.match(face.headers.get('content-type'), /font\/woff2/);
-  assert.equal(Buffer.from(await face.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+  for (const file of ['inter-latin-wght.woff2', 'jetbrains-mono-wght.woff2']) {
+    const face = await fetch(BASE + '/fonts/' + file);
+    assert.equal(face.status, 200);
+    assert.match(face.headers.get('content-type'), /font\/woff2/);
+    assert.equal(Buffer.from(await face.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+  }
+});
+
+// Link unfurlers read the initial response without executing JavaScript.
+const publicOrigin = 'https://moomu.live';
+const shareImage = '/assets/moomu-share.jpg';
+async function shareHead(path) {
+  const url = BASE + path + '?token=privatePreviewMarker&next=https%3A%2F%2Fexample.invalid';
+  const res = await fetch(url, { redirect: 'manual' });
+  assert.equal(res.status, 200, path);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  const html = await res.text();
+  assert.doesNotMatch(html, /privatePreviewMarker|example\.invalid/);
+  const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1];
+  assert.ok(head, path);
+  const tags = new Map();
+  for (const [tag] of head.matchAll(/<(?:meta|link)\s[^>]*>/gi)) {
+    const a = Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+    const key = a.rel === 'canonical' ? 'canonical' : a.name ?? a.property;
+    if (!key || !/^(?:canonical|robots|description|og:.*|twitter:.*)$/.test(key)) continue;
+    assert.ok(!tags.has(key), `Duplicate ${key} on ${path}`);
+    tags.set(key, key === 'canonical' ? a.href : a.content);
+  }
+  return Object.fromEntries(tags);
+}
+
+await check('social previews arrive in the public HTML with clean canonical links', async () => {
+  const titles = new Set();
+  for (const path of ['/', '/marketplace', '/c', '/@maple/commands']) {
+    const tags = await shareHead(path);
+    assert.equal(tags.canonical, publicOrigin + path);
+    assert.equal(tags['og:url'], tags.canonical);
+    assert.doesNotMatch(tags.robots || '', /noindex/i);
+    for (const key of ['og:type', 'og:title', 'og:description', 'og:image:alt']) {
+      assert.ok(tags[key]?.trim(), `Missing ${key} on ${path}`);
+    }
+    assert.equal(tags['og:image'], publicOrigin + shareImage);
+    assert.equal(tags['og:image:width'], '1200');
+    assert.equal(tags['og:image:height'], '630');
+    assert.equal(tags['twitter:card'], 'summary_large_image');
+    for (const key of ['title', 'description', 'image']) {
+      assert.equal(tags['twitter:' + key], tags['og:' + key], path);
+    }
+    titles.add(tags['og:title']);
+  }
+  assert.equal(titles.size, 4, 'Shared public pages should have distinct titles');
+  const encoded = await shareHead('/%40Maple/commands/');
+  assert.equal(encoded.canonical, publicOrigin + '/@maple/commands');
+});
+
+await check('private pages have generic previews without session details', async () => {
+  const home = await shareHead('/');
+  for (const path of ['/app', '/app/site-stats', '/viewer/security', '/signin', '/device']) {
+    const tags = await shareHead(path);
+    assert.match(tags.robots || '', /noindex/i, path);
+    for (const key of ['canonical', 'og:url']) {
+      if (tags[key]) assert.equal(tags[key], home.canonical, path);
+    }
+    for (const key of ['og:title', 'twitter:title']) assert.match(tags[key], /moomu/i, path);
+    for (const key of ['og:image', 'twitter:image']) assert.equal(tags[key], home['og:image'], path);
+  }
+  const res = await fetch(BASE + '/signin?code=privatePreviewMarker', { method: 'HEAD', redirect: 'manual' });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.doesNotMatch(JSON.stringify([...res.headers]), /privatePreviewMarker/);
+  assert.equal(await res.text(), '');
+});
+
+await check('the share image is a public 1200 by 630 JPEG', async () => {
+  for (const method of ['HEAD', 'GET']) {
+    const res = await fetch(BASE + shareImage, { method, redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^image\/jpeg\b/);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (method === 'HEAD') {
+      assert.equal(bytes.length, 0);
+      continue;
+    }
+    assert.equal(bytes.readUInt16BE(0), 0xffd8);
+    assert.equal(bytes.readUInt16BE(bytes.length - 2), 0xffd9);
+    // Skip APP and table segments to the baseline or progressive frame header.
+    for (let i = 2; i + 9 < bytes.length;) {
+      const marker = bytes.readUInt16BE(i);
+      if (marker === 0xffc0 || marker === 0xffc2) {
+        assert.equal(bytes.readUInt16BE(i + 5), 630);
+        assert.equal(bytes.readUInt16BE(i + 7), 1200);
+        return;
+      }
+      if (marker === 0xffda) break;
+      i += 2 + bytes.readUInt16BE(i + 2);
+    }
+    assert.fail('No JPEG frame header');
+  }
 });
 
 await check('a bad signature is rejected with 403', async () => {

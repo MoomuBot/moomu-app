@@ -229,14 +229,14 @@ export function RadioGroupItem({
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-60",
           selected
-            ? "border-primary"
+            ? "border-brand-ink"
             : "border-muted-foreground/50 hover:border-muted-foreground",
         )}
       >
         {selected ? (
           <motion.span
             layoutId={layoutId}
-            className="absolute inset-1 rounded-full bg-primary"
+            className="absolute inset-1 rounded-full bg-brand-ink"
             transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
           />
         ) : null}

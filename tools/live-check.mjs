@@ -66,14 +66,31 @@ async function once() {
       problems.push(`Points leaderboard failed the platform, balance and rank check (HTTP ${points.status})`);
     }
   }
-  const [statsPage, stats, font] = await Promise.all([
+  // Check the raw HTML seen by link previews, without running client scripts.
+  const share = '/assets/moomu-share.jpg';
+  const head = page.split('</head>')[0];
+  const social = Object.fromEntries([...head.matchAll(/<meta\s+(?:name|property)="((?:og|twitter):[^"]+)"\s+content="([^"]*)"/gi)]
+    .map(([, name, content]) => [name, content]));
+  if (!social['og:title'] || !social['og:description'] || social['og:url'] !== site + '/' ||
+      social['og:image'] !== site + share || social['twitter:image'] !== site + share ||
+      social['twitter:card'] !== 'summary_large_image') problems.push('Homepage social preview is missing or stale');
+  const [statsPage, stats, inter, mono, image] = await Promise.all([
     fetch(site + '/app/site-stats'),
     fetch(site + '/v1/operator/stats'),
+    fetch(site + '/fonts/inter-latin-wght.woff2'),
     fetch(site + '/fonts/jetbrains-mono-wght.woff2'),
+    fetch(site + share),
   ]);
   if (!statsPage.ok || !(await statsPage.text()).includes('/assets/chunks/' + version)) problems.push('Site stats route is missing the current build');
   if (stats.status !== 401 || !stats.headers.get('cache-control')?.includes('no-store')) problems.push('Site stats must reject anonymous access without caching');
-  if (!font.ok || !font.headers.get('content-type')?.includes('font/woff2') || Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4) !== 'wOF2') problems.push('JetBrains Mono failed to load');
+  for (const [name, font] of [['Inter', inter], ['JetBrains Mono', mono]]) {
+    if (!font.ok || !font.headers.get('content-type')?.includes('font/woff2') ||
+        Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4) !== 'wOF2') problems.push(name + ' failed to load');
+  }
+  if (!image.ok || !image.headers.get('content-type')?.includes('image/jpeg') ||
+      !Buffer.from(await image.arrayBuffer()).equals(readFileSync(new URL('../site/dist' + share, import.meta.url)))) {
+    problems.push('Social preview image does not match this release');
+  }
   const names = ['crash', 'mines', 'plinko', 'slide'];
   const games = await get(`/v1/public/${login}/games`);
   if (games.status !== 200 || !games.json) problems.push(`games page answered ${games.status}: ${games.text}`);
@@ -101,7 +118,7 @@ const deadline = Date.now() + 6 * 60_000;
 for (let i = 0; ; i++) {
   const last = await once().catch((e) => ({ problems: [String(e)] }));
   if (last.problems.length === 0) {
-    console.log(`live check passed: site script ${version} matched, checked ${last.boards} rankings, Site stats route and access checks passed, JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
+    console.log(`live check passed: site script ${version} matched, checked ${last.boards} rankings, Site stats route and access checks passed, social preview verified, Inter and JetBrains Mono served, games page ${JSON.stringify(last.games)}, profile games ${last.profileGames}`);
     process.exit(0);
   }
   console.log(`try ${i + 1}: ${last.problems.join(' | ')}`);

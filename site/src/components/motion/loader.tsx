@@ -207,7 +207,7 @@ function Ascii({
 
   return (
     <span
-      className="font-mono leading-none tabular-nums"
+      className="leading-none tabular-nums"
       style={{ fontSize: size, lineHeight: 1 }}
     >
       {frames[frame % frames.length]}
@@ -364,7 +364,7 @@ function Scramble({ size, speed, reduce, target }: PartProps & { target: string 
 
   return (
     <span
-      className="font-mono font-medium tracking-[0.2em] tabular-nums"
+      className="font-medium tracking-[0.2em] tabular-nums"
       style={{ fontSize: size * 0.42 }}
     >
       {text}
@@ -525,7 +525,7 @@ function Percent({ size, speed, reduce }: PartProps) {
       style={{ gap: size * 0.14, width: size * 1.4 }}
     >
       <span
-        className="font-mono font-medium tabular-nums"
+        className="font-medium tabular-nums"
         style={{ fontSize: size * 0.42, lineHeight: 1 }}
       >
         {p}%

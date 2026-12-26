@@ -673,8 +673,7 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
                     return Response::redirect_with_status(to, 302);
                 }
             }
-            let versioned = req.url()?.query_pairs().any(|(k, _)| k == "v");
-            web::serve(&path, versioned)
+            web::serve(&env, &path, &req.url()?).await
         }
         _ => Response::error("Not found", 404),
     }

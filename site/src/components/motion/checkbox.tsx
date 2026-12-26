@@ -100,7 +100,7 @@ export function Checkbox({
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-60",
           showMark
-            ? "border-primary bg-primary text-primary-foreground"
+            ? "border-brand-ink bg-primary text-primary-foreground"
             : "border-muted-foreground/50 bg-background hover:border-muted-foreground",
         )}
       >

@@ -173,7 +173,7 @@ export function AttachmentRow({
                   className={cn(
                     "w-[3px] shrink-0 rounded-full",
                     index / WAVEFORM_BARS.length <= progress
-                      ? "bg-primary"
+                      ? "bg-brand-ink"
                       : "bg-muted-foreground/35",
                   )}
                   style={{ height: bar.height }}

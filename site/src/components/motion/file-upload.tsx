@@ -436,7 +436,7 @@ function FileUploadRow({
                   "h-full rounded-full",
                   status === "success"
                     ? "bg-success"
-                    : "bg-primary",
+                    : "bg-brand-ink",
                 )}
                 style={{
                   transformOrigin: "left",

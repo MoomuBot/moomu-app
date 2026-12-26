@@ -58,7 +58,7 @@ fn digest(handle: &str) -> String {
     format!("{:x}", Sha256::digest(format!("moomu-address-v1/{handle}")))
 }
 
-fn valid(s: &str) -> bool {
+pub(crate) fn valid(s: &str) -> bool {
     let edge = |b: &u8| b.is_ascii_alphanumeric();
     let bytes = s.as_bytes();
     (3..=30).contains(&s.len())

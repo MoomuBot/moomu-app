@@ -160,10 +160,10 @@ export function DeleteAccount({ me }: { me:Me }) {
       ) : (
         <form className="flex flex-col gap-4 rounded-3xl bg-danger/10 p-4 sm:flex-row sm:items-end" onSubmit={(e) => { e.preventDefault(); void remove(); }}>
           <Input label={`Type ${login} to confirm`} value={typed} onChange={setTyped} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus
-            error={error || undefined} className="min-w-0 flex-1" classNames={{ input: 'font-mono' }} />
+            error={error || undefined} className="min-w-0 flex-1" />
           <div className="flex gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => { setOpen(false); setTyped(''); setError(''); }}>Cancel</Button>
-            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Deleting'} type="submit" className="bg-danger text-white hover:bg-danger/90" disabled={busy || !matches}>{'Delete everything'}</StatefulButton>
+            <StatefulButton state={busy ? 'loading' : 'idle'} loadingText={'Deleting'} type="submit" className="bg-danger text-white inset-ring-0 hover:bg-danger/90" disabled={busy || !matches}>{'Delete everything'}</StatefulButton>
           </div>
         </form>
       )}
@@ -192,8 +192,8 @@ function Appearance() {
             return (
               <Button variant="plain" key={t.id} type="button" role="radio" aria-checked={on} onClick={() => setTheme(t.id)}
                 className={cn('flex min-h-11 items-center gap-3 rounded-3xl p-3 text-left font-semibold whitespace-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                  on ? 'bg-primary/10 text-brand-ink ring-1 ring-inset ring-primary' : 'bg-card hover:bg-muted')}>
-                <span className={cn('grid size-9 shrink-0 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#00060f] text-white' : t.id === 'light' ? 'bg-[#f8f9fa] text-black' : 'bg-[linear-gradient(135deg,#f8f9fa_50%,#00060f_50%)] text-primary')}>{t.icon}</span>
+                  on ? 'bg-primary/10 text-brand-ink ring-1 ring-inset ring-brand-ink' : 'bg-card hover:bg-muted')}>
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-2xl', t.id === 'dark' ? 'bg-[#121212] text-white' : t.id === 'light' ? 'bg-[#f8f9fa] text-black' : 'bg-muted text-brand-ink')}>{t.icon}</span>
                 {t.label}
               </Button>
             );
@@ -201,16 +201,16 @@ function Appearance() {
         </div>
       </Section>
       <Section title="Typography" actions={
-        <Button variant="secondary" disabled={font === 'jetbrains'} onClick={() => chooseFont('jetbrains')}>Reset typography</Button>
+        <Button variant="secondary" disabled={font === 'inter'} onClick={() => chooseFont('inter')}>Reset typography</Button>
       }>
         <Rows>
           <Setting title="Interface font" desc="Applies to this site. Stream overlays stay the same.">
             <Choice<InterfaceFont> label="Interface font" value={font} className="w-48" onChange={chooseFont}
-              options={[{ value: 'jetbrains', label: 'JetBrains Mono' }, { value: 'inter', label: 'Inter' }, { value: 'system', label: 'System sans' }]} />
+              options={[{ value: 'inter', label: 'Inter' }, { value: 'system', label: 'System sans' }, { value: 'jetbrains', label: 'JetBrains Mono' }]} />
           </Setting>
           <figure className="flex flex-col gap-2 py-4">
             <figcaption className="text-xs text-muted-foreground">Preview</figcaption>
-            <p><span className="text-muted-foreground">12:48</span> <strong className="font-semibold text-brand-ink">Mira</strong> !uptime</p>
+            <p><span className="text-muted-foreground">12:48</span> <strong className="font-semibold text-brand-ink">Mira</strong> <code>!uptime</code></p>
             <p><span className="text-muted-foreground">12:48</span> <strong className="font-semibold">Moomu</strong> Live for 1h 02m.</p>
           </figure>
         </Rows>

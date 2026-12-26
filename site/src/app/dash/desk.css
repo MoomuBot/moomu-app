@@ -150,7 +150,7 @@
  .trend-metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
  .work-page .time-range [role=tab] { padding-inline:8px; font-size:12px }
 }
-.work-page .ticket { background:radial-gradient(ellipse 110% 140% at 100% 0%, #165a79, transparent 78%),#151b22; overflow-wrap:anywhere }
+.work-page .ticket { background:radial-gradient(ellipse 110% 140% at 100% 0%, #454545, transparent 78%),#1c1c1c; overflow-wrap:anywhere }
 .work-page .ticket h2 { font-size:clamp(22px,2.2vw,32px); letter-spacing:-.04em }
 .song-record { width:72px; height:72px; border-radius:50%; display:grid; place-items:center; background:repeating-radial-gradient(#ffffff0e 0 1px, transparent 1px 3px),conic-gradient(#101014,#434750,#121215 29%,#111115 49%,#434750 68%,#131316 85%,#101014); box-shadow:0 2px 6px #0002 }
 @media(max-width:600px){ .song-record { width:46px; height:46px } }

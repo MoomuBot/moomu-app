@@ -33,14 +33,14 @@ export function PriceTargetFanTooltip({
                   {overlay.metrics.map((metric) => (
                     <span key={metric.label} className="flex items-center justify-between gap-3 text-xs">
                       <span className="font-medium text-foreground">{metric.label}</span>
-                      <span className="font-mono tabular-nums text-foreground">{metric.value}</span>
+                      <span className="tabular-nums text-foreground">{metric.value}</span>
                     </span>
                   ))}
                 </span>
                 {overlay.accent ? (
                   <span className="mt-1.5 flex items-center justify-between gap-3 border-t border-border pt-1.5 text-xs">
                     <span className="font-medium text-foreground">{overlay.accent.label}</span>
-                    <span className="font-mono tabular-nums" style={{ color: ink(overlay.accent.color) }}>
+                    <span className="tabular-nums" style={{ color: ink(overlay.accent.color) }}>
                       {overlay.accent.value}
                     </span>
                   </span>

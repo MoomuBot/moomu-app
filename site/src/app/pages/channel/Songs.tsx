@@ -28,7 +28,7 @@ export function Songs({ name }: { name: string }) {
                   <a href={songLink(s)} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:underline">{s.title}</a>
                   <p className="truncate text-sm text-muted-foreground">{[s.author, s.by && `from ${s.by}`].filter(Boolean).join(' · ')}</p>
                 </div>
-                <span className="font-mono text-sm tabular-nums text-muted-foreground">{clock(s.durationS)}</span>
+                <span className="text-sm tabular-nums text-muted-foreground">{clock(s.durationS)}</span>
               </li>
             ))}
           </ol>
@@ -54,10 +54,10 @@ function Playing({ s }: { s: Songs }) {
           <p className="mt-1 text-muted-foreground">{[c.author, c.by && `from ${c.by}`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>
-      <div className="flex items-center gap-4 font-mono text-sm tabular-nums">
+      <div className="flex items-center gap-4 text-sm tabular-nums">
         <span>{clock(shown / 1000)}</span>
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Song progress" aria-valuemin={0} aria-valuemax={total || 1} aria-valuenow={shown}>
-          <div className="h-full rounded-full bg-primary" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
+          <div className="h-full rounded-full bg-brand-ink" style={{ width: total ? `${(shown / total) * 100}%` : '0%' }} />
         </div>
         <span>{total ? clock(total / 1000) : '-'}</span>
       </div>

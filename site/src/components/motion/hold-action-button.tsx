@@ -185,10 +185,10 @@ export const HoldActionButton = forwardRef<
       whileTap={reduce || disabled ? undefined : { scale: 0.98 }}
       transition={SPRING_PRESS}
       className={cn(
-        "relative inline-grid h-16 min-w-72 touch-none place-items-center overflow-hidden rounded-[var(--hold-radius)] bg-primary px-8 text-primary-foreground",
+        "relative inline-grid h-16 min-w-72 touch-none place-items-center overflow-hidden rounded-[var(--hold-radius)] bg-primary inset-ring inset-ring-primary-edge px-8 text-primary-foreground",
         "[--hold-radius:9999px]",
         TOUCH_GESTURE_CLASS,
-        "outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         "disabled:pointer-events-none disabled:opacity-50",
         className,
       )}
@@ -221,7 +221,7 @@ export const HoldActionButton = forwardRef<
           }
           onAnimationComplete={handleFillComplete}
           className={cn(
-            "absolute inset-0 bg-sky-400 will-change-[opacity,transform]",
+            "absolute inset-0 bg-lime-500 will-change-[opacity,transform]",
             fillClassName,
           )}
         >
@@ -239,7 +239,7 @@ export const HoldActionButton = forwardRef<
                   ease: "linear",
                   repeat: active ? Number.POSITIVE_INFINITY : 0,
                 }}
-                className="absolute -right-5 top-0 h-[200%] w-6 text-sky-400"
+                className="absolute -right-5 top-0 h-[200%] w-6 text-lime-500"
               >
                 <path
                   d="M0 0h12C2 20 2 40 12 60s10 40 0 60-10 40 0 60 10 40 0 60H0Z"
@@ -259,7 +259,7 @@ export const HoldActionButton = forwardRef<
                   ease: "linear",
                   repeat: active ? Number.POSITIVE_INFINITY : 0,
                 }}
-                className="absolute -top-5 left-0 h-6 w-[200%] text-sky-400"
+                className="absolute -top-5 left-0 h-6 w-[200%] text-lime-500"
               >
                 <path
                   d="M0 12C20 2 40 2 60 12s40 10 60 0 40-10 60 0 40 10 60 0v12H0Z"

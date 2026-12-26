@@ -27,7 +27,7 @@ export function useHeatCalendarModel({
   maxCount = 14,
   values,
   endDate,
-  color = "var(--accent)",
+  color = "var(--brand-ink)",
   selection: controlledSelection,
   defaultSelection = null,
   onSelectionChange,

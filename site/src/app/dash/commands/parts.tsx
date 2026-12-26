@@ -170,7 +170,7 @@ export function ChatPreview({ lines }: { lines: ChatLine[] }) {
         : (
           <p key={i} className="break-words">
 
-            <span className={cn('font-semibold', l.bot ? 'text-sky-300' : 'text-white/80')}>{l.name}</span>: {l.text}
+            <span className={cn('font-semibold', l.bot ? 'text-lime' : 'text-white/80')}>{l.name}</span>: {l.text}
           </p>
         ))}
     </div>

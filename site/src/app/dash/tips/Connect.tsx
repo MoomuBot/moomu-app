@@ -54,7 +54,7 @@ function appearance(host: HTMLElement): AppearanceOptions {
       colorPrimary: token('brand-ink'), colorSecondaryText: token('muted-foreground'),
       colorDanger: token('danger'), colorBorder: border,
       buttonLabelFontSize: '14px', buttonPaddingX: '14px', buttonPaddingY: '10px',
-      buttonPrimaryColorBackground: primary, buttonPrimaryColorBorder: primary, buttonPrimaryColorText: token('primary-foreground'),
+      buttonPrimaryColorBackground: primary, buttonPrimaryColorBorder: token('brand-ink'), buttonPrimaryColorText: token('primary-foreground'),
       buttonSecondaryColorBackground: token('background'), buttonSecondaryColorBorder: border, buttonSecondaryColorText: foreground,
       overlayBorderRadius: '12px', overlayZIndex: 1000, overlayBackdropColor: 'rgba(0,0,0,0.55)',
     },

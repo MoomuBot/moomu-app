@@ -3,13 +3,13 @@ export type InterfaceFont = 'jetbrains' | 'inter' | 'system';
 
 export function currentFont(): InterfaceFont {
   const value = document.documentElement.dataset.font;
-  return value === 'inter' || value === 'system' ? value : 'jetbrains';
+  return value === 'jetbrains' || value === 'system' ? value : 'inter';
 }
 
 export function applyFont(value: InterfaceFont) {
   document.documentElement.dataset.font = value;
   try {
-    if (value === 'jetbrains') localStorage.removeItem('moomu.font.v1');
+    if (value === 'inter') localStorage.removeItem('moomu.font.v1');
     else localStorage.setItem('moomu.font.v1', value);
   } catch { /* The selection still applies in this tab when storage is blocked. */ }
 }

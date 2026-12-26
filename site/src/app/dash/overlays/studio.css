@@ -56,12 +56,12 @@
 /* A backdrop for judging contrast on transparent widgets. Never exported. */
 .stage-studio {
   background:
-    radial-gradient(ellipse 110% 159% at 108% 122%, #0d1023 22%, #131a43 43%, #2b45a4 50%, #6b8dfa 53%, #5368c14a 53.4%, transparent 73%),
-    radial-gradient(ellipse 125% 135% at -18% -50%, #20234b 35%, #595cc3 60%, #9eb8ff 65%, #394ec3 65.4%, #1c265d 71%, #101327 91%);
+    radial-gradient(ellipse 110% 159% at 108% 122%, #171717 22%, #292929 43%, #595959 50%, #9a9a9a 53%, #7575754a 53.4%, transparent 73%),
+    radial-gradient(ellipse 125% 135% at -18% -50%, #343434 35%, #747474 60%, #bbbbbb 65%, #666666 65.4%, #393939 71%, #202020 91%);
 }
 body:has(dialog.starter[open]) { overflow:hidden }
 dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:none; max-height:92dvh; padding:0; background:var(--card); color:var(--foreground); border-radius:8px; box-shadow:0 22px 100px #0005 }
-.starter::backdrop { background:#050610b8 }
+.starter::backdrop { background:#0a0a0ab8 }
 .starter>div { padding:var(--panel-inset) }
 .starter :is(header,footer,.starter-caption) { display:flex; align-items:center; justify-content:space-between; gap:12px }
 .starter header { margin-bottom:16px }
@@ -81,8 +81,8 @@ dialog.starter { margin:auto; border:none; width:min(1060px,94vw); max-width:non
 .studio-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(360px,29vw,470px); grid-template-rows:minmax(0,1fr) }
 .studio-canvas { display:flex; flex-direction:column; min-width:0; padding:clamp(16px,3vw,54px); overflow-y:auto; gap:20px; background:var(--background) }
 .studio-screen { display:grid; place-items:center; margin-top:auto; flex:none }
-.studio-screen>div { max-width:calc((100dvh - 280px) * 16/9); box-shadow:0 8px 28px #080e271a }
-.studio-screen:fullscreen { background:#090a10 }
+.studio-screen>div { max-width:calc((100dvh - 280px) * 16/9); box-shadow:0 8px 28px #0808081a }
+.studio-screen:fullscreen { background:#101010 }
 .studio-screen:fullscreen>div { max-width:calc(100dvh * 16/9); border-radius:0 }
 .studio-toolbar { display:flex; flex-direction:column; gap:16px; margin:0 auto auto; width:100%; max-width:calc((100dvh - 280px) * 16/9) }
 .studio-body>aside { border-left:1px solid var(--border); padding:0 var(--panel-inset) 32px; gap:20px; scrollbar-width:thin }

@@ -66,7 +66,7 @@ export function ReturnsCalendarGrid({ children, className }: { children?: ReactN
         <div key={row.label} className="contents">
           <span
             className={cn(
-              "flex items-center justify-end pr-1.5 font-mono text-[11px] tabular-nums transition-colors duration-200",
+              "flex items-center justify-end pr-1.5 text-[11px] tabular-nums transition-colors duration-200",
               hot?.y === y ? "text-foreground" : "text-muted-foreground",
             )}
           >
@@ -111,7 +111,7 @@ export function ReturnsCalendarGrid({ children, className }: { children?: ReactN
                   whileTap={reduce ? undefined : { scale: 0.92, transition: SPRING_PRESS }}
                 >
                   <motion.span
-                    className="pointer-events-none absolute inset-0.5 grid place-items-center rounded-[4px] font-mono text-[11px] font-medium tabular-nums"
+                    className="pointer-events-none absolute inset-0.5 grid place-items-center rounded-[4px] text-[11px] font-medium tabular-nums"
                     style={{
                       background: tint(v, range, on),
                       color: `color-mix(in srgb, var(--foreground) ${Math.round(85 + Math.min(Math.abs(v) / range, 1) * 15)}%, transparent)`,
@@ -195,7 +195,7 @@ export function ReturnsCalendarGrid({ children, className }: { children?: ReactN
               whileTap={reduce ? undefined : { scale: 0.96, transition: SPRING_PRESS }}
             >
               <motion.span
-                className="pointer-events-none absolute inset-0.5 grid place-items-center rounded-[4px] font-mono text-[11px] font-medium tabular-nums"
+                className="pointer-events-none absolute inset-0.5 grid place-items-center rounded-[4px] text-[11px] font-medium tabular-nums"
                 // a neutral cell under the colored number: the tint of the same hue ate its contrast
                 style={{
                   background: same(hot, y, width)

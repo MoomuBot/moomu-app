@@ -20,7 +20,7 @@ const views = [
 
 function Screenshot({ name, file }: { name: string; file: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const src = `/assets/${file}.webp${file === 'control' ? '?v=0.30.0' : file === 'chat' ? '?v=0.27.1' : '?v=type-1'}`;
+  const src = `/assets/${file}.webp${file === 'control' ? '?v=0.30.2' : file === 'chat' ? '?v=0.27.3' : '?v=lime-1'}`;
   return (
     <>
       <Button variant="plain" className="capture" aria-label={`Enlarge Moomu ${name} screenshot`} onClick={() => dialog.current?.showModal()}>
@@ -92,7 +92,7 @@ function Desktop() {
           <h2>{id === 0 ? 'Keep chat close while you stream.' : 'Run the show from your desktop.'}</h2>
           <div className="app-options">
             {apps.map((app,i)=><Button variant="plain" key={app.id} aria-pressed={id===i} aria-label={`Moomu ${app.name}`} onClick={()=>setId(i)}>
-              <img loading="lazy" src={`/assets/${app.id}-icon.webp`} width="28" height="28" alt=""/>
+              <img loading="lazy" src={`/assets/${app.id}-icon.webp?v=lime-1`} width="28" height="28" alt=""/>
               <span><span className="app-brand">Moomu </span>{app.name}</span>
             </Button>)}
           </div>
@@ -249,7 +249,7 @@ function GlassMark() {
   }, []);
   return (
     <div className="glass-mark" aria-hidden="true">
-      <img ref={picture} src="/assets/moomu-glass.webp" width="1254" height="1254" alt="" fetchPriority="high" />
+      <img ref={picture} src="/assets/moomu-glass.webp?v=lime-1" width="1254" height="1254" alt="" fetchPriority="high" />
       <canvas ref={surface} />
     </div>
   );

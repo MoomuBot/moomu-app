@@ -35,8 +35,7 @@ export function ComboboxTrigger({ children, className }: ComboboxTriggerProps) {
         context.setOpen(true);
       }}
       className={cn(
-        "relative z-20 flex h-(--control-height) w-full min-w-0 cursor-text items-center justify-between gap-3 rounded-lg border border-border-strong bg-background px-3.5 text-sm text-foreground transition-[border-color] hover:border-foreground/25 focus-within:border-primary focus-within:ring-2 focus-within:ring-ring/40",
-        "focus-within:ring-2 focus-within:ring-foreground/20",
+        "relative z-20 flex h-(--control-height) w-full min-w-0 cursor-text items-center justify-between gap-3 rounded-lg border border-border-strong bg-background px-3.5 text-sm text-foreground transition-[border-color] hover:border-foreground/25 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40",
         context.disabled && "pointer-events-none opacity-50",
         className,
       )}

@@ -82,7 +82,7 @@ export function NotFoundActions({
         whileTap={whileTap}
         whileHover={whileHover}
         transition={SPRING_PRESS}
-        className="inline-flex h-11 select-none items-center justify-center rounded-full bg-primary px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        className="inline-flex h-11 select-none items-center justify-center rounded-full bg-primary inset-ring inset-ring-primary-edge px-6 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
       >
         {homeLabel ?? t("homeLabel")}
       </motion.a>

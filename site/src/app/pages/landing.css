@@ -22,9 +22,9 @@
 }
 .marketing .account { padding-inline:10px }
 .marketing .account:hover, .mobile-explore button:hover { background:var(--muted) }
-.marketing .start, .header-start { padding-inline:14px; background:var(--foreground); color:var(--background) }
+.marketing .start, .header-start { padding-inline:14px; background:var(--primary); color:var(--primary-foreground); box-shadow:inset 0 0 0 1px var(--primary-edge) }
 .marketing .start { min-height:max(40px,var(--control-height)); padding-inline:16px }
-.marketing .start:hover, .header-start:hover { background:color-mix(in srgb,var(--foreground) 84%,var(--background)) }
+.marketing .start:hover, .header-start:hover { background:var(--primary-hover) }
 .marketing .text-link, .marketing .desktop-copy small a { color:var(--brand-ink) }
 .marketing .text-link:hover, .marketing .desktop-copy small a:hover { text-decoration:underline; text-underline-offset:3px }
 .site-search {
@@ -58,11 +58,11 @@
 .glass-banner {
   display:flex; align-items:center; justify-content:center;
   margin-top:4rem; width:100%; height:480px; overflow:hidden; isolation:isolate;
-  border-radius:4px; background:#030407;
+  border-radius:4px; background:radial-gradient(ellipse 52% 74% at 50% 53%,#22231d,transparent 94%),#0b0b0b;
 }
 .dark .glass-banner { box-shadow:inset 0 0 0 1px var(--border) }
 .glass-mark { position:relative; flex:none; height:88%; aspect-ratio:1; pointer-events:none }
-.glass-mark img { width:100%; height:auto; display:block; mix-blend-mode:screen }
+.glass-mark img { width:100%; height:auto; display:block }
 .glass-mark canvas { position:absolute; inset:0; width:100%; height:114%; opacity:0 }
 .glass-mark canvas[data-ready] { opacity:1 }
 .glass-mark:has(canvas[data-ready]) img { visibility:hidden }
@@ -97,7 +97,7 @@
 .tour-caption p { max-width:60ch }
 html:has(.marketing dialog[open]) { overflow:hidden }
 .marketing dialog { background:transparent; margin:auto; max-height:96dvh; max-width:96vw; border:0; padding:0 }
-.marketing dialog::backdrop { background:#00060fe6 }
+.marketing dialog::backdrop { background:#121212e6 }
 .marketing dialog button { position:fixed; right:14px; top:14px; z-index:1 }
 .marketing dialog img { max-height:94dvh; margin:auto; border-radius:8px }
 

@@ -141,7 +141,7 @@ export function PriceTargetFanTargets({ className }: { className?: string }) {
                 fontSize={11}
                 fontWeight={600}
                 fill={ink(p.color)}
-                className="font-mono tabular-nums"
+                className="tabular-nums"
               >
                 {p.price >= 10000 ? axisCount.format(p.price) : fmt(p.price)}
               </text>

@@ -260,7 +260,7 @@ export function Pagination({
                             aria-hidden="true"
                             layoutId={reduce ? undefined : "pagination-current"}
                             transition={SPRING_LAYOUT}
-                            className="absolute inset-0 rounded-full bg-primary"
+                            className="absolute inset-0 rounded-full bg-primary inset-ring inset-ring-primary-edge"
                           />
                         ) : null}
                         <span className="relative">{item}</span>

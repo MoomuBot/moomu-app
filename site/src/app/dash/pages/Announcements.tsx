@@ -159,7 +159,7 @@ function Message({ info, alert, many, ro, sender, onChange }: { info: Info; aler
         aria-invalid={bad ? true : undefined} aria-describedby={bad ? `${id}-error` : undefined}
         onChange={(e) => onChange({ message: e.target.value.replace(/[\r\n]+/g, ' ') })}
         className={cn('w-full resize-y rounded-lg border bg-background px-3.5 py-3 text-base leading-6 outline-none transition-colors focus:ring-2 disabled:opacity-60',
-          bad ? 'border-danger focus:ring-danger/25' : 'border-border-strong focus:border-primary focus:ring-ring/40')} />
+          bad ? 'border-danger focus:ring-danger/25' : 'border-border-strong focus:border-ring focus:ring-ring/40')} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!ro && info.variables.length > 0 && (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Put in a variable">

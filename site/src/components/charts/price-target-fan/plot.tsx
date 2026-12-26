@@ -95,7 +95,7 @@ export function PriceTargetFanAxes({ className }: { className?: string }) {
             textAnchor="end"
             fontSize={11}
             fill="var(--muted-foreground)"
-            className="font-mono tabular-nums"
+            className="tabular-nums"
           >
             {axisCount.format(v)}
           </text>
@@ -126,7 +126,7 @@ export function PriceTargetFanAxes({ className }: { className?: string }) {
           textAnchor={d.a}
           fontSize={11}
           fill="var(--muted-foreground)"
-          className="font-mono"
+          className="tabular-nums"
         >
           {d.t}
         </text>

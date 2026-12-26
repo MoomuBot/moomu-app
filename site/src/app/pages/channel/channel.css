@@ -15,10 +15,10 @@
 
 /* Keep the creator's cover and contrast layer inside the channel bounds.
    Menus can still extend below the image and into the tabs. */
-.channel-cover { position:relative; isolation:isolate; z-index:1; margin-top:28px; border-radius:8px; color:white; background:#0a1018 }
+.channel-cover { position:relative; isolation:isolate; z-index:1; margin-top:28px; border-radius:8px; color:white; background:#1c1c1c }
 .channel-landscape,.channel-cover::before { position:absolute; inset:0; height:100%; width:100%; z-index:-2; object-fit:cover; object-position:66% 50%; border-radius:inherit }
-.channel-cover::before { content:''; z-index:-1; background:linear-gradient(90deg,#00060fd6,#00060f66 45%,transparent 75%),linear-gradient(0deg,#00060fa6,transparent 60%) }
-.channel-cover[data-custom=true]::before { background:linear-gradient(90deg,#00060fee,#00060f8c 52%,transparent 84%),linear-gradient(0deg,#00060fcc,transparent 62%) }
+.channel-cover::before { content:''; z-index:-1; background:linear-gradient(90deg,#121212d6,#12121266 45%,transparent 75%),linear-gradient(0deg,#121212a6,transparent 60%) }
+.channel-cover[data-custom=true]::before { background:linear-gradient(90deg,#121212ee,#1212128c 52%,transparent 84%),linear-gradient(0deg,#121212cc,transparent 62%) }
 .channel-scene { display:flex; justify-content:space-between; align-items:end; min-height:clamp(280px,25vw,340px); gap:24px; padding:32px }
 .channel-title { width:60%; min-width:0; overflow-wrap:anywhere }
 .channel-byline { gap:12px; font-size:13px; line-height:20px; font-weight:400 }
@@ -33,9 +33,9 @@
 .channel-actions>a,.watch-picker summary { min-height:var(--control-height); border-radius:4px; padding:0 12px; gap:8px }
 .channel-actions svg { width:16px; height:16px; color:inherit }
 .watch-live { background:var(--primary); color:var(--primary-foreground) }
-.watch-live:hover { background:#1255b7 }
-.send-tip { background:#0a1018b3; border:1px solid #ffffff70 }
-.send-tip:hover { background:#1f242c }
+.watch-live:hover { background:var(--primary-hover) }
+.send-tip { background:#1c1c1cb3; border:1px solid #ffffff70 }
+.send-tip:hover { background:#323232 }
 .watch-picker { position:relative }
 .watch-picker summary { list-style:none; cursor:pointer; user-select:none }
 .watch-picker summary::-webkit-details-marker { display:none }
@@ -48,7 +48,7 @@
 @media(min-width:761px) {
   .channel-cover[data-compact=true] .watch-picker>div { left:auto; right:0 }
 }
-.channel-track { gap:12px; max-width:36%; padding:12px 16px; background:#00060fb8; border:1px solid #ffffff3d; border-radius:8px }
+.channel-track { gap:12px; max-width:36%; padding:12px 16px; background:#121212b8; border:1px solid #ffffff3d; border-radius:8px }
 .channel-track>div { min-width:0 }
 .channel-track small { display:block; font-size:12px; line-height:16px; color:#d0d5dd }
 .channel-track strong,.channel-track span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
@@ -59,7 +59,7 @@
   background:radial-gradient(circle,#19151c 3%,#ffad6d 4% 23%,#eb6e4e 24% 32%,#18141a 33% 38%,transparent 39%),
   repeating-radial-gradient(circle,#0005 0 1px,transparent 1px 2px),conic-gradient(from 20deg,#18141b,#92858a,#1a161e 25%,#111016 47%,#847881,#1b171e 75%,#18141b) }
 .levels { display:flex; align-items:center; gap:3px; margin-left:7px; flex-shrink:0 }
-.levels i { width:3px; height:12px; background:#4d94ff; border-radius:2px; animation:channel-level .84s infinite alternate ease-in-out }
+.levels i { width:3px; height:12px; background:var(--lime); border-radius:2px; animation:channel-level .84s infinite alternate ease-in-out }
 .levels i:nth-child(2) { animation-delay:-.4s; height:23px }
 .levels i:nth-child(3) { animation-delay:-.9s; height:16px }
 .levels i:nth-child(4) { animation-delay:-.25s; height:22px }
@@ -129,7 +129,7 @@
 .channel-filters { display:flex; gap:8px; flex-wrap:wrap }
 .channel-filter { display:inline-flex; align-items:center; justify-content:center; min-height:var(--control-height); padding-inline:12px; border-radius:4px; font-size:14px; font-weight:500; background:var(--background); border:1px solid var(--border-strong) }
 .channel-filter:hover { background:var(--rule) }
-.channel-filter[aria-pressed=true] { background:color-mix(in srgb,var(--primary) 12%,var(--card)); color:var(--brand-ink); border-color:var(--primary) }
+.channel-filter[aria-pressed=true] { background:color-mix(in srgb,var(--primary) 12%,var(--card)); color:var(--brand-ink); border-color:var(--brand-ink) }
 @media(max-width:960px) {
   .channel-scene { gap:16px; padding:24px }
   .channel-track { gap:10px; padding:12px }
@@ -142,8 +142,8 @@
   .channel-cover { margin-top:16px }
   .channel-landscape { object-position:68% 46% }
   .channel-cover:not([data-compact=true]) .channel-landscape { height:236px }
-  .channel-cover:not([data-compact=true])::before { background:linear-gradient(transparent 48px,#0a1018b8 119px,#0a1018 234px) }
-  .channel-cover[data-compact=true]::before { background:linear-gradient(90deg,#00060fdd,#00060f88 65%,#00060f55) }
+  .channel-cover:not([data-compact=true])::before { background:linear-gradient(transparent 48px,#1c1c1cb8 119px,#1c1c1c 234px) }
+  .channel-cover[data-compact=true]::before { background:linear-gradient(90deg,#121212dd,#12121288 65%,#12121255) }
   .channel-scene { flex-direction:column; align-items:start; padding:120px 16px 16px; gap:16px }
   .channel-cover:not(:has(.channel-landscape)) .channel-scene { min-height:0; padding-top:24px }
   .channel-title { width:100% }

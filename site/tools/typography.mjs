@@ -8,6 +8,7 @@ const origin = 'https://moomu.test';
 const settings = '/app/settings?section=appearance';
 const mono = '/fonts/jetbrains-mono-wght.woff2';
 const inter = '/fonts/inter-latin-wght.woff2';
+const fixed = 'JetBrains Mono';
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
 try {
   const page = await browser.newPage({ colorScheme: 'light', reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -37,16 +38,19 @@ try {
   const reset = page.getByRole('button', { name: 'Reset typography' });
   async function check(family) {
     await page.evaluate(() => document.fonts.ready);
-    const result = await page.evaluate(name => {
-      const controls = document.querySelectorAll('body, h1, h2, a, button, input, textarea, select, kbd, code, figure');
+    const result = await page.evaluate(({ family, fixed }) => {
+      const mono = 'code, kbd, pre, samp, .font-mono, .seller-code textarea, .setup-chat input';
+      const controls = document.querySelectorAll('body, h1, h2, a, button, input, textarea, select, figure, .tabular-nums, ' + mono);
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
         mismatches: [...controls].filter(el => {
           const css = getComputedStyle(el);
-          return css.fontFamily.split(',')[0].replaceAll('"', '') !== name || css.fontVariantLigatures !== 'none';
-        }).map(el => el.tagName),
+          const expected = el.matches(mono) ? fixed : family;
+          return css.fontFamily.split(',')[0].replaceAll('"', '') !== expected ||
+            (expected === fixed && css.fontVariantLigatures !== 'none');
+        }).map(el => [el.tagName, el.className, getComputedStyle(el).fontFamily]),
       };
-    }, family);
+    }, { family, fixed });
     assert.deepEqual(result, { overflow: 0, mismatches: [] }, page.url() + ' at ' + page.viewportSize().width);
   }
   async function visit(path, family, file) {
@@ -57,7 +61,10 @@ try {
     const expected = file ? [file] : [];
     const preload = await page.locator('link[rel=preload][as=font]').evaluateAll(nodes => nodes.map(n => n.getAttribute('href')));
     assert.deepEqual(preload, expected);
-    assert.deepEqual(fonts, expected, 'Only the selected face should load on ' + path);
+    // Fixed-width content can request a second face without preloading it.
+    const wanted = new Set(expected);
+    if (await page.locator('code:visible, kbd:visible, pre:visible, samp:visible, .font-mono:visible').count()) wanted.add(mono);
+    assert.deepEqual(new Set(fonts), wanted, 'Unexpected font requests on ' + path);
     if (file) {
       assert.ok(await page.evaluate(name => [400, 600].every(weight =>
         [...document.fonts].some(f => f.status === 'loaded' && f.family.replaceAll('"', '') === name)
@@ -70,28 +77,34 @@ try {
     await check(family);
   }
 
-  await visit(settings, 'JetBrains Mono', mono);
-  await page.getByRole('figure', { name: 'Preview' }).waitFor();
+  await visit(settings, 'Inter', inter);
+  const preview = page.getByRole('figure', { name: 'Preview' });
+  await preview.getByText('!uptime', { exact: true }).waitFor();
+  assert.ok(await preview.locator('code').evaluate(el => getComputedStyle(el).fontFamily.includes('JetBrains Mono')));
   assert.ok(await reset.isDisabled());
   await page.getByRole('radio', { name: 'Dark', exact: true }).click();
-  await pick('Inter', 'Inter');
-  await width(320);
-  await visit('/signin', 'Inter', inter);
-  await visit(settings, 'Inter', inter);
+  await pick(fixed, fixed);
+  await visit(settings, fixed, mono);
   await pick('System sans', 'system-ui');
   await visit(settings, 'system-ui');
   await reset.click();
-  await check('JetBrains Mono');
+  await check('Inter');
+  assert.equal(await page.evaluate(() => localStorage.getItem('moomu.font.v1')), null);
+  await width(320);
+  await visit('/signin', 'Inter', inter);
+  await visit(settings, 'Inter', inter);
   assert.equal(await page.evaluate(() => localStorage.getItem('moomu.theme')), 'dark');
   assert.ok(await reset.isDisabled());
   for (const path of ['/', '/signin', '/maplestream', '/tip/maplestream', '/app', '/missing/page']) {
-    await visit(path, 'JetBrains Mono', mono);
+    await visit(path, 'Inter', inter);
   }
-  await page.evaluate(() => localStorage.setItem('moomu.font.v1', 'obsolete'));
-  await visit(settings, 'JetBrains Mono', mono);
+  for (const choice of ['inter', 'obsolete']) {
+    await page.evaluate(value => localStorage.setItem('moomu.font.v1', value), choice);
+    await visit(settings, 'Inter', inter);
+  }
   for (const w of [390, 768, 1024, 1440]) {
     await width(w);
-    await check('JetBrains Mono');
+    await check('Inter');
   }
   assert.deepEqual(errors, []);
   console.log('Interface font loading, control typography, preview, persistence, reset and responsive layout passed');

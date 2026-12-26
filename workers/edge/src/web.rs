@@ -1,6 +1,7 @@
 //! The website's and dashboard's files, embedded at build time (see `build.rs`).
 
 use worker::*;
+mod preview;
 
 /// Use the same release channel as installed clients. Only a numeric release
 /// version travels to the website. The client builds URLs from fixed filenames.
@@ -90,7 +91,8 @@ fn content_security_policy(path: &str) -> String {
 /// `index.html`, so the dashboard can route them itself. `versioned` is true
 /// when the link carries `?v=`, which changes with every build, so the file
 /// can be kept for a year.
-pub fn serve(path: &str, versioned: bool) -> Result<Response> {
+pub async fn serve(env: &Env, path: &str, url: &Url) -> Result<Response> {
+    let versioned = url.query_pairs().any(|(key, _)| key == "v");
     let asset_cache = if versioned {
         "public, max-age=31536000, immutable"
     } else {
@@ -140,6 +142,11 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             web_file!("assets/moomu-glass.webp"),
             "image/webp",
             asset_cache,
+        ),
+        "/assets/moomu-share.jpg" => (
+            web_file!("assets/moomu-share.jpg"),
+            "image/jpeg",
+            "public, max-age=86400",
         ),
         "/assets/chat.webp" => (web_file!("assets/chat.webp"), "image/webp", asset_cache),
         "/assets/control.webp" => (web_file!("assets/control.webp"), "image/webp", asset_cache),
@@ -249,7 +256,21 @@ pub fn serve(path: &str, versioned: bool) -> Result<Response> {
             "no-cache",
         ),
     };
-    let mut res = Response::from_bytes(body.to_vec())?;
+    let bytes = if kind.starts_with("text/html") {
+        // Only the public path reaches the card. A tip receipt is private.
+        let receipt = path.starts_with("/tip/") && url.query_pairs().any(|(k, _)| k == "tip");
+        preview::render(
+            env,
+            path,
+            receipt,
+            std::str::from_utf8(body).expect("UTF-8 index"),
+        )
+        .await
+        .into_bytes()
+    } else {
+        body.to_vec()
+    };
+    let mut res = Response::from_bytes(bytes)?;
     let h = res.headers_mut();
     h.set("Content-Type", kind)?;
     h.set("Cache-Control", cache)?;

@@ -76,7 +76,7 @@ export function NotFoundGlitch({
   const t = useNotFoundMessages(labels);
   return (
     <NotFoundStage className={className}>
-      <div className="group relative select-none font-mono font-semibold leading-none tracking-tighter text-foreground [font-size:clamp(5rem,18vw,11rem)]">
+      <div className="group relative select-none font-semibold leading-none tracking-tighter text-foreground [font-size:clamp(5rem,18vw,11rem)]">
         {/* Chromatic ghost layers, nudged apart on hover. */}
         <span
           aria-hidden
@@ -86,7 +86,7 @@ export function NotFoundGlitch({
         </span>
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-0 text-[#00e5ff] opacity-0 mix-blend-screen transition-[transform,opacity] duration-150 ease-out group-hover:-translate-x-[3px] group-hover:opacity-70 motion-reduce:hidden"
+          className="pointer-events-none absolute inset-0 text-lime opacity-0 mix-blend-screen transition-[transform,opacity] duration-150 ease-out group-hover:-translate-x-[3px] group-hover:opacity-70 motion-reduce:hidden"
         >
           <Scramble text={code} />
         </span>

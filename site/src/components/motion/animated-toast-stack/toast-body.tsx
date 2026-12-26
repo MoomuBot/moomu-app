@@ -27,8 +27,8 @@ const STATUS_ICON: Record<ToastStatus, LucideIcon> = {
 // The chip stays neutral; only the icon carries the status colour.
 const STATUS_COLOR: Record<ToastStatus, string> = {
   neutral: "text-muted-foreground",
-  info: "text-primary",
-  loading: "text-primary",
+  info: "text-brand-ink",
+  loading: "text-brand-ink",
   success: "text-emerald-600 dark:text-emerald-400",
   error: "text-destructive",
 };

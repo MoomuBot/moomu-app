@@ -115,8 +115,8 @@ export function Card({
           "transition-[border-color,box-shadow,background-color] duration-200",
           VARIANT_CLASS[variant],
           ROOT_SIZE_CLASS[size],
-          interactive && "cursor-pointer hover:border-border-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground",
-          selected && "border-primary shadow-[0_0_0_1px_var(--primary)] hover:border-primary",
+          interactive && "cursor-pointer hover:border-border-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+          selected && "border-brand-ink shadow-[0_0_0_1px_var(--brand-ink)] hover:border-brand-ink",
           className,
         )}
       >

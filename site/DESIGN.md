@@ -20,18 +20,20 @@ The explorer’s [README](https://github.com/radicle-dev/radicle-gui/blob/4b1b4b
 | Public channels and payments | Shared navigation and typography, creator cover controls, themed checkout fields | Verify offline, one live destination, multiple destinations, a failed banner and an intentionally blank cover. Use simulated payments for checkout tests. |
 | Marketplace and Seller Studio | Shared header, catalog cards and gallery controls | Open a listing, change the preview, test a failed save and return to the library. |
 
-The homepage uses Moomu’s [original blue glass mark](public/assets/moomu-glass.webp) centered in the wide panel below the headline, before the sign-up and product links. The panel is 480px tall on desktop and scales to a 3∶2 frame on phones. The mark stays still when the viewer prefers reduced motion or when WebGL is unavailable. Keep the tour and installer images as real product captures with sample data. The native Chat and Control apps, OBS output and user-uploaded artwork have independent visual designs.
+The homepage uses a [lime glass render of Moomu’s original mark](public/assets/moomu-glass.webp) centered in the wide panel below the headline, before the sign-up and product links. The panel is 480px tall on desktop and scales to a 3∶2 frame on phones. The mark stays still when the viewer prefers reduced motion or when WebGL is unavailable. Keep the tour and installer images as real product captures with sample data. The native Chat and Control apps, OBS output and user-uploaded artwork have independent visual designs.
+
+The [Open Graph card](public/assets/moomu-share.jpg) uses the same glass render, wordmark and Inter font. After changing the assets, run `node site/tools/share-card.mjs` from the repository root with Playwright Chromium installed, then rebuild the site. Check the image at 1200 × 630 and at thumbnail size.
 
 ## Reading Analytics
 
-The [weekly view](../docs/site/analytics-week.png) prints counts above the bars when there’s room. A solid blue bar shows the current day’s count and the striped bar beside it shows the corresponding day in the preceding period. Each pair starts at zero. Pick either legend label to hide or restore its series. The report omits the comparison for All time and when the previous period was empty.
+The [weekly view](../docs/site/analytics-week.png) prints counts above the bars when there’s room. A solid green bar shows the current day’s count and the striped bar beside it shows the corresponding day in the preceding period. Each pair starts at zero. Pick either legend label to hide or restore its series. The report omits the comparison for All time and when the previous period was empty.
 
 The [phone view](../docs/site/analytics-phone.png) fits a month across the screen. Longer histories keep a fixed vertical scale while the viewer scrolls or pages to earlier days. Focus the chart and use the arrow keys to inspect one day at a time. Home and End reach the first and last days. The chart includes a data table for screen readers. Each day uses the same time offset as the server and activity calendar. A person who chats on two days still counts just once in the unique chatter total for the period.
 
 ## Shared rules
 
 - Theme values live in [styles.css](src/styles.css). The browser follows the device theme until the user picks one. Keep the pre-paint colors in [index.html](index.html) aligned.
-- Use the self-hosted JetBrains Mono variable font for the interface, commands and shortcuts. Settings → Appearance also offers Inter or the system font on this device. Keep streamers’ own overlay fonts intact. A dashboard heading uses 22/28, a section heading 16/20, ordinary dashboard text 14/20 and metadata 12/16. The landing headline uses 48/52 on desktop and scales down on phones.
+- Use Inter for the interface and tabular figures for changing numbers. Reserve JetBrains Mono for code, commands, shortcuts and exact identifiers. Settings → Appearance lets readers choose system sans or opt into JetBrains Mono across the interface. Keep streamers’ own overlay fonts intact. A dashboard heading uses 22/28, a section heading 16/20, ordinary dashboard text 14/20 and metadata 12/16. The landing headline uses 48/52 on desktop and scales down on phones.
 - Use 4px corners for controls and 8px for panels. Desktop controls are 36px high by default and 32px in compact groups. Allow 44px touch targets on narrow screens. Let fields wrap below their descriptions when needed.
 - Pair editable fields with a strong border. Use `StatefulButton` for actions with progress and `Settings` and `Setting` for grouped preferences. Keep controls reachable at 320px. Check keyboard focus, disabled controls and long translated labels.
 - On public channels, show a single watch destination directly. For multiple destinations, put live ones first. Keep an offline platform banner off the live page and honor creator cover choices during and after a stream. Show a song only while it plays.
@@ -40,17 +42,18 @@ The [phone view](../docs/site/analytics-phone.png) fits a month across the scree
 
 | Purpose | Token | Light | Dark |
 | --- | --- | --- | --- |
-| Page | `--background` | #f8f9fa | #00060f |
-| Panel | `--card` | #ffffff | #0a1018 |
-| Text | `--foreground` | #0b0d12 | #ffffff |
-| Secondary text | `--muted-foreground` | #5a5f6b | #8f9296 |
-| Separator | `--border` | #e9ebef | #1f242c |
-| Primary action | `--primary` | #165fcc | #165fcc |
-| Link | `--brand-ink` | #165fcc | #4d94ff |
+| Page | `--background` | #f8f9fa | #121212 |
+| Panel | `--card` | #ffffff | #1c1c1c |
+| Text | `--foreground` | #0b0d12 | #f5f5f5 |
+| Secondary text | `--muted-foreground` | #5a5f6b | #a3a3a3 |
+| Separator | `--border` | #e9ebef | #323232 |
+| Primary action | `--primary` | #bbf714 | #bbf714 |
+| Text on primary actions | `--primary-foreground` | #121212 | #121212 |
+| Link and focus | `--brand-ink`, `--ring` | #426000 | #bbf714 |
 
 ## Release plan
 
-1. **Build and verify locally.** Run `npm run build:site`. With Playwright Core and Chromium available, run `node site/tools/signin.mjs`, `node site/tools/dashboard-flow.mjs`, `node site/tools/analytics.mjs` and `node site/tools/platforms.mjs`. Check both themes, keyboard navigation, reduced motion and narrow layouts down to 320px. The fixtures use simulated accounts.
+1. **Build and verify locally.** Run `npm run build:site`. With Playwright Core and Chromium available, run `node site/tools/typography.mjs`, `node site/tools/signin.mjs`, `node site/tools/dashboard-flow.mjs`, `node site/tools/analytics.mjs` and `node site/tools/platforms.mjs`. Check both themes, keyboard navigation, reduced motion and narrow layouts down to 320px. The fixtures use simulated accounts.
 2. **Check the packaged site.** Run `worker-build --release` from `workers/edge`. The Worker embeds the website and separately serves the JetBrains Mono, Inter and Geist Mono files. Run `MARKET_GALLERY_BROWSER=1 node tools/market-orders.mjs` from the project root for the gallery and order fixtures. Use `node tools/analytics.mjs` for the Worker’s range comparisons.
 3. **Review before release.** Compare the linked desktop and [phone](../docs/site/phone.png) screenshots, then check sign-in, the dashboard, a channel page and checkout in the release candidate. Keep all real payment and broadcast controls idle during visual review.
 4. **Release through the existing pipeline.** A successful CI push on main triggers production deployment. After release, check that the site, fonts and tour images load, sign-in returns to the requested route and a saved theme survives refresh. Roll back to the preceding Worker version if essential navigation or authentication fails. This UI change requires no data migration.

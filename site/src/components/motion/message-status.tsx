@@ -74,7 +74,7 @@ function Badge({
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={cn("size-5 overflow-visible transition-colors duration-300", read ? "text-primary" : "text-muted-foreground")}
+      className={cn("size-5 overflow-visible transition-colors duration-300", read ? "text-brand-ink" : "text-muted-foreground")}
       style={{ transitionDelay: read ? `${delay}s` : "0s" }}
       initial={false}
       // Read: a small pop as the colour lands.
@@ -175,7 +175,7 @@ export function MessageStatus({ status, showLabel = false, labels, className }: 
   );
   const box = cn(
     "inline-flex items-center gap-1.5 text-sm transition-colors duration-300",
-    read ? "text-primary" : "text-muted-foreground",
+    read ? "text-brand-ink" : "text-muted-foreground",
     className,
   );
 
