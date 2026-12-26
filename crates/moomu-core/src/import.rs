@@ -510,183 +510,6 @@ pub fn stream_detail(v: &Value) -> StreamDetail {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn levels_map() {
-        assert_eq!(level(100), UserLevel::Everyone);
-        assert_eq!(level(250), UserLevel::Subscriber);
-        assert_eq!(level(300), UserLevel::Subscriber);
-        assert_eq!(level(400), UserLevel::Vip);
-        assert_eq!(level(500), UserLevel::Moderator);
-        assert_eq!(level(1000), UserLevel::Moderator);
-        assert_eq!(level(1500), UserLevel::Broadcaster);
-    }
-
-    #[test]
-    fn commands_come_over_one_by_one() {
-        let mut s = BotSettings::default();
-        let list = json!([
-            {"command": "!Discord", "reply": "Join us, ${user.name}!", "accessLevel": 100,
-             "cooldown": {"global": 30, "user": 60}, "aliases": ["dc", "lurk"], "enabled": true},
-            {"command": "lurk", "reply": "dup"},
-            {"command": "odd", "reply": "${random.pick 'a' 'b'}"},
-            {"command": "mods", "reply": "hi", "accessLevel": "500", "enabled": false}
-        ]);
-        let (added, skipped) = add_commands(&mut s, &list);
-        assert_eq!(added, 2);
-        assert_eq!(skipped.len(), 2);
-        let d = &s.commands[s.find("discord").unwrap()];
-        assert_eq!(d.reply, "Join us, ${user}!");
-        assert_eq!(
-            d.aliases,
-            vec!["dc".to_string()],
-            "an alias Moomu uses is dropped"
-        );
-        assert_eq!((d.cooldown, d.user_cooldown), (30, 60));
-        let m = &s.commands[s.find("mods").unwrap()];
-        assert_eq!(m.level, UserLevel::Moderator);
-        assert!(!m.enabled);
-        assert!(skipped.iter().any(|x| x.what == "!odd"));
-    }
-
-    #[test]
-    fn timers_split_messages() {
-        let mut s = BotSettings::default();
-        let list = json!([{"name": "Socials", "messages": ["Follow!", "Discord!", ""],
-                            "onlineInterval": 15, "chatLines": 10, "enabled": true}]);
-        let (added, skipped) = add_timers(&mut s, &list);
-        assert_eq!((added, skipped.len()), (2, 0));
-        assert_eq!(s.timers[0].name, "Socials 1");
-        assert_eq!(s.timers[1].message, "Discord!");
-        assert_eq!(s.timers[0].interval, 15);
-        assert_eq!(s.timers[0].lines, 10);
-    }
-
-    #[test]
-    fn watch_time_rows() {
-        let page = json!({"users": [{"username": "Maple", "minutes": 90}, {"username": "x", "minutes": 0}]});
-        assert_eq!(watch_rows(&page), vec![("maple".to_string(), 90)]);
-    }
-
-    #[test]
-    fn points_rows() {
-        let page = json!({"_total": 3, "users": [
-            {"username": "Maple", "points": 1200},
-            {"username": "zero", "points": 0},
-            {"points": 5}
-        ]});
-        assert_eq!(point_rows(&page), vec![("maple".to_string(), 1200)]);
-    }
-
-    #[test]
-    fn history_maps_activities() {
-        let page = json!([
-            {"_id": "a", "type": "follow", "createdAt": "2024-12-10T23:35:27.941Z", "data": {"username": "mrsim", "displayName": "MrSim"}},
-            {"_id": "b", "type": "cheer", "createdAt": "2024-12-09T02:12:05.009Z", "data": {"amount": 100, "username": "MrSim"}},
-            {"_id": "c", "type": "subscriber", "createdAt": "2024-12-08T00:00:00Z", "data": {"username": "x", "gifted": true, "sender": "Giver"}},
-            {"_id": "d", "type": "subscriber", "createdAt": "2024-12-07T00:00:00Z", "data": {"username": "y", "gifted": true, "communityGifted": true, "sender": "Giver"}},
-            {"_id": "e", "type": "subscriber", "createdAt": "2024-12-06T00:00:00Z", "data": {"username": "Giver", "amount": 5, "bulkGifted": true}},
-            {"_id": "f", "type": "redemption", "createdAt": "2024-12-05T00:00:00Z", "data": {}},
-            {"_id": "g", "type": "raid", "createdAt": "nope", "data": {"amount": 3}}
-        ]);
-        let rows = history_rows(&page);
-        let kinds: Vec<(&str, &str, f64)> = rows
-            .iter()
-            .map(|r| (r.id.as_str(), r.kind, r.amount))
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![
-                ("se:a", "follow", 0.0),
-                ("se:b", "cheer", 100.0),
-                ("se:c", "subscriber", 0.0),
-                ("se:c:gift", "communityGift", 1.0),
-                ("se:d", "subscriber", 0.0),
-                ("se:e", "communityGift", 5.0),
-            ]
-        );
-        assert_eq!(rows[0].name.as_deref(), Some("MrSim"));
-        assert_eq!(rows[3].name.as_deref(), Some("Giver"));
-        assert_eq!(rows[0].at, 1733873727941);
-        let (lo, hi, newest_first) = history_span(&page).unwrap();
-        assert!(newest_first && lo == 1733356800000 && hi == 1733873727941);
-        assert_eq!(
-            history_rows(&json!({"total": 1, "docs": [page[0].clone()]})).len(),
-            1
-        );
-    }
-
-    #[test]
-    fn activity_queries() {
-        assert_eq!(
-            activities_query(1, 2, HISTORY_ASKS[4]),
-            "after=1&before=2&limit=500&types=follow&types=subscriber&types=cheer&types=raid&types=tip"
-        );
-        assert_eq!(
-            activities_query(1733873727941, 1733873727942, HISTORY_ASKS[3]),
-            "after=2024-12-10T23:35:27.941Z&before=2024-12-10T23:35:27.942Z&limit=100&types=%5B%22follow%22%2C%22subscriber%22%2C%22cheer%22%2C%22raid%22%2C%22tip%22%5D"
-        );
-        assert_eq!(created_ms("68c25f6fc41e0d0d7c530984"), Some(1757568879000));
-        assert_eq!(created_ms("nope"), None);
-    }
-
-    #[test]
-    fn past_streams_need_an_end() {
-        let page = json!([
-            {"start": "2024-12-16T00:44:41.599Z", "end": "2024-12-16T06:56:56.719Z", "totalChatters": 1251},
-            {"start": "2024-12-13T00:58:52.088Z", "end": "2024-12-13T06:28:44.613Z", "totalChatters": 2704},
-            {"start": "2024-12-17T02:21:11.311Z", "end": null, "online": true}
-        ]);
-        let s = past_streams(&page);
-        assert_eq!(s.len(), 2);
-        assert_eq!(
-            (s[0].start, s[0].end, s[0].chatters),
-            (1734051532088, 1734071324613, 2704)
-        );
-        assert_eq!(s[0].detail, StreamDetail::default());
-    }
-
-    #[test]
-    fn stream_detail_finds_numbers() {
-        let d = stream_detail(
-            &json!({"peakViewers": 40, "averageViewers": "12.4", "totalMessages": 900}),
-        );
-        assert_eq!(
-            d,
-            StreamDetail {
-                peak_viewers: Some(40),
-                avg_viewers: Some(12),
-                messages: Some(900)
-            }
-        );
-        let d = stream_detail(
-            &json!({"stats": {"viewers": {"peak": 9, "average": 4}, "chat": {"messages": 50}}}),
-        );
-        assert_eq!(
-            d,
-            StreamDetail {
-                peak_viewers: Some(9),
-                avg_viewers: Some(4),
-                messages: Some(50)
-            }
-        );
-        let d =
-            stream_detail(&json!({"viewers": [{"viewers": 2}, {"viewers": 6}, {"viewers": 4}]}));
-        assert_eq!(
-            d,
-            StreamDetail {
-                peak_viewers: Some(6),
-                avg_viewers: Some(4),
-                messages: None
-            }
-        );
-    }
-}
-
 /// StreamElements' public chat stats for a channel: all time, the top 100 of
 /// each list.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -889,4 +712,181 @@ pub fn add_store_items(
         added += 1;
     }
     (added, skipped)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn levels_map() {
+        assert_eq!(level(100), UserLevel::Everyone);
+        assert_eq!(level(250), UserLevel::Subscriber);
+        assert_eq!(level(300), UserLevel::Subscriber);
+        assert_eq!(level(400), UserLevel::Vip);
+        assert_eq!(level(500), UserLevel::Moderator);
+        assert_eq!(level(1000), UserLevel::Moderator);
+        assert_eq!(level(1500), UserLevel::Broadcaster);
+    }
+
+    #[test]
+    fn commands_come_over_one_by_one() {
+        let mut s = BotSettings::default();
+        let list = json!([
+            {"command": "!Discord", "reply": "Join us, ${user.name}!", "accessLevel": 100,
+             "cooldown": {"global": 30, "user": 60}, "aliases": ["dc", "lurk"], "enabled": true},
+            {"command": "lurk", "reply": "dup"},
+            {"command": "odd", "reply": "${random.pick 'a' 'b'}"},
+            {"command": "mods", "reply": "hi", "accessLevel": "500", "enabled": false}
+        ]);
+        let (added, skipped) = add_commands(&mut s, &list);
+        assert_eq!(added, 2);
+        assert_eq!(skipped.len(), 2);
+        let d = &s.commands[s.find("discord").unwrap()];
+        assert_eq!(d.reply, "Join us, ${user}!");
+        assert_eq!(
+            d.aliases,
+            vec!["dc".to_string()],
+            "an alias Moomu uses is dropped"
+        );
+        assert_eq!((d.cooldown, d.user_cooldown), (30, 60));
+        let m = &s.commands[s.find("mods").unwrap()];
+        assert_eq!(m.level, UserLevel::Moderator);
+        assert!(!m.enabled);
+        assert!(skipped.iter().any(|x| x.what == "!odd"));
+    }
+
+    #[test]
+    fn timers_split_messages() {
+        let mut s = BotSettings::default();
+        let list = json!([{"name": "Socials", "messages": ["Follow!", "Discord!", ""],
+                            "onlineInterval": 15, "chatLines": 10, "enabled": true}]);
+        let (added, skipped) = add_timers(&mut s, &list);
+        assert_eq!((added, skipped.len()), (2, 0));
+        assert_eq!(s.timers[0].name, "Socials 1");
+        assert_eq!(s.timers[1].message, "Discord!");
+        assert_eq!(s.timers[0].interval, 15);
+        assert_eq!(s.timers[0].lines, 10);
+    }
+
+    #[test]
+    fn watch_time_rows() {
+        let page = json!({"users": [{"username": "Maple", "minutes": 90}, {"username": "x", "minutes": 0}]});
+        assert_eq!(watch_rows(&page), vec![("maple".to_string(), 90)]);
+    }
+
+    #[test]
+    fn points_rows() {
+        let page = json!({"_total": 3, "users": [
+            {"username": "Maple", "points": 1200},
+            {"username": "zero", "points": 0},
+            {"points": 5}
+        ]});
+        assert_eq!(point_rows(&page), vec![("maple".to_string(), 1200)]);
+    }
+
+    #[test]
+    fn history_maps_activities() {
+        let page = json!([
+            {"_id": "a", "type": "follow", "createdAt": "2024-12-10T23:35:27.941Z", "data": {"username": "mrsim", "displayName": "MrSim"}},
+            {"_id": "b", "type": "cheer", "createdAt": "2024-12-09T02:12:05.009Z", "data": {"amount": 100, "username": "MrSim"}},
+            {"_id": "c", "type": "subscriber", "createdAt": "2024-12-08T00:00:00Z", "data": {"username": "x", "gifted": true, "sender": "Giver"}},
+            {"_id": "d", "type": "subscriber", "createdAt": "2024-12-07T00:00:00Z", "data": {"username": "y", "gifted": true, "communityGifted": true, "sender": "Giver"}},
+            {"_id": "e", "type": "subscriber", "createdAt": "2024-12-06T00:00:00Z", "data": {"username": "Giver", "amount": 5, "bulkGifted": true}},
+            {"_id": "f", "type": "redemption", "createdAt": "2024-12-05T00:00:00Z", "data": {}},
+            {"_id": "g", "type": "raid", "createdAt": "nope", "data": {"amount": 3}}
+        ]);
+        let rows = history_rows(&page);
+        let kinds: Vec<(&str, &str, f64)> = rows
+            .iter()
+            .map(|r| (r.id.as_str(), r.kind, r.amount))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("se:a", "follow", 0.0),
+                ("se:b", "cheer", 100.0),
+                ("se:c", "subscriber", 0.0),
+                ("se:c:gift", "communityGift", 1.0),
+                ("se:d", "subscriber", 0.0),
+                ("se:e", "communityGift", 5.0),
+            ]
+        );
+        assert_eq!(rows[0].name.as_deref(), Some("MrSim"));
+        assert_eq!(rows[3].name.as_deref(), Some("Giver"));
+        assert_eq!(rows[0].at, 1733873727941);
+        let (lo, hi, newest_first) = history_span(&page).unwrap();
+        assert!(newest_first && lo == 1733356800000 && hi == 1733873727941);
+        assert_eq!(
+            history_rows(&json!({"total": 1, "docs": [page[0].clone()]})).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn activity_queries() {
+        assert_eq!(
+            activities_query(1, 2, HISTORY_ASKS[4]),
+            "after=1&before=2&limit=500&types=follow&types=subscriber&types=cheer&types=raid&types=tip"
+        );
+        assert_eq!(
+            activities_query(1733873727941, 1733873727942, HISTORY_ASKS[3]),
+            "after=2024-12-10T23:35:27.941Z&before=2024-12-10T23:35:27.942Z&limit=100&types=%5B%22follow%22%2C%22subscriber%22%2C%22cheer%22%2C%22raid%22%2C%22tip%22%5D"
+        );
+        assert_eq!(created_ms("68c25f6fc41e0d0d7c530984"), Some(1757568879000));
+        assert_eq!(created_ms("nope"), None);
+    }
+
+    #[test]
+    fn past_streams_need_an_end() {
+        let page = json!([
+            {"start": "2024-12-16T00:44:41.599Z", "end": "2024-12-16T06:56:56.719Z", "totalChatters": 1251},
+            {"start": "2024-12-13T00:58:52.088Z", "end": "2024-12-13T06:28:44.613Z", "totalChatters": 2704},
+            {"start": "2024-12-17T02:21:11.311Z", "end": null, "online": true}
+        ]);
+        let s = past_streams(&page);
+        assert_eq!(s.len(), 2);
+        assert_eq!(
+            (s[0].start, s[0].end, s[0].chatters),
+            (1734051532088, 1734071324613, 2704)
+        );
+        assert_eq!(s[0].detail, StreamDetail::default());
+    }
+
+    #[test]
+    fn stream_detail_finds_numbers() {
+        let d = stream_detail(
+            &json!({"peakViewers": 40, "averageViewers": "12.4", "totalMessages": 900}),
+        );
+        assert_eq!(
+            d,
+            StreamDetail {
+                peak_viewers: Some(40),
+                avg_viewers: Some(12),
+                messages: Some(900)
+            }
+        );
+        let d = stream_detail(
+            &json!({"stats": {"viewers": {"peak": 9, "average": 4}, "chat": {"messages": 50}}}),
+        );
+        assert_eq!(
+            d,
+            StreamDetail {
+                peak_viewers: Some(9),
+                avg_viewers: Some(4),
+                messages: Some(50)
+            }
+        );
+        let d =
+            stream_detail(&json!({"viewers": [{"viewers": 2}, {"viewers": 6}, {"viewers": 4}]}));
+        assert_eq!(
+            d,
+            StreamDetail {
+                peak_viewers: Some(6),
+                avg_viewers: Some(4),
+                messages: None
+            }
+        );
+    }
 }

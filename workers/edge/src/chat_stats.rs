@@ -654,7 +654,11 @@ impl ChannelDo {
         let (since, total, per_second) = match &meta {
             Some(m) => {
                 let live_ms = m.live_ms + m.live_started.map_or(0.0, |s| (now - s).max(0.0));
-                let rate = (live_ms >= 60_000.0).then(|| m.live_messages / (live_ms / 1000.0));
+                let rate = if live_ms >= 60_000.0 {
+                    Some(m.live_messages / (live_ms / 1000.0))
+                } else {
+                    None
+                };
                 (Some(m.since), m.total, rate)
             }
             None => (None, 0.0, None),
